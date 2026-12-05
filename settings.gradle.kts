@@ -9,6 +9,10 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
+        exclusiveContent {
+            forRepository { maven("https://api.xposed.info/") }
+            filter { includeGroup("de.robv.android.xposed") }
+        }
         google()
         mavenCentral()
     }

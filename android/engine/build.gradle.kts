@@ -23,9 +23,9 @@ android {
 
 dependencies {
     api(project(":android:render"))
-    implementation(libs.kotlinx.coroutines.android)
-    compileOnly(libs.libxposed.api)
-    implementation(libs.dexkit)
+    api(project(":core:theme"))
+    api(libs.dexkit)
+    implementation(libs.kotlinx.serialization.json)
     testImplementation(libs.junit4)
     testImplementation(libs.robolectric)
 }

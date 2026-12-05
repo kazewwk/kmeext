@@ -1,0 +1,602 @@
+package io.github.kazewwk.velum.engine
+
+import android.app.Activity
+import android.graphics.drawable.Drawable
+import android.os.Handler
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
+import android.view.Window
+import android.widget.FrameLayout
+import android.widget.TextView
+import io.github.kazewwk.velum.render.*
+import io.github.kazewwk.velum.theme.ThemeView
+import io.github.kazewwk.velum.theme.model.Background
+import io.github.kazewwk.velum.theme.model.BarStyle
+import io.github.kazewwk.velum.theme.model.BurstTrigger
+import io.github.kazewwk.velum.theme.model.ParticleLayer
+import io.github.kazewwk.velum.theme.model.SurfaceStyle
+
+class OverlayLayer(context: android.content.Context) : FrameLayout(context), EngineLayer {
+    init {
+        isClickable = false
+        isFocusable = false
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean = false
+}
+
+class WindowStylers internal constructor(
+    val bubble: BubbleStyler,
+    val avatar: AvatarStyler,
+    val bars: BarStyler,
+    val components: ComponentStyler,
+    val icons: IconStyler,
+)
+
+class WindowDecorator internal constructor(
+    private val activity: Activity,
+    private val adapter: HostAdapter,
+    private val gate: FeatureGate,
+    private val safe: SafeHook,
+    private val governor: HostRenderGovernor,
+    private val fonts: FontController,
+    private val media: MediaScheduler,
+    private val scheduleMedia: () -> Unit,
+    private val handler: Handler,
+    private val sourceName: (View) -> String?,
+    private val log: (String) -> Unit,
+) : AutoCloseable {
+    private val back = OverlayLayer(activity)
+    private val front = OverlayLayer(activity)
+    private val overlayBackground = OverlayLayer(activity).apply { alpha = MAX_OVERLAY_ALPHA }
+    private val transparency = TransparencyController(adapter.transparency, sourceName)
+    private val layout = LayoutTuner(log)
+    private var root: ViewGroup? = null
+    private var restoreSurface: (() -> Unit)? = null
+    private var restoreBars: (() -> Unit)? = null
+    private var theme: ThemeView? = null
+    private var generation: ThemeRuntime.Snapshot? = null
+    private var page = PageTracker.Page("global", false, false, false, null)
+    private var mode = TransparencyController.Mode.OFF
+    private var styles: VisualStyles? = null
+    private var assets: RenderAssets? = null
+    private var mapper = SpecMapper()
+    private var rules: RuleEngine? = null
+    private var scroll: AutoCloseable? = null
+    private var input: AutoCloseable? = null
+    private var progress = 0f
+    private var signals: PageBindings = PageBindings()
+    private var touch: TouchEffects? = null
+    private var burst: TouchEffectLayer? = null
+    private var wallpaper: ParallaxWallpaperView? = null
+    private val particles = mutableListOf<ParticleLayerView>()
+    private val decorations = mutableListOf<DecorationLayerView>()
+    private val scenes = linkedMapOf<String, Scene>()
+    private var activeScene: Scene? = null
+    private var specialScene: Scene? = null
+    private var transition: android.animation.Animator? = null
+    private val fading = mutableSetOf<Scene>()
+    private val special = SpecialBackgroundTrigger(::delay, ::showSpecial)
+    private var budget = governor.budget
+    private val budgetHandle = governor.subscribe { if (it != budget) { budget = it; applyBudget() } }
+    private val fontViews = java.util.Collections.newSetFromMap(java.util.WeakHashMap<TextView, Boolean>())
+    private var lastFontScan = -120L
+    private val layoutListener = ViewTreeObserver.OnGlobalLayoutListener {
+        safe.isolate("window") { updateVisibility(prioritize = true) }
+        scanFonts()
+    }
+    private var lastModeWarning: HostMode? = null
+
+    var stylers: WindowStylers? = null
+        private set
+
+    fun update(snapshot: ThemeRuntime.Snapshot?, tracked: PageTracker.Page, force: Boolean = false) {
+        val content = activity.window.decorView.findViewById<ViewGroup>(android.R.id.content)
+        if (content !== root) {
+            clearContent()
+            root = content
+        }
+        val selected = snapshot?.view(adapter.isDark(activity))
+        val next = selected.takeIf { !tracked.excluded && tracked.key !in adapter.transparency.excluded && gate.mode != SafeMode.Level.DISABLED }
+        val appearanceChanged = force || next !== theme || tracked.copy(visible = page.visible) != page
+        page = tracked
+        val detached = content != null && (back.parent !== content || front.parent !== content)
+        if (appearanceChanged || next != null && (stylers == null || detached)) {
+            if (next !== theme || snapshot !== generation || force) {
+                clearScenes()
+                generation = snapshot
+                assets = if (next != null && snapshot != null) RenderAssets(activity, snapshot.assets) else null
+                mapper = assets?.let { SpecMapper(AssetResolver.forContext(activity, it.source)) } ?: SpecMapper()
+            }
+            theme = next
+            buildPage()
+        }
+        updateVisibility(prioritize = true)
+    }
+
+    private fun buildPage() {
+        clearStyling()
+        val model = theme?.model ?: run { clearScenes(); unmount(); return }
+        val parent = root ?: return
+        val renderAssets = assets ?: return
+        val surface = if (page.key == "chat" && page.conversation != null) theme!!.conversation(page.conversation!!)
+            else model.surface(page.key)
+        val hostMode = adapter.hostMode(activity)
+        val policy = adapter.transparencyPolicy(hostMode)
+        if (policy == TransparencyPolicy.DISABLE && hostMode != HostMode.DEFAULT && hostMode != lastModeWarning) {
+            lastModeWarning = hostMode
+            log("Velum transparency disabled in host mode ${hostMode.name}")
+        }
+        mode = transparency.mode(page, surface.transparent == true && gate.allows(Feature.TRANSPARENCY), policy)
+        if (!gate.allows(Feature.TRANSPARENCY) && mode == TransparencyController.Mode.OVERLAY) mode = TransparencyController.Mode.OFF
+        val background = surface.background.takeIf { gate.allows(Feature.BACKGROUND) && mode != TransparencyController.Mode.OFF }
+        mount(parent)
+
+        signals = adapter.pageBindings(activity, page.key)
+        if (gate.allows(Feature.LAYOUT)) model.layout[page.key]?.let { layout.apply(signals, it) }
+
+        if (background != null && background != Background.None) {
+            if (mode == TransparencyController.Mode.BACKGROUND) {
+                safe.run(Feature.TRANSPARENCY) { transparency.apply(activity.window.decorView, page.key) }
+            } else if (mode == TransparencyController.Mode.SURFACE) {
+                val original: Drawable? = parent.background
+                TransparencyController.setVisualBackground(parent, null)
+                restoreSurface = { TransparencyController.setVisualBackground(parent, original) }
+            }
+        }
+        val overlay = mode == TransparencyController.Mode.OVERLAY
+        activeScene = scene(page.key, background, surface.dim, overlay)
+        activeScene?.view?.let {
+            it.animate().cancel()
+            it.alpha = if (specialScene == null) 1f else 0f
+        }
+        val live = model.effects.liveWallpaper
+        if (live != null && gate.allows(Feature.BACKGROUND) && mode != TransparencyController.Mode.OFF) {
+            wallpaper = ParallaxWallpaperView(activity, renderAssets).also {
+                it.setWallpaper(mapper.wallpaper(live))
+                val target = if (overlay) overlayBackground else back
+                target.addView(it, full())
+            }
+        }
+
+        val visual = VisualStyles(renderAssets, mapper, { specialScene?.view ?: activeScene?.view }, { safe.failed(Feature.GLASS.key, it) })
+        styles = visual
+        visual.budget = gatedBudget()
+        stylers = WindowStylers(BubbleStyler(visual, model), AvatarStyler(io.github.kazewwk.velum.render.AvatarStyler(renderAssets),
+            model.components.avatar, mapper), BarStyler(visual, model), ComponentStyler(visual, model), IconStyler(renderAssets))
+        if (gate.allows(Feature.ICONS)) {
+            val icons = model.components.tabBar?.icons.orEmpty().mapKeys { "tab.${it.key.key}" }
+                .mapValues { (_, states) ->
+                    io.github.kazewwk.velum.theme.model.IconSpec.States(io.github.kazewwk.velum.theme.model.StateValue(
+                        states.normal?.let { io.github.kazewwk.velum.theme.model.IconSpec.Image(it) },
+                        states.pressed?.let { io.github.kazewwk.velum.theme.model.IconSpec.Image(it) },
+                        states.selected?.let { io.github.kazewwk.velum.theme.model.IconSpec.Image(it) },
+                        states.disabled?.let { io.github.kazewwk.velum.theme.model.IconSpec.Image(it) },
+                    ))
+                } + model.icons
+            signals.icons.forEach { target ->
+                safe.run(Feature.ICONS) {
+                    if (!stylers!!.icons.apply(target, icons) && icons[target.key] != null &&
+                        icons[target.key] != io.github.kazewwk.velum.theme.model.IconSpec.None) {
+                        log("Velum icon target unavailable: ${target.key}")
+                    }
+                }
+            }
+        }
+        if (gate.allows(Feature.RULES)) {
+            val ruleStyles = VisualStyles(renderAssets, mapper, { activeScene?.view }, { safe.failed(Feature.GLASS.key, it) })
+            ruleStyles.budget = gatedBudget()
+            rules = RuleEngine(ruleStyles, sourceName, { safe.run(Feature.RULES, it) }).also {
+                it.bind(activity.window.decorView, page.key, theme!!.rules, model)
+            }
+        }
+        if (gate.allows(Feature.PARTICLES)) for (effect in model.effects.particles) {
+            if (effect.surfaces.isNotEmpty() && page.key !in effect.surfaces) continue
+            val layer = ParticleLayerView(activity, mapper.particles(effect, budget), renderAssets)
+            (if (effect.layer == ParticleLayer.FRONT) front else back).addView(layer, full())
+            particles += layer
+        }
+        if (gate.allows(Feature.DECORATIONS)) {
+            val specs = (model.decorations["global"].orEmpty() + model.decorations[page.key.takeUnless { it == "global" }].orEmpty())
+                .groupBy { it.layer }
+            for ((layer, items) in specs) {
+                val view = DecorationLayerView(activity, renderAssets)
+                view.setDecorations(items.mapNotNull(mapper::decoration))
+                (if (layer == ParticleLayer.FRONT) front else back).addView(view, full())
+                decorations += view
+            }
+        }
+        if (gate.allows(Feature.TOUCH)) model.effects.touch?.let { spec ->
+            spec.burst?.takeIf { it.surfaces.isEmpty() || page.key in it.surfaces }?.let {
+                burst = TouchEffectLayer(activity, mapper.burst(it, budget), renderAssets).also { layer -> front.addView(layer, full()) }
+            }
+            touch = TouchEffects(parent, burst, spec, mapper) { direction -> if (page.key == "main") activeScene?.view?.onSwipe(direction) }
+        }
+        if (gate.allows(Feature.BAR)) applySystemBars(activity.window, surface, model)
+        if (page.key == "chat" && gate.allows(Feature.BACKGROUND)) {
+            val specialRules = SpecialBackgroundTrigger.rules(theme!!)
+            special.enterRules(page.conversation, specialRules)
+            if (page.conversation != null && specialRules.any { it.source == null || it.source == SpecialBackgroundTrigger.Source.INPUT }) {
+                signals.chatInput?.let(::bindInput)
+            }
+        } else special.leave()
+        scroll = signals.scroll?.subscribe { value ->
+            safe.isolate("scroll") {
+                progress = if (value.isFinite()) value.coerceIn(0f, 1f) else 0f
+                activeScene?.view?.setScrollProgress(progress)
+                specialScene?.view?.setScrollProgress(progress)
+                wallpaper?.setScrollProgress(progress)
+                decorations.forEach { it.setScrollProgress(progress) }
+            }
+        }
+        applyBudget()
+        scanFonts()
+        model.effects.transition?.takeIf { gate.allows(Feature.TRANSITION) && budget.fps > 0 }?.let { spec ->
+            val view = if (overlay) front else back
+            view.doOnFirstFrame {
+                if (theme?.model === model) transition = EnterTransitions.play(view, mapper.transition(spec))
+            }
+        }
+    }
+
+    private fun scanFonts() {
+        if (!fonts.active || !gate.allows(Feature.FONT) || theme == null) return
+        val current = SystemClock.uptimeMillis()
+        if (current - lastFontScan < 120) return
+        lastFontScan = current
+        val decor = root ?: return
+        safe.run(Feature.FONT) {
+            val present = hashSetOf<TextView>()
+            visitViews(decor) { view, _ ->
+                if (view is TextView) {
+                    val target = adapter.fontTarget(activity, page.key, view)
+                        ?: if (adapter is NoopAdapter) genericFontTarget(view) else null
+                    if (target != null) {
+                        fonts.apply(view, target)
+                        present += view
+                    }
+                }
+            }
+            fontViews.filterNot(present::contains).forEach(fonts::restore)
+            fontViews.retainAll(present)
+            fontViews.addAll(present)
+        }
+    }
+
+    private fun genericFontTarget(view: TextView): String {
+        if (view is android.widget.EditText) return "input"
+        if (entryName(view.resources, view.id) in setOf("title", "action_bar_title") ||
+            android.os.Build.VERSION.SDK_INT >= 28 && view.isAccessibilityHeading) return "title"
+        var ancestor = view.parent
+        while (ancestor is View) {
+            if (ancestor is android.widget.AdapterView<*> ||
+                generateSequence<Class<*>>(ancestor.javaClass) { it.superclass }.any { it.simpleName == "RecyclerView" }) return "list"
+            ancestor = ancestor.parent
+        }
+        return if (page.key == "chat") "chat" else "default"
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applySystemBars(window: Window, surface: SurfaceStyle, model: io.github.kazewwk.velum.theme.model.ThemeModel) {
+        val decor = window.decorView
+        val oldFlags = decor.systemUiVisibility
+        val oldStatus = window.statusBarColor
+        val oldNav = window.navigationBarColor
+        val status = model.components.statusBar
+        val nav = model.components.navBar
+        fun color(value: Background?) = (mapper.background(value).spec as? BackgroundSpec.Color)?.color
+        (surface.statusBar?.color?.normal?.argb ?: color(status?.background))?.let { window.statusBarColor = it }
+        color(nav?.background)?.let { window.navigationBarColor = it }
+        fun setFlag(flag: Int, value: BarStyle?) {
+            val darkIcons = when (value) {
+                BarStyle.DARK -> true
+                BarStyle.LIGHT -> false
+                BarStyle.AUTO -> !adapter.isDark(activity)
+                null -> return
+            }
+            decor.systemUiVisibility = if (darkIcons) decor.systemUiVisibility or flag else decor.systemUiVisibility and flag.inv()
+        }
+        setFlag(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR, surface.statusBar?.icons ?: status?.style)
+        setFlag(View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR, nav?.style)
+        restoreBars = { window.statusBarColor = oldStatus; window.navigationBarColor = oldNav; decor.systemUiVisibility = oldFlags }
+    }
+
+    private fun mount(parent: ViewGroup) {
+        if (back.parent !== parent) parent.addView(back, 0, full())
+        if (front.parent !== parent) parent.addView(front, full())
+        if (overlayBackground.parent !== front) front.addView(overlayBackground, 0, full())
+        parent.viewTreeObserver.removeOnGlobalLayoutListener(layoutListener)
+        parent.viewTreeObserver.addOnGlobalLayoutListener(layoutListener)
+    }
+
+    private fun unmount() {
+        root?.let {
+            it.viewTreeObserver.removeOnGlobalLayoutListener(layoutListener)
+            it.removeView(front)
+            it.removeView(back)
+        }
+    }
+
+    private fun scene(key: String, value: Background?, dim: Float?, overlay: Boolean): Scene? {
+        val mapped = mapper.background(value)
+        val layer = when {
+            mapped.spec == BackgroundSpec.None -> return null
+            dim == null || dim <= 0f -> mapped
+            else -> mapped.copy(spec = BackgroundSpec.Layers(listOf(mapped.copy(timing = LayerTiming()),
+                BackgroundLayer(BackgroundSpec.Color((dim.coerceIn(0f, 1f) * 255).toInt() shl 24)))))
+        }
+        val previous = scenes[key]
+        if (previous != null && previous.spec == layer && previous.overlay == overlay) return previous
+        previous?.let(::dispose)
+        val new = Scene(layer, overlay)
+        scenes[key] = new
+        return new
+    }
+
+    private inner class Scene(val spec: BackgroundLayer, val overlay: Boolean) : MediaScheduler.Layer {
+        val view = BackgroundLayerView(activity, checkNotNull(assets))
+        private var visible = false
+        private var playback = MediaScheduler.State.PAUSED
+        private var released = false
+        private val moving = spec.spec.hasMedia()
+
+        init {
+            view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            view.setBackgroundSpec(spec.spec, spec.timing)
+            view.setScrollProgress(progress)
+            val host = if (overlay) overlayBackground else back
+            host.addView(view, 0, full())
+            if (moving) media.register(this, spec.spec.volume())
+            updateBudget()
+        }
+
+        fun visibility(show: Boolean, area: Long) {
+            if (show != visible) {
+                visible = show
+                if (show) {
+                    if (released) {
+                        released = false
+                        view.setBackgroundSpec(spec.spec, spec.timing)
+                    }
+                    view.onVisible()
+                } else {
+                    view.onHidden()
+                }
+            }
+            if (moving) {
+                val frame = gatedBudget()
+                media.visibility(this, area.takeIf { show } ?: 0, spec.spec.canPlay(frame), frame.video)
+            }
+        }
+
+        fun updateBudget() {
+            val frame = gatedBudget()
+            view.applyBudget(if (moving && playback != MediaScheduler.State.PLAYING) frame.copy(video = false, animated = false) else frame)
+        }
+
+        override fun playback(state: MediaScheduler.State, muted: Boolean) {
+            playback = state
+            view.setMutedByHost(muted)
+            updateBudget()
+            if (state == MediaScheduler.State.RELEASED) {
+                view.releaseVideoDecoders()
+                if (!visible && !released) {
+                    view.setBackgroundSpec(BackgroundSpec.None)
+                    released = true
+                }
+            }
+        }
+
+        fun close() {
+            if (moving) media.remove(this)
+            view.release()
+            (view.parent as? ViewGroup)?.removeView(view)
+        }
+    }
+
+    private fun bindInput(view: android.widget.EditText) {
+        val watcher = object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                safe.run(Feature.BACKGROUND) { special.input(s ?: "") }
+            }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        }
+        view.addTextChangedListener(watcher)
+        input = AutoCloseable { view.removeTextChangedListener(watcher) }
+        safe.run(Feature.BACKGROUND) { special.input(view.text) }
+    }
+
+    private fun showSpecial(value: Background?) {
+        val old = specialScene
+        specialScene = value?.let {
+            val layer = mapper.background(it)
+            val fade = LayerTiming(enter = LayerEnter.FADE, enterDurationMs = 800, showMs = 800, hideMs = 200)
+            Scene(layer.copy(timing = fade), mode == TransparencyController.Mode.OVERLAY)
+                .also { scene ->
+                    val host = scene.view.parent as ViewGroup
+                    host.removeView(scene.view)
+                    host.addView(scene.view, if (activeScene == null) 0 else 1.coerceAtMost(host.childCount), full())
+                }
+        }
+        if (old != null) {
+            old.visibility(false, 0)
+            fading += old
+            delay(215) { if (fading.remove(old)) dispose(old) }
+        }
+        activeScene?.view?.let { base ->
+            base.animate().cancel()
+            base.animate().alpha(if (value == null) 1f else 0f).setDuration(if (value == null) 800 else 200).start()
+        }
+        updateVisibility()
+    }
+
+    fun message(text: CharSequence, received: Boolean): Boolean = special.message(text, received)
+    fun dispatch(event: MotionEvent) { touch?.dispatch(event) }
+    fun burst(trigger: BurstTrigger, x: Float, y: Float) { touch?.burst(trigger, x, y) }
+    fun swipe(direction: Int) { activeScene?.view?.onSwipe(direction) }
+    fun wallpaper(): BackgroundLayerView? = specialScene?.view ?: activeScene?.view
+    internal fun themeView(): ThemeView? = theme
+
+    private fun updateVisibility(prioritize: Boolean = false) {
+        val parent = root ?: return
+        if (prioritize && front.parent === parent && parent.indexOfChild(front) != parent.childCount - 1) front.bringToFront()
+        if (prioritize && back.parent === parent && parent.indexOfChild(back) != 0) {
+            parent.removeView(back)
+            parent.addView(back, 0, full())
+        }
+        val screenOn = activity.getSystemService(android.os.PowerManager::class.java)?.isInteractive != false
+        val show = page.visible && parent.windowVisibility == View.VISIBLE && theme != null &&
+            gate.mode != SafeMode.Level.DISABLED && screenOn
+        val area = if (show) parent.width.toLong() * parent.height else 0
+        if (show && activeScene != null) {
+            for ((key, visibleArea) in signals.visibleLayers) {
+                if (key != page.key && visibleArea > 0 && key in MEDIA_PAGES && gate.allows(Feature.BACKGROUND) &&
+                    mode != TransparencyController.Mode.OFF) {
+                    val extra = theme?.model?.surface(key)
+                    scene(key, extra?.background, extra?.dim, mode == TransparencyController.Mode.OVERLAY)
+                }
+            }
+        }
+        for ((key, scene) in scenes) {
+            val visibleArea = when {
+                !show -> 0
+                scene === activeScene -> area
+                else -> signals.visibleLayers[key] ?: 0
+            }
+            scene.visibility(show && (scene === activeScene || visibleArea > 0), if (specialScene == null) visibleArea else 0)
+        }
+        specialScene?.visibility(show, area)
+        if (show) {
+            wallpaper?.onVisible()
+            particles.forEach { it.onVisible() }
+            decorations.forEach { it.onVisible() }
+        } else {
+            wallpaper?.onHidden()
+            particles.forEach { it.onHidden() }
+            decorations.forEach { it.onHidden() }
+            burst?.clear()
+        }
+        scheduleMedia()
+    }
+
+    private fun gatedBudget() = budget.copy(
+        glassTier = if (gate.allows(Feature.GLASS)) budget.glassTier else GlassTier.L0,
+        video = budget.video && gate.allows(Feature.VIDEO),
+        particles = budget.particles && gate.allows(Feature.PARTICLES),
+    )
+
+    private fun applyBudget() {
+        val frame = gatedBudget()
+        scenes.values.forEach { it.updateBudget() }
+        specialScene?.updateBudget()
+        styles?.budget = frame
+        particles.forEach { it.applyBudget(frame) }
+        wallpaper?.applyBudget(frame)
+        burst?.applyBudget(frame)
+        updateVisibility()
+    }
+
+    private fun clearStyling() {
+        fontViews.toList().forEach(fonts::restore)
+        fontViews.clear()
+        lastFontScan = -120
+        transition?.cancel()
+        transition = null
+        scroll?.close()
+        scroll = null
+        input?.close()
+        input = null
+        progress = 0f
+        touch?.close()
+        touch = null
+        burst?.let { it.release(); front.removeView(it) }
+        burst = null
+        rules?.clear()
+        rules = null
+        stylers?.avatar?.restoreAll()
+        stylers?.icons?.restoreAll()
+        styles?.restoreAll()
+        styles = null
+        stylers = null
+        layout.restoreAll()
+        transparency.restoreAll()
+        restoreSurface?.invoke()
+        restoreSurface = null
+        restoreBars?.invoke()
+        restoreBars = null
+        wallpaper?.let { it.release(); (it.parent as? ViewGroup)?.removeView(it) }
+        wallpaper = null
+        particles.forEach { it.release(); (it.parent as? ViewGroup)?.removeView(it) }
+        particles.clear()
+        decorations.forEach { it.release(); (it.parent as? ViewGroup)?.removeView(it) }
+        decorations.clear()
+    }
+
+    private fun dispose(scene: Scene) { scene.close(); scheduleMedia() }
+
+    private fun clearScenes() {
+        special.leave()
+        specialScene?.let(::dispose)
+        specialScene = null
+        fading.toList().forEach(::dispose)
+        fading.clear()
+        scenes.values.toList().forEach(::dispose)
+        scenes.clear()
+        activeScene = null
+    }
+
+    private fun clearContent() { clearStyling(); clearScenes(); unmount() }
+
+    override fun close() {
+        budgetHandle.close()
+        clearContent()
+        root = null
+    }
+
+    private fun delay(ms: Long, action: () -> Unit): AutoCloseable {
+        val task = Runnable { safe.isolate("window", action) }
+        handler.postDelayed(task, ms)
+        return AutoCloseable { handler.removeCallbacks(task) }
+    }
+
+    companion object {
+        const val MAX_OVERLAY_ALPHA = .6f
+        private val MEDIA_PAGES = setOf("main", "chat", "drawer")
+        private fun full() = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+    }
+}
+
+private fun BackgroundSpec.hasMedia(): Boolean = when (this) {
+    is BackgroundSpec.Animated, is BackgroundSpec.Video -> true
+    is BackgroundSpec.Layers -> layers.any { it.spec.hasMedia() }
+    else -> false
+}
+
+private fun BackgroundSpec.canPlay(budget: RenderBudget): Boolean = when (this) {
+    is BackgroundSpec.Animated -> budget.animated
+    is BackgroundSpec.Video -> budget.video
+    is BackgroundSpec.Layers -> layers.any { it.spec.canPlay(budget) }
+    else -> false
+}
+
+private fun BackgroundSpec.volume(): Float = when (this) {
+    is BackgroundSpec.Video -> volume
+    is BackgroundSpec.Layers -> layers.maxOfOrNull { it.spec.volume() } ?: 0f
+    else -> 0f
+}
+
+private fun View.doOnFirstFrame(action: () -> Unit) {
+    val observer = viewTreeObserver
+    observer.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+        override fun onPreDraw(): Boolean {
+            if (observer.isAlive) observer.removeOnPreDrawListener(this)
+            action()
+            return true
+        }
+    })
+}

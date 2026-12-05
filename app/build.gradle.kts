@@ -18,6 +18,18 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
+        ndk.abiFilters += setOf("arm64-v8a", "armeabi-v7a")
+    }
+
+    flavorDimensions += "framework"
+    productFlavors {
+        create("modern") {
+            dimension = "framework"
+            isDefault = true
+        }
+        create("legacy") {
+            dimension = "framework"
+        }
     }
 
     buildTypes {
@@ -38,6 +50,7 @@ android {
     }
 
     packaging {
+        jniLibs.useLegacyPackaging = false
         resources {
             // libxposed reads its own entries under META-INF/xposed; keep them.
             excludes += setOf("META-INF/*.version", "META-INF/LICENSE*", "META-INF/NOTICE*")
@@ -56,7 +69,9 @@ dependencies {
     implementation(project(":android:engine"))
     implementation(project(":adapters:qq"))
     implementation(project(":adapters:wechat"))
-    compileOnly(libs.libxposed.api)
+    "modernCompileOnly"(libs.libxposed.api)
+    "legacyCompileOnly"("de.robv.android.xposed:api:82")
+    implementation(libs.dexkit)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
