@@ -274,9 +274,18 @@ internal object SampleTheme {
                               "textColor": "#FFFFFFFF", "radius": 18 },
                     "peer": { "background": { "type": "material", "ref": "glass" }, "textColor": "#FF2A2230", "radius": 18 } },
         "avatar": { "shape": "squircle", "radius": 14, "border": { "width": 1.5, "color": "#FFFFFFFF" } },
-        "listItem": { "titleColor": "#FF2A2230", "subtitleColor": "#99403446" },
-        "badge": { "color": "#FFFF4D6D", "textColor": "#FFFFFFFF" }
+        "listItem": { "titleColor": "#FF2A2230", "subtitleColor": "#99403446",
+                      "card": { "background": "#8CFFFFFF", "inset": [8, 3, 8, 3] },
+                      "timeColor": "#FF9A5B73", "extraColor": "#FFE8456E",
+                      "badge": { "color": "#FFFF4D6D", "textColor": "#FFFFFFFF" },
+                      "tag": { "text": "SAKURA", "textColor": "#FFFFFFFF", "background": "#FFF28DB0" } },
+        "badge": { "color": "#FFFF4D6D", "textColor": "#FFFFFFFF" },
+        "chatTips": { "unread": { "background": "#E6FFFFFF", "textColor": "#FFE86A92" } },
+        "inputField": { "hintText": { "zh": "和林夏说点什么…" }, "hintColor": "#99403446" }
       },
+      "layout": { "main": { "headerHeight": 96, "listInset": 8 } },
+      "decorations": { "main": [ { "src": { "type": "gradient", "kind": "linear", "angle": 120,
+          "stops": [["#80FF9DBB", 0], ["#40B9A7FF", 1]] }, "anchor": "top", "height": 96 } ] },
       "effects": { "particles": [ { "preset": "sakura", "surfaces": ["main", "chat"], "count": 18 } ] }
     }
     """.trimIndent()

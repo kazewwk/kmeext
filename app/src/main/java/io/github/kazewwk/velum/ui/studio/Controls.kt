@@ -179,7 +179,7 @@ fun <T> SegmentedRow(
             Modifier
                 .horizontalScroll(rememberScrollState())
                 .clip(RoundedCornerShape(14.dp))
-                .background(colors.divider.copy(alpha = if (colors.dark) 0.5f else 0.6f))
+                .background(colors.track)
                 .padding(3.dp),
             horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {

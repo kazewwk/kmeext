@@ -47,6 +47,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -150,6 +153,21 @@ fun VelumApp(
                 }
             }
 
+            // Soft fade so list content dissolves before it reaches the floating bar.
+            AnimatedVisibility(
+                visible = showBar,
+                modifier = Modifier.align(Alignment.BottomCenter),
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(120)),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(BottomBarSpace + 48.dp)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Velum.colors.window.copy(alpha = 0.92f)))),
+                )
+            }
+
             AnimatedVisibility(
                 visible = showBar,
                 modifier = Modifier.align(Alignment.BottomCenter),
@@ -190,7 +208,8 @@ private fun FloatingNavBar(current: String, onSelect: (TopDestination) -> Unit) 
             .padding(horizontal = Space.xl, vertical = Space.s)
             .widthIn(max = 480.dp)
             .fillMaxWidth()
-            .glass(colors, RoundedCornerShape(28.dp), GlassLevel.Strong)
+            .shadow(12.dp, RoundedCornerShape(28.dp), ambientColor = colors.accent.copy(alpha = 0.18f), spotColor = colors.accent.copy(alpha = 0.18f))
+            .glass(colors, RoundedCornerShape(28.dp), GlassLevel.Bar)
             .padding(Space.xxs + 2.dp),
         horizontalArrangement = Arrangement.spacedBy(Space.xxs),
     ) {

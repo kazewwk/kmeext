@@ -30,7 +30,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 
-enum class GlassLevel { Regular, Strong }
+enum class GlassLevel { Regular, Strong, Bar }
 
 /**
  * A frosted surface: translucent fill, a top-lit sheen and a hairline inner stroke.
@@ -43,7 +43,14 @@ fun Modifier.glass(
     level: GlassLevel = GlassLevel.Regular,
 ): Modifier = this
     .clip(shape)
-    .background(if (level == GlassLevel.Strong) colors.glassStrong else colors.glass, shape)
+    .background(
+        when (level) {
+            GlassLevel.Regular -> colors.glass
+            GlassLevel.Strong -> colors.glassStrong
+            GlassLevel.Bar -> colors.bar
+        },
+        shape,
+    )
     .drawWithCache {
         val sheen = Brush.verticalGradient(
             0f to colors.glassHighlight,

@@ -85,7 +85,7 @@ fun ColorsPanel(ctx: PanelContext) = PanelColumn {
 // ---------------------------------------------------------------------------------------------
 // Background
 
-private val Surfaces = listOf("global", "main", "chat", "contacts", "settings", "profile")
+private val Surfaces = listOf("global", "main", "chat", "contacts", "drawer", "settings", "profile", "secondary", "other")
 
 private enum class BgType(val json: String, val label: Int) {
     COLOR("color", R.string.bg_color), GRADIENT("gradient", R.string.bg_gradient), IMAGE("image", R.string.bg_image),
@@ -109,10 +109,12 @@ fun BackgroundPanel(ctx: PanelContext) = PanelColumn {
         "global" to stringResource(R.string.surface_global), "main" to stringResource(R.string.surface_main),
         "chat" to stringResource(R.string.surface_chat), "contacts" to stringResource(R.string.surface_contacts),
         "settings" to stringResource(R.string.surface_settings), "profile" to stringResource(R.string.surface_profile),
+        "drawer" to stringResource(R.string.page_drawer), "secondary" to stringResource(R.string.surface_secondary),
+        "other" to stringResource(R.string.surface_other),
     )
 
     ControlGroup(stringResource(R.string.studio_group_page)) {
-        SegmentedRow(null, Surfaces.map { Choice(it, surfaceLabels.getValue(it)) }, surface, { surface = it })
+        SegmentedRow(null, Surfaces.filter { it != "drawer" || ctx.app == HostApp.QQ }.map { Choice(it, surfaceLabels.getValue(it)) }, surface, { surface = it })
         Divider(inset = 0.dp)
         SwitchRow(
             stringResource(R.string.bg_transparent),
@@ -176,6 +178,42 @@ fun BackgroundPanel(ctx: PanelContext) = PanelColumn {
                 onClear = { ctx.reset("$bgPath.src") },
                 overridden = ctx.overridden("$bgPath.src"),
             )
+            Divider(inset = 0.dp)
+            val scale = ctx.string("$bgPath.scale") ?: "crop"
+            SegmentedRow(
+                stringResource(R.string.bg_scale),
+                buildList {
+                    add(Choice("crop", stringResource(R.string.scale_crop)))
+                    add(Choice("fit", stringResource(R.string.scale_fit)))
+                    add(Choice("inside", stringResource(R.string.scale_inside)))
+                    add(Choice("stretch", stringResource(R.string.scale_stretch)))
+                    if (type == BgType.IMAGE) add(Choice("scroll", stringResource(R.string.scale_scroll)))
+                },
+                scale,
+                { ctx.set("$bgPath.scale", json(it)) },
+                overridden = ctx.overridden("$bgPath.scale"),
+                onReset = { ctx.reset("$bgPath.scale") },
+            )
+            if (scale == "scroll") {
+                SegmentedRow(
+                    stringResource(R.string.bg_anchor),
+                    listOf(Choice("top", stringResource(R.string.anchor_top)), Choice("bottom", stringResource(R.string.anchor_bottom))),
+                    ctx.string("$bgPath.anchor") ?: "top",
+                    { ctx.set("$bgPath.anchor", json(it)) },
+                )
+                SwitchRow(stringResource(R.string.bg_follow), ctx.bool("$bgPath.follow", false), { ctx.set("$bgPath.follow", json(it)) }, summary = stringResource(R.string.bg_follow_summary))
+            } else if (scale != "stretch") {
+                SegmentedRow(
+                    stringResource(R.string.bg_align),
+                    listOf(
+                        Choice("center", stringResource(R.string.align_center)), Choice("top", stringResource(R.string.anchor_top)),
+                        Choice("bottom", stringResource(R.string.anchor_bottom)), Choice("left", stringResource(R.string.align_left)),
+                        Choice("right", stringResource(R.string.align_right)),
+                    ),
+                    ctx.string("$bgPath.align") ?: "center",
+                    { ctx.set("$bgPath.align", json(it)) },
+                )
+            }
             if (type == BgType.IMAGE) {
                 Divider(inset = 0.dp)
                 SliderRow(stringResource(R.string.bg_blur), ctx.float("$bgPath.blur", 0f), 0f..40f, { ctx.set("$bgPath.blur", json(it.toInt()), "blur") })
@@ -184,8 +222,21 @@ fun BackgroundPanel(ctx: PanelContext) = PanelColumn {
             if (type == BgType.VIDEO) {
                 Divider(inset = 0.dp)
                 SliderRow(stringResource(R.string.bg_speed), ctx.float("$bgPath.speed", 1f), 0.25f..2f, { ctx.set("$bgPath.speed", json(it), "speed") })
+                SliderRow(
+                    stringResource(R.string.bg_volume),
+                    ctx.float("$bgPath.volume", 0f),
+                    0f..1f,
+                    { ctx.set("$bgPath.volume", json(it), "volume") },
+                    format = { if (it <= 0.001f) "静音" else "${(it * 100).toInt()}%" },
+                )
             }
             SliderRow(stringResource(R.string.bg_dim), ctx.float("$bgPath.dim", 0f), 0f..0.8f, { ctx.set("$bgPath.dim", json(it), "dim") })
+            SegmentedRow(
+                stringResource(R.string.bg_enter),
+                listOf(Choice("none", stringResource(R.string.fx_none)), Choice("fade", stringResource(R.string.tr_fade)), Choice("rise", stringResource(R.string.enter_rise))),
+                ctx.string("$bgPath.enter") ?: "none",
+                { ctx.set("$bgPath.enter", json(it)) },
+            )
         }
         BgType.NONE -> Unit
     }
@@ -384,7 +435,7 @@ fun BarsPanel(ctx: PanelContext) = PanelColumn {
 // ---------------------------------------------------------------------------------------------
 // Effects
 
-private val Presets = listOf("none", "sakura", "snow", "rain", "bubbles", "stars", "fireflies", "confetti")
+private val Presets = listOf("none", "float", "sakura", "snow", "rain", "bubbles", "stars", "fireflies", "confetti")
 
 @Composable
 fun EffectsPanel(ctx: PanelContext) = PanelColumn {
@@ -392,7 +443,7 @@ fun EffectsPanel(ctx: PanelContext) = PanelColumn {
     val first = particles?.firstOrNull() as? JsonObject
     val preset = first?.get("preset").asString() ?: "none"
     val presetLabels = mapOf(
-        "none" to stringResource(R.string.fx_none), "sakura" to stringResource(R.string.fx_sakura), "snow" to stringResource(R.string.fx_snow),
+        "none" to stringResource(R.string.fx_none), "float" to stringResource(R.string.fx_float), "sakura" to stringResource(R.string.fx_sakura), "snow" to stringResource(R.string.fx_snow),
         "rain" to stringResource(R.string.fx_rain), "bubbles" to stringResource(R.string.fx_bubbles), "stars" to stringResource(R.string.fx_stars),
         "fireflies" to stringResource(R.string.fx_fireflies), "confetti" to stringResource(R.string.fx_confetti),
     )
@@ -408,10 +459,21 @@ fun EffectsPanel(ctx: PanelContext) = PanelColumn {
             Divider(inset = 0.dp)
             SliderRow(stringResource(R.string.fx_count), first?.get("count").asFloat() ?: 20f, 4f..60f, { v -> writeParticle { JsonObject(it + ("count" to json(v.toInt()))) } })
             SliderRow(stringResource(R.string.fx_wind), first?.get("wind").asFloat() ?: 0.2f, -1f..1f, { v -> writeParticle { JsonObject(it + ("wind" to json(v))) } })
+            SwitchRow(
+                stringResource(R.string.fx_gyro),
+                first?.get("sensor").asString() == "gyro",
+                { on -> writeParticle { JsonObject(it + ("sensor" to json(if (on) "gyro" else "none"))) } },
+            )
+            AssetRow(
+                stringResource(R.string.fx_sprite),
+                first?.get("sprites").asStringList().firstOrNull(),
+                onPick = { ctx.pickAsset(UserAssetKind.IMAGE) { p -> writeParticle { JsonObject(it + ("sprites" to jsonArray(listOf(p)))) } } },
+                onClear = { writeParticle { JsonObject(it - "sprites") } },
+            )
             val surfaces = first?.get("surfaces").asStringList().toSet()
             ChipsRow(
                 stringResource(R.string.fx_surfaces),
-                listOf(Choice("main", stringResource(R.string.surface_main)), Choice("chat", stringResource(R.string.surface_chat)), Choice("contacts", stringResource(R.string.surface_contacts)), Choice("profile", stringResource(R.string.surface_profile))),
+                listOf(Choice("main", stringResource(R.string.surface_main)), Choice("chat", stringResource(R.string.surface_chat)), Choice("contacts", stringResource(R.string.surface_contacts)), Choice("drawer", stringResource(R.string.page_drawer)), Choice("profile", stringResource(R.string.surface_profile))),
                 surfaces,
                 { s -> writeParticle { JsonObject(it + ("surfaces" to jsonArray((if (s in surfaces) surfaces - s else surfaces + s).toList()))) } },
             )

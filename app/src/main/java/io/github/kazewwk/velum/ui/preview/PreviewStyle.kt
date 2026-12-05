@@ -43,7 +43,38 @@ data class PreviewStyle(
     val listSubtitle: Color,
     val particles: ParticlePreset?,
     val particleCount: Int,
+    val list: ListDetail,
+    val headerHeight: Float,
+    val listInset: Float,
+    val headerDecoration: PreviewFill?,
+    val inputHint: String,
+    val inputHintColor: Color,
+    val chatTitleColor: Color,
+    val chatTip: TipStyle?,
+    val drawerMenuText: Color,
+    val drawerNameText: Color,
+    val splash: SplashStyle,
 )
+
+@Immutable
+data class ListDetail(
+    val card: PreviewFill?,
+    val cardInset: Float,
+    val timeColor: Color?,
+    val timeBackground: Color?,
+    val extraColor: Color?,
+    val badgeText: Color,
+    val tag: TagStyle?,
+)
+
+@Immutable
+data class TagStyle(val text: String, val textColor: Color, val background: Color)
+
+@Immutable
+data class TipStyle(val fill: PreviewFill, val textColor: Color)
+
+@Immutable
+data class SplashStyle(val background: PreviewFill?, val logo: String?)
 
 @Immutable
 sealed interface PreviewFill {
@@ -105,13 +136,49 @@ fun parsePreviewStyle(theme: JsonObject): PreviewStyle {
         ninePatch = side["image"].string(),
     )
 
+    val listItem = components.obj("listItem")
+    val tagObj = listItem.obj("tag")
+    val layoutMain = theme.obj("layout").obj("main")
+    val deco = (theme.obj("decorations")["main"] as? JsonArray)?.firstOrNull() as? JsonObject
+    val inputField = components.obj("inputField")
+    val chatTitle = components.obj("chatTitle")
+    val unreadTip = components.obj("chatTips").obj("unread")
+    val drawerPanel = components.obj("drawerPanel")
+    val splashObj = theme.obj("surfaces").obj("splash")
+    val listDetail = ListDetail(
+        card = listItem.obj("card")["background"]?.let { fill(it, PreviewFill.None) }?.takeIf { it != PreviewFill.None },
+        cardInset = listItem.obj("card").let { c -> ((c["inset"] as? JsonArray)?.firstOrNull() as? JsonPrimitive)?.floatOrNull } ?: 0f,
+        timeColor = listItem["timeColor"].color(colors, 0),
+        timeBackground = listItem["timeBackground"].color(colors, 0),
+        extraColor = listItem["extraColor"].color(colors, 0),
+        badgeText = listItem.obj("badge")["textColor"].color(colors, 0) ?: Color.White,
+        tag = tagObj["text"].string()?.let { t ->
+            TagStyle(t, tagObj["textColor"].color(colors, 0) ?: Color.White, tagObj["background"].color(colors, 0) ?: primary)
+        },
+    )
+
     return PreviewStyle(
+        list = listDetail,
+        headerHeight = layoutMain["headerHeight"].float(tokens)?.coerceIn(0f, 320f) ?: 0f,
+        listInset = layoutMain["listInset"].float(tokens)?.coerceIn(0f, 24f) ?: 0f,
+        headerDecoration = deco?.let { d -> d["src"].fill(colors, materials) },
+        inputHint = inputField["hintText"].let { h -> h.string() ?: (h as? JsonObject)?.let { o -> o["zh"].string() ?: o.values.firstOrNull().string() } } ?: "",
+        inputHintColor = inputField["hintColor"].color(colors, 0) ?: textSecondary,
+        chatTitleColor = chatTitle["textColor"].color(colors, 0) ?: (title["textColor"].color(colors, 0) ?: textPrimary),
+        chatTip = if (unreadTip.isEmpty()) null else TipStyle(
+            fill(unreadTip["background"], PreviewFill.Solid(surface)),
+            unreadTip["textColor"].color(colors, 0) ?: textPrimary,
+        ),
+        drawerMenuText = drawerPanel["menuTextColor"].color(colors, 0) ?: textPrimary,
+        drawerNameText = drawerPanel["nameTextColor"].color(colors, 0) ?: textPrimary,
+        splash = SplashStyle(splashObj["background"].fill(colors, materials), splashObj["logo"].string()),
         primary = primary,
         onPrimary = token("onPrimary", Color.White),
         textPrimary = textPrimary,
         textSecondary = textSecondary,
         divider = token("divider", Color(0x14000000)),
-        badge = components.obj("badge")["color"].color(colors, 0) ?: token("badge", Color(0xFFFF3B30)),
+        badge = components.obj("listItem").obj("badge")["color"].color(colors, 0)
+            ?: components.obj("badge")["color"].color(colors, 0) ?: token("badge", Color(0xFFFF3B30)),
         icon = token("icon", textPrimary),
         background = theme.obj("surfaces").obj("global")["background"].fill(colors, materials)
             ?: PreviewFill.Solid(token("background", Color(0xFFF5F5F7))),
@@ -208,6 +275,10 @@ private fun JsonElement?.fill(colors: JsonObject, materials: JsonObject): Previe
             return null
         }
         is JsonObject -> {
+            if (this["type"] == null && (this["qhd"] != null || this["fhd"] != null || this["hd"] != null)) {
+                val path = (this["qhd"] ?: this["fhd"] ?: this["hd"]).string() ?: return null
+                return PreviewFill.Image(path, 0f, 0f)
+            }
             return when (this["type"].string()) {
                 "color" -> this["color"].color(colors, 0)?.let { PreviewFill.Solid(it) }
                 "gradient" -> {

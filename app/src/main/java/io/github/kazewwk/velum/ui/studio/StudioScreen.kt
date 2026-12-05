@@ -90,9 +90,13 @@ enum class StudioCategory(val label: Int) {
     COLORS(R.string.cat_colors),
     BUBBLE(R.string.cat_bubble),
     BARS(R.string.cat_bars),
+    LIST(R.string.cat_list),
+    ICONS(R.string.cat_icons),
     AVATAR(R.string.cat_avatar),
     FONT(R.string.cat_font),
+    LAYOUT(R.string.cat_layout),
     EFFECTS(R.string.cat_effects),
+    PAGES(R.string.cat_pages),
     SOURCES(R.string.cat_sources),
 }
 
@@ -182,6 +186,10 @@ fun StudioScreen(initialCategory: StudioCategory = StudioCategory.BACKGROUND) {
                                 StudioCategory.COLORS -> ColorsPanel(ctx)
                                 StudioCategory.BUBBLE -> BubblePanel(ctx) { side, p -> ninePatch = NinePatchRequest(side, p) }
                                 StudioCategory.BARS -> BarsPanel(ctx)
+                                StudioCategory.LIST -> ListPanel(ctx)
+                                StudioCategory.ICONS -> IconsPanel(ctx)
+                                StudioCategory.LAYOUT -> LayoutPanel(ctx)
+                                StudioCategory.PAGES -> PagesPanel(ctx)
                                 StudioCategory.AVATAR -> AvatarPanel(ctx)
                                 StudioCategory.FONT -> FontPanel(ctx)
                                 StudioCategory.EFFECTS -> EffectsPanel(ctx)
@@ -317,6 +325,7 @@ private fun PreviewPane(
     val pages = buildList {
         add(PreviewPage.LIST); add(PreviewPage.CHAT); add(PreviewPage.CONTACTS); add(PreviewPage.ME)
         if (app == HostApp.QQ) add(PreviewPage.DRAWER)
+        add(PreviewPage.SPLASH)
     }
     Column(modifier.padding(horizontal = Space.m), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
@@ -347,6 +356,7 @@ private fun pageLabel(p: PreviewPage, app: HostApp) = when (p) {
     PreviewPage.CONTACTS -> R.string.page_contacts
     PreviewPage.ME -> if (app == HostApp.QQ) R.string.page_dynamic else R.string.page_me
     PreviewPage.DRAWER -> R.string.page_drawer
+    PreviewPage.SPLASH -> R.string.page_splash
 }
 
 @Composable

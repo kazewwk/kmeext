@@ -27,6 +27,10 @@ data class VelumColors(
     val glassStrong: Color,
     val glassStroke: Color,
     val glassHighlight: Color,
+    /** Near-opaque surface for chrome that floats over scrolling content (bottom navigation). */
+    val bar: Color,
+    /** Recessed track behind segmented controls. */
+    val track: Color,
     val aurora: List<Color>,
     val textPrimary: Color,
     val textSecondary: Color,
@@ -48,6 +52,8 @@ private val LightColors = VelumColors(
     glassStrong = Color(0xD9FFFFFF),
     glassStroke = Color(0xB3FFFFFF),
     glassHighlight = Color(0x66FFFFFF),
+    bar = Color(0xF5FFFFFF),
+    track = Color(0x0F1B1A22),
     aurora = listOf(Color(0x477C6CF2), Color(0x40F29BC4), Color(0x3854C7EC)),
     textPrimary = Color(0xFF1B1A22),
     textSecondary = Color(0xFF5F5C6E),
@@ -69,6 +75,8 @@ private val DarkColors = VelumColors(
     glassStrong = Color(0xE01B1A24),
     glassStroke = Color(0x14FFFFFF),
     glassHighlight = Color(0x0FFFFFFF),
+    bar = Color(0xF21B1A24),
+    track = Color(0x1FFFFFFF),
     aurora = listOf(Color(0x4D6F5CF0), Color(0x40D0679E), Color(0x382F8FB0)),
     textPrimary = Color(0xFFEDEBF5),
     textSecondary = Color(0xFFB0ADBF),

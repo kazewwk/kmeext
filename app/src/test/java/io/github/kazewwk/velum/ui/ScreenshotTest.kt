@@ -66,6 +66,10 @@ class ScreenshotTest {
     @Test fun studioColors() = shoot("studio-colors", false, studio(StudioCategory.COLORS))
     @Test fun studioEffects() = shoot("studio-effects", false, studio(StudioCategory.EFFECTS))
     @Test fun studioSources() = shoot("studio-sources", false, studio(StudioCategory.SOURCES))
+    @Test fun studioList() = shoot("studio-list", false, studio(StudioCategory.LIST))
+    @Test fun studioIcons() = shoot("studio-icons", false, studio(StudioCategory.ICONS))
+    @Test fun studioLayout() = shoot("studio-layout", false, studio(StudioCategory.LAYOUT))
+    @Test fun studioPagesDark() = shoot("studio-pages", true, studio(StudioCategory.PAGES))
 }
 
 @RunWith(RobolectricTestRunner::class)

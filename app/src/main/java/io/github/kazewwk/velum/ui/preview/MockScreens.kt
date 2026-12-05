@@ -78,7 +78,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
-enum class PreviewPage { LIST, CHAT, CONTACTS, ME, DRAWER }
+enum class PreviewPage { LIST, CHAT, CONTACTS, ME, DRAWER, SPLASH }
 
 /** Text styles used inside the mock host screens; independent of the manager's own theme. */
 private object MockText {
@@ -104,7 +104,7 @@ fun MockHostScreen(
 ) {
     Box(modifier.clip(RoundedCornerShape(0.dp))) {
         FillLayer(style.background, assets, Modifier.fillMaxSize())
-        if (style.particles != null && page != PreviewPage.ME) {
+        if (style.particles != null && page != PreviewPage.ME && page != PreviewPage.SPLASH) {
             ParticleLayer(style.particles, style.particleCount, style.primary, Modifier.fillMaxSize(), animate)
         }
         when (page) {
@@ -113,6 +113,7 @@ fun MockHostScreen(
             PreviewPage.CONTACTS -> ContactsPage(style, app, assets)
             PreviewPage.ME -> MePage(style, app, assets)
             PreviewPage.DRAWER -> DrawerPage(style, assets)
+            PreviewPage.SPLASH -> SplashPage(style, assets)
         }
     }
 }
@@ -125,8 +126,25 @@ private fun BoxScope.ListPage(style: PreviewStyle, app: HostApp, assets: Preview
     Column(Modifier.fillMaxSize()) {
         StatusBarMock(style.titleBar.content)
         TitleBar(style, assets, title = if (app == HostApp.WECHAT) "微信 (3)" else "消息", leading = app == HostApp.QQ, trailing = Icons.Outlined.Add)
-        SearchPill(style)
-        Column(Modifier.padding(top = 4.dp)) {
+        val inset = style.listInset.dp
+        if (style.headerHeight > 0f) {
+            Box(
+                Modifier.padding(horizontal = inset + 2.dp, vertical = 4.dp).fillMaxWidth().height(style.headerHeight.dp)
+                    .clip(RoundedCornerShape(16.dp)),
+            ) {
+                FillLayer(
+                    style.headerDecoration
+                        ?: PreviewFill.Gradient(160f, listOf(0f to style.primary.copy(alpha = 0.35f), 1f to style.primary.copy(alpha = 0.08f))),
+                    assets,
+                    Modifier.fillMaxSize(),
+                )
+            }
+        }
+        Box(Modifier.padding(horizontal = inset)) { SearchPill(style) }
+        Column(
+            Modifier.padding(top = 4.dp, start = inset, end = inset),
+            verticalArrangement = Arrangement.spacedBy(if (style.list.card != null) 6.dp else 0.dp),
+        ) {
             Conversations.forEachIndexed { i, c ->
                 ConversationRow(style, c, i)
             }
@@ -139,13 +157,22 @@ private fun BoxScope.ListPage(style: PreviewStyle, app: HostApp, assets: Preview
 private fun BoxScope.ChatPage(style: PreviewStyle, app: HostApp, assets: PreviewAssets?) {
     Column(Modifier.fillMaxSize()) {
         StatusBarMock(style.titleBar.content)
-        TitleBar(style, assets, title = "林夏", back = true, trailing = Icons.Outlined.MoreHoriz)
+        TitleBar(style.copy(titleBar = style.titleBar.copy(content = style.chatTitleColor)), assets, title = "林夏", back = true, trailing = Icons.Outlined.MoreHoriz)
         Column(
             Modifier.fillMaxWidth().weight(1f).padding(horizontal = 10.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text("周六 14:20", style = MockText.tiny, color = style.textSecondary, modifier = Modifier.align(Alignment.CenterHorizontally))
             Messages.forEachIndexed { i, (self, text) -> MessageRow(style, self, text, i) }
+            Spacer(Modifier.weight(1f))
+            style.chatTip?.let { tip ->
+                Row(
+                    Modifier.align(Alignment.End).fillFor(tip.fill, null, RoundedCornerShape(14.dp)).padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("3 条新消息", style = MockText.tiny.copy(fontWeight = FontWeight.Medium), color = tip.textColor)
+                }
+            }
         }
         InputBar(style, assets, app)
     }
@@ -223,17 +250,31 @@ private fun BoxScope.DrawerPage(style: PreviewStyle, assets: PreviewAssets?) {
                 Avatar(style, 0, 52.dp)
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text("夏目", style = MockText.title.copy(fontSize = 17.sp), color = style.listTitle)
-                    Text("在线 · 今日步数 6,320", style = MockText.body, color = style.listSubtitle)
+                    Text("夏目", style = MockText.title.copy(fontSize = 17.sp), color = style.drawerNameText)
+                    Text("在线 · 今日步数 6,320", style = MockText.body, color = style.drawerNameText.copy(alpha = 0.6f))
                 }
             }
             Spacer(Modifier.height(22.dp))
             listOf("我的会员", "我的钱包", "个性装扮", "我的收藏", "我的文件").forEach { s ->
-                Text(s, style = MockText.name, color = style.listTitle, modifier = Modifier.padding(horizontal = 20.dp, vertical = 11.dp))
+                Text(s, style = MockText.name, color = style.drawerMenuText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 11.dp))
             }
         }
         Box(Modifier.fillMaxHeight().weight(0.22f).background(Color.Black.copy(alpha = 0.18f)))
     }
+}
+
+@Composable
+private fun BoxScope.SplashPage(style: PreviewStyle, assets: PreviewAssets?) {
+    style.splash.background?.let { FillLayer(it, assets, Modifier.fillMaxSize()) }
+    Column(Modifier.align(Alignment.Center).padding(bottom = 120.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        val logo = style.splash.logo?.let { rememberAssetImage(assets, it) }
+        if (logo != null) {
+            Image(logo, null, Modifier.size(88.dp))
+        } else {
+            Box(Modifier.size(88.dp).clip(RoundedCornerShape(26.dp)).background(Brush.linearGradient(listOf(style.primary, style.primary.copy(alpha = 0.6f)))))
+        }
+    }
+    Text("启动页", style = MockText.tiny, color = style.textSecondary, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -241,7 +282,7 @@ private fun BoxScope.DrawerPage(style: PreviewStyle, assets: PreviewAssets?) {
 
 @Composable
 private fun StatusBarMock(content: Color) {
-    Row(Modifier.fillMaxWidth().height(24.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(28.dp).padding(start = 30.dp, end = 26.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("9:41", style = MockText.tiny.copy(fontWeight = FontWeight.SemiBold), color = content)
         Spacer(Modifier.weight(1f))
         Box(Modifier.size(width = 18.dp, height = 8.dp).clip(RoundedCornerShape(2.dp)).border(1.dp, content.copy(alpha = 0.8f), RoundedCornerShape(2.dp)))
@@ -312,23 +353,52 @@ private val Messages = listOf(
 
 @Composable
 private fun ConversationRow(style: PreviewStyle, c: Conversation, index: Int) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+    val card = style.list.card
+    Row(
+        Modifier.fillMaxWidth()
+            .then(if (card != null) Modifier.fillFor(card, null, RoundedCornerShape(14.dp)) else Modifier)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Avatar(style, index, 42.dp)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                val tag = style.list.tag
+                if (index == 0 && tag != null) {
+                    Text(
+                        tag.text,
+                        style = MockText.tiny.copy(fontSize = 9.sp, fontWeight = FontWeight.SemiBold),
+                        color = tag.textColor,
+                        modifier = Modifier.padding(end = 4.dp).clip(RoundedCornerShape(4.dp)).background(tag.background)
+                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                    )
+                }
                 Text(c.name, style = MockText.name, color = style.listTitle, modifier = Modifier.weight(1f), maxLines = 1)
-                Text(c.time, style = MockText.tiny, color = style.listSubtitle)
+                val timeBg = style.list.timeBackground
+                Text(
+                    c.time,
+                    style = MockText.tiny,
+                    color = style.list.timeColor ?: style.listSubtitle,
+                    modifier = if (timeBg != null) {
+                        Modifier.clip(RoundedCornerShape(6.dp)).background(timeBg).padding(horizontal = 4.dp, vertical = 1.dp)
+                    } else {
+                        Modifier
+                    },
+                )
             }
             Spacer(Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (index == 1) {
+                    Text("[有人@我] ", style = MockText.body, color = style.list.extraColor ?: style.badge, maxLines = 1)
+                }
                 Text(c.message, style = MockText.body, color = style.listSubtitle, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (c.unread > 0) {
                     Box(
                         Modifier.padding(start = 6.dp).height(16.dp).widthIn(min = 16.dp).clip(CircleShape).background(style.badge).padding(horizontal = 4.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(c.unread.toString(), style = MockText.tiny.copy(fontSize = 9.sp, fontWeight = FontWeight.SemiBold), color = Color.White)
+                        Text(c.unread.toString(), style = MockText.tiny.copy(fontSize = 9.sp, fontWeight = FontWeight.SemiBold), color = style.list.badgeText)
                     }
                 }
             }
@@ -377,7 +447,12 @@ private fun InputBar(style: PreviewStyle, assets: PreviewAssets?, app: HostApp) 
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Icon(Icons.Outlined.KeyboardVoice, null, tint = style.icon, modifier = Modifier.size(22.dp))
-        Box(Modifier.weight(1f).height(32.dp).clip(RoundedCornerShape(style.inputFieldRadius.dp)).background(style.inputField))
+        Box(
+            Modifier.weight(1f).height(32.dp).clip(RoundedCornerShape(style.inputFieldRadius.dp)).background(style.inputField).padding(horizontal = 10.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (style.inputHint.isNotEmpty()) Text(style.inputHint, style = MockText.body, color = style.inputHintColor, maxLines = 1)
+        }
         Icon(Icons.Outlined.SentimentSatisfied, null, tint = style.icon, modifier = Modifier.size(22.dp))
         if (app == HostApp.WECHAT) {
             Icon(Icons.Outlined.AddCircleOutline, null, tint = style.icon, modifier = Modifier.size(22.dp))

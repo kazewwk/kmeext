@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -65,7 +66,7 @@ fun PhoneFrame(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
             .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(28.dp))
             .graphicsLayer { clip = true },
     ) {
-        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp))) { content() }
+        Box(Modifier.fillMaxSize().padding(3.dp).clip(RoundedCornerShape(25.dp))) { content() }
     }
 }
 
