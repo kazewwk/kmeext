@@ -168,3 +168,92 @@ class VelumEntry : XposedModule() {              // 构造里不碰 API
 - APK 未变时的服务端热重载如何处理模块 so；远程文件有无大小上限（Vector 源码未见）。
 - QQ/微信热补丁对 ClassLoader 与缓存键的影响；DexKit 在其上的耗时与内存：均未实测。
 - service 102.0.1 何时上 Central；MinGW 是否需另装 zlib。
+
+## F. API 100 兼容性追加调查
+
+本节证据多为 GH（`gh api` 或 raw.githubusercontent 读远端，未克隆）。缩写：`LSP@1.9.2/…`=`LSPosed/LSPosed` tag `v1.9.2`；`api@a42f85d/…`=`libxposed/api` 提交 `a42f85d06e`，其下 `…/api/`=`api/src/main/java/io/github/libxposed/api`；`svc@4351a73/…`=`libxposed/service` 提交 `4351a73575`。
+
+### F0. 先纠正一个前提：“API 100”有两套互不兼容的源码
+
+- LSPosed 的 CI **不固定** libxposed 版本：每次构建时检出 libxposed/api、service 的默认分支，`publishToMavenLocal` 后以版本号 `100` 引用（`LSP@1.9.2/.github/workflows/core.yml:43-53,74-83`；`LSP@1.9.2/gradle/libs.versions.toml:6,67-68`）。v1.9.2 于 2023-10-11 发布，当时 api 的最新提交是 `a42f85d`（2023-10-09；下一个提交已是 2024-04-23），service 是 `4351a73`（2023-10-09）。LSPosed master 最后提交 2024-01-07，同样落在这两个提交上。
+- tag `100`（`9ae4d6a`，2023-03-21）是**更早的另一套 API**：入口 `XposedModule(XposedContext, …)`，hook 用 lambda 式 `hookBefore/hookAfter`。之后被 `4be04fc` “New hook API”（2023-07-22）和 `844d298` “No XposedContext”（2023-08-15）改掉，版本号仍叫 100。
+- LSPosed 1.9.2 实际实现的是后一套：`hook(Method, Class<? extends Hooker>)`、`getFrameworkPrivilege()`、`parseDex()`（`LSP@1.9.2/core/src/main/java/org/lsposed/lspd/impl/LSPosedContext.java:159,169-187,290`），与 `api@a42f85d/…/api/XposedInterface.java` 逐项吻合。**按 tag 100 编译的模块在 LSPosed 1.9.2 上同样加载不了**（`XposedContext` 类已不存在，构造器签名也对不上）。下文“API 100”都指 `a42f85d`。另外，LSPosed 1.9.2 只支持 Android 8.1–14（`LSP@1.9.2/README.md:11-13`）。
+
+### F1. Vector 能否加载 API 100 现代模块：不能
+
+加载路径上的证据【实】：
+1. 在 daemon 侧按 `module.prop` 的 `targetApiVersion` 分流，依次为：≥101 走现代路径；有 `assets/xposed_init` 走传统路径；`==100` 判为 `"UNSUPPORTED"`，返回 `ModuleLoad.UnsupportedApi`（`V/d/…/data/FileSystem.kt:344-349,376-378`）。`ConfigCache` 随后记录 “it targets libxposed API 100; skipping”，并在管理器里标为 `MODULE_LOAD_UNSUPPORTED_API`（`V/d/…/data/ConfigCache.kt:304-309`；文案见 `Vector/manager/src/main/res/values-zh-rCN/strings.xml:383`）。没写 targetApiVersion 的模块落入 `"NONE"`，判为 Unusable（`FileSystem.kt:350,380`）。
+2. 即使把 target 谎报为 ≥101 混进现代路径，入口也只用无参构造实例化：`moduleClass.getDeclaredConstructor()` + `attachFramework`（`V/x/…/core/VectorModuleManager.kt:170-177`）。API 100 入口只有 `(XposedInterface, ModuleLoadedParam)` 构造器（`api@a42f85d/…/api/XposedModule.java:18`），会抛 NoSuchMethodException 被跳过；若所有入口都失败，模块整体判为加载失败（`VectorModuleManager.kt:181,192-195`）。何况运行时提供的是 102 版 API 类，`hook(Method, Class)`、`MethodUnhooker`、`annotations.XposedHooker` 这些都不存在。
+3. Vector 管理器的注释也明确写了这套规则：“refuses a module that declares exactly 100”（`Vector/manager/src/main/kotlin/org/matrix/vector/manager/data/model/InstalledModule.kt:26-31`），并把 101 列为不兼容的断点（`…/XposedApi.kt:20-33`）。
+
+→ 只用 API 100 的 APK **不能**同时跑在 LSPosed 1.9.2 和 Vector 上。
+
+**可行的替代：一个 APK 带两个入口【推，需原型验证】**
+- `java_init.list` 写两行，`Entry100` 放在前、`Entry102` 在后；`module.prop` 写 `minApiVersion=100`、`targetApiVersion=102`。Vector 显示的版本取 target，不会报“落后”警告（`InstalledModule.kt:36-41`）。LSPosed 1.9.2 的加载器不读 module.prop（`LSP@1.9.2/daemon/src/main/java/org/lsposed/lspd/service/ConfigFileManager.java:379-399`）。
+- 在 LSPosed 1.9.2 上：逐个 `loadClass` 入口类，然后 `getConstructor(XposedInterface, ModuleLoadedParam)`，后者包在逐类的 try 里（`LSPosedContext.java:106-130`）。`Entry102` 没有这个构造器，抛异常后被记录并跳过；`Entry100` 正常实例化。
+- 在 Vector 上：逐类 `runCatching`。`Entry100` 没有无参构造，被跳过；`Entry102` 正常加载（`VectorModuleManager.kt:160-182`）。
+- 代价：
+  - 两个入口意味着不能热重载（`VectorModuleManager.kt:243-245`），但 v1 本来就不做热重载。
+  - 两个后端必须放进不同的 Gradle 模块，各自 compileOnly 不同版本的 API jar。engine 只依赖 `HookBackend` 接口，不直接引用 libxposed。
+  - R8 会看到两份同名的库类。【推】需要 `-dontwarn io.github.libxposed.**`，并对 100 后端整包 `-keep`，否则可能出现缺类告警或误优化。
+  - API 100 的 hooker 依赖运行时注解（`@XposedHooker` 及 `@BeforeInvocation/@AfterInvocation` 静态方法，框架会校验：`LSP@1.9.2/core/src/main/java/org/lsposed/lspd/impl/LSPosedBridge.java:213-264`），所以必须保留这些注解和方法。
+- 风险：`loadClass(Entry102)` 在 LSPosed 1.9.2 那一侧位于外层 try 内（`LSPosedContext.java:89,107`）。它理论上只做链接、不初始化类；但如果 ART 在这一步抛错，整个模块都会加载失败。这一点必须真机验证。
+- 另一条路是传统 XposedBridge API 单入口：LSPosed 1.9.2 和 Vector 都支持（Vector 视传统 API 为“always supported”，`XposedApi.kt:7-16`），但不能带 `java_init.list`。远程首选项和文件那一套也不可用，本次未调查。
+
+### F2. API 100（a42f85d / LSPosed 1.9.2）与 102 的模块侧差异
+
+| 项 | API 100 | API 102 |
+|---|---|---|
+| 入口 | `XposedModule(XposedInterface base, ModuleLoadedParam param)`，base 在构造时注入，构造里就能调 API（`…/XposedModule.java:18`；`XposedInterfaceWrapper` 构造见 `…/XposedInterfaceWrapper.java:26-27`） | 无参构造 + `attachFramework`；进程信息从 `onModuleLoaded` 拿 |
+| 包回调 | 只有 `onPackageLoaded(PackageLoadedParam)`，内含 `getClassLoader()`、`getDefaultClassLoader()`(Q)、`isFirstPackage()`（`…/XposedModuleInterface.java:50-98`）；LSPosed 在 `createOrUpdateClassLoaderLocked` 之后派发，时机等同传统 handleLoadPackage 和 102 的 onPackageReady（`LSP@1.9.2/core/src/main/java/org/lsposed/lspd/hooker/LoadedApkCreateCLHooker.java:80,133-164`） | `onPackageLoaded`（ACF 之前，无 getClassLoader）+ `onPackageReady` |
+| system_server | `onSystemServerLoaded`（:106） | `onSystemServerStarting` |
+| hook 注册 | `hook(Method/Constructor, [priority,] Class<? extends Hooker>)` 返回 `MethodUnhooker`（`…/XposedInterface.java:282-325,228-239`）；hooker 是带 `@XposedHooker` 的类，用 public static `@BeforeInvocation`/`@AfterInvocation` 方法，before 的返回值作为 context 传给 after（:162-221）；可以用一个通用 hooker 按 `getMember()` 分发 | `hook(e).setPriority/setExceptionMode/setId.intercept(lambda)` 返回 `HookHandle` |
+| 回调能力 | Before：`getArgs()` 可直接改数组、`returnAndSkip`、`throwAndSkip`；After：`getResult/getThrowable/isSkipped/setResult/setThrowable`（:68-160） | `proceed(args)`、`proceedWith(this)`、返回值或抛异常 |
+| 异常处理 | 框架捕获 hooker 异常、记录日志并忽略其副作用，不可配置（`LSPosedBridge.java:127-138`） | `ExceptionMode` PROTECTIVE/PASSTHROUGH，可在 module.prop 配全局默认 |
+| 优先级 | 默认 50，范围 ±10000（:55-63） | 默认 50，范围 Integer 全域 |
+| 调原方法 | `invokeOrigin`、`invokeSpecial`、`newInstanceOrigin`、`newInstanceSpecial`（:366-414） | Invoker（ORIGIN / `Chain(maxPriority)`）+ `invokeSpecial`、`newInstanceSpecial` |
+| 去优化 | `deoptimize(Method)` / `deoptimize(Constructor)`（:343,353） | `deoptimize(Executable)`，另有 `hookClassInitializer` |
+| 远程首选项与文件 | `getRemotePreferences`、`listRemoteFiles`、`openRemoteFile`（:456-476）；宿主端只读、`edit()` 抛异常、支持变更回调（`LSP@1.9.2/core/src/main/java/org/lsposed/lspd/impl/LSPosedRemotePreferences.java:26,112-113`） | 同左 |
+| 其他 | `getFrameworkPrivilege()`（ROOT/CONTAINER/APP/EMBEDDED，:37-50,269）、`parseDex()`（:440）、`log(String)`、`getApplicationInfo()`；minSdk 24 | `getFrameworkProperties()`、`log(priority, tag, msg)`、`getModuleApplicationInfo()`、`detach()`、热重载、`setId`/`replaceHook`；minSdk 26；target 102 禁用 de.robv |
+
+对 Velum 意味着什么【推】：
+- 视觉层要用的能力 100 都有：before/after 改返回值和参数、调原方法、远程首选项与文件、deoptimize。
+- 真正少掉的是 hook 原子替换、`detach`、热重载、ExceptionMode。可以这样补：不需要的进程直接 return 不装 hook；SafeHook 自己 try/catch。
+- 最大的损失不在 API 本身：100 在 Vector 上完全不加载，在 LSPosed 上也只覆盖 Android ≤14。所以 100 只适合作为 LSPosed 1.9.2 的**附加入口**，不能作为唯一 API。
+
+### F3. API 100 的二进制可得性
+
+- Maven Central：`io.github.libxposed:api` 只有 101.0.0、101.0.1、102.0.0（repo1 目录列表），没有 100。
+- JitPack：tag `100` 的构建为 Error；`a42f85d06`、`e2588ee` 显示 “ok”，但构建详情里 `modules: []`，产物路径一律返回 404 “File not found. Build ok”（`https://jitpack.io/api/builds/com.github.libxposed/api` 及逐个探测）。【推】原因是 publication 把 group 和 version 写死成 `io.github.libxposed` / `100`（`api@a42f85d/api/build.gradle.kts:37-40`），JitPack 找不到按提交号命名的产物。结论：不可用。
+- GitHub Packages：构建脚本里声明了 GitHubPackages 仓库（`api@a42f85d/api/build.gradle.kts:73-80`），但该提交的 CI 只执行 `publishToMavenLocal`（`api@a42f85d/.github/workflows/android.yml:39`）。当前 token 无 read:packages 权限，无法列出（403）。即便发布过，GitHub Packages 的 Maven 仓库也必须鉴权才能拉。结论：无证据表明可用。
+- LSPosed 仓库没有内置 jar，也没有子模块，靠 CI 现场构建（F0）。
+- **自行编译可行**：
+  - 许可证是 Apache-2.0（`api@a42f85d/LICENSE`），可与 GPL-3.0 共存。若把 jar 放进 Velum 仓库，附上 LICENSE 即可。
+  - 源码只有 10 个 Java 文件，只依赖 Android SDK 和 `androidx.annotation`（`api@a42f85d/api/build.gradle.kts:9-13,94-97`）：`XposedInterface`、`XposedInterfaceWrapper`、`XposedModule`、`XposedModuleInterface`、`annotations/{XposedHooker,BeforeInvocation,AfterInvocation}`、`errors/{HookFailedError,XposedFrameworkError}`、`utils/DexParser`。
+
+  编译方法（未执行）：
+  ```sh
+  git clone https://github.com/libxposed/api && git -C api checkout a42f85d06eac3373d266a534ab3b31a584b30774
+  javac -source 8 -target 8 -bootclasspath $ANDROID_HOME/platforms/android-34/android.jar \
+        -cp annotation-1.6.0.jar -d out $(find api/api/src/main/java -name '*.java')
+  jar cf libxposed-api-100-a42f85d.jar -C out .      # 只能 compileOnly
+  ```
+  这个 jar 绝不能打进 APK：LSPosed 1.9.2 和 Vector 都会检查 `XposedModule` 是否由框架的类加载器加载，不是就拒载（`LSPosedContext.java:99-103`；`VectorModuleManager.kt:131-137`）。
+
+### F4. service 在 API 100 时代的版本与可用性
+
+- 当时的坐标是 `io.github.libxposed:service:100-1.0.0` 和 `interface:100`（`svc@4351a73/service/build.gradle.kts:42-44`；`svc@4351a73/interface/build.gradle.kts:38-40`），Maven Central 上没有（service 和 interface 都只有 101.0.0、102.0.0）。JitPack 上 tag 100 构建失败。自编同样可行（Apache-2.0）。
+- 更省事的做法【推，需真机验证】：管理器直接用 Central 上的 `service:102.0.0` 连 LSPosed 1.9.2，只用首选项和文件接口。依据是 AIDL 对比（`svc@4351a73/interface/src/main/aidl/io/github/libxposed/service/IXposedService.aidl` 对照 `service/interface/src/main/aidl/io/github/libxposed/service/IXposedService.aidl:58-93`）：
+  - 包名、接口描述符、`SEND_BINDER="SendBinder"`、extras 键 `"binder"`、provider authority `${applicationId}.XposedService` 都一致（`svc@4351a73/service/src/main/java/io/github/libxposed/service/XposedProvider.java:54-55`；`svc@4351a73/service/src/main/AndroidManifest.xml:5-7`）。
+  - 事务码 1–4（`getApiVersion` 返回 100）、10（`getScope`）、20–22（首选项）、30–32（文件）的签名完全相同，可以直接用。
+  - 事务码 5 不一致：100 是 `int getFrameworkPrivilege`，102 是 `long getFrameworkProperties`。11、12 的参数也不同（100 收单个 String，102 收 `List<String>`）。所以对 100 框架不能调 `getFrameworkProperties`、`requestScope`、`removeScope`。`getRunningTargets` 和 `hotReloadModule` 本身就有 `requireApi(102)` 守卫（`svc/…/XposedService.java:133-137,271,321`）。
+  - 首选项写入格式：LSPosed 1.9.2 的 daemon 只解析 `delete` 和 `put` 两个键（`LSP@1.9.2/daemon/src/main/java/org/lsposed/lspd/service/LSPModuleService.java:200-216`），102 客户端额外发的 `clear` 会被忽略，所以**不要用 `edit().clear()`**。远程文件同样以 `MODE_CREATE|MODE_READ_WRITE` 打开、不截断（:251）。
+- 结论：管理器端只要按 `service.apiVersion` 分支（100 时只用首选项和文件），就不需要引入 100 版 service 库。
+
+### F5. 对架构的影响
+
+1. 若必须覆盖 LSPosed 1.9.2：采用 F1 的“单 APK 双入口”。engine 只依赖 `HookBackend`；新增 `xposed100` 后端模块（compileOnly 自编的 `a42f85d` jar，hooker 用单个通用 `@XposedHooker` 类按 Member 分发）；`xposed102` 后端照原方案。动手前先做原型，在 LSPosed 1.9.2（Android ≤14）和 Vector 上各验证一次加载与 hook。
+2. 若不覆盖：维持原方案（minApiVersion=102），在 README 写明“需要 Vector 或其他实现 libxposed ≥101 的框架；上游 LSPosed 1.9.2 不支持”。
+3. 无论选哪种：管理器统一用 `service:102.0.0`，按 `apiVersion` 降级；不要依赖 tag `100` 的任何源码或产物。
+
+追加的未确认项：双入口方案在两个框架上的实际加载行为，以及 R8 对重复库类的处理；102 版 service 客户端对 LSPosed 1.9.2 daemon 的实际连通性；当时是否有其他发布渠道提供过 a42f85d 的 api 产物。
