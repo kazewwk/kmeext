@@ -478,4 +478,18 @@
     <string name="pages_dialog_title">标题文字</string>
     <string name="pages_dialog_content">正文文字</string>
     <string name="pages_dialog_button_text">按钮文字</string>
+    <string name="studio_inherit">沿用宿主</string>
+    <string name="studio_color_value">颜色 %1$s</string>
+    <string name="import_theme_file">导入主题文件</string>
+    <string name="import_theme_file_hint">Velum .vtheme，或 Kmeer 子主题 .cmo.png</string>
+    <string name="import_kmeer_library">导入 Kmeer 适配包</string>
+    <string name="import_kmeer_library_hint">从你的适配包生成 Kmeer 兼容底包</string>
+    <string name="import_success_kmeer">已转换 Kmeer 主题“%1$s”：映射 %2$d 项，%3$d 项未能映射</string>
+    <string name="import_kmeer_library_success">已生成 %1$d 个 Kmeer 兼容底包</string>
+    <string name="origin_kmeer">Kmeer</string>
+    <string name="origin_kmeer_base">Kmeer 底包</string>
+    <string name="detail_conversion">转换报告</string>
+    <string name="conversion_mapped">已映射 %1$d</string>
+    <string name="conversion_ignored">已忽略 %1$d</string>
+    <string name="conversion_unmapped">未能映射 %1$d</string>
 </resources>

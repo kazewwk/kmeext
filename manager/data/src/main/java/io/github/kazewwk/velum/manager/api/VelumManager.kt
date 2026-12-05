@@ -128,6 +128,18 @@ interface HostRepository {
 
 enum class ThemeKind { BASE, SUB }
 
+/** Where an installed theme came from; Kmeer themes are converted on device from the user's own files. */
+enum class ThemeOrigin { VELUM, KMEER, KMEER_COMPAT_BASE }
+
+/** Summary of a Kmeer-to-Velum conversion, shown after import and on the theme detail page. */
+data class ConversionReport(
+    val mapped: Int,
+    val ignored: Int,
+    val unmapped: Int,
+    /** Chinese, user-facing notes for ignored or unmapped items, most relevant first. */
+    val notes: List<String>,
+)
+
 /** A reference to an image the UI can display through [ThemeLibrary.openImage]. */
 sealed interface ImageRef {
     data class ThemeAsset(val themeId: String, val path: String) : ImageRef
@@ -149,6 +161,7 @@ data class ThemeSummary(
     val sizeBytes: Long,
     val installedAtMillis: Long,
     val warningCount: Int,
+    val origin: ThemeOrigin = ThemeOrigin.VELUM,
 )
 
 data class ThemeDetails(
@@ -160,6 +173,8 @@ data class ThemeDetails(
     val chain: List<ThemeSummary>,
     val screenshots: List<ImageRef>,
     val issues: List<ValidationIssue>,
+    /** Present for themes converted from Kmeer. */
+    val conversion: ConversionReport? = null,
 )
 
 data class ValidationIssue(
@@ -177,6 +192,9 @@ sealed interface ImportResult {
         val theme: ThemeSummary,
         val replacedVersion: String?,
         val warnings: List<ValidationIssue>,
+        val conversion: ConversionReport? = null,
+        /** Additional themes created by the same import, e.g. compatibility bases from a Kmeer package. */
+        val alsoInstalled: List<ThemeSummary> = emptyList(),
     ) : ImportResult
 
     /** The archive is valid but its parent theme is not installed. Nothing was imported. */
@@ -190,7 +208,18 @@ interface ThemeLibrary {
 
     suspend fun details(id: String): ThemeDetails?
 
+    /**
+     * Imports a theme file. Accepts Velum `.vtheme` archives and Kmeer `.cmo.png` theme containers;
+     * the latter are converted to a Velum sub theme on device.
+     */
     suspend fun import(source: Uri, onProgress: (Float) -> Unit = {}): ImportResult
+
+    /**
+     * Builds Velum base themes from the default library inside the user's own Kmeer adaptation
+     * package, one per Kmeer layout module, so converted Kmeer sub themes have their defaults.
+     */
+    suspend fun importKmeerLibrary(source: Uri, onProgress: (Float) -> Unit = {}): ImportResult =
+        ImportResult.Failure("当前版本还不支持从 Kmeer 适配包生成兼容底包", emptyList())
 
     suspend fun export(id: String, target: Uri): Result<Unit>
 

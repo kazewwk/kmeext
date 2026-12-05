@@ -49,6 +49,7 @@ class ScreenshotTest {
     @Test fun libraryDark() = shoot("library", true, app(TopDestination.Library.route))
     @Test fun libraryEmpty() = shoot("library-empty", false, app(TopDestination.Library.route, FakeVelumManager(themes = emptyList())))
     @Test fun detail() = shoot("detail", false, app(Routes.themeDetail("velum.sub.sakura")))
+    @Test fun detailKmeer() = shoot("detail-kmeer", false, app(Routes.themeDetail("kmeer.import.starfall")))
     @Test fun settingsLight() = shoot("settings", false, app(TopDestination.Settings.route))
     @Test fun settingsDark() = shoot("settings", true, app(TopDestination.Settings.route))
     @Test fun logs() = shoot("logs", false, app(Routes.LOGS))

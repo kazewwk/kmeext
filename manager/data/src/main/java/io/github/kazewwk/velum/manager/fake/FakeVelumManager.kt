@@ -25,6 +25,8 @@ import io.github.kazewwk.velum.manager.api.SettingsRepository
 import io.github.kazewwk.velum.manager.api.SubThemeExport
 import io.github.kazewwk.velum.manager.api.ThemeDetails
 import io.github.kazewwk.velum.manager.api.ThemeKind
+import io.github.kazewwk.velum.manager.api.ThemeOrigin
+import io.github.kazewwk.velum.manager.api.ConversionReport
 import io.github.kazewwk.velum.manager.api.ThemeLibrary
 import io.github.kazewwk.velum.manager.api.ThemeSummary
 import io.github.kazewwk.velum.manager.api.UserAssetKind
@@ -89,6 +91,18 @@ class FakeVelumManager(
                 authorUrl = null,
                 chain = chain,
                 screenshots = emptyList(),
+                conversion = if (theme.origin == ThemeOrigin.KMEER) {
+                    ConversionReport(
+                        mapped = 112, ignored = 3, unmapped = 2,
+                        notes = listOf(
+                            "铃声 ring_1、ring_10000 属于非视觉内容，已忽略",
+                            "home_top_menu_at_right 会移动可点击控件，已忽略",
+                            "side_center_bg_menu 在当前宿主版本中没有对应位置",
+                        ),
+                    )
+                } else {
+                    null
+                },
                 issues = if (theme.warningCount > 0) {
                     listOf(ValidationIssue(ValidationIssue.Severity.WARNING, "theme.json:effects.particles[0].fps", "帧率 90 超出范围，已按 60 处理"))
                 } else {
@@ -207,6 +221,8 @@ class FakeVelumManager(
             theme("io.github.mint.night", "薄荷夜", "mint", ThemeKind.SUB, "velum.base.glass", tags = listOf("深色", "视频背景"), warnings = 1),
             theme("io.github.aki.ocean", "海盐汽水", "aki", ThemeKind.SUB, "velum.base.glass", tags = listOf("蓝色", "液态玻璃")),
             theme("io.github.lume.amber", "琥珀黄昏", "lume", ThemeKind.SUB, "velum.base.paper", targets = setOf(HostApp.QQ), tags = listOf("暖色")),
+            theme("kmeer.compat.scarlet", "芙兰（兼容底包）", "Kmeer", ThemeKind.BASE, null, targets = setOf(HostApp.QQ), tags = listOf("Kmeer"), origin = ThemeOrigin.KMEER_COMPAT_BASE),
+            theme("kmeer.import.starfall", "星落夜（Kmeer）", "示例作者", ThemeKind.SUB, "kmeer.compat.scarlet", targets = setOf(HostApp.QQ), tags = listOf("视频背景", "漂浮物"), origin = ThemeOrigin.KMEER),
         )
 
         private fun theme(
@@ -219,11 +235,12 @@ class FakeVelumManager(
             targets: Set<HostApp> = HostApp.entries.toSet(),
             tags: List<String> = emptyList(),
             warnings: Int = 0,
+            origin: ThemeOrigin = ThemeOrigin.VELUM,
         ) = ThemeSummary(
             id = id, name = name, author = author, version = "1.0.0", kind = kind, targets = targets,
             parentId = parent, builtIn = builtIn, cover = null, tags = tags,
             sizeBytes = if (kind == ThemeKind.BASE) 860_000 else 4_200_000,
-            installedAtMillis = NOW, warningCount = warnings,
+            installedAtMillis = NOW, warningCount = warnings, origin = origin,
         )
 
         private val Descriptions = mapOf(

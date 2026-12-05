@@ -223,7 +223,7 @@ private fun AlphaBar(color: Color, alpha: Float, onChange: (Float) -> Unit, modi
             }
             .semantics { contentDescription = "透明度" },
     ) {
-        Swatch(null, Modifier.matchParentSize())
+        Swatch(Color.Transparent, Modifier.matchParentSize())
         Canvas(Modifier.matchParentSize()) {
             drawRect(Brush.horizontalGradient(listOf(color.copy(alpha = 0f), color.copy(alpha = 1f))))
             val x = alpha * size.width

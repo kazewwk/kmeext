@@ -173,6 +173,7 @@ private fun DetailContent(details: ThemeDetails, onBack: () -> Unit, onOpenStudi
                     Pill(stringResource(if (theme.kind == ThemeKind.BASE) R.string.library_base_single else R.string.library_sub_single), tone = Tone.Accent)
                     if (inUse) Pill(stringResource(R.string.library_in_use), tone = Tone.Success, icon = Icons.Rounded.Check)
                     if (theme.builtIn) Pill(stringResource(R.string.detail_builtin))
+                    OriginBadge(theme.origin)
                 }
                 Text(theme.name, style = MaterialTheme.typography.headlineSmall)
                 Text(
@@ -225,6 +226,23 @@ private fun DetailContent(details: ThemeDetails, onBack: () -> Unit, onOpenStudi
                         details.chain.forEachIndexed { i, t ->
                             if (i > 0) Icon(Icons.Rounded.ArrowForward, null, tint = Velum.colors.textTertiary, modifier = Modifier.size(16.dp))
                             Pill(t.name, tone = if (t.id == theme.id) Tone.Accent else Tone.Neutral)
+                        }
+                    }
+                }
+            }
+
+            details.conversion?.let { c ->
+                SectionHeader(stringResource(R.string.detail_conversion))
+                GlassCard(Modifier.fillMaxWidth()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                        Pill(stringResource(R.string.conversion_mapped, c.mapped), tone = Tone.Success)
+                        if (c.ignored > 0) Pill(stringResource(R.string.conversion_ignored, c.ignored))
+                        if (c.unmapped > 0) Pill(stringResource(R.string.conversion_unmapped, c.unmapped), tone = Tone.Warning)
+                    }
+                    if (c.notes.isNotEmpty()) {
+                        Spacer(Modifier.height(Space.s))
+                        c.notes.take(8).forEach { note ->
+                            Text("· $note", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 2.dp))
                         }
                     }
                 }

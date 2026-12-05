@@ -69,6 +69,9 @@ import io.github.kazewwk.velum.manager.api.HostApp
 import io.github.kazewwk.velum.manager.api.ImageRef
 import io.github.kazewwk.velum.manager.api.ImportResult
 import io.github.kazewwk.velum.manager.api.ThemeKind
+import io.github.kazewwk.velum.manager.api.ThemeOrigin
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import io.github.kazewwk.velum.manager.api.ThemeSummary
 import io.github.kazewwk.velum.ui.BottomBarSpace
 import io.github.kazewwk.velum.ui.LocalManager
@@ -98,6 +101,9 @@ fun LibraryScreen(onOpenTheme: (String) -> Unit) {
     var importing by remember { mutableStateOf<Float?>(null) }
 
     val msgImported = stringResource(R.string.import_success)
+    val msgKmeer = stringResource(R.string.import_success_kmeer)
+    val msgLibrary = stringResource(R.string.import_kmeer_library_success)
+    var menuOpen by remember { mutableStateOf(false) }
     val msgMissingParent = stringResource(R.string.import_missing_parent)
     val msgFailed = stringResource(R.string.import_failed)
 
@@ -108,7 +114,8 @@ fun LibraryScreen(onOpenTheme: (String) -> Unit) {
                 val result = manager.themes.import(uri) { importing = it }
                 importing = null
                 val message = when (result) {
-                    is ImportResult.Success -> msgImported.format(result.theme.name)
+                    is ImportResult.Success -> result.conversion?.let { c -> msgKmeer.format(result.theme.name, c.mapped, c.unmapped) }
+                        ?: msgImported.format(result.theme.name)
                     is ImportResult.MissingParent -> msgMissingParent.format(result.parentId)
                     is ImportResult.Failure -> msgFailed.format(result.message)
                 }
@@ -117,6 +124,24 @@ fun LibraryScreen(onOpenTheme: (String) -> Unit) {
             }
         }
     }
+
+    val kmeerPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            importing = 0f
+            scope.launch {
+                val result = manager.themes.importKmeerLibrary(uri) { importing = it }
+                importing = null
+                snackbar.showSnackbar(
+                    when (result) {
+                        is ImportResult.Success -> msgLibrary.format(1 + result.alsoInstalled.size)
+                        is ImportResult.MissingParent -> msgMissingParent.format(result.parentId)
+                        is ImportResult.Failure -> msgFailed.format(result.message)
+                    },
+                )
+            }
+        }
+    }
+    val themeMimes = arrayOf("application/zip", "application/octet-stream", "image/png", "*/*")
 
     val active = setOf(scheme.baseId) + scheme.layers.map { it.themeId }
     val visible = themes.filter { t ->
@@ -146,7 +171,7 @@ fun LibraryScreen(onOpenTheme: (String) -> Unit) {
                         title = stringResource(if (themes.isEmpty()) R.string.library_empty_title else R.string.library_no_match_title),
                         body = stringResource(if (themes.isEmpty()) R.string.library_empty_body else R.string.library_no_match_body),
                         action = if (themes.isEmpty()) stringResource(R.string.action_import) else null,
-                        onAction = { picker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+                        onAction = { picker.launch(themeMimes) },
                     )
                 }
             }
@@ -155,11 +180,29 @@ fun LibraryScreen(onOpenTheme: (String) -> Unit) {
             }
         }
 
-        ImportButton(
-            progress = importing,
-            onClick = { picker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
-            modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = Space.xl, bottom = BottomBarSpace + Space.xs),
-        )
+        Box(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = Space.xl, bottom = BottomBarSpace + Space.xs)) {
+            ImportButton(progress = importing, onClick = { menuOpen = true })
+            DropdownMenu(menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(stringResource(R.string.import_theme_file))
+                            Text(stringResource(R.string.import_theme_file_hint), style = MaterialTheme.typography.bodySmall)
+                        }
+                    },
+                    onClick = { menuOpen = false; picker.launch(themeMimes) },
+                )
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(stringResource(R.string.import_kmeer_library))
+                            Text(stringResource(R.string.import_kmeer_library_hint), style = MaterialTheme.typography.bodySmall)
+                        }
+                    },
+                    onClick = { menuOpen = false; kmeerPicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+                )
+            }
+        }
     }
 }
 
@@ -225,6 +268,7 @@ fun ThemeCard(theme: ThemeSummary, inUse: Boolean, onClick: () -> Unit, modifier
             ThemeCover(theme, Modifier.fillMaxSize())
             Row(Modifier.align(Alignment.TopStart).padding(Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.xxs)) {
                 KindBadge(theme.kind)
+                OriginBadge(theme.origin)
             }
             if (inUse) {
                 Row(
@@ -257,6 +301,21 @@ fun KindBadge(kind: ThemeKind) {
         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
         color = Color.White,
         modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.32f)).padding(horizontal = 8.dp, vertical = 3.dp),
+    )
+}
+
+@Composable
+fun OriginBadge(origin: ThemeOrigin) {
+    val label = when (origin) {
+        ThemeOrigin.VELUM -> return
+        ThemeOrigin.KMEER -> stringResource(R.string.origin_kmeer)
+        ThemeOrigin.KMEER_COMPAT_BASE -> stringResource(R.string.origin_kmeer_base)
+    }
+    Text(
+        label,
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+        color = Color.White,
+        modifier = Modifier.clip(CircleShape).background(Color(0xCC7C6CF2)).padding(horizontal = 8.dp, vertical = 3.dp),
     )
 }
 

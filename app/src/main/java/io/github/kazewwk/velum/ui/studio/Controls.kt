@@ -252,7 +252,11 @@ fun ColorRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RowLabel(label, overridden, onReset, Modifier.weight(1f))
-        Text(color?.let { hex(it) } ?: "—", style = MaterialTheme.typography.labelMedium, color = Velum.colors.textSecondary)
+        Text(
+            color?.let { hex(it) } ?: stringResource(R.string.studio_inherit),
+            style = MaterialTheme.typography.labelMedium,
+            color = if (color == null) Velum.colors.textTertiary else Velum.colors.textSecondary,
+        )
         Spacer(Modifier.width(Space.s))
         Swatch(color, Modifier.size(32.dp))
     }
@@ -268,6 +272,12 @@ fun Swatch(color: Color?, modifier: Modifier = Modifier, selected: Boolean = fal
             .border(if (selected) 2.dp else 1.dp, if (selected) colors.accent else colors.divider, RoundedCornerShape(10.dp)),
     ) {
         Canvas(Modifier.matchParentSize()) {
+            if (color == null) {
+                // Unset: an empty chip with a diagonal stroke, distinct from a transparent color.
+                drawRect(colors.track)
+                drawLine(colors.textTertiary, Offset(size.width * 0.2f, size.height * 0.8f), Offset(size.width * 0.8f, size.height * 0.2f), strokeWidth = 1.5.dp.toPx())
+                return@Canvas
+            }
             val cell = 6.dp.toPx()
             val cols = (size.width / cell).toInt() + 1
             val rows = (size.height / cell).toInt() + 1
@@ -278,7 +288,7 @@ fun Swatch(color: Color?, modifier: Modifier = Modifier, selected: Boolean = fal
                     Size(cell, cell),
                 )
             }
-            if (color != null) drawRect(color)
+            drawRect(color)
         }
     }
 }
@@ -305,7 +315,11 @@ fun AssetRow(
         Column(Modifier.weight(1f)) {
             RowLabel(label, overridden, null)
             Text(
-                value?.substringAfterLast('/') ?: stringResource(R.string.studio_not_set),
+                when {
+                    value == null -> stringResource(R.string.studio_not_set)
+                    value.startsWith("#") || value.startsWith("rgba(") || value.startsWith("@color/") -> stringResource(R.string.studio_color_value, value)
+                    else -> value.substringAfterLast('/')
+                },
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
