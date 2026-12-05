@@ -454,7 +454,7 @@
     <string name="pages_special">彩蛋背景</string>
     <string name="pages_special_keywords">触发关键词</string>
     <string name="pages_special_placeholder">用逗号分隔，最多 8 个</string>
-    <string name="pages_special_hint">聊天里出现关键词时临时换成下面的背景，离开会话后恢复；只在本机内存里匹配，不保存消息。</string>
+    <string name="pages_special_hint">出现关键词时临时换成下面的背景，离开会话或删掉关键词后恢复；只在本机内存里匹配，不保存任何文字。</string>
     <string name="pages_special_bg">彩蛋背景图</string>
     <string name="pages_splash">启动页</string>
     <string name="pages_splash_bg">启动背景</string>
@@ -492,4 +492,10 @@
     <string name="conversion_mapped">已映射 %1$d</string>
     <string name="conversion_ignored">已忽略 %1$d</string>
     <string name="conversion_unmapped">未能映射 %1$d</string>
+    <string name="pages_special_scope">触发方式</string>
+    <string name="special_scope_input">输入框</string>
+    <string name="special_scope_received">收到的消息</string>
+    <string name="special_scope_sent">发出的消息</string>
+    <string name="special_scope_any">全部</string>
+    <string name="pages_special_case">区分大小写</string>
 </resources>

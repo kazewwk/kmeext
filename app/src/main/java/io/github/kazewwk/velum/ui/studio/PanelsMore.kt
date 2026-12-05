@@ -318,10 +318,24 @@ fun PagesPanel(ctx: PanelContext) = PanelColumn {
             placeholder = stringResource(R.string.pages_special_placeholder),
             words = first?.get("keywords").asStringList(),
             onChange = { words ->
-                val base = first ?: jsonObject("match" to json("contains"), "duration" to json(0))
+                val base = first ?: jsonObject("match" to json("contains"), "duration" to json(0), "scope" to json("input"))
                 ctx.set("surfaces.chat.special", JsonArray(listOf(JsonObject(base + ("keywords" to jsonArray(words)))) + specials.drop(1)), "special-words")
             },
         )
+        if (first != null) {
+            fun update(key: String, v: kotlinx.serialization.json.JsonElement) =
+                ctx.set("surfaces.chat.special", JsonArray(listOf(JsonObject(first + (key to v))) + specials.drop(1)))
+            SegmentedRow(
+                stringResource(R.string.pages_special_scope),
+                listOf(
+                    Choice("input", stringResource(R.string.special_scope_input)), Choice("received", stringResource(R.string.special_scope_received)),
+                    Choice("sent", stringResource(R.string.special_scope_sent)), Choice("any", stringResource(R.string.special_scope_any)),
+                ),
+                first["scope"].asString() ?: "any",
+                { update("scope", json(it)) },
+            )
+            SwitchRow(stringResource(R.string.pages_special_case), first["caseSensitive"].asBool() ?: false, { update("caseSensitive", json(it)) })
+        }
         Text(stringResource(R.string.pages_special_hint), style = MaterialTheme.typography.bodySmall)
         AssetRow(
             stringResource(R.string.pages_special_bg),
@@ -329,7 +343,7 @@ fun PagesPanel(ctx: PanelContext) = PanelColumn {
             onPick = {
                 ctx.pickAsset(UserAssetKind.IMAGE) { p ->
                     val words = first?.get("keywords")
-                    val entry = jsonObject("keywords" to (words ?: jsonArray(emptyList())), "match" to json("contains"), "background" to json(p), "duration" to json(0))
+                    val entry = JsonObject((first ?: jsonObject("match" to json("contains"), "duration" to json(0), "scope" to json("input"))) + ("keywords" to (words ?: jsonArray(emptyList()))) + ("background" to json(p)))
                     ctx.set("surfaces.chat.special", JsonArray(listOf(entry) + specials.drop(1)))
                 }
             },
