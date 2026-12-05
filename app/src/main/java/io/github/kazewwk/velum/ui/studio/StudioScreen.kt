@@ -204,7 +204,7 @@ fun StudioScreen(initialCategory: StudioCategory = StudioCategory.BACKGROUND) {
         } else {
             Column(Modifier.fillMaxSize()) {
                 toolbar()
-                previewPane(Modifier.fillMaxWidth().height(maxHeight * 0.46f))
+                previewPane(Modifier.fillMaxWidth().height(this@BoxWithConstraints.maxHeight * 0.46f))
                 editorPane(Modifier.fillMaxWidth().weight(1f))
             }
         }
