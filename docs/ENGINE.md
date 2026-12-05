@@ -137,7 +137,7 @@ interface HostAdapter {
 | 布局微调 | `LayoutTuner`：只改适配器声明的列表容器 / 顶部占位的 padding 与 `clipToPadding`，范围按规范截断 |
 | 装饰图层 | `DecorationLayer`：放在背景层之上或 OverlayLayer 内，不拦截触摸；`fadeOnScroll` 订阅主列表滚动 |
 | 细分组件 | 会话条目（文字色、角标、置顶标签、左滑按钮、卡片内缩）、聊天提示条、长按菜单、更多面板、输入框占位文字、联系人与侧栏卡片、设置页与二级页条目、对话框，由适配器在对应 Hook 点调用 Styler |
-| 聊天彩蛋背景 | 适配器在气泡绑定时把已渲染消息文本交给 `SpecialBackgroundTrigger`（只在内存里匹配关键词，不保存、不外传），命中后对聊天背景层做交叉淡入 |
+| 聊天彩蛋背景 | 适配器在气泡绑定时把已渲染消息文本、并在聊天输入框上挂文字监听（切换会话时解绑，避免重复挂载）把输入文字交给 `SpecialBackgroundTrigger`；按 `scope` 与 `caseSensitive` 在内存里匹配（不保存、不外传），命中后原背景 200ms 淡出、彩蛋背景 800ms 淡入 |
 | 宿主模式 | QQ 的简洁模式、老年模式、超级主题 / 动态主题会覆盖背景：适配器在相应判断与回调处让 Velum 背景优先，或在这些模式下自动停用透明化并提示 |
 
 ## 8. Kmeer 主题导入（`core/kmeer`）

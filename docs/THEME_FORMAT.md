@@ -174,14 +174,17 @@ preview/*.webp       可选，预览截图
   "chat": {
     "special": [
       { "keywords": ["生日快乐", "happy birthday"], "match": "contains",
-        "background": "assets/bg/birthday.webp", "duration": 0, "scope": "received|sent|any" }
+        "background": "assets/bg/birthday.webp", "duration": 0, "scope": "input|received|sent|any",
+        "caseSensitive": false }
     ]
   }
 }
 ```
 
-- `duration` 为保持秒数，0 表示直到离开会话；`scope` 默认 `any`；关键词比较不区分大小写，最多 16 组、每组最多 8 个关键词。
-- 只读取当前屏幕上已渲染消息的文本，不保存、不上传任何消息内容。
+- `scope`：`input`（输入框里正在输入的文字，Kmeer 的彩蛋即此方式）、`received`、`sent`、`any`（默认，已渲染消息与输入框）。
+- `duration` 为保持秒数，0 表示直到离开会话或输入框不再包含关键词；`caseSensitive` 默认 false；最多 16 组、每组最多 8 个关键词。
+- 切换时原背景 200ms 淡出、彩蛋背景 800ms 淡入（与 `visibility` 默认值一致）。
+- 只在内存里匹配当前屏幕上已渲染的消息文本与输入框文字，不保存、不上传任何内容。
 
 ### 3.5 components（组件）
 
