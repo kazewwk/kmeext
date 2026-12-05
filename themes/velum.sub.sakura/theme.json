@@ -1,0 +1,153 @@
+{
+  "tokens": {
+    "color": {
+      "primary": "#AA356C",
+      "onPrimary": "#FFFFFF",
+      "surface": "#FFF0F4",
+      "surfaceVariant": "#F8BDCF",
+      "textPrimary": "#46263D",
+      "textSecondary": "#70435B",
+      "badge": "#B8346A",
+      "textOnBubblePeer": "#48263A",
+      "icon": "#733A59",
+      "iconSelected": "#A7446D",
+      "background": "#FAD6E5",
+      "gradientEnd": "#DED4FC"
+    },
+    "dark": {
+      "color": {
+        "primary": "#F3A9CA",
+        "onPrimary": "#421F37",
+        "surface": "#492D49",
+        "surfaceVariant": "#704565",
+        "textPrimary": "#FFEEF6",
+        "textSecondary": "#EDC8DB",
+        "icon": "#F5C2D9",
+        "iconSelected": "#F8AACD",
+        "background": "#412D52",
+        "gradientEnd": "#6F517E"
+      }
+    }
+  },
+  "surfaces": {
+    "main": {
+      "background": {
+        "$replace": true,
+        "type": "gradient",
+        "kind": "linear",
+        "angle": 140,
+        "stops": [
+          [
+            "@color/background",
+            0
+          ],
+          [
+            "@color/gradientEnd",
+            1
+          ]
+        ]
+      }
+    },
+    "chat": {
+      "background": {
+        "$replace": true,
+        "type": "image",
+        "src": "assets/bg/bloom.png",
+        "scale": "inside",
+        "align": "center",
+        "dark": {
+          "$replace": true,
+          "type": "gradient",
+          "angle": 145,
+          "stops": [
+            [
+              "@color/background",
+              0
+            ],
+            [
+              "@color/gradientEnd",
+              1
+            ]
+          ]
+        }
+      }
+    }
+  },
+  "components": {
+    "bubble": {
+      "self": {
+        "image": {
+          "$replace": true,
+          "normal": "assets/bubbles/self-normal.9.png",
+          "pressed": "assets/bubbles/self-pressed.9.png"
+        },
+        "pressedImage": "assets/bubbles/self-pressed.9.png",
+        "dark": {
+          "pressedImage": "assets/bubbles/self-pressed.9.png"
+        }
+      },
+      "peer": {
+        "image": {
+          "$replace": true,
+          "normal": "assets/bubbles/peer-normal.9.png",
+          "pressed": "assets/bubbles/peer-pressed.9.png"
+        },
+        "pressedImage": "assets/bubbles/peer-pressed.9.png",
+        "dark": {
+          "pressedImage": "assets/bubbles/peer-pressed.9.png"
+        },
+        "textColor": {
+          "normal": "#48263A",
+          "pressed": "#46243A"
+        }
+      }
+    }
+  },
+  "decorations": {
+    "main": [
+      {
+        "src": "assets/deco/branch.png",
+        "anchor": "top",
+        "height": 115,
+        "scale": "inside",
+        "layer": "back",
+        "fadeOnScroll": true,
+        "enter": "fade"
+      }
+    ]
+  },
+  "effects": {
+    "particles": [
+      {
+        "preset": "sakura",
+        "surfaces": [
+          "main",
+          "chat"
+        ],
+        "layer": "back",
+        "count": 24,
+        "sprites": [
+          "assets/fx/petal.png"
+        ],
+        "size": [
+          10,
+          22
+        ],
+        "speed": [
+          20,
+          60
+        ],
+        "direction": 100,
+        "spread": 30,
+        "rotation": true,
+        "wind": 0.2,
+        "alpha": [
+          0.6,
+          1
+        ],
+        "fps": 30,
+        "sensor": "gyro"
+      }
+    ]
+  }
+}

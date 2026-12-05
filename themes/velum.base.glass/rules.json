@@ -1,0 +1,27 @@
+{
+  "rules": [
+    {
+      "app": "qq",
+      "surface": "chat",
+      "match": {
+        "class": "*.TitleBarView",
+        "idContains": "title",
+        "srcName": "title_icon",
+        "tag": "title",
+        "depth": [
+          0,
+          12
+        ]
+      },
+      "apply": {
+        "background": "@material/glass",
+        "alpha": 0.95,
+        "textColor": "@color/textPrimary",
+        "tint": "@color/icon",
+        "radius": 16,
+        "elevation": 0,
+        "font": "@font/title"
+      }
+    }
+  ]
+}

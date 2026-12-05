@@ -1,10 +1,15 @@
 plugins {
+    application
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.serialization)
 }
 
 kotlin {
     jvmToolchain(21)
+}
+
+application {
+    mainClass.set("io.github.kazewwk.velum.theme.ThemeCliKt")
 }
 
 dependencies {
@@ -17,4 +22,9 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    systemProperty("velum.root", rootProject.projectDir.absolutePath)
+}
+
+tasks.named<JavaExec>("run") {
+    workingDir(rootProject.projectDir)
 }

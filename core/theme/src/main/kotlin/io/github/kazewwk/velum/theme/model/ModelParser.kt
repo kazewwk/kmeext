@@ -1,0 +1,118 @@
+package io.github.kazewwk.velum.theme.model
+
+import io.github.kazewwk.velum.theme.IssueCollector
+import io.github.kazewwk.velum.theme.asString
+import kotlinx.serialization.json.JsonObject
+
+internal class ModelParser(
+    private val issues: IssueCollector,
+    private val file: String,
+    private val strictLimits: Boolean = false,
+) {
+    fun model(json: JsonObject): ThemeModel = ModelNode(json, "$file:", issues, strictLimits).run {
+        ThemeModel(
+            tokens = this["tokens"].obj(::tokens) ?: Tokens(),
+            surfaces = this["surfaces"].mapValuesNotNull { it.obj(::surface) },
+            components = this["components"].obj(::components) ?: Components(),
+            effects = this["effects"].obj(::effects) ?: Effects(),
+            icons = this["icons"].entries().mapNotNull { (key, node) ->
+                if (!IconKeys.isKnown(key)) {
+                    node.warn("未知的图标键 $key")
+                    null
+                } else node.icon()?.let { key to it }
+            }.toMap(),
+            layout = this["layout"].mapValuesNotNull { it.obj(::layout) },
+            decorations = this["decorations"].mapValuesNotNull { node ->
+                node.items(Decoration.MAX_PER_PAGE)?.mapNotNull { it.obj(::decoration) }
+            },
+            perConversation = this["perConversation"].mapValuesNotNull { it.obj(::surface) },
+        )
+    }
+
+    fun surface(json: JsonObject, path: String): SurfaceStyle =
+        surface(ModelNode(json, "$file:$path", issues, strictLimits))
+
+    private fun tokens(n: ModelNode) = Tokens(
+        colors = n["color"].mapValuesNotNull(ModelNode::colors),
+        radius = n["radius"].mapValuesNotNull(ModelNode::float),
+        font = n["font"].obj {
+            FontSpec(
+                faces = entries().filterKeys { it !in FONT_FIELDS }.mapNotNull { (key, node) ->
+                    node.asset()?.let { key to it }
+                }.toMap(),
+                scale = this["scale"].float() ?: 1f,
+                applyTo = this["applyTo"].strings(FontSpec.APPLY_TARGETS).orEmpty(),
+            )
+        },
+        materials = n["material"].mapValuesNotNull { it.obj(::material) },
+    )
+
+    private fun surface(n: ModelNode) = SurfaceStyle(
+        background = n["background"].background()?.forSurface(),
+        transparent = n["transparent"].bool(),
+        dim = n["dim"].bounded(0f..1f),
+        perConversation = n["perConversation"].bool(),
+        statusBar = n["statusBar"].obj {
+            SurfaceStatusBar(this["color"].colors(), this["icons"].choice(BarStyle.entries, BarStyle::key))
+        },
+        logo = n["logo"].assets(),
+        loginButton = n["loginButton"].assets(),
+        special = n["special"].items(SpecialBackground.MAX_GROUPS).orEmpty().mapNotNull { it.obj(::special) },
+    )
+
+    private fun special(n: ModelNode): SpecialBackground? {
+        val keywords = n["keywords"].required().items(SpecialBackground.MAX_KEYWORDS)?.mapNotNull {
+            it.read("关键词须为非空字符串") { value -> value.asString?.takeIf(String::isNotBlank) }
+        } ?: return null
+        if (keywords.isEmpty()) {
+            n["keywords"].warn("至少需要一个有效关键词")
+            return null
+        }
+        return SpecialBackground(
+            keywords = keywords,
+            background = n["background"].required().background()?.forSurface() ?: return null,
+            match = n["match"].choice("contains") ?: "contains",
+            duration = n["duration"].nonNegativeLong() ?: 0,
+            scope = n["scope"].choice(MessageScope.entries, MessageScope::key) ?: MessageScope.ANY,
+        )
+    }
+
+    private fun layout(n: ModelNode) = LayoutSpec(
+        headerHeight = n["headerHeight"].bounded(LayoutSpec.HEADER_HEIGHT, clamp = true),
+        listInset = n["listInset"].bounded(LayoutSpec.LIST_INSET, clamp = true),
+        listOffset = n["listOffset"].bounded(LayoutSpec.LIST_OFFSET, clamp = true),
+    )
+
+    private fun decoration(n: ModelNode): Decoration? {
+        val src = n["src"].required().assets() ?: return null
+        return Decoration(
+            src = src,
+            anchor = n["anchor"].choice(DECORATION_ANCHORS, Alignment::key) ?: Alignment.TOP,
+            width = n["width"].float(),
+            height = n["height"].float(),
+            inset = n["inset"].insets(),
+            scale = n["scale"].choice(ScaleMode.entries, ScaleMode::key) ?: ScaleMode.CROP,
+            layer = n["layer"].choice(ParticleLayer.entries, ParticleLayer::key) ?: ParticleLayer.BACK,
+            fadeOnScroll = n["fadeOnScroll"].bool() ?: false,
+            enter = n["enter"].choice(LayerEnter.entries, LayerEnter::key) ?: LayerEnter.NONE,
+        )
+
+    }
+
+    private fun ModelNode.icon(): IconSpec? {
+        if (hasStates()) return states { it.icon() }?.let(IconSpec::States)
+        if (value.asStringOrNull() == "none") return IconSpec.None
+        if (value is JsonObject && "tint" in value) return this["tint"].colors()?.let(IconSpec::Tint)
+        return asset()?.let(IconSpec::Image)
+    }
+
+    companion object {
+        private val FONT_FIELDS = setOf("scale", "applyTo")
+        private val DECORATION_ANCHORS = Alignment.entries.filter { it != Alignment.LEFT && it != Alignment.RIGHT }
+    }
+}
+
+internal fun kotlinx.serialization.json.JsonElement?.asStringOrNull(): String? = this?.asString
+
+internal fun <T> ModelNode.mapValuesNotNull(parse: (ModelNode) -> T?): Map<String, T> =
+    entries().mapNotNull { (key, node) -> parse(node)?.let { key to it } }.toMap()
