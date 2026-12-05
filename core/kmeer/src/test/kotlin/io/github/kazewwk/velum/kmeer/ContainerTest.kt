@@ -194,7 +194,7 @@ internal fun container(png: ByteArray = samplePng(), encrypted: ByteArray = Byte
 
 private fun realmPage(): ByteArray = ByteArray(4096).also { "T-DB".toByteArray().copyInto(it, 16) }
 
-private fun encryptPages(pages: List<ByteArray?>, previous: Boolean = false): ByteArray {
+internal fun encryptPages(pages: List<ByteArray?>, previous: Boolean = false): ByteArray {
     val pageSize = 4096
     val encrypted = ByteArray((pages.size + (pages.size + 63) / 64) * pageSize)
     val file = ByteBuffer.wrap(encrypted).order(ByteOrder.LITTLE_ENDIAN)

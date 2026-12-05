@@ -25,6 +25,24 @@ class KmeerConverter {
     fun convert(input: Path, output: Path, baseDir: Path? = null): ConversionReport =
         convert(KmeerTheme.read(input), output, baseDir)
 
+    fun convertArchive(input: Path, output: Path, baseDir: Path? = null): Map<String, ConversionReport> =
+        KmeerThemeArchive.open(input).use { archive ->
+            if (archive.members.size == 1) {
+                val member = archive.members.single()
+                mapOf(member to convert(archive.read(member), output, baseDir))
+            } else {
+                checkFormat(!output.fileName.toString().endsWith(".vtheme")) {
+                    "A ZIP with multiple Kmeer variants needs an output directory"
+                }
+                withOutput(output, allowPack = false) { root ->
+                    archive.members.associateWith { member ->
+                        val theme = archive.read(member)
+                        convert(theme, root.resolve("kmeer.sub." + identity(theme)), baseDir)
+                    }
+                }
+            }
+        }
+
     fun convert(theme: KmeerTheme, output: Path, baseDir: Path? = null): ConversionReport {
         val base = KmeerSlots.baseId(theme.info.hostModule)
         val id = "kmeer.sub." + identity(theme)
@@ -35,10 +53,13 @@ class KmeerConverter {
         }
     }
 
-    internal fun writeBase(theme: KmeerTheme, directory: Path, module: String): ConversionReport =
-        write(theme, directory, "kmeer.compat.$module", null)
+    internal fun writeBase(
+        theme: KmeerTheme, directory: Path, module: String, skipped: List<ConversionEntry>,
+    ): ConversionReport = write(theme, directory, "kmeer.compat.$module", null, skipped)
 
-    private fun write(theme: KmeerTheme, directory: Path, id: String, base: String?): ConversionReport {
+    private fun write(
+        theme: KmeerTheme, directory: Path, id: String, base: String?, skipped: List<ConversionEntry> = emptyList(),
+    ): ConversionReport {
         val assets = KmeerAssets(directory)
         val conversion = StyleConversion(theme, assets)
         val style = conversion.convert()
@@ -56,9 +77,10 @@ class KmeerConverter {
             cover?.let { put("cover", it) }
         }
         val suggestions = base?.let { mixSuggestions(theme.info, id, it) }?.takeIf { theme.info.hostOverrides.isNotEmpty() }
-        val report = conversion.report(id, if (base != null && base == "velum.base.glass") {
+        val notices = if (base == "velum.base.glass") {
             listOf("Unknown or unspecified Kmeer host module; using velum.base.glass")
-        } else emptyList())
+        } else emptyList()
+        val report = conversion.report(id, notices, skipped)
         writeJson(directory.resolve("manifest.json"), manifest)
         writeJson(directory.resolve("theme.json"), style, conversion.comments)
         writeJson(directory.resolve("conversion-report.json"), report.toJson())
@@ -164,8 +186,10 @@ private class StyleConversion(private val theme: KmeerTheme, private val assets:
 
     private fun raw(id: String): String? = theme.settings[id]
 
-    fun report(id: String, notices: List<String>): ConversionReport =
-        ConversionReport(id, entries.values.sortedWith(compareBy({ it.source }, { it.id })), notices)
+    private fun hasMedia(id: String): Boolean = id in theme.resources || id in theme.looseMedia
+
+    fun report(id: String, notices: List<String>, skipped: List<ConversionEntry>): ConversionReport =
+        ConversionReport(id, (entries.values + skipped).sortedWith(compareBy({ it.source }, { it.id })), notices)
 
     fun convert(): JsonObject {
         convertBackgrounds()
@@ -228,8 +252,8 @@ private class StyleConversion(private val theme: KmeerTheme, private val assets:
                 val rule = KmeerSlots.rule(id)
                 val reason = when {
                     rule == null -> "No Velum slot for this Kmeer identifier"
-                    value.endsWith(".png", ignoreCase = true) || value.endsWith(".mp4", ignoreCase = true) ->
-                        "References a loose file absent from this container"
+                    KmeerThemeArchive.isMediaFilename(value) ->
+                        "No matching embedded or uniquely named loose media was available"
                     else -> "No embedded asset or supported value for this setting"
                 }
                 setting(id, UNMAPPED, reason, rule?.path)
@@ -245,7 +269,7 @@ private class StyleConversion(private val theme: KmeerTheme, private val assets:
         if (id !in theme.resources && id !in theme.settings) return
         val path = when {
             rule.kind == ICON -> "icons.${rule.path}"
-            id == "home_card_bg" && "chat_card_bg" in theme.resources -> "components.listItem.card.background"
+            id == "home_card_bg" && hasMedia("chat_card_bg") -> "components.listItem.card.background"
             id == "chat_titlebar_bg" || id == "chat_title_bg" -> "apps.qq.${rule.path}"
             else -> rule.path
         }
@@ -272,18 +296,18 @@ private class StyleConversion(private val theme: KmeerTheme, private val assets:
             if (color != null) {
                 put(parts, if (combinedTitleBar) layers(color, existing) else color)
                 setting(id, MAPPED, "Normalized ARGB background color", path)
-            } else if (raw(id)?.contains('.') == true) {
-                setting(id, UNMAPPED, "References a loose file absent from this container", path)
             }
-        } else if (raw(id)?.contains('.') == true) {
-            setting(id, UNMAPPED, "References a loose file absent from this container", path)
         }
     }
 
     private fun media(id: String, path: String, video: Boolean = false): KmeerAssets.Reference? {
-        val input = theme.resources[id] ?: return null
+        val loose = theme.looseMedia[id].takeUnless { id in theme.resources }
+        val input = theme.resources[id] ?: loose?.let { KmeerResource(mapOf(KmeerDensity.QHD to it.bytes)) } ?: return null
         val converted = assets.write(input, video)
-        if (converted == null) resource(id, UNMAPPED, "Unsupported media at this destination", path)
+        if (loose != null) {
+            if (converted == null) setting(id, UNMAPPED, "Unsupported loose media at this destination", path)
+            else setting(id, MAPPED, "Imported loose ZIP media: ${loose.member}", path)
+        } else if (converted == null) resource(id, UNMAPPED, "Unsupported media at this destination", path)
         else {
             val reason = when {
                 id == "home_card_bg" && path == "components.listItem.card.background" ->
@@ -357,7 +381,9 @@ private class StyleConversion(private val theme: KmeerTheme, private val assets:
         val path = "surfaces.chat.special"
         val keywords = KmeerValues.keywords(raw("chat_sp_bg_key").orEmpty())
         if (keywords.isEmpty()) {
-            resource(id, UNMAPPED, "An explicit trigger keyword is required for the Velum Easter egg", path)
+            val reason = "An explicit trigger keyword is required for the Velum Easter egg"
+            resource(id, UNMAPPED, reason, path)
+            if (id in theme.looseMedia) setting(id, UNMAPPED, reason, path)
             return
         }
         val image = media(id, path) ?: return
@@ -366,12 +392,13 @@ private class StyleConversion(private val theme: KmeerTheme, private val assets:
             buildJsonObject {
                 put("keywords", JsonArray(group.map(::JsonPrimitive)))
                 put("match", "contains")
-                put("scope", "sent")
+                put("scope", "input")
+                put("caseSensitive", true)
                 put("duration", 0)
                 put("background", background)
             }
         }))
-        setting("chat_sp_bg_key", MAPPED, if (keywords.size <= 128) "Converted slash-separated sent-message triggers"
+        setting("chat_sp_bg_key", MAPPED, if (keywords.size <= 128) "Converted case-sensitive, slash-separated input triggers"
             else "Converted the first 128 trigger keywords (Velum limit)", path)
     }
 
@@ -407,10 +434,13 @@ private class StyleConversion(private val theme: KmeerTheme, private val assets:
                 })))
             }
         }
-        if ("home_tab_ico_open" in theme.resources) {
+        val tab = "home_tab_ico_open"
+        if (hasMedia(tab)) {
             val path = "components.tabBar.style"
             put(path, JsonPrimitive("floating"))
-            resource("home_tab_ico_open", MAPPED, "Enabled floating tab bar; its expand glyph has no Velum icon slot", path)
+            val explanation = "Enabled floating tab bar; its expand glyph has no Velum icon slot"
+            resource(tab, MAPPED, explanation, path)
+            if (tab in theme.looseMedia) setting(tab, MAPPED, explanation, path)
         }
     }
 

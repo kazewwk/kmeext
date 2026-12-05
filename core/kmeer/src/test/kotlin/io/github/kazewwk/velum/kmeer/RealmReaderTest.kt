@@ -111,7 +111,7 @@ private fun realmFixture(schema: Long = 1): Fixture {
     return Fixture(writer.finish(root), branch.toInt())
 }
 
-private class RealmFixture {
+internal class RealmFixture {
     private val data = ByteBuffer.allocate(4096).order(ByteOrder.LITTLE_ENDIAN)
     val offset: Int get() = data.position()
 
@@ -141,8 +141,9 @@ private class RealmFixture {
     fun blob(bytes: ByteArray): Long = node(0x10, bytes.size, bytes)
 
     fun strings(vararg values: String?): Long {
-        val width = 16
-        return node(0x0d, values.size, ByteArray(values.size * width).also { body ->
+        val longest = values.maxOfOrNull { it?.toByteArray()?.size ?: 0 } ?: 0
+        val width = if (longest < 16) 16 else 64
+        return node(if (width == 16) 0x0d else 0x0f, values.size, ByteArray(values.size * width).also { body ->
             values.forEachIndexed { index, value ->
                 val start = index * width
                 val utf8 = value?.toByteArray()

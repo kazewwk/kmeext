@@ -49,5 +49,5 @@ internal object KmeerValues {
     }
 
     fun keywords(value: String): List<String> =
-        value.split('/').map(String::trim).filter(String::isNotEmpty).distinctBy(String::lowercase)
+        value.split('/').filter(String::isNotEmpty).distinct()
 }

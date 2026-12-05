@@ -15,7 +15,13 @@ fun main(args: Array<String>) {
         val result = when (args.firstOrNull()) {
             "convert" -> {
                 require(args.size == 3 || (args.size == 5 && args[3] == "--base-dir")) { USAGE }
-                KmeerConverter().convert(Path.of(args[1]), Path.of(args[2]), args.getOrNull(4)?.let(Path::of)).toJson()
+                val input = Path.of(args[1])
+                val output = Path.of(args[2])
+                val base = args.getOrNull(4)?.let(Path::of)
+                val converter = KmeerConverter()
+                if (input.fileName.toString().endsWith(".zip", ignoreCase = true)) {
+                    JsonObject(converter.convertArchive(input, output, base).mapValues { it.value.toJson() })
+                } else converter.convert(input, output, base).toJson()
             }
             "library" -> {
                 require(args.size == 3) { USAGE }
@@ -62,7 +68,7 @@ private fun describe(theme: KmeerTheme) = buildJsonObject {
 
 private const val USAGE = """
 Usage:
-  convert <in.cmo.png> <out-directory|out.vtheme> [--base-dir <compatible-base-directory>]
+  convert <in.cmo.png|theme.zip> <out-directory|out.vtheme> [--base-dir <compatible-base-directory>]
   library <adaptation.zip> <out-directory>
   inspect <in.cmo.png|adaptation.zip|decrypted.realm>
 """
