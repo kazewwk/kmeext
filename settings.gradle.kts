@@ -18,6 +18,7 @@ rootProject.name = "velum"
 
 include(
     ":core:theme",
+    ":core:kmeer",
     ":android:render",
     ":android:engine",
     ":adapters:qq",
