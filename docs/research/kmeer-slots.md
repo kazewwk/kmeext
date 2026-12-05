@@ -1,0 +1,111 @@
+# Kmeer 主题槽位与 Velum 路径对照
+
+依据 Kmeer 兼容资料包（适配 3.14.4 / QQ 9.3.70）中两套样本主题六个变体出现的全部 189 个标识（186 个功能项 + 3 个说明项）整理。用途：确认 Velum 主题格式（`docs/THEME_FORMAT.md`）覆盖 Kmeer 的全部可调项，并给想迁移自己作品的主题作者一张对照表。本表只列名称与语义，不含任何素材。
+
+记号：✅ 已有对应路径；➕ 本次为对标新增的路径；⛔ 有意不支持（附原因）。Velum 路径省略 `theme.json` 顶层，`icons.*` 指第 3.7 节图标键。
+
+## 背景与动态背景
+
+| Kmeer 标识 | 语义 | Velum 路径 | 状态 |
+| --- | --- | --- | --- |
+| `home_main_bg_1` / `.mode` | 主页静态背景与显示方式 | `surfaces.main.background`（image，`scale`/`anchor`） | ✅ ➕`scroll` |
+| `chat_main_bg_1` / `.mode` | 聊天静态背景 | `surfaces.chat.background` | ✅ |
+| `side_main_bg_1` / `.mode` | 侧栏静态背景 | `surfaces.drawer.background` | ✅ |
+| `other_main_bg_1` / `.mode` | 其他页面背景 | `surfaces.other.background` | ➕ |
+| `home_anim_bg` / `_vol` / `.mode` | 主页视频背景、声音开关、12 种对齐缩放 | `surfaces.main.background`（video，`volume`、`scale`+`align`） | ✅ ➕`volume`、`inside` |
+| `chat_anim_bg` / `_vol` / `.mode` | 聊天视频背景 | `surfaces.chat.background`（video） | ✅ |
+| `side_anim_bg` / `_vol` / `.mode` | 侧栏视频背景 | `surfaces.drawer.background`（video） | ✅ |
+| `chat_main_bg_sp` + `chat_sp_bg_key` / `.mode` | 聊天彩蛋背景与触发关键词 | `surfaces.chat.special[]` | ➕ |
+| `splash_main_bg` | 启动页背景 | `surfaces.splash.background` | ➕ |
+| `splash_logo_ico` | 启动页标志 | `surfaces.splash.logo` | ➕ |
+| `splash_login_ico` | 登录按钮图 | `surfaces.splash.loginButton` | ➕ |
+| `other_bar_color` / `other_float_bg` / `other_bar_font_color` | 其他页面状态栏颜色与图标深浅 | `surfaces.other.statusBar` | ➕ |
+| `home_float_img` / `chat_float_img` / `side_float_img` | 各页漂浮物 | `effects.particles[]`（`preset: float`，`sprites`，`surfaces`，`sensor: gyro`） | ✅ ➕`float`、`sensor` |
+
+## 主页与会话列表
+
+| Kmeer 标识 | 语义 | Velum 路径 | 状态 |
+| --- | --- | --- | --- |
+| `home_top_height` | 主页顶部区域高度 | `layout.main.headerHeight` | ➕ |
+| `home_lr_margin` | 列表左右边距 | `layout.main.listInset` | ➕ |
+| `flan_home_list_h_fix` | 列表纵向修正 | `layout.main.listOffset` | ➕ |
+| `home_layout_mode` | 布局模块内的版式变体 | 由底包的 `layout` + `decorations` 组合表达 | ✅（以数据表达） |
+| `home_top_menu_at_right` | 顶部按钮靠右 | — | ⛔ 移动可点击控件，违背“只加视觉层” |
+| `home_top_bg_card` / `home_card_bg` | 顶部卡片底图、通用卡片 | `decorations.main[]`、`components.card.background` | ➕ / ✅ |
+| `home_top_ico_logo` / `_user` / `_search` | 顶部标志、头像入口、搜索 | `icons.titleBar.logo` / `titleBar.avatarFrame` / `titleBar.search` | ➕ |
+| `home_head_ico_frame` | 主页头像框 | `icons.titleBar.avatarFrame` | ➕ |
+| `home_tab_ico_xx` / `_lxr` / `_kj` | 底栏消息、联系人、动态图标 | `icons.tab.message` / `tab.contacts` / `tab.discover` | ➕ |
+| `home_tab_ico_open` | 悬浮底栏展开按钮 | `components.tabBar`（floating）+ `icons.tab.*` | ✅（以悬浮底栏表达） |
+| `home_popmenu_ico_xx/lxr/kj/scan/mod/set/open` | Kmeer 自有弹出菜单的图标 | `icons.popup.*`（映射到宿主加号菜单条目） | ➕（只覆盖宿主已有条目） |
+| `home_pop_menu_bg` / `_textcolor` | 弹出菜单底图与文字 | `components.popupMenu` | ➕ |
+| `home_msgbox_ico` / `home_msgbox_ico_unmsg` | 消息盒子图标、未读红点 | `icons.list.unreadDot` | ➕ |
+| `home_item_title_textcolor` / `_time_textcolor` / `_content_textcolor` / `_excontent_textcolor` | 会话标题、时间、摘要、高亮摘要文字色 | `components.listItem.titleColor` / `timeColor` / `contentColor` / `extraColor` | ➕ |
+| `home_item_time_bg` | 时间标签底色 | `components.listItem.timeBackground` | ➕ |
+| `home_item_tipsbg_sl` / `_tipstextcolor_sl` / `_ql` | 未读角标（普通 / 免打扰）配色 | `components.listItem.badge.*` | ➕ |
+| `home_item_topico_text` / `_textcolor` / `_bg` | 置顶会话自定义标签 | `components.listItem.tag` | ➕ |
+| `home_item_ico_top` | 置顶标记图标 | `icons.list.pinned` | ➕ |
+| `home_item_menusc_bg` / `menuwd` / `menuzd` 及 `_textcolor` | 左滑删除 / 标为未读 / 置顶按钮 | `components.listItem.swipe.delete` / `markUnread` / `pin` | ➕ |
+
+## 聊天页
+
+| Kmeer 标识 | 语义 | Velum 路径 | 状态 |
+| --- | --- | --- | --- |
+| `chat_top_height` | 聊天顶部区域高度 | `layout.chat.headerHeight` | ➕ |
+| `chat_titlebar_bg` / `chat_title_bg` | 聊天顶栏底图 / 底色 | `components.titleBar.background`（聊天页可用 `apps.qq` 或页面级覆盖） | ✅ |
+| `chat_title_text_color` | 标题文字色 | `components.chatTitle.textColor` | ➕ |
+| `nick_text_color` / `ex_nick_text_color` | 群昵称、附加称号文字色 | `components.chatTitle.nickname` / `nicknameExtra` | ➕ |
+| `chat_titlebar_ico_back` / `_backun` / `_menu` | 返回、带未读数返回、菜单 | `icons.titleBar.back` / `backUnread` / `menu` | ➕ |
+| `chat_titlebar_ico_typezx/ys/tg/wr/qw/sr/qt` | 在线 / 离开 / 听歌 / 勿扰 / Q 我 / 输入中 / 其他 | `icons.chatStatus.online/away/listening/dnd/qme/typing/other` | ➕ |
+| `chat_unmsg_bg` / `_textcolor` / `chat_unmsg_ico` / `chat_unmsg_text_color` | 未读消息提示条 | `components.chatTips.unread`、`icons.chatTips.unread` | ➕ |
+| `chat_newmsg_bg` / `_textcolor` / `chat_newmsg_ico` | 新消息提示条 | `components.chatTips.newMessage`、`icons.chatTips.newMessage` | ➕ |
+| `bubble` / `bubble_my` | 对方 / 自己气泡（NinePatch） | `components.bubble.peer.image` / `self.image` | ✅ |
+| `bubble_press` / `bubble_my_press` | 按压态气泡 | `components.bubble.*.pressedImage` | ➕ |
+| `bubble_text_color` / `bubble_text_color_my` | 气泡文字色 | `components.bubble.*.textColor`（可为状态对象） | ✅ ➕状态 |
+| `chat_menu_list_bg` | 消息长按菜单底色 | `components.messageMenu.background` | ➕ |
+| `chat_morepanel_bg` | 更多面板底色 | `components.morePanel.background` | ➕ |
+| `chat_card_bg` | 聊天卡片 | `components.card.background` | ✅ |
+| `chat_input_bg` | 输入栏底图 | `components.inputBar.background` | ✅ |
+| `chat_edit_bg` / `chat_edit_text_color` / `chat_edit_hint_text_color` / `chat_edit_hint_text` | 输入框底图、文字色、占位文字色、占位文字 | `components.inputField.*` | ➕ |
+| `chat_input_ico_menuyy/xc/xj/hb/bq/gd/menuon` | 语音、相册、相机、红包、表情、更多、面板开关 | `icons.input.voice/album/camera/redPacket/emoji/more/panel` | ➕ |
+| `chat_input_ico_send` / `_sendun` | 发送 / 不可发送 | `icons.input.send`（`normal`/`disabled`） | ➕ |
+| `chat_panel_ico_yy/sp/wj/sc/ty/pm/sq/kt/zz/wz` | 更多面板各条目 | `icons.panel.<宿主条目>` | ➕ |
+
+## 侧栏
+
+| Kmeer 标识 | 语义 | Velum 路径 | 状态 |
+| --- | --- | --- | --- |
+| `side_layout_mode` | 侧栏版式变体 | 底包 `layout.drawer` + `decorations.drawer` | ✅（以数据表达） |
+| `side_top_bg_card` / `side_menu_bg_top` | 顶部卡片、昵称卡片 | `decorations.drawer[]`、`components.drawerPanel.profileCard` | ➕ |
+| `side_menu_bg_0/1/2` | 菜单分组底色 | `components.drawerPanel.menuBackgrounds[]` | ➕ |
+| `side_center_bg_menu` / `side_bottom_bg_menu` / `side_bottom_bg_up` | 中部、底部菜单底图 | `components.drawerPanel.bottomBar`、`menuBackgrounds[]` | ➕ |
+| `side_menu_text_color` / `side_name_text_color` | 菜单、昵称文字色 | `components.drawerPanel.menuTextColor` / `nameTextColor` | ➕ |
+| `side_top_ico_headbg` / `side_bottom_ico_headbg` | 头像框 | `icons.drawer.avatarFrame` | ➕ |
+| `side_top_ico_back` / `_lab` / `_clockin` / `_clockun` | 返回、实验室、已打卡、未打卡 | `icons.drawer.back` / （实验室为 Kmeer 自有入口⛔）/ `drawer.checkedIn` / `drawer.checkIn` | ➕ |
+| `side_bottom_ico_set/help/qun/qb/wj/sc/scan` | 设置、帮助、群聊、钱包、文件、收藏、扫码 | `icons.drawer.settings/help/groups/wallet/files/favorites/scan` | ➕ |
+| `side_bottom_ico_mod` | Kmeer 模块管理入口 | — | ⛔ Kmeer 自有入口；Velum 管理器是独立应用 |
+
+## 联系人、二级页、设置页、对话框
+
+| Kmeer 标识 | 语义 | Velum 路径 | 状态 |
+| --- | --- | --- | --- |
+| `lxr_item_textcolor` | 联系人条目文字 | `components.contacts.itemTextColor` | ➕ |
+| `lxr_top_bg_item` / `lxr_top_item_textcolor` | 联系人顶部卡片与文字 | `components.contacts.topCard` | ➕ |
+| `lxr_top_ico_newfriend` / `_hidelxr` / `_right` | 新朋友、群通知、箭头 | `icons.contacts.newFriend` / `groupNotice` / `arrow` | ➕ |
+| `qzs_item_bg` / `qzs_top_ico_left` / `_right` | 二级页（群助手等）条目底图与顶部图标 | `components.secondary.itemBackground`、`icons.secondary.left/right` | ➕ |
+| `setting_item_bg` | 设置页条目底图 | `components.settingsPage.itemBackground` | ➕ |
+| `setting_top_ico_left` / `_headbg` / `setting_item_ico_*` | 设置页图标与头像框 | `icons.settings.*` | ➕ |
+| `dialog_bg` / `dialog_line` / `dialog_close` | 对话框底图、分割线、关闭按钮 | `components.dialog.background` / `divider`、`icons.dialog.close` | ➕ |
+| `dialog_button_1..4` / `dialog_button_textcolor` | 对话框按钮与文字 | `components.dialog.buttons[]` / `buttonTextColor` | ➕ |
+| `dialog_title_textcolor` / `dialog_content_textcolor` | 标题与正文文字 | `components.dialog.titleColor` / `contentColor` | ➕ |
+| `lab_top_ico_logo` / `lab_top_bg_edit` | Kmeer 实验室页 | — | ⛔ Kmeer 自有页面 |
+
+## 其他
+
+| Kmeer 标识 | 语义 | Velum 路径 | 状态 |
+| --- | --- | --- | --- |
+| `ring_1` / `ring_10000` / `ring_10001` / `ring_10002` | 来电铃声媒体 | — | ⛔ 非视觉内容（THEME_FORMAT 3.10） |
+| `#`、`#1`、以 `#` 开头的说明 | 作者注释 | JSON 注释（`//`） | ✅ |
+
+## Velum 额外提供、Kmeer 没有的能力
+
+毛玻璃与液态玻璃材质（四档降级）、渐变与动画渐变背景、幻灯片与侧滑换图、多层背景、视差动态壁纸、八种粒子预设与触摸迸发、页面过渡、头像形状与描边、字体替换、按会话背景、深色模式子对象、同一主题同时驱动 QQ 与微信、底包继承与按部位混搭、规则选择器、可视化编辑与实时预览。

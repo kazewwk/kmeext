@@ -58,15 +58,18 @@ preview/*.webp       可选，预览截图
 
 ## 3. theme.json
 
-顶层五个节，均可省略：
+顶层八个节，均可省略：
 
 ```json
 {
-  "tokens":     { },
-  "surfaces":   { },
-  "components": { },
-  "effects":    { },
-  "apps":       { "qq": { }, "wechat": { } }
+  "tokens":      { },
+  "surfaces":    { },
+  "components":  { },
+  "icons":       { },
+  "layout":      { },
+  "decorations": { },
+  "effects":     { },
+  "apps":        { "qq": { }, "wechat": { } }
 }
 ```
 
@@ -78,7 +81,10 @@ preview/*.webp       可选，预览截图
 - 尺寸：数字，单位 dp；字号单位 sp。
 - 引用：以 `@` 开头的字符串引用 tokens，例如 `@color/primary`、`@radius/card`、`@material/glass`、`@font/title`。引用可链式，深度 ≤ 8，成环报错。
 - 素材：`assets/` 开头的相对路径，按继承链查找（第 5 节）。
+- 素材分辨率档位：任何素材位置都可写成对象 `{ "hd": "…", "fhd": "…", "qhd": "…" }`。引擎按屏幕短边像素选首选档（≤ 720 → hd，≤ 1080 → fhd，其余 → qhd），首选档缺失时按 qhd → fhd → hd 回退。只给字符串等同于三档相同。
+- 文本：用户可见的文字（如输入框占位文字、列表标签文字）可写字符串或多语言对象，规则同 manifest 的 `name`。
 - 深色模式：任何对象都可带 `"dark": { … }` 子对象，宿主处于深色模式时合并到该对象之上；`tokens.dark` 同理。
+- 状态：图片或颜色可写成状态对象 `{ "normal": …, "pressed": …, "selected": …, "disabled": … }`，缺省状态回退到 `normal`。
 
 ### 3.2 tokens
 
@@ -130,9 +136,14 @@ preview/*.webp       可选，预览截图
 { "type": "none" }
 ```
 
-- `scale`：`crop`（等比铺满裁切）、`fit`、`stretch`、`tile`、`none`。`align`：`center`、`top`、`bottom`、`left`、`right` 及组合如 `top-left`。
+- `scale`：`crop`（等比铺满裁切）、`fit`（等比容纳）、`inside`（等比容纳但不放大）、`stretch`（宽高分别填充）、`tile`、`none`、`scroll`（见下）。`align`：`center`、`top`、`bottom`、`left`、`right` 及组合如 `top-left`；`crop`/`fit`/`inside` 都按 `align` 取锚点。视频与图片共用这套取值。
+- `scroll`：长图按宽度等比缩放；比视口高时露出 `anchor` 一端（`top` 或 `bottom`，默认 `top`）。`follow: true` 时随页面主列表滚动按比例移动（最多移动到另一端），用于长图卷轴效果。
 - `parallax`：随陀螺仪偏移的比例（0–0.15），0 关闭。
-- `animated` 支持 GIF、动态 WebP、APNG。`video` 支持设备可硬解的 MP4（H.264/H.265）与 WebM（VP9），始终静音。
+- `animated` 支持 GIF、动态 WebP、APNG。`video` 支持设备可硬解的 MP4（H.264/H.265）与 WebM（VP9）。
+- `video.volume`：0–1，默认 0（静音）。非 0 时只在该页面可见且宿主处于前台时出声，进入通话、播放语音消息或其他应用请求音频焦点时自动静音。
+- `enter`：图层首次出现的动画，`none`、`fade`、`rise`（自上方 66dp 处、纵向 0.96 倍缩放回弹到原位，位移与缩放 888ms、透明度 999ms，回弹插值），可带 `"enterDuration"` 覆盖时长。
+- `visibility`：页面切换时图层显隐的透明度动画时长，`{ "show": 800, "hide": 200 }`（毫秒），默认即此值。
+- 视频与动图的播放由引擎统一调度：同一时刻只播放可见页面的图层（主页、聊天、侧栏各自独立），其余暂停并在超过 30 秒不可见后释放解码器。
 - `slideshow` 的 `swipe` 指在主界面左右切 Tab 时换图（对应 Kmeer 的“侧滑换图”）。
 - `layers` 自下而上叠加，最多 6 层。
 - `material` 只对浮在内容之上的组件有效（顶栏、底栏、输入栏、气泡、卡片、对话框）；用在页面背景上等同于 `tint` 纯色。
@@ -152,7 +163,25 @@ preview/*.webp       可选，预览截图
 - `global` 是所有页面的默认值；具体页面的字段合并在 `global` 之上。
 - `transparent: true` 让宿主页面的不透明容器变透明，露出 Velum 背景层；为 false 时只换宿主自身背景。
 - `perConversation: true` 允许用户在聊天页给单个会话单独设背景（存在用户覆盖层，不写入主题包）。
-- 页面键由适配器识别。两款应用共有：`main`、`chat`、`contacts`、`settings`、`profile`；QQ 独有 `drawer`；微信独有 `moments`、`discover`。未识别的页面使用 `global`。
+- 页面键由适配器识别。两款应用共有：`main`、`chat`、`contacts`、`settings`、`profile`、`splash`（启动页）、`secondary`（二级列表页，如群助手、服务号列表）、`other`（其余可识别但未单列的页面）；QQ 独有 `drawer`（侧栏）；微信独有 `moments`、`discover`。未识别的页面使用 `global`，`other` 未设置时也回退到 `global`。
+- 每个页面可带 `statusBar`：`{ "color": "#…", "icons": "light|dark|auto" }`，只改系统栏颜色与图标深浅。
+- `splash` 额外字段：`logo`（图片，覆盖在启动背景中央偏上）、`loginButton`（登录页按钮底图）。
+
+聊天彩蛋背景：消息中出现关键词时临时替换聊天背景，离开该会话后恢复。
+
+```json
+"surfaces": {
+  "chat": {
+    "special": [
+      { "keywords": ["生日快乐", "happy birthday"], "match": "contains",
+        "background": "assets/bg/birthday.webp", "duration": 0, "scope": "received|sent|any" }
+    ]
+  }
+}
+```
+
+- `duration` 为保持秒数，0 表示直到离开会话；`scope` 默认 `any`；关键词比较不区分大小写，最多 16 组、每组最多 8 个关键词。
+- 只读取当前屏幕上已渲染消息的文本，不保存、不上传任何消息内容。
 
 ### 3.5 components（组件）
 
@@ -190,6 +219,43 @@ preview/*.webp       可选，预览截图
 - `tabBar.icons` 的键为 `message`、`contacts`、`discover`（微信“发现”/QQ“动态”）、`me`（微信“我”）、`channel`（QQ 频道，如有）、`video`；未知键忽略。
 - 组件尺寸类字段只改视觉（背景范围、圆角、外边距浮动效果），不改变宿主控件的点击区域和布局逻辑。
 
+细分组件（均可省略，字段缺省时沿用宿主原样或上面的通用组件）：
+
+```json
+"components": {
+  "listItem": {
+    "card": { "background": "assets/card/item.9.png", "inset": [10, 4, 10, 4] },
+    "titleColor": "#FF000000", "timeColor": "#FF888888", "timeBackground": "#FFFDE0A8",
+    "contentColor": "#FF888888", "extraColor": "#FFFF4D4D",
+    "badge": { "color": "#FFFF4D4D", "textColor": "#FFFFFFFF", "mutedColor": "#FFBCC2CF", "mutedTextColor": "#FFFFFFFF" },
+    "tag":   { "text": "MIKU", "textColor": "#FFFFFFFF", "background": "#FF99DAF0" },
+    "swipe": { "delete": { "background": "assets/card/swipe.9.png", "textColor": "#FF000000" },
+               "markUnread": { }, "pin": { } }
+  },
+  "popupMenu":   { "background": "assets/card/popup.9.png", "textColor": "#FF000000" },
+  "chatTitle":   { "textColor": "#FFFFFFFF", "nickname": "#FF000000", "nicknameExtra": "#FF888888" },
+  "chatTips":    { "unread": { "background": "assets/card/tip.9.png", "textColor": "#FF000000" },
+                   "newMessage": { "background": "assets/card/tip.9.png", "textColor": "#FF444444" } },
+  "messageMenu": { "background": "#AAA8B6EA" },
+  "morePanel":   { "background": "#00000000" },
+  "inputField":  { "background": "assets/card/edit.9.png", "textColor": "#FF000000",
+                   "hintColor": "#FF888888", "hintText": { "zh": "说点什么吧" } },
+  "contacts":    { "itemTextColor": "#FF000000", "topCard": { "background": "assets/card/contact.9.png", "textColor": "#FF000000" } },
+  "drawerPanel": { "profileCard": "assets/card/nick.9.png", "menuBackgrounds": ["#FFFFFFFF", "#FFFFFFFF", "#FFFFFFFF"],
+                   "menuTextColor": "#FF000000", "nameTextColor": "#FF000000", "bottomBar": "assets/card/side-bottom.9.png" },
+  "settingsPage":{ "itemBackground": "assets/card/setting.9.png" },
+  "secondary":   { "itemBackground": "assets/card/secondary.9.png" },
+  "dialog":      { "background": "assets/dialog/bg.9.png", "divider": "assets/dialog/line.9.png",
+                   "titleColor": "#FFFFFFFF", "contentColor": "#FFFFFFFF", "buttonTextColor": "#FFFFFFFF",
+                   "button": "assets/dialog/button.9.png", "buttons": ["…", "…", "…", "…"] }
+}
+```
+
+- `listItem.card.inset` 是卡片背景相对条目边界的内缩（dp），用 Drawable 内缩实现“悬浮卡片”效果，条目的点击区域不变。
+- `badge.muted*` 用于免打扰会话的未读数；`tag` 是置顶会话前的自定义标签；`swipe` 对应会话左滑露出的三个操作按钮。
+- 气泡可额外给 `pressedImage` 与 `textColor` 状态对象（`{ "normal": …, "pressed": … }`）。
+- `dialog.buttons` 按宿主对话框按钮顺序逐个覆盖 `button`，最多 4 个。
+
 ### 3.6 effects（特效）
 
 ```json
@@ -212,9 +278,83 @@ preview/*.webp       可选，预览截图
 }
 ```
 
-- 粒子 `preset`：`snow`、`sakura`、`rain`、`bubbles`、`stars`、`fireflies`、`confetti`、`custom`。给了 `sprites` 时用图片，否则用预设的矢量形状。
+- 粒子 `preset`：`snow`、`sakura`、`rain`、`bubbles`、`stars`、`fireflies`、`confetti`、`float`、`custom`。给了 `sprites` 时用图片，否则用预设的矢量形状。`float` 是“漂浮物”：默认 16 个精灵、缩放 0.2–1.0、随机速度与透明度，自上而下飘落，出界后回到顶部。
+- 粒子 `sensor`：`none`（默认）或 `gyro`，`gyro` 时横向位置随陀螺仪偏移。
 - `layer: back` 画在背景层与内容之间，`front` 画在内容之上且不拦截触摸。
 - `liveWallpaper` 是基于分层图片和陀螺仪/滚动的视差动态壁纸，作为 `global` 背景之上的一层。
+
+### 3.7 icons（图标）
+
+逐个替换宿主图标。值为图片、状态对象（`normal`/`pressed`/`selected`/`disabled`），或 `{ "tint": "#…" }` 只改着色；`"none"` 表示保留宿主原图。
+
+```json
+"icons": {
+  "titleBar.back": "assets/icons/back.png",
+  "titleBar.backUnread": "assets/icons/back-unread.png",
+  "tab.message": { "normal": "assets/icons/msg.png", "selected": "assets/icons/msg-on.png" },
+  "input.send": { "normal": "assets/icons/send.png", "disabled": "assets/icons/send-off.png" },
+  "list.pinned": "assets/icons/pin.png",
+  "chatStatus.online": "assets/icons/online.png"
+}
+```
+
+标准键（适配器负责定位；某个宿主版本找不到的键会被忽略并在管理器里提示）：
+
+| 区域 | 键 |
+| --- | --- |
+| 顶栏 | `titleBar.back`、`titleBar.backUnread`、`titleBar.menu`、`titleBar.search`、`titleBar.add`、`titleBar.logo`、`titleBar.avatarFrame` |
+| 底栏 | `tab.message`、`tab.contacts`、`tab.discover`、`tab.me`、`tab.channel`、`tab.video` |
+| 加号菜单 | `popup.groupChat`、`popup.addFriend`、`popup.scan`、`popup.fileTransfer`、`popup.pay` |
+| 会话列表 | `list.pinned`、`list.unreadDot`、`list.muted` |
+| 聊天顶栏状态（QQ） | `chatStatus.online`、`chatStatus.away`、`chatStatus.busy`、`chatStatus.dnd`、`chatStatus.qme`、`chatStatus.listening`、`chatStatus.typing`、`chatStatus.other` |
+| 聊天提示 | `chatTips.unread`、`chatTips.newMessage` |
+| 输入栏 | `input.voice`、`input.album`、`input.camera`、`input.redPacket`、`input.emoji`、`input.more`、`input.send`、`input.panel` |
+| 更多面板 | `panel.<宿主条目>`，可用条目由适配器列出 |
+| 侧栏（QQ） | `drawer.settings`、`drawer.help`、`drawer.groups`、`drawer.wallet`、`drawer.files`、`drawer.favorites`、`drawer.scan`、`drawer.checkIn`、`drawer.checkedIn`、`drawer.avatarFrame`、`drawer.back` |
+| 联系人 | `contacts.newFriend`、`contacts.groupNotice`、`contacts.arrow` |
+| 设置页 | `settings.arrow`、`settings.avatarFrame`、`settings.item.<宿主条目>` |
+| 二级页 | `secondary.left`、`secondary.right` |
+| 对话框 | `dialog.close` |
+
+### 3.8 layout（安全的布局微调）
+
+只允许下列不影响交互的调整，用容器内边距、占位高度与 Drawable 内缩实现，不移动、隐藏或缩放任何可点击控件：
+
+```json
+"layout": {
+  "main":   { "headerHeight": 120, "listInset": 10, "listOffset": -20 },
+  "chat":   { "headerHeight": 200 },
+  "drawer": { "headerHeight": 160 }
+}
+```
+
+- `headerHeight`（0–320dp）：页面顶部为装饰图留出的高度（通过列表容器的顶部内边距实现，内容仍可滚动到该区域下方）。
+- `listInset`（0–24dp）：列表两侧内边距，配合 `listItem.card` 形成悬浮卡片列表。
+- `listOffset`（-48–48dp）：列表整体的纵向偏移，用于与装饰图衔接。
+- 超出范围的值被截断并记入告警。
+
+### 3.9 decorations（装饰图层）
+
+在页面上叠加不拦截触摸的装饰图片，用于顶部插画卡片、头像框、角落点缀等：
+
+```json
+"decorations": {
+  "main": [
+    { "src": "assets/deco/header.webp", "anchor": "top", "height": 120, "inset": [0, 0, 0, 0],
+      "scale": "crop", "layer": "back", "fadeOnScroll": true, "enter": "fade" }
+  ],
+  "drawer": [ { "src": "assets/deco/drawer-top.9.png", "anchor": "top", "height": 160, "layer": "back" } ]
+}
+```
+
+- `anchor`：`top`、`bottom`、`top-left`、`top-right`、`bottom-left`、`bottom-right`、`center`；`width`/`height` 缺省时按图片比例与页面宽度计算。
+- `layer`：`back`（背景层之上、内容之下）或 `front`（内容之上，不拦截触摸，请避免遮挡文字）。
+- `fadeOnScroll`：主列表向下滚动时淡出。
+- 每个页面最多 8 个装饰。
+
+### 3.10 暂不支持
+
+铃声、提示音等非视觉内容不在主题格式范围内。
 
 ## 4. 合并语义
 
@@ -281,7 +421,7 @@ preview/*.webp       可选，预览截图
 }
 ```
 
-- `match` 字段全部为“与”关系：`class`（全名或 `*` 通配，含父类匹配）、`id`（资源条目名，宿主资源名被混淆时无效）、`idContains`、`text`、`contentDescription`、`depth`（在 DecorView 下的深度范围）。
+- `match` 字段全部为“与”关系：`class`（全名或 `*` 通配，含父类匹配）、`id`（资源条目名，宿主资源名被混淆时无效）、`idContains`、`srcName`（ImageView 当前图片的资源条目名）、`text`、`contentDescription`、`tag`（View tag 的字符串值）、`depth`（在 DecorView 下的深度范围）。微信的资源条目名大多被混淆，规则应优先使用 `class`、`contentDescription` 与 `srcName`。
 - `apply` 允许：`background`、`foreground`、`alpha`（0.2–1）、`textColor`、`hintColor`、`tint`、`radius`、`elevation`、`font`。不允许改可见性、尺寸、点击行为。
 - 规则按顺序匹配，后面的覆盖前面的同名属性。每页规则数上限 128。
 

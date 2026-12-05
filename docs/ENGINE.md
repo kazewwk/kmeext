@@ -121,6 +121,25 @@ interface HostAdapter {
 - 微信：页面类名基本未混淆（`LauncherUI`、`ChattingUI` 系列、`SnsTimeLineUI`、`SettingsUI`），逻辑方法靠 DexKit 字符串定位；气泡 Hook `MvvmChattingItem.onBindView` 并在 `onViewRecycled` 恢复；品牌绿 `#07C160` 映射到 `primary`；资源 id 名多被混淆，规则优先用 `contentDescription` 与 drawable 名（`srcName`）。
 - 两个适配器都要列出“禁止全局背景”的页面（聊天页之外的图片查看、扫码、视频通话等）。
 
-## 7. 管理器数据层（`manager/data`）
+## 7. 对标 Kmeer 的补充能力
+
+依据 `docs/research/kmeer.md`（Kmeer 运行行为与 QQ 9.3.70 Hook 点）与 `docs/research/kmeer-slots.md`（槽位对照）。全部独立实现，不使用 Kmeer 代码或素材。
+
+| 能力 | 实现要点 |
+| --- | --- |
+| 分辨率档位 | `AssetResolver` 按屏幕短边像素选 hd/fhd/qhd，缺失按 qhd → fhd → hd 回退；bundle 生成时三档都保留 |
+| 长图滚动背景 | `BackgroundLayerView` 的 `scroll` 模式：宽度等比；`follow` 时由适配器提供页面主列表，监听滚动比例平移 |
+| 视频音量与音频焦点 | `volume > 0` 时申请短暂音频焦点；失去焦点、通话、语音消息播放、页面不可见时静音或暂停 |
+| 全局媒体调度 | `MediaScheduler`：主页、聊天、侧栏三类图层各自只在可见时播放；不可见超过 30 秒释放解码器；同屏可见多层时按面积优先 |
+| 入场与显隐动画 | 图层 `enter: rise/fade` 与 `visibility.show/hide`，在 `WindowDecorator` 内执行 |
+| 漂浮物 | `ParticleSystem` 的 `float` 预设与 `gyro` 传感器偏移；页面不可见时注销传感器、停止计算 |
+| 图标替换 | `IconStyler`：适配器把宿主 ImageView/TextView 复合图标映射到标准图标键（第 3.7 节），以状态 Drawable 替换；列表复用时恢复 |
+| 布局微调 | `LayoutTuner`：只改适配器声明的列表容器 / 顶部占位的 padding 与 `clipToPadding`，范围按规范截断 |
+| 装饰图层 | `DecorationLayer`：放在背景层之上或 OverlayLayer 内，不拦截触摸；`fadeOnScroll` 订阅主列表滚动 |
+| 细分组件 | 会话条目（文字色、角标、置顶标签、左滑按钮、卡片内缩）、聊天提示条、长按菜单、更多面板、输入框占位文字、联系人与侧栏卡片、设置页与二级页条目、对话框，由适配器在对应 Hook 点调用 Styler |
+| 聊天彩蛋背景 | 适配器在气泡绑定时把已渲染消息文本交给 `SpecialBackgroundTrigger`（只在内存里匹配关键词，不保存、不外传），命中后对聊天背景层做交叉淡入 |
+| 宿主模式 | QQ 的简洁模式、老年模式、超级主题 / 动态主题会覆盖背景：适配器在相应判断与回调处让 Velum 背景优先，或在这些模式下自动停用透明化并提示 |
+
+## 8. 管理器数据层（`manager/data`）
 
 实现 `manager/api/VelumManager.kt` 契约：主题库（导入校验、导出、删除、内置主题）、方案持久化与混搭解析（`core/theme`）、bundle 生成与发布（libxposed service 写远程文件与首选项）、宿主状态（PackageManager + 状态 ContentProvider）、DexKit 预跑、设置与日志。`VelumManagerProvider.create` 改为返回真实实现；框架服务不可用时退回只读演示数据并在首页提示。
