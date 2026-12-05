@@ -140,6 +140,16 @@ interface HostAdapter {
 | 聊天彩蛋背景 | 适配器在气泡绑定时把已渲染消息文本交给 `SpecialBackgroundTrigger`（只在内存里匹配关键词，不保存、不外传），命中后对聊天背景层做交叉淡入 |
 | 宿主模式 | QQ 的简洁模式、老年模式、超级主题 / 动态主题会覆盖背景：适配器在相应判断与回调处让 Velum 背景优先，或在这些模式下自动停用透明化并提示 |
 
-## 8. 管理器数据层（`manager/data`）
+## 8. Kmeer 主题导入（`core/kmeer`）
+
+让用户把已有的 Kmeer 主题直接用在 Velum 里（Kmeer 作者已同意参考其格式）。纯 JVM 实现，不依赖 Realm 原生库，只在用户设备上转换用户自己提供的文件。
+
+- 子主题容器 `.cmo.png`：PNG（至 IEND）+ 固定 12 字节前缀 + 64 字节 Realm 密钥 + 加密 Realm 文件。逐页认证后解密，再用最小化的 Realm 只读解析器读取主题用到的表（图片资源、字符串设置、主题信息），处理 schema 1 与 4、`qhd` 等字符串字段的编码与二进制字段、视频分段拼接、HD/FHD/QHD 档位。
+- 转换：按 `docs/research/kmeer-slots.md` 把 Kmeer 标识映射为 Velum 路径；mode 表、音量开关、颜色、.9 图等逐项换算；无法映射的项写入转换报告。输出一个 Velum `sub` 主题（`extends` 指向对应的 Kmeer 兼容底包，`manifest.author` 等取自主题信息）。
+- Kmeer 兼容底包：从用户提供的 Kmeer 适配包中读取默认资源库，按 7 个模块（兔子、花翼、甜物语、涩味清茶、芙兰、青空、璃音）各生成一个 Velum `base` 主题，存入管理器本地主题库；未提供适配包时，导入的子主题改为继承 `velum.base.glass`，缺失的素材回退到宿主原样。
+- 分区宿主（主页/聊天/侧栏分别指定模块）转换为混搭方案的层与 include 路径。
+- 安全：输入大小、页数、表行数、单个素材大小都有上限；解析失败给出中文原因；不执行容器内任何内容。
+
+## 9. 管理器数据层（`manager/data`）
 
 实现 `manager/api/VelumManager.kt` 契约：主题库（导入校验、导出、删除、内置主题）、方案持久化与混搭解析（`core/theme`）、bundle 生成与发布（libxposed service 写远程文件与首选项）、宿主状态（PackageManager + 状态 ContentProvider）、DexKit 预跑、设置与日志。`VelumManagerProvider.create` 改为返回真实实现；框架服务不可用时退回只读演示数据并在首页提示。

@@ -12,6 +12,7 @@
 ```
 velum/
 ├─ core/theme          纯 Kotlin/JVM：主题模型、解析、校验、继承、混搭、ZIP 导入导出、bundle 读写
+├─ core/kmeer          纯 Kotlin/JVM：Kmeer 主题容器（.cmo.png）与适配包默认资源库的读取，转换为 Velum 主题
 ├─ android/render      Android 库：背景（静态/动图/视频/幻灯片/分层/视差）、毛玻璃、液态玻璃、
 │                      NinePatch 解析、粒子、触摸反馈、页面过渡、帧率与功耗调度
 ├─ android/engine      Android 库：宿主侧运行时——加载 bundle、页面识别、槽位样式应用、
