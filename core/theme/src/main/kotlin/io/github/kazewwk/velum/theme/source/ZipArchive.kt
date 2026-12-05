@@ -1,0 +1,376 @@
+package io.github.kazewwk.velum.theme.source
+
+import io.github.kazewwk.velum.theme.PathRules
+import io.github.kazewwk.velum.theme.ThemeFormatException
+import java.io.Closeable
+import java.io.EOFException
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
+import java.nio.file.Path
+import java.nio.file.StandardOpenOption
+import java.util.zip.CRC32
+import java.util.zip.DataFormatException
+import java.util.zip.Inflater
+
+/** 随机读取的字节源（文件或内存）。 */
+interface RandomAccessInput : Closeable {
+    val size: Long
+
+    /** 从 [position] 读满 [length] 字节，读不满抛 [EOFException]。 */
+    fun readFully(position: Long, buffer: ByteArray, offset: Int = 0, length: Int = buffer.size)
+
+    fun read(position: Long, length: Int): ByteArray = ByteArray(length).also { readFully(position, it) }
+
+    companion object {
+        fun of(path: Path): RandomAccessInput = FileInput(path)
+        fun of(bytes: ByteArray): RandomAccessInput = BytesInput(bytes)
+    }
+}
+
+private class FileInput(path: Path) : RandomAccessInput {
+    private val channel = FileChannel.open(path, StandardOpenOption.READ)
+    override val size: Long get() = channel.size()
+
+    override fun readFully(position: Long, buffer: ByteArray, offset: Int, length: Int) {
+        val bb = ByteBuffer.wrap(buffer, offset, length)
+        var pos = position
+        while (bb.hasRemaining()) {
+            val n = channel.read(bb, pos)
+            if (n < 0) throw EOFException("读取越过文件末尾")
+            pos += n
+        }
+    }
+
+    override fun close() = channel.close()
+}
+
+private class BytesInput(private val bytes: ByteArray) : RandomAccessInput {
+    override val size: Long get() = bytes.size.toLong()
+
+    override fun readFully(position: Long, buffer: ByteArray, offset: Int, length: Int) {
+        if (position < 0 || position + length > bytes.size) throw EOFException("读取越过数据末尾")
+        System.arraycopy(bytes, position.toInt(), buffer, offset, length)
+    }
+
+    override fun close() {}
+}
+
+/** ZIP 安全上限（第 1 节）。 */
+data class ZipLimits(
+    val maxEntries: Int = 4096,
+    val maxEntryBytes: Long = 64L shl 20,
+    val maxTotalBytes: Long = 256L shl 20,
+    val maxRatio: Int = 100,
+    /** 是否按主题包路径规则检查条目名。 */
+    val checkNames: Boolean = true,
+) {
+    companion object {
+        val THEME = ZipLimits()
+    }
+}
+
+/** 中央目录中的一个条目，加上从本地文件头算出的数据起始偏移。 */
+class ZipEntryInfo internal constructor(
+    val name: String,
+    val method: Int,
+    val flags: Int,
+    val crc: Long,
+    val compressedSize: Long,
+    /** ZIP 头里声明的解压大小：只用于一致性比对，不作为安全依据。 */
+    val declaredSize: Long,
+    val localHeaderOffset: Long,
+    /** 条目数据（压缩后）在 ZIP 文件内的起始偏移。 */
+    val dataOffset: Long,
+    val isDirectory: Boolean,
+) {
+    val isStored: Boolean get() = method == METHOD_STORED
+
+    companion object {
+        const val METHOD_STORED = 0
+        const val METHOD_DEFLATED = 8
+    }
+}
+
+/**
+ * 自行解析中央目录与本地文件头的 ZIP 读取器。
+ *
+ * - 拒收 ZIP64、分卷、加密、未知压缩方式、条目重叠、本地头与中央目录不一致；
+ * - 解压时流式计数实际输出字节，单条目、总量、压缩比任何一项超限立即中止；
+ * - 校验 CRC 与声明大小。
+ */
+class ZipArchive private constructor(
+    private val input: RandomAccessInput,
+    val entries: List<ZipEntryInfo>,
+    private val limits: ZipLimits,
+) : Closeable {
+
+    private val byName: Map<String, ZipEntryInfo> = entries.associateBy { it.name }
+
+    /** 文件条目（不含目录条目）。 */
+    val files: List<ZipEntryInfo> get() = entries.filter { !it.isDirectory }
+
+    fun entry(name: String): ZipEntryInfo? = byName[name]
+
+    /** 读出条目的完整解压内容。 */
+    fun read(entry: ZipEntryInfo): ByteArray {
+        val out = java.io.ByteArrayOutputStream(minOf(entry.declaredSize, 1L shl 20).toInt().coerceAtLeast(16))
+        stream(entry, null) { b, off, len -> out.write(b, off, len) }
+        return out.toByteArray()
+    }
+
+    /** 读出条目的原始（压缩后）字节。 */
+    fun readRaw(entry: ZipEntryInfo): ByteArray {
+        if (entry.compressedSize > Int.MAX_VALUE) throw ThemeFormatException("条目过大", entry.name)
+        return input.read(entry.dataOffset, entry.compressedSize.toInt())
+    }
+
+    /**
+     * 流式解压并把数据交给 [sink]，返回实际解压字节数。
+     * [budget] 用于累计整个包的解压总量。
+     */
+    fun stream(entry: ZipEntryInfo, budget: TotalBudget?, sink: ((ByteArray, Int, Int) -> Unit)?): Long {
+        val crc = CRC32()
+        var total = 0L
+        val name = entry.name
+        fun emit(b: ByteArray, off: Int, len: Int) {
+            if (len <= 0) return
+            total += len
+            if (total > limits.maxEntryBytes) {
+                throw ThemeFormatException("条目解压后超过 ${limits.maxEntryBytes shr 20} MiB 上限", name)
+            }
+            budget?.add(len.toLong(), name)
+            crc.update(b, off, len)
+            sink?.invoke(b, off, len)
+        }
+
+        val chunk = ByteArray(64 * 1024)
+        when (entry.method) {
+            ZipEntryInfo.METHOD_STORED -> {
+                var pos = entry.dataOffset
+                var remaining = entry.compressedSize
+                while (remaining > 0) {
+                    val n = minOf(remaining, chunk.size.toLong()).toInt()
+                    input.readFully(pos, chunk, 0, n)
+                    emit(chunk, 0, n)
+                    pos += n
+                    remaining -= n
+                }
+            }
+            ZipEntryInfo.METHOD_DEFLATED -> {
+                val inflater = Inflater(true)
+                try {
+                    val outBuf = ByteArray(64 * 1024)
+                    var pos = entry.dataOffset
+                    var remaining = entry.compressedSize
+                    val maxByRatio = limits.maxRatio.toLong() * maxOf(entry.compressedSize, 1L)
+                    var dummyFed = false
+                    var realConsumed = 0L
+                    while (!inflater.finished()) {
+                        if (inflater.needsInput()) {
+                            if (remaining > 0) {
+                                val n = minOf(remaining, chunk.size.toLong()).toInt()
+                                input.readFully(pos, chunk, 0, n)
+                                inflater.setInput(chunk, 0, n)
+                                pos += n
+                                remaining -= n
+                            } else if (!dummyFed) {
+                                // 原始 deflate 流在 zlib 中末尾可能需要一个哑字节
+                                realConsumed = inflater.bytesRead
+                                inflater.setInput(ByteArray(1))
+                                dummyFed = true
+                            } else {
+                                throw ThemeFormatException("压缩数据被截断", name)
+                            }
+                        }
+                        val n = try {
+                            inflater.inflate(outBuf)
+                        } catch (e: DataFormatException) {
+                            throw ThemeFormatException("压缩数据损坏：${e.message}", name, e)
+                        }
+                        if (n == 0 && inflater.needsDictionary()) throw ThemeFormatException("压缩数据需要预设字典，不支持", name)
+                        emit(outBuf, 0, n)
+                        if (total > maxByRatio) {
+                            throw ThemeFormatException("压缩比超过 ${limits.maxRatio}（疑似 ZIP 炸弹）", name)
+                        }
+                    }
+                    val consumed = maxOf(if (dummyFed) realConsumed else inflater.bytesRead, 1L)
+                    if (total > limits.maxRatio.toLong() * consumed) {
+                        throw ThemeFormatException("压缩比超过 ${limits.maxRatio}（疑似 ZIP 炸弹）", name)
+                    }
+                } finally {
+                    inflater.end()
+                }
+            }
+            else -> throw ThemeFormatException("不支持的压缩方式 ${entry.method}", name)
+        }
+        if (total != entry.declaredSize) {
+            throw ThemeFormatException("实际解压大小 $total 与 ZIP 头声明的 ${entry.declaredSize} 不符", name)
+        }
+        if (crc.value != entry.crc) {
+            throw ThemeFormatException("CRC 校验失败，数据损坏", name)
+        }
+        return total
+    }
+
+    /** 整个包解压总量计数器。 */
+    class TotalBudget(private val max: Long) {
+        var used: Long = 0
+            private set
+
+        fun add(n: Long, entry: String) {
+            used += n
+            if (used > max) throw ThemeFormatException("整个包解压后超过 ${max shr 20} MiB 上限", entry)
+        }
+    }
+
+    /** 逐条流式解压整个包，检查全部上限。返回实际解压总字节数。 */
+    fun verifyAll(): Long {
+        val budget = TotalBudget(limits.maxTotalBytes)
+        for (e in entries) {
+            if (e.isDirectory) continue
+            stream(e, budget, null)
+        }
+        return budget.used
+    }
+
+    override fun close() = input.close()
+
+    companion object {
+        private const val SIG_LOCAL = 0x04034b50L
+        private const val SIG_CENTRAL = 0x02014b50L
+        private const val SIG_EOCD = 0x06054b50L
+        private const val SIG_ZIP64_LOCATOR = 0x07064b50L
+        private const val MAX_CENTRAL_DIRECTORY = 32L shl 20
+
+        /** 打开并解析目录结构（不解压）；出错时关闭 [input] 并抛 [ThemeFormatException]。 */
+        fun open(input: RandomAccessInput, limits: ZipLimits = ZipLimits.THEME): ZipArchive {
+            try {
+                return ZipArchive(input, parse(input, limits), limits)
+            } catch (e: Throwable) {
+                input.close()
+                when (e) {
+                    is ThemeFormatException -> throw e
+                    is EOFException -> throw ThemeFormatException("ZIP 文件被截断或结构损坏", null, e)
+                    is java.io.IOException -> throw ThemeFormatException("读取 ZIP 失败：${e.message}", null, e)
+                    else -> throw e
+                }
+            }
+        }
+
+        private fun u16(b: ByteArray, p: Int): Int = (b[p].toInt() and 0xFF) or ((b[p + 1].toInt() and 0xFF) shl 8)
+
+        private fun u32(b: ByteArray, p: Int): Long =
+            (u16(b, p).toLong()) or (u16(b, p + 2).toLong() shl 16)
+
+        private fun parse(input: RandomAccessInput, limits: ZipLimits): List<ZipEntryInfo> {
+            val size = input.size
+            if (size < 22) throw ThemeFormatException("不是有效的 ZIP 文件（太短）")
+            val tailLen = minOf(size, 22L + 0xFFFF).toInt()
+            val tailStart = size - tailLen
+            val tail = input.read(tailStart, tailLen)
+            var eocd = -1
+            var i = tailLen - 22
+            while (i >= 0) {
+                if (u32(tail, i) == SIG_EOCD && i + 22 + u16(tail, i + 20) == tailLen) {
+                    eocd = i
+                    break
+                }
+                i--
+            }
+            if (eocd < 0) throw ThemeFormatException("不是有效的 ZIP 文件（找不到中央目录结尾）")
+            val eocdPos = tailStart + eocd
+            val diskNo = u16(tail, eocd + 4)
+            val cdDisk = u16(tail, eocd + 6)
+            val entriesThisDisk = u16(tail, eocd + 8)
+            val totalEntries = u16(tail, eocd + 10)
+            val cdSize = u32(tail, eocd + 12)
+            val cdOffset = u32(tail, eocd + 16)
+            if (eocd >= 20 && u32(tail, eocd - 20) == SIG_ZIP64_LOCATOR) throw ThemeFormatException("不支持 ZIP64 格式")
+            if (totalEntries == 0xFFFF || cdSize == 0xFFFFFFFFL || cdOffset == 0xFFFFFFFFL) {
+                throw ThemeFormatException("不支持 ZIP64 格式")
+            }
+            if (diskNo != 0 || cdDisk != 0 || entriesThisDisk != totalEntries) throw ThemeFormatException("不支持分卷 ZIP")
+            if (totalEntries > limits.maxEntries) {
+                throw ThemeFormatException("条目数 $totalEntries 超过上限 ${limits.maxEntries}")
+            }
+            if (cdOffset + cdSize > eocdPos) throw ThemeFormatException("中央目录位置无效")
+            if (cdSize > MAX_CENTRAL_DIRECTORY) throw ThemeFormatException("中央目录过大")
+
+            val cd = input.read(cdOffset, cdSize.toInt())
+            val result = ArrayList<ZipEntryInfo>(totalEntries)
+            val names = HashSet<String>()
+            var p = 0
+            while (p < cd.size) {
+                if (result.size >= limits.maxEntries) {
+                    throw ThemeFormatException("条目数超过上限 ${limits.maxEntries}")
+                }
+                if (p + 46 > cd.size || u32(cd, p) != SIG_CENTRAL) throw ThemeFormatException("中央目录损坏")
+                val flags = u16(cd, p + 8)
+                val method = u16(cd, p + 10)
+                val crc = u32(cd, p + 16)
+                val csize = u32(cd, p + 20)
+                val usize = u32(cd, p + 24)
+                val nameLen = u16(cd, p + 28)
+                val extraLen = u16(cd, p + 30)
+                val commentLen = u16(cd, p + 32)
+                val localOffset = u32(cd, p + 42)
+                if (p + 46 + nameLen + extraLen + commentLen > cd.size) throw ThemeFormatException("中央目录损坏")
+                val nameBytes = cd.copyOfRange(p + 46, p + 46 + nameLen)
+                val rawName = String(nameBytes, Charsets.UTF_8)
+                p += 46 + nameLen + extraLen + commentLen
+
+                if (nameBytes.any { it < 0 }) throw ThemeFormatException("路径包含非 ASCII 字符", rawName)
+                val isDir = rawName.endsWith("/")
+                val checkName = if (isDir) rawName.dropLast(1) else rawName
+                if (limits.checkNames) {
+                    PathRules.check(checkName)?.let { throw ThemeFormatException(it, rawName) }
+                } else if (rawName.isEmpty()) {
+                    throw ThemeFormatException("条目名为空")
+                }
+                if (!names.add(rawName)) throw ThemeFormatException("条目重复", rawName)
+                if (flags and 0x1 != 0) throw ThemeFormatException("不支持加密条目", rawName)
+                if (method != ZipEntryInfo.METHOD_STORED && method != ZipEntryInfo.METHOD_DEFLATED) {
+                    throw ThemeFormatException("不支持的压缩方式 $method", rawName)
+                }
+                if (csize == 0xFFFFFFFFL || usize == 0xFFFFFFFFL || localOffset == 0xFFFFFFFFL) {
+                    throw ThemeFormatException("不支持 ZIP64 条目", rawName)
+                }
+                if (method == ZipEntryInfo.METHOD_STORED && csize != usize) {
+                    throw ThemeFormatException("STORED 条目的压缩大小与解压大小不一致", rawName)
+                }
+                if (isDir && usize != 0L) throw ThemeFormatException("目录条目不应包含数据", rawName)
+                if (usize > limits.maxEntryBytes) {
+                    throw ThemeFormatException("条目声明大小超过 ${limits.maxEntryBytes shr 20} MiB 上限", rawName)
+                }
+
+                // 本地文件头
+                if (localOffset + 30 > cdOffset) throw ThemeFormatException("本地文件头位置越界", rawName)
+                val lh = input.read(localOffset, 30)
+                if (u32(lh, 0) != SIG_LOCAL) throw ThemeFormatException("本地文件头签名错误", rawName)
+                val lNameLen = u16(lh, 26)
+                val lExtraLen = u16(lh, 28)
+                val lMethod = u16(lh, 8)
+                if (lMethod != method) throw ThemeFormatException("本地文件头与中央目录的压缩方式不一致", rawName)
+                if (localOffset + 30 + lNameLen > cdOffset) throw ThemeFormatException("本地文件头位置越界", rawName)
+                val lName = input.read(localOffset + 30, lNameLen)
+                if (!lName.contentEquals(nameBytes)) {
+                    throw ThemeFormatException("本地文件头与中央目录的条目名不一致", rawName)
+                }
+                val dataOffset = localOffset + 30 + lNameLen + lExtraLen
+                if (dataOffset + csize > cdOffset) throw ThemeFormatException("条目数据越界", rawName)
+                result += ZipEntryInfo(rawName, method, flags, crc, csize, usize, localOffset, dataOffset, isDir)
+            }
+            if (result.size != totalEntries) throw ThemeFormatException("中央目录条目数与结尾记录不一致")
+
+            // 条目之间不得重叠（防止重叠式 ZIP 炸弹）
+            val sorted = result.sortedBy { it.localHeaderOffset }
+            for (k in 1 until sorted.size) {
+                val prev = sorted[k - 1]
+                if (prev.dataOffset + prev.compressedSize > sorted[k].localHeaderOffset) {
+                    throw ThemeFormatException("条目数据互相重叠（疑似 ZIP 炸弹）", sorted[k].name)
+                }
+            }
+            return result
+        }
+    }
+}
