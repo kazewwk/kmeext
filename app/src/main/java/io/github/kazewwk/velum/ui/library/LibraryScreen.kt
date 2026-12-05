@@ -25,6 +25,10 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -149,9 +153,13 @@ fun LibraryScreen(onOpenTheme: (String) -> Unit) {
             (query.isBlank() || t.name.contains(query, true) || t.author.orEmpty().contains(query, true) || t.tags.any { it.contains(query, true) })
     }
 
+    val gridState = rememberLazyGridState()
+    val collapsed by remember { derivedStateOf { gridState.firstVisibleItemIndex > 0 } }
+
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 160.dp),
+            state = gridState,
             modifier = Modifier.fillMaxSize().statusBarsPadding(),
             contentPadding = PaddingValues(start = Space.m, end = Space.m, top = Space.m, bottom = BottomBarSpace + 88.dp),
             horizontalArrangement = Arrangement.spacedBy(Space.s),
@@ -181,7 +189,7 @@ fun LibraryScreen(onOpenTheme: (String) -> Unit) {
         }
 
         Box(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = Space.xl, bottom = BottomBarSpace + Space.xs)) {
-            ImportButton(progress = importing, onClick = { menuOpen = true })
+            ImportButton(progress = importing, collapsed = collapsed, onClick = { menuOpen = true })
             DropdownMenu(menuOpen, onDismissRequest = { menuOpen = false }) {
                 DropdownMenuItem(
                     text = {
@@ -369,22 +377,28 @@ fun rememberImage(ref: ImageRef?): ImageBitmap? {
 }
 
 @Composable
-private fun ImportButton(progress: Float?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun ImportButton(progress: Float?, collapsed: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = Velum.colors
+    val showLabel = !collapsed || progress != null
+    val label = stringResource(R.string.action_import)
     Row(
         modifier
+            .shadow(10.dp, RoundedCornerShape(20.dp), ambientColor = colors.accent.copy(alpha = 0.3f), spotColor = colors.accent.copy(alpha = 0.3f))
             .clip(RoundedCornerShape(20.dp))
-            .background(Brush.linearGradient(listOf(colors.accent, colors.accent.copy(alpha = 0.82f))))
-            .clickable(enabled = progress == null, role = Role.Button, onClick = onClick)
-            .padding(horizontal = Space.l, vertical = 14.dp),
+            .background(Brush.linearGradient(listOf(colors.accent, colors.accent.copy(alpha = 0.86f))))
+            .clickable(enabled = progress == null, role = Role.Button, onClickLabel = label, onClick = onClick)
+            .animateContentSize()
+            .padding(horizontal = if (showLabel) Space.l else 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(if (progress == null) Icons.Rounded.Add else Icons.Outlined.FileOpen, null, tint = colors.onAccent, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.size(Space.xs))
-        Text(
-            if (progress == null) stringResource(R.string.action_import) else stringResource(R.string.import_progress, (progress * 100).toInt()),
-            style = MaterialTheme.typography.labelLarge,
-            color = colors.onAccent,
-        )
+        Icon(if (progress == null) Icons.Rounded.Add else Icons.Outlined.FileOpen, if (showLabel) null else label, tint = colors.onAccent, modifier = Modifier.size(20.dp))
+        if (showLabel) {
+            Spacer(Modifier.size(Space.xs))
+            Text(
+                if (progress == null) label else stringResource(R.string.import_progress, (progress * 100).toInt()),
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.onAccent,
+            )
+        }
     }
 }
