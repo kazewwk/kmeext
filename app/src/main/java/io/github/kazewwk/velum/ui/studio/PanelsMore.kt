@@ -149,7 +149,7 @@ fun ListPanel(ctx: PanelContext) = PanelColumn {
         ColorField(ctx, stringResource(R.string.list_badge_muted_text), "$l.badge.mutedTextColor")
     }
     ControlGroup(stringResource(R.string.list_group_tag)) {
-        TextField(ctx, stringResource(R.string.list_tag_text), "$l.tag.text", stringResource(R.string.list_tag_placeholder))
+        TextValueField(ctx, stringResource(R.string.list_tag_text), "$l.tag.text", stringResource(R.string.list_tag_placeholder))
         ColorField(ctx, stringResource(R.string.list_tag_color), "$l.tag.textColor")
         ColorField(ctx, stringResource(R.string.list_tag_bg), "$l.tag.background", Color(0xFF99DAF0))
     }
@@ -308,7 +308,7 @@ fun PagesPanel(ctx: PanelContext) = PanelColumn {
         ColorField(ctx, stringResource(R.string.pages_message_menu), "components.messageMenu.background", Color.White)
         ImageField(ctx, stringResource(R.string.pages_input_field), "components.inputField.background", UserAssetKind.NINE_PATCH)
         ColorField(ctx, stringResource(R.string.pages_input_hint_color), "components.inputField.hintColor", Color.Gray)
-        TextField(ctx, stringResource(R.string.pages_input_hint), "components.inputField.hintText", stringResource(R.string.pages_input_hint_placeholder))
+        TextValueField(ctx, stringResource(R.string.pages_input_hint), "components.inputField.hintText", stringResource(R.string.pages_input_hint_placeholder))
     }
     Collapsible(stringResource(R.string.pages_special), 1) {
         val specials = (ctx.value("surfaces.chat.special") as? JsonArray).orEmpty()
