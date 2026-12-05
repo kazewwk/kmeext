@@ -1,5 +1,6 @@
 package io.github.kazewwk.velum.theme
 
+import io.github.kazewwk.velum.theme.source.ZipLimits
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -7,8 +8,35 @@ import kotlinx.serialization.json.JsonPrimitive
 import java.nio.file.Path
 import java.security.MessageDigest
 import java.time.Instant
+import java.util.zip.CRC32
+import java.util.zip.ZipEntry
+
+data class BundlePreview(val theme: JsonObject, val assets: Map<String, AssetLocation>, val issues: List<ThemeIssue>)
 
 object BundleWriter {
+    /** Resolves a preview and gives its assets the same content-addressed path form as a bundle. */
+    fun preview(theme: ResolvedTheme, app: HostTarget, dark: Boolean): BundlePreview {
+        val view = theme.buildView(app, dark)
+        val refs = linkedSetOf<String>()
+        view.json.forEachString("resolved.json:views") { path, value ->
+            if (!AssetRefs.isLiteral(path) && value in theme.assets) refs += value
+        }
+        val byHash = linkedMapOf<String, String>()
+        val byPath = linkedMapOf<String, AssetLocation>()
+        val paths = linkedMapOf<String, String>()
+        for (ref in orderedAssets(refs)) {
+            val location = theme.assets.getValue(ref)
+            val hash = scanAsset(location).hash
+            val path = byHash.getOrPut(hash) { assetPath(location, hash) }
+            paths[ref] = path
+            byPath.putIfAbsent(path, location)
+        }
+        val json = view.json.mapStrings { path, value ->
+            JsonPrimitive(if (AssetRefs.isLiteral(path)) value else paths[value] ?: value)
+        } as JsonObject
+        return BundlePreview(json, byPath, (theme.issues + view.issues).distinct())
+    }
+
     fun write(
         theme: ResolvedTheme,
         output: Path,
@@ -57,23 +85,35 @@ object BundleWriter {
             val byHash = linkedMapOf<String, AssetIndexEntry>()
             val bundlePaths = linkedMapOf<String, String>()
             var total = 0L
-            // Preserve the NinePatch suffix if identical bytes appear under multiple names.
-            val order = refs.sortedWith(compareBy<String> { AssetRefs.extension(it) != "9.png" }.thenBy { it })
-            for (ref in order) {
+            for (ref in orderedAssets(refs)) {
                 val location = theme.assets.getValue(ref)
-                val asset = location.read()
-                if (asset.size > BUNDLE_LIMITS.maxEntryBytes) throw ThemeFormatException("素材超过 64 MiB", location.path)
-                val hash = sha256(asset)
+                val size = location.source.size(location.path)
+                    ?: throw ThemeFormatException("素材不存在", location.path)
+                val ext = AssetRefs.extension(location.path)
+                if (size > BUNDLE_LIMITS.maxEntryBytes ||
+                    (size > MAX_THEME_ENTRY && (location.themeId != null || ext !in setOf("mp4", "webm")))) {
+                    throw ThemeFormatException("素材超过运行时 bundle 的条目限制", location.path)
+                }
+                val largeVideo = size > MAX_THEME_ENTRY
+                val bytes = if (largeVideo) null else location.read()
+                val scan = if (bytes == null) scanAsset(location) else null
+                val hash = scan?.hash ?: sha256(bytes!!)
                 val entry = byHash.getOrPut(hash) {
-                    val ext = AssetRefs.extension(location.path)
-                    val path = "a/$hash${if (ext.isEmpty()) "" else ".$ext"}"
-                    val (width, height) = AssetMetadata.dimensions(ext, asset) ?: (null to null)
-                    total += asset.size
+                    val path = assetPath(location, hash)
+                    val (width, height) = bytes?.let { AssetMetadata.dimensions(ext, it) } ?: (null to null)
+                    total += size
                     if (total > BUNDLE_LIMITS.maxTotalBytes || byHash.size + 4 > BUNDLE_LIMITS.maxEntries) {
                         throw ThemeFormatException("bundle 超出 ZIP32 素材容量", path)
                     }
-                    zip.putStored(path, asset)
-                    AssetIndexEntry(path, asset.size.toLong(), hash, AssetMetadata.mediaType(ext), width, height)
+                    if (bytes != null) {
+                        zip.putStored(path, bytes)
+                    } else {
+                        val stored = ZipEntry(path).apply { configureStored(size, scan!!.crc) }
+                        zip.putNextEntry(stored)
+                        location.source.open(location.path).use { it.copyTo(zip) }
+                        zip.closeEntry()
+                    }
+                    AssetIndexEntry(path, size, hash, AssetMetadata.mediaType(ext), width, height)
                 }
                 bundlePaths[ref] = entry.path
             }
@@ -92,6 +132,34 @@ object BundleWriter {
             zip.putStored("index.json", exportJson(index, "index.json"))
         }
     }
+}
+
+private val MAX_THEME_ENTRY = ZipLimits.THEME.maxEntryBytes
+
+// Identical bytes use the NinePatch suffix when any reference requires it.
+private fun orderedAssets(refs: Set<String>) =
+    refs.sortedWith(compareBy<String> { AssetRefs.extension(it) != "9.png" }.thenBy { it })
+
+private fun assetPath(location: AssetLocation, hash: String): String {
+    val extension = AssetRefs.extension(location.path)
+    return "a/$hash${if (extension.isEmpty()) "" else ".$extension"}"
+}
+
+private data class AssetScan(val hash: String, val crc: Long)
+
+private fun scanAsset(location: AssetLocation): AssetScan {
+    val digest = MessageDigest.getInstance("SHA-256")
+    val crc = CRC32()
+    location.source.open(location.path).use { input ->
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            digest.update(buffer, 0, count)
+            crc.update(buffer, 0, count)
+        }
+    }
+    return AssetScan(digest.digest().hex(), crc.value)
 }
 
 data class AssetIndexEntry(

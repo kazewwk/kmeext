@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <queries>
+        <package android:name="com.tencent.mobileqq" />
+        <package android:name="com.tencent.mm" />
+    </queries>
+    <application>
+        <provider
+            android:name="io.github.kazewwk.velum.manager.data.StatusProvider"
+            android:authorities="io.github.kazewwk.velum.status"
+            android:exported="true" />
+    </application>
+</manifest>

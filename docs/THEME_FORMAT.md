@@ -447,4 +447,4 @@ active.vbundle (ZIP，素材条目使用 STORED 不压缩，便于按偏移直�
   a/<sha256>.<ext>   去重后的素材
 ```
 
-`resolved.json` 带 `bundleVersion`、`generatedAt`、来源主题列表（id@version），宿主据此判断是否需要重载。
+`resolved.json` 带 `bundleVersion`、`generatedAt`、来源主题列表（id@version），宿主据此判断是否需要重载。由管理器导入的 MP4/WebM 视频可作为单个不超过 200 MiB 的 STORED bundle 条目；导出为 `.vtheme` 时按第 1 节的 64 MiB 单条目上限校验。

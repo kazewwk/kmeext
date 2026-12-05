@@ -131,7 +131,7 @@ fun StudioScreen(initialCategory: StudioCategory = StudioCategory.BACKGROUND) {
         }
     }
 
-    val preview = rememberPreview(app, dark, state.revision to scheme.layers)
+    val preview = rememberPreview(app, dark, Triple(state.revision, scheme.layers, scheme.updatedAtMillis))
     val msgPublished = stringResource(R.string.studio_published)
     val msgAssetFailed = stringResource(R.string.studio_asset_failed)
 

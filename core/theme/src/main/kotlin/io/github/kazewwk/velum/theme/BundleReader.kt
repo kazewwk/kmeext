@@ -126,6 +126,9 @@ class BundleReader private constructor(private val zip: ZipArchive) : Closeable 
             if (file.isDirectory || !file.isStored) throw ThemeFormatException("bundle 素材须为 STORED 文件", name)
             val size = info["size"]?.asLong?.takeIf { it == file.compressedSize }
                 ?: throw ThemeFormatException("索引的素材大小与 ZIP 不一致", name)
+            if (size > ZipLimits.THEME.maxEntryBytes && extension !in setOf(".mp4", ".webm")) {
+                throw ThemeFormatException("只有视频素材可超过 64 MiB", name)
+            }
             val type = info["mediaType"]?.asString?.takeIf { it.isNotBlank() }
                 ?: throw ThemeFormatException("素材媒体类型无效", name)
             fun dimension(key: String): Int? {
@@ -172,4 +175,4 @@ class BundleReader private constructor(private val zip: ZipArchive) : Closeable 
 }
 
 // Keep runtime limits compatible with ZIP32 even when combining several valid source archives.
-internal val BUNDLE_LIMITS = ZipLimits(maxEntries = 65534, maxTotalBytes = 0xff000000L)
+internal val BUNDLE_LIMITS = ZipLimits(maxEntries = 65534, maxEntryBytes = 200L shl 20, maxTotalBytes = 0xff000000L)

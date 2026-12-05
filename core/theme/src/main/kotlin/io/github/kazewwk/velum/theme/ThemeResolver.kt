@@ -68,10 +68,21 @@ class ThemeResolver(private val repository: ThemeRepository) {
     }
 
     /** User asset sources expose the private files under their `user-assets/` prefix. */
-    fun resolve(profile: MixProfile, userAssets: ThemeSource? = null): ResolvedTheme {
+    fun resolve(profile: MixProfile, userAssets: ThemeSource? = null): ResolvedTheme =
+        resolve(profile, userAssets, selectedSubTheme = null)
+
+    fun resolve(profile: MixProfile, userAssets: ThemeSource?, selectedSubTheme: String?): ResolvedTheme {
         val baseTheme = requireTheme(profile.base)
         if (baseTheme.manifest.kind != ThemeKind.BASE) throw ThemeResolveException("混搭底包必须为 base", profile.base)
-        val base = prepare(baseTheme)
+        // A selected sub theme is inherited before mixing, so its deletions survive.
+        val selected = selectedSubTheme?.let { id ->
+            requireTheme(id).also { sub ->
+                if (sub.manifest.kind != ThemeKind.SUB || chain(sub).none { it.id == baseTheme.id }) {
+                    throw ThemeResolveException("子主题必须继承当前底包", id)
+                }
+            }
+        } ?: baseTheme
+        val base = prepare(selected)
         val layers = profile.layers.map { layer ->
             val theme = requireTheme(layer.theme)
             Triple(layer, theme.manifest.targets, prepare(theme))
@@ -92,7 +103,7 @@ class ThemeResolver(private val repository: ThemeRepository) {
         }
         val overrides = rewrite(profile.overrides, "mix.json:overrides", emptyList(), userAssets, assets, diagnostics)
         val perConversation = rewrite(profile.perConversation, "mix.json:perConversation", emptyList(), userAssets, assets, diagnostics)
-        val targets = baseTheme.manifest.targets
+        val targets = selected.manifest.targets
         val styles = targets.associateWith { app ->
             val parts = layers.filter { app in it.second }.map { (layer, _, prepared) ->
                 val top = layer.selection.select(prepared.json.without(JsonMerge.APPS))

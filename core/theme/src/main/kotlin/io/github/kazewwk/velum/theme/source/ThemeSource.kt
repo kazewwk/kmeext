@@ -3,7 +3,9 @@ package io.github.kazewwk.velum.theme.source
 import io.github.kazewwk.velum.theme.PathRules
 import io.github.kazewwk.velum.theme.ThemeFormatException
 import io.github.kazewwk.velum.theme.ThemeJson
+import java.io.ByteArrayOutputStream
 import java.io.Closeable
+import java.io.InputStream
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -23,6 +25,9 @@ interface ThemeSource : Closeable {
 
     /** 读出文件内容；不存在或越界抛 [ThemeFormatException]。 */
     fun read(path: String): ByteArray
+
+    /** 素材的可关闭输入流。 */
+    fun open(path: String): InputStream = read(path).inputStream()
 
     /** 文件解压后的大小；不存在返回 null。 */
     fun size(path: String): Long?
@@ -80,16 +85,28 @@ class DirectoryThemeSource(root: Path) : ThemeSource {
     }
 
     override fun read(path: String): ByteArray {
-        val p = resolve(path)
-        if (!Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)) throw ThemeFormatException("文件不存在", path)
         val isJson = path.endsWith(".json", ignoreCase = true)
         val limit = if (isJson) ThemeJson.MAX_JSON_BYTES else ZipLimits.THEME.maxEntryBytes.toInt()
-        val bytes = Files.newInputStream(p, LinkOption.NOFOLLOW_LINKS).use { it.readNBytes(limit + 1) }
-        if (bytes.size > limit) {
-            val label = if (isJson) "JSON 文件超过 1 MiB 上限" else "文件超过 64 MiB 上限"
-            throw ThemeFormatException(label, path)
+        return open(path).use { input ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            val output = ByteArrayOutputStream()
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                if (output.size() + count > limit) {
+                    val label = if (isJson) "JSON 文件超过 1 MiB 上限" else "文件超过 64 MiB 上限"
+                    throw ThemeFormatException(label, path)
+                }
+                output.write(buffer, 0, count)
+            }
+            output.toByteArray()
         }
-        return bytes
+    }
+
+    override fun open(path: String): InputStream {
+        val p = resolve(path)
+        if (!Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)) throw ThemeFormatException("文件不存在", path)
+        return Files.newInputStream(p, LinkOption.NOFOLLOW_LINKS)
     }
 
     override fun size(path: String): Long? {
