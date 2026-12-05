@@ -21,16 +21,14 @@ jobs:
         with:
           cache-provider: basic
       - name: Run unit tests
-        run: ./gradlew :core:theme:test :android:render:testDebugUnitTest
+        run: ./gradlew test -PskipScreenshotTests
       - name: Assemble debug builds
-        run: ./gradlew assembleDebug
+        run: ./gradlew :app:assembleModernDebug :app:assembleLegacyDebug
       - name: Upload unit test reports
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: unit-test-reports
           path: |
-            core/theme/build/reports/tests/test/
-            core/theme/build/test-results/test/*.xml
-            android/render/build/reports/tests/testDebugUnitTest/
-            android/render/build/test-results/testDebugUnitTest/*.xml
+            **/build/reports/tests/
+            **/build/test-results/*/*.xml

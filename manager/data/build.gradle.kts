@@ -26,6 +26,7 @@ android {
 
 dependencies {
     api(project(":core:theme"))
+    implementation(project(":core:kmeer"))
     api(project(":android:render"))
     api(libs.kotlinx.coroutines.android)
     implementation(libs.libxposed.service)
@@ -74,4 +75,8 @@ val packBuiltInThemes = tasks.register<PackBuiltInThemes>("packBuiltInThemes") {
 
 androidComponents.onVariants { variant ->
     variant.sources.assets?.addGeneratedSourceDirectory(packBuiltInThemes, PackBuiltInThemes::outputDirectory)
+}
+
+tasks.withType<Test>().configureEach {
+    inputs.property("velumKmeerSamples", providers.environmentVariable("VELUM_KMEER_SAMPLES").orElse(""))
 }

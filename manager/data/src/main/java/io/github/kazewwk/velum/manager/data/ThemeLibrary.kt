@@ -2,11 +2,15 @@ package io.github.kazewwk.velum.manager.data
 
 import android.content.Context
 import android.net.Uri
+import io.github.kazewwk.velum.kmeer.CmoContainer
+import io.github.kazewwk.velum.kmeer.KmeerLibraryImporter
+import io.github.kazewwk.velum.manager.api.ConversionReport
 import io.github.kazewwk.velum.manager.api.ImageRef
 import io.github.kazewwk.velum.manager.api.ImportResult
 import io.github.kazewwk.velum.manager.api.ThemeDetails
 import io.github.kazewwk.velum.manager.api.ThemeKind
 import io.github.kazewwk.velum.manager.api.ThemeLibrary
+import io.github.kazewwk.velum.manager.api.ThemeOrigin
 import io.github.kazewwk.velum.manager.api.ThemeSummary
 import io.github.kazewwk.velum.manager.api.ValidationIssue
 import io.github.kazewwk.velum.theme.AssetRefs
@@ -15,6 +19,8 @@ import io.github.kazewwk.velum.theme.LoadedTheme
 import io.github.kazewwk.velum.theme.PathRules
 import io.github.kazewwk.velum.theme.ReservedIdPolicy
 import io.github.kazewwk.velum.theme.SemVer
+import io.github.kazewwk.velum.theme.ThemeIssue
+import io.github.kazewwk.velum.theme.ThemeKind as ManifestKind
 import io.github.kazewwk.velum.theme.ThemeExporter
 import io.github.kazewwk.velum.theme.ThemeManifest
 import io.github.kazewwk.velum.theme.ThemeValidator
@@ -25,11 +31,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import io.github.kazewwk.velum.theme.ThemeIssue
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.File
 import java.io.InputStream
+import java.nio.file.Files
 import java.util.UUID
 
 internal const val DEFAULT_THEME = "velum.base.glass"
@@ -56,7 +62,7 @@ internal class DefaultThemeLibrary(
         if (initialized) return@synchronized
         root.ensureDirectory()
         indexFile.readJson()?.forEach { (id, metadata) ->
-            val entry = metadata as JsonObject
+            val entry = metadata as? JsonObject ?: return@forEach
             val folder = entry.text("folder")
             val segments = folder?.split('/') ?: return@forEach
             if (!ThemeManifest.isValidId(id) || segments.size != 3 || segments[0] != id ||
@@ -65,7 +71,9 @@ internal class DefaultThemeLibrary(
             val loaded = resultOf { LoadedTheme.load(directory.toPath()) }.getOrNull() ?: return@forEach
             if (loaded.id == id) {
                 records[id] = InstalledTheme(loaded, directory, entry.flag("builtIn") == true,
-                    entry.number("installedAtMillis") ?: 0, entry.number("sizeBytes") ?: 0, decodeIssues(entry))
+                    entry.number("installedAtMillis") ?: 0, entry.number("sizeBytes") ?: 0, decodeIssues(entry),
+                    ThemeOrigin.entries.firstOrNull { it.name == entry.text("origin") } ?: ThemeOrigin.VELUM,
+                    entry.objectAt("conversion")?.toConversionReport())
             }
         }
         val packaged = context.assets.list(BUILT_IN_ASSETS).orEmpty().toSet()
@@ -73,7 +81,10 @@ internal class DefaultThemeLibrary(
             val name = "$id.vtheme"
             if (name in packaged) {
                 context.assets.open("$BUILT_IN_ASSETS/$name").use { input ->
-                    when (val result = importStream(input, builtIn = true)) {
+                    val result = withImportFile(input, ARCHIVE_MAX) { archive ->
+                        installThemes(listOf(InstallInput(archive, builtIn = true)))
+                    }
+                    when (result) {
                         is ImportResult.Failure -> error(result.message)
                         is ImportResult.MissingParent -> error("内置主题缺少父主题 ${result.parentId}")
                         is ImportResult.Success -> Unit
@@ -103,82 +114,158 @@ internal class DefaultThemeLibrary(
                 it.startsWith("screenshots/") || it.startsWith("assets/screenshots/")
             }.filter { AssetRefs.extension(it) in setOf("png", "jpeg", "jpg", "webp", "gif", "apng") }
             ThemeDetails(installed.summary(), manifest.description(), manifest.license, manifest.author?.url,
-                chain.map(InstalledTheme::summary), screenshots.map { ImageRef.ThemeAsset(id, it) }, installed.issues)
+                chain.map(InstalledTheme::summary), screenshots.map { ImageRef.ThemeAsset(id, it) }, installed.issues,
+                installed.conversion)
         }
     }
 
     override suspend fun import(source: Uri, onProgress: (Float) -> Unit): ImportResult =
-        withContext(Dispatchers.IO) {
-            resultOf {
-                onProgress(0f)
-                val length = context.contentResolver.openAssetFileDescriptor(source, "r")?.use { it.length }
-                    ?.takeIf { it > 0 } ?: ARCHIVE_MAX
-                context.readUri(source).use { input ->
-                    synchronized(lock) {
-                        initialize()
-                        importStream(input, builtIn = false, length, onProgress)
+        importUri(source, ARCHIVE_MAX, onProgress) { archive ->
+            val container = CmoContainer.readOrNull(archive.toPath())
+            if (container == null) {
+                installThemes(listOf(InstallInput(archive)), onProgress)
+            } else {
+                withConversionDirectory { output ->
+                    val conversion = convertKmeerTheme(container, output) { id ->
+                        records[id]?.loaded?.manifest?.kind == ManifestKind.BASE
                     }
+                    installThemes(listOf(InstallInput(output, origin = ThemeOrigin.KMEER, conversion = conversion)), onProgress)
                 }
-            }.getOrElse { ImportResult.Failure(it.message ?: "导入主题失败", emptyList()) }
+            }
         }
 
-    private fun importStream(
+    override suspend fun importKmeerLibrary(source: Uri, onProgress: (Float) -> Unit): ImportResult =
+        importUri(source, KmeerLibraryImporter.MAX_ARCHIVE_BYTES, onProgress) { archive ->
+            withConversionDirectory { output ->
+                val bases = KmeerLibraryImporter().import(archive.toPath(), output.toPath())
+                installThemes(bases.values.map { report ->
+                    InstallInput(File(output, report.themeId), origin = ThemeOrigin.KMEER_COMPAT_BASE,
+                        conversion = report.toManagerReport())
+                }, onProgress)
+            }
+        }
+
+    private suspend fun importUri(
+        source: Uri, limit: Long, progress: (Float) -> Unit, process: (File) -> ImportResult,
+    ): ImportResult = withContext(Dispatchers.IO) {
+        resultOf {
+            progress(0f)
+            val length = context.contentResolver.openAssetFileDescriptor(source, "r")?.use { it.length }
+                ?.takeIf { it > 0 } ?: limit
+            context.readUri(source).use { input ->
+                synchronized(lock) {
+                    initialize()
+                    withImportFile(input, limit, length, progress, process)
+                }
+            }
+        }.getOrElse { ImportResult.Failure(it.message ?: "导入主题失败", emptyList()) }
+    }
+
+    private fun withConversionDirectory(process: (File) -> ImportResult): ImportResult {
+        val temporary = Files.createTempDirectory(root.toPath(), ".convert-").toFile()
+        try {
+            return process(File(temporary, "output"))
+        } finally {
+            temporary.deleteRecursively()
+        }
+    }
+
+    private fun withImportFile(
         input: InputStream,
-        builtIn: Boolean,
-        estimatedBytes: Long = ARCHIVE_MAX,
+        limit: Long,
+        estimatedBytes: Long = limit,
         progress: (Float) -> Unit = {},
+        process: (File) -> ImportResult,
     ): ImportResult {
         val archive = File.createTempFile(".import-", ".vtheme", root)
         try {
             archive.outputStream().use { output ->
-                input.copyBounded(output, ARCHIVE_MAX) { bytes ->
+                input.copyBounded(output, limit) { bytes ->
                     progress((bytes.toDouble() / estimatedBytes).coerceAtMost(1.0).toFloat() * .65f)
                 }
             }
             progress(.7f)
-            val repo = InMemoryThemeRepository(records.values.map { it.loaded })
-            val policy = if (builtIn) ReservedIdPolicy.ALLOW else ReservedIdPolicy.REJECT
-            val result = ThemeValidator(repo, policy).validate(archive.toPath())
-            val manifest = result.manifest
-            val issues = result.issues.map(ThemeIssue::toValidationIssue)
-            val parent = manifest?.extends
-            if (parent != null && repo.find(parent.id, parent.version) == null &&
-                result.errors.singleOrNull()?.location in setOf("manifest.json:extends.id", "manifest.json:extends.version")) {
-                return ImportResult.MissingParent(parent.id, parent.version.text)
-            }
-            if (manifest == null || !result.isValid) return ImportResult.Failure("主题包校验失败", issues)
-            val previous = records[manifest.id]
-            if (previous != null && !manifest.isNewerThan(previous.loaded.manifest)) {
-                if (builtIn) return ImportResult.Success(previous.summary(), null, previous.issues)
-                return ImportResult.Failure("已安装相同或更新版本的主题", issues)
-            }
-            val warnings = issues.filter { it.severity == ValidationIssue.Severity.WARNING }
-            val directory = File(root, "${manifest.id}/${manifest.version}/${UUID.randomUUID()}").ensureDirectory()
-            var installed = false
-            try {
-                ThemeSource.open(archive.toPath()).use { source ->
-                    for (path in source.list()) {
-                        val destination = File(directory, path)
-                        destination.parentFile!!.ensureDirectory()
-                        destination.writeBytes(source.read(path))
-                    }
-                }
-                val candidate = InstalledTheme(LoadedTheme.load(directory.toPath()), directory, builtIn,
-                    System.currentTimeMillis(), archive.length(), warnings)
-                val updated = records + (manifest.id to candidate)
-                if (previous != null) validateDependents(manifest.id, updated)
-                progress(.95f)
-                save(updated)
-                installed = true
-                previous?.directory?.removeGeneration()
-                progress(1f)
-                return ImportResult.Success(candidate.summary(), previous?.loaded?.version?.toString(), warnings)
-            } finally {
-                if (!installed) directory.removeGeneration()
-            }
+            return process(archive)
         } finally {
             archive.delete()
         }
+    }
+
+    private data class InstallInput(
+        val file: File,
+        val builtIn: Boolean = false,
+        val origin: ThemeOrigin = ThemeOrigin.VELUM,
+        val conversion: ConversionReport? = null,
+    )
+
+    private fun installThemes(inputs: List<InstallInput>, progress: (Float) -> Unit = {}): ImportResult {
+        val updated = records.toMutableMap()
+        val installed = mutableListOf<InstalledTheme>()
+        val created = mutableListOf<File>()
+        val replaced = mutableListOf<InstalledTheme>()
+        var committed = false
+        try {
+            for (input in inputs) {
+                val path = input.file.toPath()
+                val repo = InMemoryThemeRepository(updated.values.map { it.loaded })
+                val policy = if (input.builtIn) ReservedIdPolicy.ALLOW else ReservedIdPolicy.REJECT
+                val result = ThemeValidator(repo, policy).validate(path)
+                val manifest = result.manifest
+                val issues = result.issues.map(ThemeIssue::toValidationIssue)
+                val parent = manifest?.extends
+                if (parent != null && repo.find(parent.id, parent.version) == null &&
+                    result.errors.singleOrNull()?.location in setOf("manifest.json:extends.id", "manifest.json:extends.version")) {
+                    return ImportResult.MissingParent(parent.id, parent.version.text)
+                }
+                if (manifest == null || !result.isValid) return ImportResult.Failure("主题包校验失败", issues)
+                val previous = updated[manifest.id]
+                if (previous != null && !manifest.isNewerThan(previous.loaded.manifest)) {
+                    if (input.builtIn || (input.origin == ThemeOrigin.KMEER_COMPAT_BASE && previous.origin == input.origin)) {
+                        installed += previous
+                        continue
+                    }
+                    return ImportResult.Failure("已安装相同或更新版本的主题", issues)
+                }
+                val directory = File(root, "${manifest.id}/${manifest.version}/${UUID.randomUUID()}")
+                created += directory
+                val size = installFiles(input.file, directory)
+                val candidate = InstalledTheme(LoadedTheme.load(directory.toPath()), directory, input.builtIn,
+                    System.currentTimeMillis(), size, issues.filter { it.severity == ValidationIssue.Severity.WARNING },
+                    input.origin, input.conversion)
+                updated[manifest.id] = candidate
+                installed += candidate
+                if (previous != null) replaced += previous
+            }
+            for (previous in replaced) validateDependents(previous.loaded.id, updated)
+            progress(.95f)
+            if (created.isNotEmpty()) save(updated)
+            committed = true
+            replaced.forEach { it.directory.removeGeneration() }
+            progress(1f)
+            val primary = installed.first()
+            return ImportResult.Success(primary.summary(), replaced.firstOrNull { it.loaded.id == primary.loaded.id }
+                ?.loaded?.version?.toString(), primary.issues, primary.conversion, installed.drop(1).map(InstalledTheme::summary))
+        } finally {
+            if (!committed) created.forEach { it.removeGeneration() }
+        }
+    }
+
+    private fun installFiles(input: File, directory: File): Long {
+        if (input.isDirectory) {
+            val size = input.walkTopDown().filter(File::isFile).sumOf(File::length)
+            directory.parentFile!!.ensureDirectory()
+            Files.move(input.toPath(), directory.toPath())
+            return size
+        }
+        directory.ensureDirectory()
+        ThemeSource.open(input.toPath()).use { source ->
+            for (path in source.list()) {
+                val destination = File(directory, path)
+                destination.parentFile!!.ensureDirectory()
+                destination.writeBytes(source.read(path))
+            }
+        }
+        return input.length()
     }
 
     private fun validateDependents(id: String, updated: Map<String, InstalledTheme>) {
@@ -245,6 +332,8 @@ internal class DefaultThemeLibrary(
                 put("builtIn", record.builtIn)
                 put("installedAtMillis", record.installedAt)
                 put("sizeBytes", record.size)
+                put("origin", record.origin.name)
+                record.conversion?.let { put("conversion", it.toJson()) }
                 put("issues", JsonArray(record.issues.map { issue ->
                     buildJsonObject {
                         put("location", issue.location)
@@ -267,11 +356,13 @@ internal class DefaultThemeLibrary(
         val installedAt: Long,
         val size: Long,
         val issues: List<ValidationIssue>,
+        val origin: ThemeOrigin,
+        val conversion: ConversionReport?,
     ) {
         fun summary(): ThemeSummary = with(loaded.manifest) {
             ThemeSummary(id, name(), author?.name, version.toString(), ThemeKind.valueOf(kind.name),
                 targets.mapTo(linkedSetOf()) { it.host() }, extends?.id, builtIn,
-                cover?.let { ImageRef.ThemeAsset(id, it) }, tags, size, installedAt, issues.size)
+                cover?.let { ImageRef.ThemeAsset(id, it) }, tags, size, installedAt, issues.size, origin)
         }
     }
 

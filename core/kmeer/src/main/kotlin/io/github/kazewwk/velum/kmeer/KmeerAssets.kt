@@ -8,7 +8,6 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
-import java.util.HexFormat
 import javax.imageio.ImageIO
 import javax.imageio.stream.MemoryCacheImageInputStream
 
@@ -105,6 +104,6 @@ internal class KmeerAssets(private val root: Path) {
     }
 
     companion object {
-        fun hash(bytes: ByteArray): String = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
+        fun hash(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
     }
 }

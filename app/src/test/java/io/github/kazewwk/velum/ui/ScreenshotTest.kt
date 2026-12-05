@@ -23,7 +23,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Renders the manager screens on the JVM so the UI can be reviewed without a device.
- * Output goes to app/build/screenshots/; run with `./gradlew :app:testDebugUnitTest --tests '*ScreenshotTest*'`.
+ * Output goes to app/build/screenshots/. Run `./gradlew :app:testModernDebugUnitTest --tests '*ScreenshotTest*'`.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -50,6 +50,7 @@ class ScreenshotTest {
     @Test fun libraryEmpty() = shoot("library-empty", false, app(TopDestination.Library.route, FakeVelumManager(themes = emptyList())))
     @Test fun detail() = shoot("detail", false, app(Routes.themeDetail("velum.sub.sakura")))
     @Test fun detailKmeer() = shoot("detail-kmeer", false, app(Routes.themeDetail("kmeer.import.starfall")))
+    @Test fun detailKmeerDark() = shoot("detail-kmeer", true, app(Routes.themeDetail("kmeer.import.starfall")))
     @Test fun settingsLight() = shoot("settings", false, app(TopDestination.Settings.route))
     @Test fun settingsDark() = shoot("settings", true, app(TopDestination.Settings.route))
     @Test fun logs() = shoot("logs", false, app(Routes.LOGS))

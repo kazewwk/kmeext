@@ -1,12 +1,14 @@
 package io.github.kazewwk.velum.kmeer
 
 import io.github.kazewwk.velum.theme.ThemeValidator
+import java.io.DataInputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.charset.Charset
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.stream.Collectors
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -69,13 +71,14 @@ class KmeerLibraryImporter {
                 val name = entry.name
                 !entry.isDirectory && (name == "assets/lolita" || name.endsWith("/assets/lolita")) &&
                     name.split('/').none { it.isEmpty() || it == ".." || it == "." } && '\\' !in name
-            }.toList()
+            }.collect(Collectors.toList())
             checkFormat(entries.size == 1) { "Expected exactly one assets/lolita member in the Kmeer adaptation ZIP" }
             return zip.readChecked(entries.single(), MAX_ASSET)
         }
     }
 
     companion object {
+        const val MAX_ARCHIVE_BYTES = 0xffff_ffffL
         private const val ORIGIN = "由用户的 Kmeer 适配包生成"
         private val NAMED = Regex("[a-z][a-z0-9_./-]{1,99}")
     }
@@ -85,7 +88,11 @@ internal fun ZipFile.readChecked(entry: ZipEntry, limit: Int): ByteArray {
     checkFormat(entry.size in 0..limit.toLong() && entry.compressedSize in 0..limit.toLong()) {
         "ZIP member exceeds ${limit / MIB} MiB: ${entry.name}"
     }
-    val data = getInputStream(entry).use { it.readNBytes(entry.size.toInt() + 1) }
+    val data = ByteArray(entry.size.toInt())
+    getInputStream(entry).use { input ->
+        DataInputStream(input).readFully(data)
+        checkFormat(input.read() == -1) { "ZIP member size mismatch: ${entry.name}" }
+    }
     val crc = CRC32().apply { update(data) }
     checkFormat(data.size.toLong() == entry.size && crc.value == entry.crc) { "ZIP member size or CRC mismatch: ${entry.name}" }
     return data
@@ -94,7 +101,7 @@ internal fun ZipFile.readChecked(entry: ZipEntry, limit: Int): ByteArray {
 private fun checkZipDirectory(path: Path) {
     RandomAccessFile(path.toFile(), "r").use { file ->
         val size = file.length()
-        checkFormat(size in 22L..0xffffffffL) { "Unsupported adaptation ZIP size" }
+        checkFormat(size in 22L..KmeerLibraryImporter.MAX_ARCHIVE_BYTES) { "Unsupported adaptation ZIP size" }
         val tail = ByteArray(minOf(size, 65_557).toInt())
         file.seek(size - tail.size)
         file.readFully(tail)

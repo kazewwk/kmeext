@@ -59,7 +59,13 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
-        unitTests.all { it.systemProperty("robolectric.pixelCopyRenderMode", "hardware") }
+        unitTests.all {
+            it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+            if (providers.gradleProperty("skipScreenshotTests").isPresent) {
+                it.exclude("**/*ScreenshotTest*.class")
+                it.failOnNoDiscoveredTests.set(false)
+            }
+        }
     }
 }
 

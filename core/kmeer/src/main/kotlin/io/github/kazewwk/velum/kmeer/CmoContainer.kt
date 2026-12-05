@@ -1,6 +1,7 @@
 package io.github.kazewwk.velum.kmeer
 
 import java.nio.ByteBuffer
+import java.nio.file.Files
 import java.nio.file.Path
 import java.util.zip.CRC32
 
@@ -20,6 +21,24 @@ class CmoContainer private constructor(
         private val PREFIX = byteArrayOf(0x10, 0x3e, 3, 3, 0x1e, 0, 0, 0x31, 0x55, 0x58, 0x30, 2)
 
         fun read(path: Path): CmoContainer = parse(path.readKmeerInput())
+
+        /** Recognizes an envelope by its PNG signature, IEND boundary and trailing CMO structure. */
+        fun readOrNull(path: Path): CmoContainer? {
+            val header = ByteArray(8)
+            val isPng = Files.newInputStream(path).buffered().use { input ->
+                for (index in header.indices) {
+                    val byte = input.read()
+                    if (byte < 0) return@use false
+                    header[index] = byte.toByte()
+                }
+                PngStructure.matches(header)
+            }
+            return if (isPng) try {
+                read(path)
+            } catch (_: KmeerFormatException) {
+                null
+            } else null
+        }
 
         fun parse(bytes: ByteArray): CmoContainer {
             checkFormat(bytes.size <= MAX_INPUT) { "CMO exceeds 256 MiB" }

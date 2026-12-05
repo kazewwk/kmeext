@@ -18,6 +18,7 @@ import kotlinx.serialization.json.put
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
+import java.util.stream.Collectors
 import kotlin.io.path.deleteRecursively
 import kotlin.io.path.ExperimentalPathApi
 
@@ -92,7 +93,9 @@ class KmeerConverter {
     private fun validateAgainstBase(theme: Path, path: Path, base: String) {
         checkFormat(Files.isDirectory(path)) { "--base-dir is not a directory: $path" }
         val candidates = if (Files.isRegularFile(path.resolve("manifest.json"))) listOf(path)
-        else Files.list(path).use { children -> children.filter { Files.isRegularFile(it.resolve("manifest.json")) }.toList() }
+        else Files.list(path).use { children ->
+            children.filter { Files.isRegularFile(it.resolve("manifest.json")) }.collect(Collectors.toList())
+        }
         val opened = mutableListOf<LoadedTheme>()
         try {
             for (candidate in candidates) opened += LoadedTheme.load(candidate)

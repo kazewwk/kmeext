@@ -1,6 +1,6 @@
 package io.github.kazewwk.velum.kmeer
 
-import java.io.InputStream
+import java.io.DataInputStream
 import java.nio.ByteBuffer
 import java.nio.file.Files
 import java.nio.file.Path
@@ -17,14 +17,14 @@ internal inline fun checkFormat(condition: Boolean, message: () -> String) {
 }
 
 internal fun Path.readKmeerInput(): ByteArray {
-    checkFormat(Files.size(this) <= MAX_INPUT) { "Input exceeds 256 MiB: $this" }
-    return Files.newInputStream(this).use { it.readBounded(MAX_INPUT) }
-}
-
-internal fun InputStream.readBounded(limit: Int): ByteArray {
-    val bytes = readNBytes(limit)
-    checkFormat(read() == -1) { "Input exceeds ${limit / MIB} MiB" }
-    return bytes
+    val size = Files.size(this)
+    checkFormat(size in 0..MAX_INPUT.toLong()) { "Input exceeds 256 MiB: $this" }
+    return Files.newInputStream(this).use { input ->
+        ByteArray(size.toInt()).also {
+            DataInputStream(input).readFully(it)
+            checkFormat(input.read() == -1) { "Input size changed while reading: $this" }
+        }
+    }
 }
 
 internal fun ByteArray.utf8(offset: Int = 0, size: Int = this.size): String =
