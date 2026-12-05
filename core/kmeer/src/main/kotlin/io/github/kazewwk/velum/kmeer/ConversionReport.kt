@@ -1,0 +1,40 @@
+package io.github.kazewwk.velum.kmeer
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+enum class ConversionStatus(val key: String) { MAPPED("mapped"), IGNORED("ignored"), UNMAPPED("unmapped") }
+
+data class ConversionEntry(
+    val id: String,
+    val source: String,
+    val status: ConversionStatus,
+    val reason: String,
+    val target: String? = null,
+)
+
+data class ConversionReport(
+    val themeId: String,
+    val entries: List<ConversionEntry>,
+    val notices: List<String> = emptyList(),
+) {
+    val counts: Map<ConversionStatus, Int> get() =
+        ConversionStatus.entries.associateWith { status -> entries.count { it.status == status } }
+
+    fun toJson(): JsonObject = buildJsonObject {
+        put("themeId", themeId)
+        put("counts", buildJsonObject { counts.forEach { (status, count) -> put(status.key, count) } })
+        put("entries", JsonArray(entries.map { entry ->
+            buildJsonObject {
+                put("id", entry.id)
+                put("source", entry.source)
+                put("status", entry.status.key)
+                put("reason", entry.reason)
+                entry.target?.let { put("target", it) }
+            }
+        }))
+        if (notices.isNotEmpty()) put("notices", JsonArray(notices.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+    }
+}

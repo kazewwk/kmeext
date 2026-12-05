@@ -1,0 +1,143 @@
+package io.github.kazewwk.velum.kmeer
+
+/** Source IDs and destinations from docs/research/kmeer-slots.md. */
+internal object KmeerSlots {
+    enum class Kind { IMAGE, FILL, COLOR, TEXT, DP, ICON, CUSTOM, OMIT }
+    data class Rule(val kind: Kind, val path: String, val reason: String = "")
+
+    val backgrounds = mapOf("home" to "main", "chat" to "chat", "side" to "drawer", "other" to "other")
+    val modules = mapOf(
+        "rabbit" to "usagi", "flower" to "hana", "sweet" to "amai", "tea" to "ocha",
+        "flan" to "scarlet", "ccon" to "breeze", "ling" to "rrine",
+    )
+
+    fun baseId(host: String?): String {
+        val module = modules[host] ?: host?.takeIf { it in modules.values }
+        return if (module == null) "velum.base.glass" else "kmeer.compat.$module"
+    }
+
+    fun rule(id: String): Rule? = rules[id] ?: when {
+        id.startsWith('#') -> Rule(Kind.CUSTOM, "theme.json comments")
+        id.startsWith("setting_item_ico_") && id.removePrefix("setting_item_ico_").matches(Regex("[a-z][a-z0-9_]{0,63}")) ->
+            Rule(Kind.ICON, "settings.item.${id.removePrefix("setting_item_ico_")}")
+        else -> null
+    }
+
+    val rules = buildMap {
+        fun add(kind: Kind, vararg slots: Pair<String, String>) {
+            for ((id, path) in slots) check(put(id, Rule(kind, path)) == null) { "Duplicate Kmeer slot $id" }
+        }
+        fun icons(prefix: String, group: String, vararg keys: Pair<String, String>) {
+            for ((id, key) in keys) add(Kind.ICON, "$prefix$id" to "$group.$key")
+        }
+
+        for ((prefix, surface) in backgrounds) {
+            val background = "surfaces.$surface.background"
+            add(Kind.CUSTOM, "${prefix}_main_bg_1" to background, "${prefix}_main_bg_1.mode" to "$background.scale")
+            if (prefix != "other") {
+                add(Kind.CUSTOM, "${prefix}_anim_bg" to background, "${prefix}_anim_bg.mode" to "$background.scale",
+                    "${prefix}_anim_bg_vol" to "$background.volume", "${prefix}_float_img" to "effects.particles")
+            }
+        }
+
+        add(Kind.CUSTOM,
+            "chat_main_bg_sp" to "surfaces.chat.special", "chat_main_bg_sp.mode" to "surfaces.chat.special",
+            "chat_sp_bg_key" to "surfaces.chat.special", "home_layout_mode" to "layout.main.headerHeight",
+            "side_layout_mode" to "layout.drawer.headerHeight", "other_bar_font_color" to "surfaces.other.statusBar.icons",
+            "home_top_bg_card" to "decorations.main", "side_top_bg_card" to "decorations.drawer",
+            "home_tab_ico_open" to "components.tabBar.style",
+        )
+        add(Kind.DP,
+            "home_top_height" to "layout.main.headerHeight", "home_lr_margin" to "layout.main.listInset",
+            "flan_home_list_h_fix" to "layout.main.listOffset", "chat_top_height" to "layout.chat.headerHeight",
+        )
+        add(Kind.IMAGE,
+            "splash_logo_ico" to "surfaces.splash.logo", "splash_login_ico" to "surfaces.splash.loginButton",
+            "bubble" to "components.bubble.peer.image", "bubble_my" to "components.bubble.self.image",
+            "bubble_press" to "components.bubble.peer.pressedImage", "bubble_my_press" to "components.bubble.self.pressedImage",
+        )
+        add(Kind.COLOR,
+            "other_bar_color" to "surfaces.other.statusBar.color", "other_float_bg" to "surfaces.other.statusBar.color",
+            "home_pop_menu_textcolor" to "components.popupMenu.textColor",
+            "home_item_title_textcolor" to "components.listItem.titleColor", "home_item_time_textcolor" to "components.listItem.timeColor",
+            "home_item_content_textcolor" to "components.listItem.contentColor", "home_item_excontent_textcolor" to "components.listItem.extraColor",
+            "home_item_tipsbg_sl" to "components.listItem.badge.color", "home_item_tipsbg_ql" to "components.listItem.badge.mutedColor",
+            "home_item_tipstextcolor_sl" to "components.listItem.badge.textColor",
+            "home_item_tipstextcolor_ql" to "components.listItem.badge.mutedTextColor",
+            "home_item_topico_textcolor" to "components.listItem.tag.textColor",
+            "chat_title_text_color" to "components.chatTitle.textColor", "nick_text_color" to "components.chatTitle.nickname",
+            "ex_nick_text_color" to "components.chatTitle.nicknameExtra",
+            "chat_unmsg_bg_textcolor" to "components.chatTips.unread.textColor",
+            "chat_unmsg_text_color" to "components.chatTips.unread.textColor",
+            "chat_newmsg_bg_textcolor" to "components.chatTips.newMessage.textColor",
+            "bubble_text_color" to "components.bubble.peer.textColor", "bubble_text_color_my" to "components.bubble.self.textColor",
+            "chat_edit_text_color" to "components.inputField.textColor", "chat_edit_hint_text_color" to "components.inputField.hintColor",
+            "side_menu_text_color" to "components.drawerPanel.menuTextColor", "side_name_text_color" to "components.drawerPanel.nameTextColor",
+            "lxr_item_textcolor" to "components.contacts.itemTextColor", "lxr_top_item_textcolor" to "components.contacts.topCard.textColor",
+            "dialog_button_textcolor" to "components.dialog.buttonTextColor",
+            "dialog_title_textcolor" to "components.dialog.titleColor", "dialog_content_textcolor" to "components.dialog.contentColor",
+        )
+        add(Kind.TEXT, "home_item_topico_text" to "components.listItem.tag.text", "chat_edit_hint_text" to "components.inputField.hintText")
+        add(Kind.FILL,
+            "splash_main_bg" to "surfaces.splash.background",
+            "home_card_bg" to "components.card.background", "chat_card_bg" to "components.card.background",
+            "home_pop_menu_bg" to "components.popupMenu.background",
+            "home_item_time_bg" to "components.listItem.timeBackground", "home_item_topico_bg" to "components.listItem.tag.background",
+            "chat_titlebar_bg" to "components.titleBar.background", "chat_title_bg" to "components.titleBar.background",
+            "chat_unmsg_bg" to "components.chatTips.unread.background", "chat_newmsg_bg" to "components.chatTips.newMessage.background",
+            "chat_menu_list_bg" to "components.messageMenu.background", "chat_morepanel_bg" to "components.morePanel.background",
+            "chat_input_bg" to "components.inputBar.background", "chat_edit_bg" to "components.inputField.background",
+            "side_menu_bg_top" to "components.drawerPanel.profileCard", "side_bottom_bg_menu" to "components.drawerPanel.bottomBar",
+            "lxr_top_bg_item" to "components.contacts.topCard.background", "qzs_item_bg" to "components.secondary.itemBackground",
+            "setting_item_bg" to "components.settingsPage.itemBackground",
+            "dialog_bg" to "components.dialog.background", "dialog_line" to "components.dialog.divider",
+            "home_tab_bg" to "components.tabBar.background",
+        )
+        for ((source, action) in mapOf("sc" to "delete", "wd" to "markUnread", "zd" to "pin")) {
+            add(Kind.FILL, "home_item_menu${source}_bg" to "components.listItem.swipe.$action.background")
+            add(Kind.COLOR, "home_item_menu${source}_textcolor" to "components.listItem.swipe.$action.textColor")
+        }
+        for (i in 0..2) add(Kind.CUSTOM, "side_menu_bg_$i" to "components.drawerPanel.menuBackgrounds.$i")
+        add(Kind.CUSTOM,
+            "side_center_bg_menu" to "components.drawerPanel.menuBackgrounds.1",
+            "side_bottom_bg_up" to "components.drawerPanel.menuBackgrounds.2")
+        for (i in 1..4) add(Kind.FILL, "dialog_button_$i" to "components.dialog.buttons.${i - 1}")
+
+        icons("home_top_ico_", "titleBar", "logo" to "logo", "user" to "avatarFrame", "search" to "search")
+        icons("home_tab_ico_", "tab", "xx" to "message", "lxr" to "contacts", "kj" to "discover")
+        icons("home_popmenu_ico_", "popup", "scan" to "scan")
+        icons("home_", "list", "msgbox_ico" to "unreadDot", "msgbox_ico_unmsg" to "unreadDot", "item_ico_top" to "pinned")
+        icons("chat_titlebar_ico_", "titleBar", "back" to "back", "backun" to "backUnread", "menu" to "menu")
+        icons("chat_titlebar_ico_type", "chatStatus", "zx" to "online", "ys" to "away", "tg" to "listening",
+            "wr" to "dnd", "qw" to "qme", "sr" to "typing", "qt" to "other")
+        icons("chat_", "chatTips", "unmsg_ico" to "unread", "newmsg_ico" to "newMessage")
+        icons("chat_input_ico_", "input", "menuyy" to "voice", "menuxc" to "album", "menuxj" to "camera",
+            "menuhb" to "redPacket", "menubq" to "emoji", "menugd" to "more", "menuon" to "panel",
+            "send" to "send.normal", "sendun" to "send.disabled")
+        icons("chat_panel_ico_", "panel", "yy" to "voiceCall", "sp" to "videoCall", "wj" to "file", "sc" to "favorites",
+            "ty" to "graffiti", "pm" to "shareScreen", "sq" to "request", "kt" to "doodle",
+            "zz" to "transfer", "wz" to "location")
+        icons("side_top_ico_", "drawer", "headbg" to "avatarFrame", "back" to "back",
+            "clockin" to "checkedIn", "clockun" to "checkIn")
+        icons("side_bottom_ico_", "drawer", "headbg" to "avatarFrame", "set" to "settings", "help" to "help",
+            "qun" to "groups", "qb" to "wallet", "wj" to "files", "sc" to "favorites", "scan" to "scan")
+        icons("lxr_top_ico_", "contacts", "newfriend" to "newFriend", "hidelxr" to "groupNotice", "right" to "arrow")
+        icons("qzs_top_ico_", "secondary", "left" to "left", "right" to "right")
+        icons("setting_top_ico_", "settings", "left" to "arrow", "headbg" to "avatarFrame")
+        icons("setting_item_ico_", "settings.item", "right" to "arrow", "set" to "settings", "help" to "help",
+            "lab" to "lab", "qrcode" to "qrCode")
+        add(Kind.ICON, "home_head_ico_frame" to "titleBar.avatarFrame", "dialog_close" to "dialog.close")
+
+        for (key in listOf("xx", "lxr", "kj", "mod", "set", "open")) {
+            put("home_popmenu_ico_$key", Rule(Kind.OMIT, "icons.popup.*", "Kmeer popup action has no equivalent host plus-menu entry"))
+        }
+        for (key in listOf("side_top_ico_lab", "side_bottom_ico_mod", "lab_top_bg_edit", "lab_top_ico_logo")) {
+            put(key, Rule(Kind.OMIT, "", "Kmeer-only entry or page"))
+        }
+        put("tao_zi", Rule(Kind.OMIT, "", "Kmeer lookup cache, not a theme media asset"))
+        put("home_top_menu_at_right", Rule(Kind.OMIT, "", "Would reposition a host control"))
+        for (key in listOf("ring_1", "ring_10000", "ring_10001", "ring_10002")) {
+            put(key, Rule(Kind.OMIT, "", "Ringtone audio is outside the Velum format"))
+        }
+    }
+}
