@@ -4,12 +4,18 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.material3.Text
+import io.github.kazewwk.velum.manager.api.VelumManagerProvider
+import io.github.kazewwk.velum.ui.theme.VelumTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        setContent { Text("Velum") }
+        val manager = VelumManagerProvider.get(this)
+        setContent {
+            VelumTheme {
+                VelumApp(manager)
+            }
+        }
     }
 }

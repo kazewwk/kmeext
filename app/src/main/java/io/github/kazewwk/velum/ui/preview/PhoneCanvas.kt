@@ -18,6 +18,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.kazewwk.velum.manager.api.HostApp
 import io.github.kazewwk.velum.manager.api.ResolvedPreview
 import io.github.kazewwk.velum.ui.LocalManager
@@ -82,7 +83,7 @@ fun rememberPreview(app: HostApp, dark: Boolean, version: Any? = null): Resolved
 @Composable
 fun MiniPreview(modifier: Modifier = Modifier, app: HostApp = HostApp.QQ, dark: Boolean = isSystemInDarkTheme()) {
     val manager = LocalManager.current
-    val scheme by androidx.lifecycle.compose.collectAsStateWithLifecycle(manager.scheme.active)
+    val scheme by manager.scheme.active.collectAsStateWithLifecycle()
     val preview = rememberPreview(app, dark, scheme.updatedAtMillis to scheme.overrides)
     Box(modifier) {
         if (preview == null) {
