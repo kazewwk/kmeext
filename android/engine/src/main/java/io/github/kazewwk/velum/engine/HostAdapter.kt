@@ -1,0 +1,85 @@
+package io.github.kazewwk.velum.engine
+
+import android.app.Activity
+import android.app.Application
+import android.content.res.Configuration
+import android.view.View
+import android.view.ViewGroup
+import io.github.kazewwk.velum.theme.HostTarget
+
+interface HostAdapter {
+    val packageName: String
+    fun wantsProcess(processName: String): Boolean = processName == packageName
+    fun patchFingerprint(app: Application): String = ""
+    val finders: List<FinderSpec> get() = emptyList()
+    val finderSetVersion: Int get() = 1
+    val pages: PageRules get() = PageRules()
+    val transparency: TransparencySpec get() = TransparencySpec()
+    val colors: ColorMapSpec get() = ColorMapSpec()
+    fun isDark(activity: Activity): Boolean =
+        activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+
+    fun installHostHooks(ctx: EngineContext, found: FinderResults) {}
+    fun onThemeChanged(ctx: EngineContext) {}
+    fun pageBindings(activity: Activity, page: String): PageBindings = PageBindings()
+    fun hostMode(activity: Activity): HostMode = HostMode.DEFAULT
+    fun transparencyPolicy(mode: HostMode): TransparencyPolicy =
+        if (mode == HostMode.DEFAULT) TransparencyPolicy.ALLOW else TransparencyPolicy.DISABLE
+
+    fun sourceName(view: View): String? = null
+    fun fontTarget(activity: Activity, page: String, view: android.widget.TextView): String? = null
+}
+
+class NoopAdapter(override val packageName: String) : HostAdapter {
+    companion object {
+        val targets = mapOf("com.tencent.mobileqq" to HostTarget.QQ, "com.tencent.mm" to HostTarget.WECHAT)
+    }
+}
+
+enum class HostMode { DEFAULT, SIMPLE, ELDERLY, SUPER_THEME, DYNAMIC_THEME }
+enum class TransparencyPolicy { ALLOW, PREFER_VELUM, DISABLE }
+
+data class PageBindings(
+    val icons: List<IconTarget> = emptyList(),
+    val listContainer: ViewGroup? = null,
+    val headerContainer: ViewGroup? = null,
+    val scroll: ScrollSource? = null,
+    val visibleLayers: Map<String, Long> = emptyMap(),
+    val chatInput: android.widget.EditText? = null,
+)
+
+fun interface ScrollSource {
+    /** Emit the current value on subscription and subsequent progress in 0..1. */
+    fun subscribe(listener: (Float) -> Unit): AutoCloseable
+}
+
+data class PageRule(val page: String, val activity: String? = null, val fragment: String? = null, val tab: String? = null)
+data class PageRules(val rules: List<PageRule> = emptyList(), val excluded: Set<String> = emptySet()) {
+    fun match(activity: String, fragment: String? = null, tab: String? = null): String? =
+        rules.withIndex().filter { (_, rule) ->
+            (rule.activity == null || matchGlob(rule.activity, activity)) &&
+                (rule.fragment == null || fragment != null && matchGlob(rule.fragment, fragment)) &&
+                (rule.tab == null || tab != null && matchGlob(rule.tab, tab))
+        }.maxWithOrNull(compareBy<IndexedValue<PageRule>>(
+            { (_, r) -> listOf(r.activity, r.fragment, r.tab).count { it != null } },
+            { (_, r) -> r.tab != null },
+            { (_, r) -> r.fragment != null },
+            { -it.index },
+        ))?.value?.page
+
+    fun excludes(activity: String, page: String?): Boolean = excluded.any { matchGlob(it, activity) || page == it }
+}
+
+internal fun matchGlob(pattern: String, value: String): Boolean {
+    val parts = pattern.split('*')
+    if (parts.size == 1) return pattern == value
+    if (!value.startsWith(parts.first()) || !value.endsWith(parts.last())) return false
+    var offset = parts.first().length
+    val end = value.length - parts.last().length
+    for (index in 1 until parts.lastIndex) {
+        val found = value.indexOf(parts[index], offset)
+        if (found < 0) return false
+        offset = found + parts[index].length
+    }
+    return offset <= end
+}

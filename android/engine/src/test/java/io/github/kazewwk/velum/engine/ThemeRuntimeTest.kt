@@ -1,0 +1,210 @@
+package io.github.kazewwk.velum.engine
+
+import android.os.ParcelFileDescriptor
+import io.github.kazewwk.velum.theme.BundleReader
+import io.github.kazewwk.velum.theme.BundleWriter
+import io.github.kazewwk.velum.theme.HostTarget
+import io.github.kazewwk.velum.theme.InMemoryThemeRepository
+import io.github.kazewwk.velum.theme.LoadedTheme
+import io.github.kazewwk.velum.theme.ThemeResolver
+import io.github.kazewwk.velum.theme.source.ThemeSource
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+import java.security.MessageDigest
+import java.util.concurrent.Executor
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class ThemeRuntimeTest {
+    @get:Rule val temp = TemporaryFolder()
+    private val files = linkedMapOf<String, File>()
+    private val config = object : TestConfig() {
+        override fun openBundle(name: String): ParcelFileDescriptor? =
+            files[name]?.let { ParcelFileDescriptor.open(it, ParcelFileDescriptor.MODE_READ_ONLY) }
+    }
+    private val direct = Executor(Runnable::run)
+    private lateinit var initial: EngineSettings
+    private lateinit var next: EngineSettings
+
+    @Before fun bundles() {
+        val themes = generateSequence(File(".").canonicalFile) { it.parentFile }.map { it.resolve("themes") }.first(File::isDirectory)
+        ThemeSource.open(themes.resolve("velum.base.glass").toPath()).use { baseSource ->
+            ThemeSource.open(themes.resolve("velum.sub.sakura").toPath()).use { sakuraSource ->
+                val base = LoadedTheme.load(baseSource)
+                val sakura = LoadedTheme.load(sakuraSource)
+                val resolver = ThemeResolver(InMemoryThemeRepository(listOf(base, sakura)))
+                initial = bundle("b-101.vbundle", 101, resolver, base)
+                next = bundle("b-102.vbundle", 102, resolver, sakura)
+            }
+        }
+    }
+
+    @Test fun loadsTypedLightAndDarkViewsFromExampleBundle() {
+        ThemeRuntime(config, HostTarget.QQ, direct, direct).use { runtime ->
+            runtime.loadInitial(initial)
+            val snapshot = runtime.current!!
+            assertEquals(101L, snapshot.version)
+            assertNotNull(snapshot.light.model.surface("main").background)
+            assertNotEquals(snapshot.light.model.tokens.colors, snapshot.dark.model.tokens.colors)
+            assertTrue(snapshot.light.rules.isNotEmpty())
+        }
+    }
+
+    @Test fun assetsExposeOriginalStoredOffsetsAndBytes() {
+        ThemeRuntime(config, HostTarget.QQ, direct, direct).use { runtime ->
+            runtime.loadInitial(initial)
+            BundleReader.open(files.getValue(initial.bundle!!).toPath()).use { reader ->
+                val (path, asset) = reader.assets.entries.first()
+                val source = runtime.current!!.assets
+                source.openFd(path)!!.use {
+                    assertEquals(asset.offset, it.offset)
+                    assertEquals(asset.length, it.length)
+                    assertArrayEquals(reader.readAsset(path), it.readBytes())
+                }
+                assertArrayEquals(reader.readAsset(path), source.open(path)!!.use { it.readBytes() })
+            }
+        }
+    }
+
+    @Test fun reloadPublishesOnMainAndRetiresTheOldGeneration() {
+        val main = TestQueue()
+        ThemeRuntime(config, HostTarget.QQ, direct, main).use { runtime ->
+            runtime.loadInitial(initial)
+            val first = runtime.current!!
+            val seen = mutableListOf<Long?>()
+            runtime.subscribe { snapshot -> assertEquals(snapshot, runtime.current); seen += snapshot?.version }
+            runtime.reload(next)
+            assertSame(first, runtime.current)
+            main.run()
+            assertEquals(102L, runtime.current!!.version)
+            assertEquals(listOf(102L), seen)
+            val firstAsset = BundleReader.open(files.getValue(initial.bundle!!).toPath()).use { it.assets.keys.first() }
+            assertFalse(first.assets.exists(firstAsset))
+        }
+    }
+
+    @Test fun oldDuplicateFdRemainsReadableAcrossReload() {
+        ThemeRuntime(config, HostTarget.WECHAT, direct, direct).use { runtime ->
+            runtime.loadInitial(initial)
+            BundleReader.open(files.getValue(initial.bundle!!).toPath()).use { reader ->
+                val first = reader.assets.keys.first()
+                runtime.current!!.assets.openFd(first)!!.use { fd ->
+                    runtime.reload(next)
+                    assertArrayEquals(reader.readAsset(first), fd.readBytes())
+                }
+            }
+        }
+    }
+
+    @Test fun wrongShaKeepsLastGoodSnapshotAndSkipsNotification() {
+        val changes = mutableListOf<Long?>()
+        ThemeRuntime(config, HostTarget.QQ, direct, direct).use { runtime ->
+            runtime.loadInitial(initial)
+            runtime.subscribe { changes += it?.version }
+            runtime.reload(next.copy(bundleSha256 = "0".repeat(64)))
+            assertEquals(101L, runtime.current!!.version)
+            assertTrue(changes.isEmpty())
+        }
+    }
+
+    @Test fun mismatchedMetadataVersionRejectsGeneration() {
+        ThemeRuntime(config, HostTarget.QQ, direct, direct).use { runtime ->
+            runtime.loadInitial(initial)
+            runtime.reload(next.copy(bundleVersion = 103))
+            assertEquals(101L, runtime.current!!.version)
+        }
+    }
+
+    @Test fun emptyPointerClearsTheme() {
+        ThemeRuntime(config, HostTarget.QQ, direct, direct).use { runtime ->
+            runtime.loadInitial(initial)
+            runtime.reload(EngineSettings())
+            assertNull(runtime.current)
+        }
+    }
+
+    @Test fun staleQueuedPublishCannotOverrideNewerSelection() {
+        val main = TestQueue()
+        ThemeRuntime(config, HostTarget.QQ, direct, main).use { runtime ->
+            runtime.loadInitial(initial)
+            runtime.reload(next)
+            runtime.reload(initial)
+            main.run()
+            assertEquals(101L, runtime.current!!.version)
+        }
+    }
+
+    @Test fun duplicateNotificationsDoNotRestartPendingReload() {
+        val worker = TestQueue()
+        val main = TestQueue()
+        ThemeRuntime(config, HostTarget.QQ, worker, main).use { runtime ->
+            runtime.loadInitial(initial)
+            runtime.reload(next)
+            worker.run()
+            runtime.reload(next)
+            main.run()
+            assertEquals(102L, runtime.current!!.version)
+        }
+    }
+
+    @Test @Config(sdk = [27])
+    fun windowKeepsBackAndTouchTransparentFrontAroundReplacementContent() {
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        val activity = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
+        val adapter = NoopAdapter("com.tencent.mobileqq")
+        val gate = FeatureGate()
+        val media = MediaScheduler({ 0 }, object : MediaScheduler.AudioFocus {
+            override val callActive = false
+            override fun request() = false
+            override fun abandon() {}
+        })
+        val page = PageTracker.Page("global", false, true, false, null)
+        activity.setContentView(android.widget.FrameLayout(activity))
+        val root = activity.findViewById<android.view.ViewGroup>(android.R.id.content)
+        ThemeRuntime(config, HostTarget.QQ, direct, direct).use { runtime ->
+            runtime.loadInitial(initial)
+            HostRenderGovernor(activity).use { governor ->
+                WindowDecorator(activity, adapter, gate, SafeHook(TestBackend(), gate), governor, FontController(activity),
+                    media, {}, main, { null }, {}).use { window ->
+                    window.update(runtime.current, page)
+                    assertEquals(3, root.childCount)
+                    assertTrue(root.getChildAt(0) is OverlayLayer)
+                    val overlay = root.getChildAt(2) as OverlayLayer
+                    assertEquals(WindowDecorator.MAX_OVERLAY_ALPHA, overlay.getChildAt(0).alpha)
+                    val event = android.view.MotionEvent.obtain(0, 0, android.view.MotionEvent.ACTION_DOWN, 0f, 0f, 0)
+                    assertFalse(overlay.dispatchTouchEvent(event))
+                    event.recycle()
+                    val replacement = android.widget.FrameLayout(activity)
+                    activity.setContentView(replacement)
+                    window.update(runtime.current, page)
+                    assertEquals(3, root.childCount)
+                    assertSame(replacement, root.getChildAt(1))
+                    window.update(runtime.current, page.copy(excluded = true))
+                    assertEquals(1, root.childCount)
+                    assertSame(replacement, root.getChildAt(0))
+                }
+            }
+        }
+    }
+
+    private fun bundle(name: String, version: Long, resolver: ThemeResolver, theme: LoadedTheme): EngineSettings {
+        val file = File(temp.root, name)
+        BundleWriter.write(resolver.resolve(theme), file.toPath(), bundleVersion = version)
+        files[name] = file
+        val sha = MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it.toInt() and 255) }
+        return EngineSettings(name, sha, version)
+    }
+
+    private class TestQueue : Executor {
+        private val queue = ArrayDeque<Runnable>()
+        override fun execute(command: Runnable) { queue.addLast(command) }
+        fun run() { while (queue.isNotEmpty()) queue.removeFirst().run() }
+    }
+}
