@@ -22,7 +22,6 @@ android {
 }
 
 dependencies {
-    api(project(":core:theme"))
     implementation(libs.androidx.core.ktx)
     testImplementation(libs.junit4)
     testImplementation(libs.robolectric)
