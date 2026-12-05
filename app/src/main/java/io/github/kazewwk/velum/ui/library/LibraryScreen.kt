@@ -1,0 +1,331 @@
+package io.github.kazewwk.velum.ui.library
+
+import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FileOpen
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.kazewwk.velum.R
+import io.github.kazewwk.velum.manager.api.HostApp
+import io.github.kazewwk.velum.manager.api.ImageRef
+import io.github.kazewwk.velum.manager.api.ImportResult
+import io.github.kazewwk.velum.manager.api.ThemeKind
+import io.github.kazewwk.velum.manager.api.ThemeSummary
+import io.github.kazewwk.velum.ui.BottomBarSpace
+import io.github.kazewwk.velum.ui.LocalManager
+import io.github.kazewwk.velum.ui.LocalSnackbar
+import io.github.kazewwk.velum.ui.components.EmptyState
+import io.github.kazewwk.velum.ui.components.Pill
+import io.github.kazewwk.velum.ui.components.Tone
+import io.github.kazewwk.velum.ui.theme.Space
+import io.github.kazewwk.velum.ui.theme.Velum
+import io.github.kazewwk.velum.ui.theme.glass
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.absoluteValue
+
+enum class LibraryFilter(val label: Int) { ALL(R.string.library_all), BASE(R.string.library_base), SUB(R.string.library_sub) }
+
+@Composable
+fun LibraryScreen(onOpenTheme: (String) -> Unit) {
+    val manager = LocalManager.current
+    val snackbar = LocalSnackbar.current
+    val scope = rememberCoroutineScope()
+    val themes by manager.themes.themes.collectAsStateWithLifecycle()
+    val scheme by manager.scheme.active.collectAsStateWithLifecycle()
+    var filter by rememberSaveable { mutableStateOf(LibraryFilter.ALL) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var importing by remember { mutableStateOf<Float?>(null) }
+
+    val msgImported = stringResource(R.string.import_success)
+    val msgMissingParent = stringResource(R.string.import_missing_parent)
+    val msgFailed = stringResource(R.string.import_failed)
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            importing = 0f
+            scope.launch {
+                val result = manager.themes.import(uri) { importing = it }
+                importing = null
+                val message = when (result) {
+                    is ImportResult.Success -> msgImported.format(result.theme.name)
+                    is ImportResult.MissingParent -> msgMissingParent.format(result.parentId)
+                    is ImportResult.Failure -> msgFailed.format(result.message)
+                }
+                snackbar.showSnackbar(message)
+                if (result is ImportResult.Success) onOpenTheme(result.theme.id)
+            }
+        }
+    }
+
+    val active = setOf(scheme.baseId) + scheme.layers.map { it.themeId }
+    val visible = themes.filter { t ->
+        (filter == LibraryFilter.ALL || (filter == LibraryFilter.BASE) == (t.kind == ThemeKind.BASE)) &&
+            (query.isBlank() || t.name.contains(query, true) || t.author.orEmpty().contains(query, true) || t.tags.any { it.contains(query, true) })
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 160.dp),
+            modifier = Modifier.fillMaxSize().statusBarsPadding(),
+            contentPadding = PaddingValues(start = Space.m, end = Space.m, top = Space.m, bottom = BottomBarSpace + 88.dp),
+            horizontalArrangement = Arrangement.spacedBy(Space.s),
+            verticalArrangement = Arrangement.spacedBy(Space.s),
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                    Text(stringResource(R.string.nav_library), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(horizontal = Space.xxs, vertical = Space.xs))
+                    SearchField(query, { query = it })
+                    FilterRow(filter) { filter = it }
+                }
+            }
+            if (visible.isEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    EmptyState(
+                        icon = Icons.Outlined.Inventory2,
+                        title = stringResource(if (themes.isEmpty()) R.string.library_empty_title else R.string.library_no_match_title),
+                        body = stringResource(if (themes.isEmpty()) R.string.library_empty_body else R.string.library_no_match_body),
+                        action = if (themes.isEmpty()) stringResource(R.string.action_import) else null,
+                        onAction = { picker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+                    )
+                }
+            }
+            items(visible, key = { it.id }) { theme ->
+                ThemeCard(theme, inUse = theme.id in active, onClick = { onOpenTheme(theme.id) })
+            }
+        }
+
+        ImportButton(
+            progress = importing,
+            onClick = { picker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+            modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = Space.xl, bottom = BottomBarSpace + Space.xs),
+        )
+    }
+}
+
+@Composable
+private fun SearchField(value: String, onChange: (String) -> Unit) {
+    val colors = Velum.colors
+    Row(
+        Modifier.fillMaxWidth().height(48.dp).glass(colors, RoundedCornerShape(16.dp)).padding(horizontal = Space.s),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.Search, null, tint = colors.textTertiary, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.size(Space.xs))
+        Box(Modifier.weight(1f)) {
+            if (value.isEmpty()) Text(stringResource(R.string.library_search_hint), style = MaterialTheme.typography.bodyMedium, color = colors.textTertiary)
+            BasicTextField(
+                value = value,
+                onValueChange = onChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
+                cursorBrush = SolidColor(colors.accent),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun FilterRow(current: LibraryFilter, onSelect: (LibraryFilter) -> Unit) {
+    val colors = Velum.colors
+    Row(
+        Modifier.glass(colors, RoundedCornerShape(16.dp)).padding(Space.xxs),
+        horizontalArrangement = Arrangement.spacedBy(Space.xxs),
+    ) {
+        LibraryFilter.entries.forEach { f ->
+            val selected = f == current
+            val bg by animateColorAsState(if (selected) colors.accent else Color.Transparent, label = "seg")
+            val fg by animateColorAsState(if (selected) colors.onAccent else colors.textSecondary, label = "seg-fg")
+            Text(
+                stringResource(f.label),
+                style = MaterialTheme.typography.labelLarge,
+                color = fg,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(bg)
+                    .semantics { this.selected = selected }
+                    .clickable(role = Role.Tab) { onSelect(f) }
+                    .padding(horizontal = Space.m, vertical = 10.dp),
+            )
+        }
+    }
+}
+
+@Composable
+fun ThemeCard(theme: ThemeSummary, inUse: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = Velum.colors
+    Column(
+        modifier
+            .glass(colors, RoundedCornerShape(20.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(Space.xs),
+    ) {
+        Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).clip(RoundedCornerShape(14.dp))) {
+            ThemeCover(theme, Modifier.fillMaxSize())
+            Row(Modifier.align(Alignment.TopStart).padding(Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.xxs)) {
+                KindBadge(theme.kind)
+            }
+            if (inUse) {
+                Row(
+                    Modifier.align(Alignment.TopEnd).padding(Space.xs).clip(CircleShape).background(colors.accent).padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.CheckCircle, null, tint = colors.onAccent, modifier = Modifier.size(12.dp))
+                    Spacer(Modifier.size(4.dp))
+                    Text(stringResource(R.string.library_in_use), style = MaterialTheme.typography.labelSmall, color = colors.onAccent)
+                }
+            }
+        }
+        Column(Modifier.padding(horizontal = Space.xxs, vertical = Space.xs), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(theme.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(theme.author ?: "—", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                TargetsLabel(theme.targets)
+            }
+            if (theme.warningCount > 0) {
+                Pill(pluralStringResource(R.plurals.library_warnings, theme.warningCount, theme.warningCount), tone = Tone.Warning)
+            }
+        }
+    }
+}
+
+@Composable
+fun KindBadge(kind: ThemeKind) {
+    Text(
+        stringResource(if (kind == ThemeKind.BASE) R.string.library_base_single else R.string.library_sub_single),
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+        color = Color.White,
+        modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.32f)).padding(horizontal = 8.dp, vertical = 3.dp),
+    )
+}
+
+@Composable
+private fun TargetsLabel(targets: Set<HostApp>) {
+    val text = when {
+        targets.size == 2 -> stringResource(R.string.library_targets_both)
+        HostApp.QQ in targets -> stringResource(R.string.host_qq)
+        else -> stringResource(R.string.host_wechat)
+    }
+    Text(text, style = MaterialTheme.typography.labelSmall, color = Velum.colors.textTertiary)
+}
+
+/** Theme cover image, or a generated gradient cover when the theme ships none. */
+@Composable
+fun ThemeCover(theme: ThemeSummary, modifier: Modifier = Modifier) {
+    val image = rememberImage(theme.cover)
+    if (image != null) {
+        Image(image, null, modifier, contentScale = ContentScale.Crop)
+    } else {
+        val palette = CoverPalettes[(theme.id.hashCode()).absoluteValue % CoverPalettes.size]
+        Box(modifier.background(Brush.linearGradient(palette)), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.35f), Color.Transparent))))
+            Text(
+                theme.name.take(1),
+                style = MaterialTheme.typography.displaySmall.copy(fontSize = 56.sp, fontWeight = FontWeight.Light),
+                color = Color.White.copy(alpha = 0.92f),
+            )
+        }
+    }
+}
+
+private val CoverPalettes = listOf(
+    listOf(Color(0xFFFFB6C9), Color(0xFFC9A7FF)),
+    listOf(Color(0xFF9FD8FF), Color(0xFFB9A8FF)),
+    listOf(Color(0xFFA8F0D1), Color(0xFF7FC8F8)),
+    listOf(Color(0xFFFFD59E), Color(0xFFFF9EB5)),
+    listOf(Color(0xFFB7C4D6), Color(0xFF6E7B94)),
+    listOf(Color(0xFFD7B8FF), Color(0xFF8A7CF6)),
+)
+
+@Composable
+fun rememberImage(ref: ImageRef?): ImageBitmap? {
+    val manager = LocalManager.current
+    val state by produceState<ImageBitmap?>(null, ref) {
+        value = if (ref == null) null else withContext(Dispatchers.IO) {
+            runCatching { manager.themes.openImage(ref)?.use { BitmapFactory.decodeStream(it)?.asImageBitmap() } }.getOrNull()
+        }
+    }
+    return state
+}
+
+@Composable
+private fun ImportButton(progress: Float?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = Velum.colors
+    Row(
+        modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(Brush.linearGradient(listOf(colors.accent, colors.accent.copy(alpha = 0.82f))))
+            .clickable(enabled = progress == null, role = Role.Button, onClick = onClick)
+            .padding(horizontal = Space.l, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(if (progress == null) Icons.Rounded.Add else Icons.Outlined.FileOpen, null, tint = colors.onAccent, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.size(Space.xs))
+        Text(
+            if (progress == null) stringResource(R.string.action_import) else stringResource(R.string.import_progress, (progress * 100).toInt()),
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.onAccent,
+        )
+    }
+}

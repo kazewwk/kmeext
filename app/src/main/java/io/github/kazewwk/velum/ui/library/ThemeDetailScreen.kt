@@ -1,0 +1,310 @@
+package io.github.kazewwk.velum.ui.library
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.FileUpload
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material.icons.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.kazewwk.velum.R
+import io.github.kazewwk.velum.manager.api.MixLayer
+import io.github.kazewwk.velum.manager.api.ThemeDetails
+import io.github.kazewwk.velum.manager.api.ThemeKind
+import io.github.kazewwk.velum.manager.api.ValidationIssue
+import io.github.kazewwk.velum.ui.LocalManager
+import io.github.kazewwk.velum.ui.LocalSnackbar
+import io.github.kazewwk.velum.ui.components.ButtonStyle
+import io.github.kazewwk.velum.ui.components.Divider
+import io.github.kazewwk.velum.ui.components.EmptyState
+import io.github.kazewwk.velum.ui.components.ListRow
+import io.github.kazewwk.velum.ui.components.Pill
+import io.github.kazewwk.velum.ui.components.SectionHeader
+import io.github.kazewwk.velum.ui.components.Skeleton
+import io.github.kazewwk.velum.ui.components.Tone
+import io.github.kazewwk.velum.ui.components.VelumButton
+import io.github.kazewwk.velum.ui.theme.GlassCard
+import io.github.kazewwk.velum.ui.theme.GlassLevel
+import io.github.kazewwk.velum.ui.theme.Space
+import io.github.kazewwk.velum.ui.theme.Velum
+import io.github.kazewwk.velum.ui.theme.glass
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+@Composable
+fun ThemeDetailScreen(themeId: String, onBack: () -> Unit, onOpenStudio: () -> Unit) {
+    val manager = LocalManager.current
+    val themes by manager.themes.themes.collectAsStateWithLifecycle()
+    val details by produceState<ThemeDetails?>(null, themeId, themes) { value = manager.themes.details(themeId) }
+    val loaded = details
+
+    Box(Modifier.fillMaxSize()) {
+        when {
+            loaded == null && themes.none { it.id == themeId } -> EmptyState(
+                icon = Icons.Outlined.Layers,
+                title = stringResource(R.string.detail_missing_title),
+                body = stringResource(R.string.detail_missing_body),
+                action = stringResource(R.string.action_back),
+                onAction = onBack,
+                modifier = Modifier.align(Alignment.Center),
+            )
+            loaded == null -> DetailSkeleton()
+            else -> DetailContent(loaded, onBack, onOpenStudio)
+        }
+        BackButton(onBack, Modifier.statusBarsPadding().padding(Space.s))
+    }
+}
+
+@Composable
+private fun BackButton(onBack: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = Velum.colors
+    Box(
+        modifier
+            .size(48.dp)
+            .glass(colors, CircleShape, GlassLevel.Strong)
+            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.action_back), onClick = onBack),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.action_back), tint = colors.textPrimary)
+    }
+}
+
+@Composable
+private fun DetailSkeleton() {
+    Column(Modifier.fillMaxSize().statusBarsPadding().padding(Space.m), verticalArrangement = Arrangement.spacedBy(Space.m)) {
+        Spacer(Modifier.height(56.dp))
+        Skeleton(Modifier.fillMaxWidth().aspectRatio(4f / 3f), RoundedCornerShape(24.dp))
+        Skeleton(Modifier.width(180.dp).height(28.dp))
+        Skeleton(Modifier.fillMaxWidth().height(96.dp), RoundedCornerShape(24.dp))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DetailContent(details: ThemeDetails, onBack: () -> Unit, onOpenStudio: () -> Unit) {
+    val manager = LocalManager.current
+    val snackbar = LocalSnackbar.current
+    val scope = rememberCoroutineScope()
+    val scheme by manager.scheme.active.collectAsStateWithLifecycle()
+    val theme = details.summary
+    val inUse = scheme.baseId == theme.id || scheme.layers.any { it.themeId == theme.id }
+    val inMix = scheme.layers.any { it.themeId == theme.id }
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    val msgUsing = stringResource(R.string.detail_now_using, theme.name)
+    val msgMixed = stringResource(R.string.detail_added_to_mix, theme.name)
+    val msgExported = stringResource(R.string.detail_exported)
+    val msgDeleteFailed = stringResource(R.string.detail_delete_failed)
+
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) scope.launch {
+            val r = manager.themes.export(theme.id, uri)
+            snackbar.showSnackbar(if (r.isSuccess) msgExported else r.exceptionOrNull()?.message.orEmpty())
+        }
+    }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.widthIn(max = 720.dp).fillMaxWidth().aspectRatio(4f / 3.4f)) {
+            ThemeCover(theme, Modifier.fillMaxSize())
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(0.55f to Color.Transparent, 1f to Velum.colors.window),
+                ),
+            )
+        }
+        Column(
+            Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = Space.m).padding(top = 0.dp, bottom = Space.xxl),
+            verticalArrangement = Arrangement.spacedBy(Space.m),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
+                    Pill(stringResource(if (theme.kind == ThemeKind.BASE) R.string.library_base_single else R.string.library_sub_single), tone = Tone.Accent)
+                    if (inUse) Pill(stringResource(R.string.library_in_use), tone = Tone.Success, icon = Icons.Rounded.Check)
+                    if (theme.builtIn) Pill(stringResource(R.string.detail_builtin))
+                }
+                Text(theme.name, style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    stringResource(R.string.detail_byline, theme.author ?: "—", theme.version, formatSize(theme.sizeBytes)),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                VelumButton(
+                    stringResource(if (inUse) R.string.detail_edit_in_studio else R.string.action_use),
+                    onClick = {
+                        if (inUse) onOpenStudio() else scope.launch {
+                            if (manager.scheme.useTheme(theme.id).isSuccess) snackbar.showSnackbar(msgUsing)
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                if (theme.kind == ThemeKind.SUB) {
+                    VelumButton(
+                        stringResource(R.string.action_add_to_mix),
+                        onClick = {
+                            scope.launch {
+                                manager.scheme.update { s -> s.copy(layers = s.layers + MixLayer(theme.id), updatedAtMillis = System.currentTimeMillis()) }
+                                snackbar.showSnackbar(msgMixed)
+                            }
+                        },
+                        style = ButtonStyle.Tonal,
+                        enabled = !inMix,
+                        icon = Icons.Outlined.Layers,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
+            details.description?.let {
+                Text(it, style = MaterialTheme.typography.bodyLarge, color = Velum.colors.textSecondary)
+            }
+
+            if (theme.tags.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                    theme.tags.forEach { Pill("# $it") }
+                }
+            }
+
+            if (details.chain.size > 1) {
+                SectionHeader(stringResource(R.string.detail_chain))
+                GlassCard(Modifier.fillMaxWidth()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalArrangement = Arrangement.spacedBy(Space.xs), itemVerticalAlignment = Alignment.CenterVertically) {
+                        details.chain.forEachIndexed { i, t ->
+                            if (i > 0) Icon(Icons.Rounded.ArrowForward, null, tint = Velum.colors.textTertiary, modifier = Modifier.size(16.dp))
+                            Pill(t.name, tone = if (t.id == theme.id) Tone.Accent else Tone.Neutral)
+                        }
+                    }
+                }
+            }
+
+            if (details.issues.isNotEmpty()) {
+                SectionHeader(stringResource(R.string.detail_issues))
+                GlassCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = Space.xxs)) {
+                    details.issues.forEachIndexed { i, issue ->
+                        if (i > 0) Divider(inset = 64.dp)
+                        ListRow(
+                            title = issue.message,
+                            summary = issue.location,
+                            icon = Icons.Outlined.WarningAmber,
+                            iconTint = if (issue.severity == ValidationIssue.Severity.ERROR) Velum.colors.danger else Velum.colors.warning,
+                        )
+                    }
+                }
+            }
+
+            SectionHeader(stringResource(R.string.detail_info))
+            GlassCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = Space.xxs)) {
+                InfoRow(stringResource(R.string.detail_id), theme.id)
+                Divider()
+                InfoRow(stringResource(R.string.detail_license), details.license ?: "—")
+                Divider()
+                InfoRow(stringResource(R.string.detail_targets), theme.targets.joinToString(" · ") { if (it.name == "QQ") "QQ" else "微信" })
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                VelumButton(
+                    stringResource(R.string.action_export),
+                    onClick = { exporter.launch("${theme.id}-${theme.version}.vtheme") },
+                    style = ButtonStyle.Outline,
+                    icon = Icons.Outlined.FileUpload,
+                    modifier = Modifier.weight(1f),
+                )
+                if (!theme.builtIn) {
+                    VelumButton(
+                        stringResource(R.string.action_delete),
+                        onClick = { confirmDelete = true },
+                        style = ButtonStyle.Danger,
+                        icon = Icons.Outlined.Delete,
+                        enabled = !inUse,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text(stringResource(R.string.detail_delete_title, theme.name)) },
+            text = { Text(stringResource(R.string.detail_delete_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    scope.launch {
+                        val r = manager.themes.delete(theme.id)
+                        if (r.isSuccess) onBack() else snackbar.showSnackbar(r.exceptionOrNull()?.message ?: msgDeleteFailed)
+                    }
+                }) { Text(stringResource(R.string.action_delete), color = Velum.colors.danger) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.action_cancel)) } },
+        )
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = Space.m, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = Velum.colors.textSecondary, modifier = Modifier.width(88.dp))
+        Text(value, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+    }
+}
+
+internal fun formatSize(bytes: Long): String = when {
+    bytes >= 1_000_000 -> String.format(Locale.ROOT, "%.1f MB", bytes / 1_000_000.0)
+    bytes >= 1_000 -> String.format(Locale.ROOT, "%.0f KB", bytes / 1_000.0)
+    else -> "$bytes B"
+}

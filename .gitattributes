@@ -1,0 +1,12 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.jar binary
+*.png binary
+*.webp binary
+*.jpg binary
+*.gif binary
+*.mp4 binary
+*.ttf binary
+*.otf binary
+*.vtheme binary
+*.vbundle binary

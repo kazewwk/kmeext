@@ -1,0 +1,598 @@
+package io.github.kazewwk.velum.ui.preview
+
+import android.graphics.BitmapFactory
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AddCircleOutline
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.KeyboardVoice
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.People
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.SentimentSatisfied
+import androidx.compose.material.icons.rounded.ArrowBackIosNew
+import androidx.compose.material.icons.rounded.ChatBubble
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.kazewwk.velum.manager.api.HostApp
+import io.github.kazewwk.velum.manager.api.PreviewAssets
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.random.Random
+
+enum class PreviewPage { LIST, CHAT, CONTACTS, ME, DRAWER }
+
+/** Text styles used inside the mock host screens; independent of the manager's own theme. */
+private object MockText {
+    val title = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    val name = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    val body = TextStyle(fontSize = 12.sp)
+    val bubble = TextStyle(fontSize = 13.sp, lineHeight = 18.sp)
+    val tiny = TextStyle(fontSize = 10.sp)
+}
+
+/**
+ * One host screen rendered from [style]. The layouts are generic chat-app structures that match
+ * where QQ and WeChat place their bars, lists and bubbles; they are not copies of either client.
+ */
+@Composable
+fun MockHostScreen(
+    style: PreviewStyle,
+    app: HostApp,
+    page: PreviewPage,
+    assets: PreviewAssets?,
+    modifier: Modifier = Modifier,
+    animate: Boolean = true,
+) {
+    Box(modifier.clip(RoundedCornerShape(0.dp))) {
+        FillLayer(style.background, assets, Modifier.fillMaxSize())
+        if (style.particles != null && page != PreviewPage.ME) {
+            ParticleLayer(style.particles, style.particleCount, style.primary, Modifier.fillMaxSize(), animate)
+        }
+        when (page) {
+            PreviewPage.LIST -> ListPage(style, app, assets)
+            PreviewPage.CHAT -> ChatPage(style, app, assets)
+            PreviewPage.CONTACTS -> ContactsPage(style, app, assets)
+            PreviewPage.ME -> MePage(style, app, assets)
+            PreviewPage.DRAWER -> DrawerPage(style, assets)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Pages
+
+@Composable
+private fun BoxScope.ListPage(style: PreviewStyle, app: HostApp, assets: PreviewAssets?) {
+    Column(Modifier.fillMaxSize()) {
+        StatusBarMock(style.titleBar.content)
+        TitleBar(style, assets, title = if (app == HostApp.WECHAT) "微信 (3)" else "消息", leading = app == HostApp.QQ, trailing = Icons.Outlined.Add)
+        SearchPill(style)
+        Column(Modifier.padding(top = 4.dp)) {
+            Conversations.forEachIndexed { i, c ->
+                ConversationRow(style, c, i)
+            }
+        }
+    }
+    TabBar(style, assets, app, selected = 0, modifier = Modifier.align(Alignment.BottomCenter))
+}
+
+@Composable
+private fun BoxScope.ChatPage(style: PreviewStyle, app: HostApp, assets: PreviewAssets?) {
+    Column(Modifier.fillMaxSize()) {
+        StatusBarMock(style.titleBar.content)
+        TitleBar(style, assets, title = "林夏", back = true, trailing = Icons.Outlined.MoreHoriz)
+        Column(
+            Modifier.fillMaxWidth().weight(1f).padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("周六 14:20", style = MockText.tiny, color = style.textSecondary, modifier = Modifier.align(Alignment.CenterHorizontally))
+            Messages.forEachIndexed { i, (self, text) -> MessageRow(style, self, text, i) }
+        }
+        InputBar(style, assets, app)
+    }
+}
+
+@Composable
+private fun BoxScope.ContactsPage(style: PreviewStyle, app: HostApp, assets: PreviewAssets?) {
+    Column(Modifier.fillMaxSize()) {
+        StatusBarMock(style.titleBar.content)
+        TitleBar(style, assets, title = if (app == HostApp.WECHAT) "通讯录" else "联系人", trailing = Icons.Outlined.Add)
+        SearchPill(style)
+        listOf("新的朋友", "群聊", "标签").forEachIndexed { i, label ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(style.primary.copy(alpha = 0.85f - i * 0.2f)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.People, null, tint = style.onPrimary, modifier = Modifier.size(18.dp))
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(label, style = MockText.name, color = style.listTitle)
+            }
+        }
+        SectionLabel("A", style)
+        Conversations.take(3).forEachIndexed { i, c -> ContactRow(style, c.name, i) }
+        SectionLabel("L", style)
+        Conversations.drop(3).take(2).forEachIndexed { i, c -> ContactRow(style, c.name, i + 3) }
+    }
+    TabBar(style, assets, app, selected = 1, modifier = Modifier.align(Alignment.BottomCenter))
+}
+
+@Composable
+private fun BoxScope.MePage(style: PreviewStyle, app: HostApp, assets: PreviewAssets?) {
+    Column(Modifier.fillMaxSize()) {
+        StatusBarMock(style.titleBar.content)
+        Spacer(Modifier.height(28.dp))
+        Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Avatar(style, 0, 56.dp)
+            Spacer(Modifier.width(14.dp))
+            Column {
+                Text("夏目", style = MockText.title.copy(fontSize = 18.sp), color = style.listTitle)
+                Text("个性签名：慢慢来", style = MockText.body, color = style.listSubtitle)
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+        GlassBlock(style, assets, Modifier.padding(horizontal = 12.dp)) {
+            listOf("服务", "收藏", "相册", "表情").forEachIndexed { i, s ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(style.primary.copy(alpha = 1f - i * 0.18f)))
+                    Spacer(Modifier.width(12.dp))
+                    Text(s, style = MockText.name, color = style.listTitle, modifier = Modifier.weight(1f))
+                    Text("›", style = MockText.name, color = style.textSecondary)
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        GlassBlock(style, assets, Modifier.padding(horizontal = 12.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(style.textSecondary))
+                Spacer(Modifier.width(12.dp))
+                Text("设置", style = MockText.name, color = style.listTitle, modifier = Modifier.weight(1f))
+                Text("›", style = MockText.name, color = style.textSecondary)
+            }
+        }
+    }
+    TabBar(style, assets, app, selected = if (app == HostApp.WECHAT) 3 else 2, modifier = Modifier.align(Alignment.BottomCenter))
+}
+
+@Composable
+private fun BoxScope.DrawerPage(style: PreviewStyle, assets: PreviewAssets?) {
+    Row(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxHeight().weight(0.78f).fillFor(PreviewFill.Glass(MaterialStyle("frosted", 24f, style.inputField, 0f, 0.6f)), assets, RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp)),
+        ) {
+            StatusBarMock(style.titleBar.content)
+            Spacer(Modifier.height(20.dp))
+            Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                Avatar(style, 0, 52.dp)
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text("夏目", style = MockText.title.copy(fontSize = 17.sp), color = style.listTitle)
+                    Text("在线 · 今日步数 6,320", style = MockText.body, color = style.listSubtitle)
+                }
+            }
+            Spacer(Modifier.height(22.dp))
+            listOf("我的会员", "我的钱包", "个性装扮", "我的收藏", "我的文件").forEach { s ->
+                Text(s, style = MockText.name, color = style.listTitle, modifier = Modifier.padding(horizontal = 20.dp, vertical = 11.dp))
+            }
+        }
+        Box(Modifier.fillMaxHeight().weight(0.22f).background(Color.Black.copy(alpha = 0.18f)))
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Pieces
+
+@Composable
+private fun StatusBarMock(content: Color) {
+    Row(Modifier.fillMaxWidth().height(24.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("9:41", style = MockText.tiny.copy(fontWeight = FontWeight.SemiBold), color = content)
+        Spacer(Modifier.weight(1f))
+        Box(Modifier.size(width = 18.dp, height = 8.dp).clip(RoundedCornerShape(2.dp)).border(1.dp, content.copy(alpha = 0.8f), RoundedCornerShape(2.dp)))
+    }
+}
+
+@Composable
+private fun TitleBar(
+    style: PreviewStyle,
+    assets: PreviewAssets?,
+    title: String,
+    leading: Boolean = false,
+    back: Boolean = false,
+    trailing: ImageVector? = null,
+) {
+    Row(
+        Modifier.fillMaxWidth().height(44.dp).fillFor(style.titleBar.fill, assets, RoundedCornerShape(0.dp)).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        when {
+            back -> Icon(Icons.Rounded.ArrowBackIosNew, null, tint = style.titleBar.content, modifier = Modifier.size(16.dp))
+            leading -> Avatar(style, 0, 26.dp)
+            else -> Spacer(Modifier.width(16.dp))
+        }
+        Text(
+            title,
+            style = MockText.title,
+            color = style.titleBar.content,
+            modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+            textAlign = if (leading) androidx.compose.ui.text.style.TextAlign.Start else androidx.compose.ui.text.style.TextAlign.Center,
+        )
+        if (trailing != null) Icon(trailing, null, tint = style.titleBar.content, modifier = Modifier.size(20.dp)) else Spacer(Modifier.width(16.dp))
+    }
+}
+
+@Composable
+private fun SearchPill(style: PreviewStyle) {
+    Row(
+        Modifier.padding(horizontal = 10.dp, vertical = 6.dp).fillMaxWidth().height(30.dp)
+            .clip(RoundedCornerShape(10.dp)).background(style.inputField),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.Search, null, tint = style.textSecondary, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(4.dp))
+        Text("搜索", style = MockText.body, color = style.textSecondary)
+    }
+}
+
+private data class Conversation(val name: String, val message: String, val time: String, val unread: Int)
+
+private val Conversations = listOf(
+    Conversation("林夏", "周末去看展吗？我买了两张票", "14:20", 2),
+    Conversation("设计小组", "阿澈：新版图标已上传到群文件", "13:05", 12),
+    Conversation("阿澈", "[图片]", "11:47", 0),
+    Conversation("文件助手", "Velum-主题草稿.vtheme", "昨天", 0),
+    Conversation("南风", "好的，晚点聊～", "昨天", 0),
+    Conversation("读书会", "本周读《看不见的城市》", "周四", 0),
+)
+
+private val Messages = listOf(
+    false to "周末去看展吗？我买了两张票",
+    true to "好呀！几点？",
+    false to "下午两点，看完去喝咖啡",
+    true to "这次的主题配色好好看，花瓣还会飘",
+    false to "那当然，我调了一晚上气泡 ✨",
+)
+
+@Composable
+private fun ConversationRow(style: PreviewStyle, c: Conversation, index: Int) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Avatar(style, index, 42.dp)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(c.name, style = MockText.name, color = style.listTitle, modifier = Modifier.weight(1f), maxLines = 1)
+                Text(c.time, style = MockText.tiny, color = style.listSubtitle)
+            }
+            Spacer(Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(c.message, style = MockText.body, color = style.listSubtitle, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (c.unread > 0) {
+                    Box(
+                        Modifier.padding(start = 6.dp).height(16.dp).widthIn(min = 16.dp).clip(CircleShape).background(style.badge).padding(horizontal = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(c.unread.toString(), style = MockText.tiny.copy(fontSize = 9.sp, fontWeight = FontWeight.SemiBold), color = Color.White)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContactRow(style: PreviewStyle, name: String, index: Int) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Avatar(style, index, 32.dp)
+        Spacer(Modifier.width(10.dp))
+        Text(name, style = MockText.name, color = style.listTitle)
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String, style: PreviewStyle) {
+    Text(text, style = MockText.tiny.copy(fontWeight = FontWeight.SemiBold), color = style.textSecondary, modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp))
+}
+
+@Composable
+private fun MessageRow(style: PreviewStyle, self: Boolean, text: String, index: Int) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = if (self) Arrangement.End else Arrangement.Start,
+        verticalAlignment = Alignment.Top,
+    ) {
+        if (!self) { Avatar(style, 0, 32.dp); Spacer(Modifier.width(8.dp)) }
+        val bubble = if (self) style.bubbleSelf else style.bubblePeer
+        val shape = RoundedCornerShape(bubble.radius.dp)
+        Box(
+            Modifier.widthIn(max = 190.dp).fillFor(bubble.fill, null, shape).padding(horizontal = 11.dp, vertical = 8.dp),
+        ) {
+            Text(text, style = MockText.bubble, color = bubble.text)
+        }
+        if (self) { Spacer(Modifier.width(8.dp)); Avatar(style, 5, 32.dp) }
+    }
+}
+
+@Composable
+private fun InputBar(style: PreviewStyle, assets: PreviewAssets?, app: HostApp) {
+    Row(
+        Modifier.fillMaxWidth().fillFor(style.inputBar.fill, assets, RoundedCornerShape(0.dp)).padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(Icons.Outlined.KeyboardVoice, null, tint = style.icon, modifier = Modifier.size(22.dp))
+        Box(Modifier.weight(1f).height(32.dp).clip(RoundedCornerShape(style.inputFieldRadius.dp)).background(style.inputField))
+        Icon(Icons.Outlined.SentimentSatisfied, null, tint = style.icon, modifier = Modifier.size(22.dp))
+        if (app == HostApp.WECHAT) {
+            Icon(Icons.Outlined.AddCircleOutline, null, tint = style.icon, modifier = Modifier.size(22.dp))
+        } else {
+            Box(Modifier.clip(RoundedCornerShape(8.dp)).background(style.primary).padding(horizontal = 10.dp, vertical = 6.dp)) {
+                Text("发送", style = MockText.body.copy(fontWeight = FontWeight.Medium), color = style.onPrimary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabBar(style: PreviewStyle, assets: PreviewAssets?, app: HostApp, selected: Int, modifier: Modifier = Modifier) {
+    val tabs: List<Pair<String, ImageVector>> = if (app == HostApp.WECHAT) {
+        listOf("微信" to Icons.Rounded.ChatBubble, "通讯录" to Icons.Outlined.People, "发现" to Icons.Outlined.Explore, "我" to Icons.Outlined.Person)
+    } else {
+        listOf("消息" to Icons.Rounded.ChatBubble, "联系人" to Icons.Outlined.People, "动态" to Icons.Outlined.Explore)
+    }
+    val floating = style.tabFloating
+    val shape = if (floating) RoundedCornerShape(style.tabRadius.coerceAtLeast(12f).dp) else RoundedCornerShape(0.dp)
+    Row(
+        modifier
+            .then(if (floating) Modifier.padding(horizontal = 14.dp, vertical = 10.dp) else Modifier)
+            .fillMaxWidth()
+            .height(54.dp)
+            .fillFor(style.tabBar.fill, assets, shape),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        tabs.forEachIndexed { i, (label, icon) ->
+            val color = if (i == selected) style.tabLabelSelected else style.tabLabel
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(if (i == 0 && i != selected) Icons.Outlined.ChatBubbleOutline else icon, null, tint = color, modifier = Modifier.size(20.dp))
+                Text(label, style = MockText.tiny, color = color)
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlassBlock(style: PreviewStyle, assets: PreviewAssets?, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Column(modifier.fillMaxWidth().fillFor(style.tabBar.fill, assets, RoundedCornerShape(16.dp))) { content() }
+}
+
+private val AvatarPalette = listOf(
+    listOf(Color(0xFFFFB199), Color(0xFFFF7EB3)),
+    listOf(Color(0xFF8EC5FC), Color(0xFFE0C3FC)),
+    listOf(Color(0xFF96E6A1), Color(0xFF43C6AC)),
+    listOf(Color(0xFFFBC2EB), Color(0xFFA6C1EE)),
+    listOf(Color(0xFFFDDB92), Color(0xFFD1FDFF)),
+    listOf(Color(0xFFA18CD1), Color(0xFFFBC2EB)),
+)
+
+@Composable
+private fun Avatar(style: PreviewStyle, index: Int, size: Dp) {
+    val shape: Shape = when (style.avatarShape) {
+        AvatarShape.CIRCLE -> CircleShape
+        AvatarShape.SQUARE -> RoundedCornerShape(0.dp)
+        AvatarShape.ROUNDED -> RoundedCornerShape((style.avatarRadius * size.value / 48f).dp)
+        AvatarShape.SQUIRCLE -> RoundedCornerShape(percent = 32)
+    }
+    Box(
+        Modifier
+            .size(size)
+            .clip(shape)
+            .background(Brush.linearGradient(AvatarPalette[index % AvatarPalette.size]))
+            .then(if (style.avatarBorderWidth > 0f) Modifier.border(style.avatarBorderWidth.dp, style.avatarBorder, shape) else Modifier),
+    )
+}
+
+// ---------------------------------------------------------------------------------------------
+// Fills, glass and particles
+
+@Composable
+fun FillLayer(fill: PreviewFill, assets: PreviewAssets?, modifier: Modifier) {
+    when (fill) {
+        is PreviewFill.Image -> {
+            val image = rememberAssetImage(assets, fill.path)
+            if (image != null) {
+                Box(modifier) {
+                    Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    if (fill.dim > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = fill.dim.coerceIn(0f, 0.9f))))
+                }
+            } else {
+                Box(modifier.background(PlaceholderBrush))
+            }
+        }
+        is PreviewFill.Video -> {
+            val poster = fill.poster?.let { rememberAssetImage(assets, it) }
+            if (poster != null) Image(poster, null, modifier, contentScale = ContentScale.Crop) else Box(modifier.background(PlaceholderBrush))
+        }
+        else -> Box(modifier.fillFor(fill, assets, RoundedCornerShape(0.dp)))
+    }
+}
+
+private val PlaceholderBrush = Brush.linearGradient(listOf(Color(0xFFE9E4F5), Color(0xFFDDE7F7)))
+
+@Composable
+private fun rememberAssetImage(assets: PreviewAssets?, path: String): ImageBitmap? {
+    val state by produceState<ImageBitmap?>(null, assets, path) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                assets?.open(path)?.use { input ->
+                    val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+                    BitmapFactory.decodeStream(input, null, opts)?.asImageBitmap()
+                }
+            }.getOrNull()
+        }
+    }
+    return state
+}
+
+/** Paints [fill] behind the content, clipped to [shape]. Glass is approximated with tint + sheen. */
+fun Modifier.fillFor(fill: PreviewFill, assets: PreviewAssets?, shape: Shape): Modifier = when (fill) {
+    is PreviewFill.Solid -> clip(shape).background(fill.color, shape)
+    is PreviewFill.Gradient -> clip(shape).background(gradientBrush(fill), shape)
+    is PreviewFill.Glass -> glassFill(fill.material, shape)
+    is PreviewFill.Image, is PreviewFill.Video -> clip(shape).background(Color.White.copy(alpha = 0.35f), shape)
+    PreviewFill.None -> this
+}
+
+private fun gradientBrush(fill: PreviewFill.Gradient): Brush {
+    val rad = (fill.angle - 90f) * PI.toFloat() / 180f
+    val dx = cos(rad)
+    val dy = sin(rad)
+    return object : androidx.compose.ui.graphics.ShaderBrush() {
+        override fun createShader(size: Size): androidx.compose.ui.graphics.Shader {
+            val cx = size.width / 2; val cy = size.height / 2
+            val half = (kotlin.math.abs(dx) * size.width + kotlin.math.abs(dy) * size.height) / 2
+            return androidx.compose.ui.graphics.LinearGradientShader(
+                from = Offset(cx - dx * half, cy - dy * half),
+                to = Offset(cx + dx * half, cy + dy * half),
+                colors = fill.stops.map { it.second },
+                colorStops = fill.stops.map { it.first },
+            )
+        }
+    }
+}
+
+private fun Modifier.glassFill(m: MaterialStyle, shape: Shape): Modifier {
+    val liquid = m.type == "liquid"
+    return clip(shape)
+        .background(m.tint, shape)
+        .drawWithCache {
+            val sheen = Brush.verticalGradient(
+                0f to Color.White.copy(alpha = 0.10f + 0.25f * m.highlight),
+                0.5f to Color.Transparent,
+            )
+            val edge = Brush.linearGradient(
+                listOf(Color.White.copy(alpha = if (liquid) 0.85f * m.highlight else 0.5f), Color.White.copy(alpha = 0.05f), Color.White.copy(alpha = if (liquid) 0.45f * m.highlight else 0.2f)),
+                start = Offset.Zero,
+                end = Offset(size.width, size.height),
+            )
+            val outline = shape.createOutline(size, layoutDirection, this)
+            onDrawWithContent {
+                drawRect(sheen)
+                if (liquid) {
+                    // A soft diagonal caustic suggests refraction without sampling the backdrop.
+                    drawRect(
+                        Brush.linearGradient(
+                            0.35f to Color.Transparent,
+                            0.5f to Color.White.copy(alpha = 0.10f * m.refraction),
+                            0.65f to Color.Transparent,
+                            start = Offset(0f, 0f),
+                            end = Offset(size.width, size.height),
+                        ),
+                    )
+                }
+                drawContent()
+                drawOutline(outline, edge, style = androidx.compose.ui.graphics.drawscope.Stroke(width = if (liquid) 1.6f else 1f))
+            }
+        }
+}
+
+@Composable
+fun ParticleLayer(preset: ParticlePreset, count: Int, accent: Color, modifier: Modifier, animate: Boolean) {
+    val seeds = remember(count) {
+        val r = Random(7)
+        List(count) { floatArrayOf(r.nextFloat(), r.nextFloat(), 0.6f + r.nextFloat() * 0.8f, r.nextFloat() * 360f, 0.5f + r.nextFloat() * 0.5f) }
+    }
+    val t = if (animate) {
+        val transition = rememberInfiniteTransition(label = "particles")
+        val v by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(14_000, easing = LinearEasing), RepeatMode.Restart), label = "p")
+        v
+    } else {
+        0f
+    }
+    Canvas(modifier) {
+        val w = size.width; val h = size.height
+        val unit = 6.dp.toPx()
+        seeds.forEach { s ->
+            val speed = s[2]
+            val y = ((s[1] + t * speed) % 1f) * (h + unit * 4) - unit * 2
+            val x = (s[0] * w + sin((t * 2 * PI * speed + s[3]).toFloat()) * unit * 3)
+            when (preset) {
+                ParticlePreset.SAKURA, ParticlePreset.CUSTOM -> rotate(s[3] + t * 360f * speed, Offset(x, y)) {
+                    drawOval(
+                        Brush.linearGradient(listOf(Color(0xFFFFD1DF), Color(0xFFFF9DBA)), Offset(x - unit, y), Offset(x + unit, y)),
+                        topLeft = Offset(x - unit * s[4], y - unit * 0.6f * s[4]),
+                        size = Size(unit * 2 * s[4], unit * 1.2f * s[4]),
+                        alpha = 0.85f,
+                    )
+                }
+                ParticlePreset.SNOW -> drawCircle(Color.White.copy(alpha = 0.85f), unit * 0.5f * s[4], Offset(x, y))
+                ParticlePreset.RAIN -> drawLine(Color.White.copy(alpha = 0.5f), Offset(x, y), Offset(x - unit * 0.3f, y + unit * 2.2f), strokeWidth = 1.2f)
+                ParticlePreset.BUBBLES -> drawCircle(Color.White.copy(alpha = 0.45f), unit * s[4], Offset(x, h - y), style = androidx.compose.ui.graphics.drawscope.Stroke(1.2f))
+                ParticlePreset.STARS, ParticlePreset.FIREFLIES -> drawCircle(
+                    (if (preset == ParticlePreset.FIREFLIES) Color(0xFFFFF3A0) else Color.White).copy(alpha = 0.4f + 0.5f * kotlin.math.abs(sin((t * 6 + s[3]).toDouble())).toFloat()),
+                    unit * 0.35f * s[4] + 1f,
+                    Offset(s[0] * w, s[1] * h),
+                )
+                ParticlePreset.CONFETTI -> rotate(s[3] + t * 720f, Offset(x, y)) {
+                    drawRect(accent.copy(alpha = 0.8f), topLeft = Offset(x - unit * 0.4f, y - unit * 0.8f), size = Size(unit * 0.8f, unit * 1.6f))
+                }
+            }
+        }
+    }
+}
