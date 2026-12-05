@@ -129,6 +129,7 @@ class MiniRealmReader(private val bytes: ByteArray) {
 
         fun string(name: String, limit: Int = MAX_ASSET): String? = field(name, 2).string(index, limit)
         fun integer(name: String): Long? = field(name, 0).integer(index)
+        internal fun hasBinary(name: String): Boolean = !field(name, 4).isNull(index)
         fun binary(name: String, limit: Int = MAX_ASSET): ByteArray? = field(name, 4).binary(index, limit)
     }
 
@@ -165,6 +166,9 @@ class MiniRealmReader(private val bytes: ByteArray) {
             return values.value(index + 1).takeUnless { it == sentinel }
         }
 
+        fun isNull(index: Int): Boolean = (blob ?: throw KmeerFormatException("Invalid Realm binary column"))
+            .isNull(index)
+
         fun binary(index: Int, limit: Int): ByteArray? = (blob ?: throw KmeerFormatException("Invalid Realm binary column"))
             .read(index)?.binary(limit)
     }
@@ -181,6 +185,8 @@ class MiniRealmReader(private val bytes: ByteArray) {
                 "Invalid Realm small blob column"
             }
         }
+
+        fun isNull(index: Int): Boolean = if (large) values.ref(index) == 0L else nulls!!.value(index) != 0L
 
         fun read(index: Int): Slices? {
             if (large) {

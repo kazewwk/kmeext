@@ -45,6 +45,7 @@ data class KmeerTheme(
     val resources: Map<String, KmeerResource>,
     val settings: Map<String, String>,
     val cover: ByteArray? = null,
+    val looseMedia: Map<String, KmeerLooseMedia> = emptyMap(),
 ) {
     companion object {
         fun read(path: Path): KmeerTheme = read(CmoContainer.read(path))

@@ -3,7 +3,9 @@ package io.github.kazewwk.velum.manager.data
 import android.content.Context
 import android.net.Uri
 import io.github.kazewwk.velum.kmeer.CmoContainer
+import io.github.kazewwk.velum.kmeer.KmeerConverter
 import io.github.kazewwk.velum.kmeer.KmeerLibraryImporter
+import io.github.kazewwk.velum.kmeer.KmeerTheme
 import io.github.kazewwk.velum.manager.api.ConversionReport
 import io.github.kazewwk.velum.manager.api.ImageRef
 import io.github.kazewwk.velum.manager.api.ImportResult
@@ -121,15 +123,23 @@ internal class DefaultThemeLibrary(
 
     override suspend fun import(source: Uri, onProgress: (Float) -> Unit): ImportResult =
         importUri(source, ARCHIVE_MAX, onProgress) { archive ->
-            val container = CmoContainer.readOrNull(archive.toPath())
-            if (container == null) {
+            val path = archive.toPath()
+            val container = CmoContainer.readOrNull(path)
+            val converter = KmeerConverter()
+            if (container == null && !converter.isThemeArchive(path)) {
                 installThemes(listOf(InstallInput(archive)), onProgress)
             } else {
                 withConversionDirectory { output ->
-                    val conversion = convertKmeerTheme(container, output) { id ->
-                        records[id]?.loaded?.manifest?.kind == ManifestKind.BASE
+                    val reports = if (container == null) converter.convertArchive(path, output.toPath()).values
+                        else listOf(converter.convert(KmeerTheme.read(container), output.toPath()))
+                    val inputs = reports.map { report ->
+                        val directory = if (reports.size == 1) output else File(output, report.themeId)
+                        val conversion = prepareKmeerTheme(directory, report) { id ->
+                            records[id]?.loaded?.manifest?.kind == ManifestKind.BASE
+                        }
+                        InstallInput(directory, origin = ThemeOrigin.KMEER, conversion = conversion)
                     }
-                    installThemes(listOf(InstallInput(output, origin = ThemeOrigin.KMEER, conversion = conversion)), onProgress)
+                    installThemes(inputs, onProgress)
                 }
             }
         }
@@ -220,11 +230,15 @@ internal class DefaultThemeLibrary(
                 if (manifest == null || !result.isValid) return ImportResult.Failure("主题包校验失败", issues)
                 val previous = updated[manifest.id]
                 if (previous != null && !manifest.isNewerThan(previous.loaded.manifest)) {
-                    if (input.builtIn || (input.origin == ThemeOrigin.KMEER_COMPAT_BASE && previous.origin == input.origin)) {
+                    val sameCompatOrigin = input.origin == ThemeOrigin.KMEER_COMPAT_BASE && previous.origin == input.origin
+                    val refreshCompat = sameCompatOrigin && manifest.version == previous.loaded.version &&
+                        previous.conversion != input.conversion &&
+                        File(previous.directory, "conversion-report.json").readJson()?.containsKey("authorizationSkipped") != true
+                    if (input.builtIn || (sameCompatOrigin && !refreshCompat)) {
                         installed += previous
                         continue
                     }
-                    return ImportResult.Failure("已安装相同或更新版本的主题", issues)
+                    if (!refreshCompat) return ImportResult.Failure("已安装相同或更新版本的主题", issues)
                 }
                 val directory = File(root, "${manifest.id}/${manifest.version}/${UUID.randomUUID()}")
                 created += directory

@@ -15,17 +15,22 @@ import javax.crypto.spec.SecretKeySpec
 import javax.imageio.ImageIO
 
 internal val kmeerModules = listOf("usagi", "hana", "amai", "ocha", "scarlet", "breeze", "rrine")
-internal val kmeerPreview = ByteArrayOutputStream().use { output ->
-    ImageIO.write(BufferedImage(3, 3, BufferedImage.TYPE_INT_RGB), "png", output)
+internal val kmeerPreview = kmeerPng(0)
+
+internal fun kmeerPng(rgb: Int): ByteArray = ByteArrayOutputStream().use { output ->
+    val image = BufferedImage(3, 3, BufferedImage.TYPE_INT_RGB).apply { setRGB(0, 0, rgb) }
+    ImageIO.write(image, "png", output)
     output.toByteArray()
 }
 
-internal fun cmoFixture(): ByteArray {
+internal fun cmoFixture(looseIcon: String? = null): ByteArray {
     val realm = KmeerRealmFixture()
     val themeInfo = "主题名称=测试主题\n宿主模块=flan\n主页宿主=flower\n聊天宿主=rabbit\n侧栏宿主=ccon"
-    val strings = realm.table(2, listOf("id", "content"), longArrayOf(2, 2),
-        realm.strings(listOf("style_info", "test_unknown")),
-        realm.blobs(listOf(KmeerStringCodec.encode(themeInfo.toByteArray()).toByteArray() + 0, "1\u0000".toByteArray())))
+    val settings = linkedMapOf("style_info" to KmeerStringCodec.encode(themeInfo.toByteArray()), "test_unknown" to "1")
+    if (looseIcon != null) settings["home_top_ico_logo"] = looseIcon
+    val strings = realm.table(settings.size, listOf("id", "content"), longArrayOf(2, 2),
+        realm.blobs(settings.keys.map { it.toByteArray() + 0 }),
+        realm.blobs(settings.values.map { it.toByteArray() + 0 }))
     val images = realm.table(0, listOf("id"), longArrayOf(2))
     val envelope = realm.envelope(mapOf("AobaString" to strings, "AobaImage" to images))
     val prefix = byteArrayOf(0x10, 0x3e, 3, 3, 0x1e, 0, 0, 0x31, 0x55, 0x58, 0x30, 2)
@@ -34,9 +39,10 @@ internal fun cmoFixture(): ByteArray {
 
 internal fun adaptationFixture(file: File) {
     val realm = KmeerRealmFixture()
-    val images = realm.table(kmeerModules.size, listOf("id", "kmmod", "hdData"), longArrayOf(2, 2, 4),
+    val images = realm.table(kmeerModules.size, listOf("id", "kmmod", "hdData", "k2"), longArrayOf(2, 2, 4, 4),
         realm.strings(kmeerModules.map { "home_main_bg_1" }), realm.strings(kmeerModules),
-        realm.blobs(kmeerModules.map { kmeerPreview }))
+        realm.blobs(kmeerModules.map { kmeerPreview }),
+        realm.blobs(kmeerModules.map { if (it == "usagi") byteArrayOf(1) else null }))
     ZipOutputStream(file.outputStream()).use { zip ->
         zip.putNextEntry(ZipEntry("assets/lolita"))
         zip.write(realm.envelope(mapOf("AobaImage" to images)))
@@ -74,8 +80,8 @@ private class KmeerRealmFixture {
         return node(0x0d, values.size, body)
     }
 
-    fun blobs(values: List<ByteArray>): Long =
-        longs(0x60, *values.map { node(0x10, it.size, it) }.toLongArray())
+    fun blobs(values: List<ByteArray?>): Long =
+        longs(0x60, *values.map { bytes -> bytes?.let { node(0x10, it.size, it) } ?: 0L }.toLongArray())
 
     fun table(rows: Int, columns: List<String>, types: LongArray, vararg fields: Long): Long {
         val spec = longs(0x40, longs(0, *types), strings(columns), longs(0, *LongArray(columns.size)),

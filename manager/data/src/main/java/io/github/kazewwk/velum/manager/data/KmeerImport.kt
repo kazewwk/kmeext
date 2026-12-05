@@ -1,10 +1,7 @@
 package io.github.kazewwk.velum.manager.data
 
-import io.github.kazewwk.velum.kmeer.CmoContainer
 import io.github.kazewwk.velum.kmeer.ConversionReport as CoreReport
 import io.github.kazewwk.velum.kmeer.ConversionStatus
-import io.github.kazewwk.velum.kmeer.KmeerConverter
-import io.github.kazewwk.velum.kmeer.KmeerTheme
 import io.github.kazewwk.velum.manager.api.ConversionReport
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -12,9 +9,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.File
 
-internal fun convertKmeerTheme(container: CmoContainer, output: File, hasBase: (String) -> Boolean): ConversionReport {
-    val theme = KmeerTheme.read(container)
-    val report = KmeerConverter().convert(theme, output.toPath())
+internal fun prepareKmeerTheme(output: File, report: CoreReport, hasBase: (String) -> Boolean): ConversionReport {
     val manifestFile = File(output, "manifest.json")
     val manifest = checkNotNull(manifestFile.readJson())
     val parent = checkNotNull(manifest.objectAt("extends")?.text("id"))
@@ -29,14 +24,16 @@ internal fun convertKmeerTheme(container: CmoContainer, output: File, hasBase: (
             })))
             add("未安装 Kmeer 兼容底包 $parent，已改为继承 $DEFAULT_THEME。")
         }
-        val overrides = suggestionsFile.readJson()?.get("hostOverrides") as? JsonArray
+        val suggestions = suggestionsFile.readJson()
+        val hostModule = suggestions?.text("hostModule")
+        val overrides = suggestions?.get("hostOverrides") as? JsonArray
         val sections = mapOf("main" to "主页", "chat" to "聊天", "drawer" to "侧栏")
         for (entry in overrides.orEmpty()) {
             val override = entry as JsonObject
             val section = sections.getValue(checkNotNull(override.text("surface")))
             val base = override.text("theme")
             val module = override.text("hostModule")
-            if (base != parent || (base == DEFAULT_THEME && module != theme.info.hostModule)) {
+            if (base != parent || (base == DEFAULT_THEME && module != hostModule)) {
                 if (base == DEFAULT_THEME) {
                     add("混搭建议：${section}指定了 $module，但该模块没有对应的 Kmeer 兼容底包。")
                 } else {

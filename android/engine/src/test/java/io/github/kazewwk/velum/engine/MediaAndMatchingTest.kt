@@ -1,12 +1,14 @@
 package io.github.kazewwk.velum.engine
 
 import io.github.kazewwk.velum.engine.MediaScheduler.State
+import io.github.kazewwk.velum.theme.ThemeJson
 import io.github.kazewwk.velum.theme.model.AssetRef
 import io.github.kazewwk.velum.theme.model.Background
 import io.github.kazewwk.velum.theme.model.LayoutSpec
 import io.github.kazewwk.velum.theme.model.MessageScope
 import io.github.kazewwk.velum.theme.model.SpecialBackground
 import io.github.kazewwk.velum.theme.model.ThemeColor
+import io.github.kazewwk.velum.theme.model.ThemeModel
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -171,17 +173,19 @@ class MediaAndMatchingTest {
     @Test fun inputTriggerHonorsScopeAndClearsWhenKeywordIsRemoved() {
         val applied = mutableListOf<Background?>()
         val trigger = SpecialBackgroundTrigger({ _, _ -> AutoCloseable {} }, applied::add)
-        trigger.enterRules("qq:input", listOf(SpecialBackgroundTrigger.Rule(party, SpecialBackgroundTrigger.Source.INPUT)))
+        trigger.enter("qq:input", listOf(party.copy(scope = MessageScope.INPUT)))
         assertFalse(trigger.message("Happy Birthday", true))
+        assertFalse(trigger.message("Happy Birthday", false))
         assertTrue(trigger.input("happy birthday"))
         assertFalse(trigger.input("edited"))
         assertEquals(listOf(party.background, null), applied)
     }
 
     @Test fun caseSensitiveInputRuleUsesOriginalCase() {
-        val rule = SpecialBackgroundTrigger.Rule(party, SpecialBackgroundTrigger.Source.INPUT, caseSensitive = true)
-        assertFalse(rule.matches("happy birthday", SpecialBackgroundTrigger.Source.INPUT))
-        assertTrue(rule.matches("Happy Birthday", SpecialBackgroundTrigger.Source.INPUT))
+        val trigger = SpecialBackgroundTrigger({ _, _ -> AutoCloseable {} }, {})
+        trigger.enter("qq:input", listOf(party.copy(scope = MessageScope.INPUT, caseSensitive = true)))
+        assertFalse(trigger.input("happy birthday"))
+        assertTrue(trigger.input("Happy Birthday"))
     }
 
     @Test fun clearingInputDoesNotClearASpecialTriggeredByAMessage() {
@@ -193,18 +197,17 @@ class MediaAndMatchingTest {
         assertEquals(listOf(party.background), applied)
     }
 
-    @Test fun newerSpecialFieldsAreReadFromResolvedView() {
-        val json = io.github.kazewwk.velum.theme.ThemeJson.parse(
-            """{"surfaces":{"chat":{"special":[{"keywords":["Pika"],"background":"#ffffff","scope":"input","caseSensitive":true}]}}}""",
+    @Test fun specialRulesUseTheTypedChatStyleIncludingGlobalFallback() {
+        val json = ThemeJson.parseObject(
+            """{"surfaces":{"global":{"special":[{"keywords":["Pika"],"background":"#ffffff",
+                "scope":"input","caseSensitive":true}]},"chat":{"transparent":true}}}""".toByteArray(),
             "resolved.json",
-        ) as kotlinx.serialization.json.JsonObject
-        val view = io.github.kazewwk.velum.theme.ThemeView(io.github.kazewwk.velum.theme.HostTarget.QQ, false, json,
-            io.github.kazewwk.velum.theme.model.ThemeModel.parse(json), emptyList(), emptyList())
-        val rule = SpecialBackgroundTrigger.rules(view).single()
-        assertEquals(SpecialBackgroundTrigger.Source.INPUT, rule.source)
-        assertTrue(rule.caseSensitive)
-        assertTrue(rule.matches("Pika", SpecialBackgroundTrigger.Source.INPUT))
-        assertFalse(rule.matches("pika", SpecialBackgroundTrigger.Source.INPUT))
+        )
+        val trigger = SpecialBackgroundTrigger({ _, _ -> AutoCloseable {} }, {})
+        trigger.enter("qq:chat", ThemeModel.parse(json).surface("chat").special)
+        assertFalse(trigger.message("Pika", true))
+        assertFalse(trigger.input("pika"))
+        assertTrue(trigger.input("Pika"))
     }
 
     @Test fun leavingConversationRestoresBackground() {

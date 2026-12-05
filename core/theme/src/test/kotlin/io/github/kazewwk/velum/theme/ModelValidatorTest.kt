@@ -170,6 +170,34 @@ class ModelValidatorTest {
         assertEquals(.15f, style.surface("unrecognized").dim)
     }
 
+    @ParameterizedTest
+    @CsvSource("input, INPUT", "received, RECEIVED", "sent, SENT", "any, ANY")
+    fun `special scopes and case sensitivity validate and match`(scope: String, expected: MessageScope) {
+        val json = """{"surfaces":{"chat":{"special":[{"keywords":["Pika"],"background":"#fff",
+            "scope":"$scope","caseSensitive":true}]}}}"""
+        assertTrue(ThemeValidator().validate(source(theme = json)).issues.isEmpty())
+        val rule = model(json).surface("chat").special.single()
+        assertEquals(expected, rule.scope)
+        assertTrue(rule.caseSensitive)
+        for (source in listOf(MessageScope.INPUT, MessageScope.RECEIVED, MessageScope.SENT)) {
+            assertEquals(expected == MessageScope.ANY || expected == source, rule.matches("Pika!", source))
+            assertFalse(rule.matches("pika!", source))
+        }
+    }
+
+    @Test fun `special defaults apply and invalid field values report their paths`() {
+        val valid = """{"surfaces":{"chat":{"special":[{"keywords":["Pika"],"background":"#fff"}]}}}"""
+        val malformed = valid.replace("\"#fff\"", """"#fff","scope":"INPUT","caseSensitive":"true"""")
+        val result = ThemeValidator().validate(source(theme = malformed))
+        assertEquals(setOf("theme.json:surfaces.chat.special[0].scope", "theme.json:surfaces.chat.special[0].caseSensitive"),
+            result.warnings.map { it.location }.toSet())
+        val defaults = model(valid).surface("chat").special.single()
+        assertEquals(MessageScope.ANY, defaults.scope)
+        assertFalse(defaults.caseSensitive)
+        assertTrue(defaults.matches("pika!", MessageScope.INPUT))
+        assertEquals(defaults, model(malformed).surface("chat").special.single())
+    }
+
     @Test fun `stateful colors and icon forms use normal fallback and support disabled`() {
         val style = model("""
             {"components":{"tabBar":{"labelColor":{"normal":"#123","selected":"#FFF"},"icons":{

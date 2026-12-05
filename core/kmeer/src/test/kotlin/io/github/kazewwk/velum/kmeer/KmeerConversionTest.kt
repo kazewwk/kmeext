@@ -90,7 +90,7 @@ class KmeerConversionTest {
         assertEquals(1, KmeerValues.volume("1"))
         assertEquals(0, KmeerValues.volume("0"))
         assertNull(KmeerValues.volume("loud"))
-        assertEquals(listOf("Miku", "花翼"), KmeerValues.keywords(" Miku /miku// 花翼 /"))
+        assertEquals(listOf(" Miku ", "miku", " 花翼 "), KmeerValues.keywords(" Miku /miku// 花翼 /miku/"))
     }
 
     @Test
@@ -135,6 +135,9 @@ class KmeerConversionTest {
         assertNotNull(video["poster"])
         val special = style.at("surfaces", "chat", "special").jsonArray.single().jsonObject
         assertEquals(JsonArray(listOf(JsonPrimitive("a"), JsonPrimitive("B"))), special["keywords"])
+        assertEquals(JsonPrimitive("input"), special["scope"])
+        assertEquals(JsonPrimitive(true), special["caseSensitive"])
+        assertEquals(JsonPrimitive(0), special["duration"])
         assertEquals(JsonPrimitive("float"), style.at("effects", "particles").jsonArray.single().jsonObject["preset"])
         assertContains(style.at("components", "bubble", "peer", "image").jsonPrimitive.content, ".9.png")
         assertEquals(4, style.at("components", "dialog", "buttons").jsonArray.size)

@@ -5,6 +5,7 @@ import io.github.kazewwk.velum.manager.api.ImportResult
 import io.github.kazewwk.velum.manager.api.ThemeKind
 import io.github.kazewwk.velum.manager.api.ThemeOrigin
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -13,8 +14,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import java.io.File
-import java.nio.charset.Charset
-import java.util.zip.ZipFile
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
@@ -53,7 +54,11 @@ class KmeerImportTest : ManagerTest() {
         val bases = listOf(result.theme) + result.alsoInstalled
         assertEquals(kmeerModules.map { "kmeer.compat.$it" }, bases.map { it.id })
         assertTrue(bases.all { it.kind == ThemeKind.BASE && it.origin == ThemeOrigin.KMEER_COMPAT_BASE && !it.builtIn })
-        assertEquals(1, result.conversion?.mapped)
+        val report = checkNotNull(result.conversion)
+        assertEquals(0, report.mapped)
+        assertEquals(1, report.ignored)
+        assertTrue(report.notes.any { "1 项需要 Kmeer 账户授权" in it && "home_main_bg_1" in it })
+        assertFalse(checkNotNull(f.library.repository().find(result.theme.id)).source.list().any { it.startsWith("assets/") })
         assertEquals(result, f.library.importKmeerLibrary(uri))
         val reopened = DefaultThemeLibrary(context, File(f.root, "themes"), f.userAssets)
         assertEquals(bases, bases.map { reopened.details(it.id)!!.summary })
@@ -61,6 +66,25 @@ class KmeerImportTest : ManagerTest() {
         val child = f.library.import(input("theme.cmo.png", cmoFixture())) as ImportResult.Success
         assertEquals("kmeer.compat.scarlet", child.theme.parentId)
         assertTrue(f.library.delete("kmeer.compat.scarlet").isFailure)
+    }
+
+    @Test fun reimportRefreshesAnExistingCompatibilityBaseReport() = runTest {
+        val f = fixture(backgroundScope)
+        val source = Uri.fromFile(temp.newFile().also(::adaptationFixture))
+        val before = f.library.importKmeerLibrary(source) as ImportResult.Success
+        val themeRoot = File(f.root, "themes")
+        val index = File(themeRoot, "index.json")
+        val saved = checkNotNull(index.readJson())
+        val oldEntry = checkNotNull(saved.objectAt(before.theme.id))
+        index.writeJson(JsonObject(saved + (before.theme.id to JsonObject(oldEntry - "conversion"))))
+        val oldReport = themeRoot.resolve(checkNotNull(oldEntry.text("folder"))).resolve("conversion-report.json")
+        oldReport.writeJson(JsonObject(checkNotNull(oldReport.readJson()) - "authorizationSkipped" - "notices"))
+
+        val reopened = DefaultThemeLibrary(context, themeRoot, f.userAssets)
+        assertNull(reopened.details(before.theme.id)?.conversion)
+        val refreshed = reopened.importKmeerLibrary(source) as ImportResult.Success
+        assertEquals(before.conversion, reopened.details(refreshed.theme.id)?.conversion)
+        assertNotEquals(oldEntry.text("folder"), index.readJson()?.objectAt(before.theme.id)?.text("folder"))
     }
 
     @Test fun aConflictLeavesTheWholeAdaptationBatchUninstalled() = runTest {
@@ -76,14 +100,48 @@ class KmeerImportTest : ManagerTest() {
     @Test fun ordinaryPngAndRenamedVelumArchiveFollowContentDetection() = runTest {
         val library = fixture(backgroundScope).library
         assertTrue(library.import(input("ordinary.cmo.png", kmeerPreview)) is ImportResult.Failure)
-        val native = File(checkNotNull(archive().path)).readBytes()
+        val native = File(checkNotNull(archive(assets = mapOf("assets/sample.cmo.png" to kmeerPreview)).path)).readBytes()
         val result = library.import(input("velum.cmo.png", native)) as ImportResult.Success
         assertEquals(ThemeOrigin.VELUM, result.theme.origin)
         assertNull(result.conversion)
     }
 
+    @Test fun singleVariantZipImportsReferencedLooseMedia() = runTest {
+        val library = fixture(backgroundScope).library
+        val icon = kmeerPng(0xff0033)
+        val result = library.import(themeZip("theme.cmo.png" to cmoFixture("图标.png"), "图标.png" to icon)).success()
+        assertEquals(ThemeOrigin.KMEER, result.theme.origin)
+        assertEquals(DEFAULT_THEME, result.theme.parentId)
+        assertTrue(result.alsoInstalled.isEmpty())
+        assertEquals(1, result.conversion?.mapped)
+        val source = checkNotNull(library.repository().find(result.theme.id)).source
+        assertArrayEquals(icon, source.read(source.list().single { it.startsWith("assets/") }))
+    }
+
+    @Test fun variantsWithTheSameMetadataInstallInMemberOrderAndRollBackOnConflict() = runTest {
+        val library = fixture(backgroundScope).library
+        val variant = cmoFixture("icon.png")
+        val firstIcon = kmeerPng(0xff0033)
+        val uri = themeZip("B/style.cmo.png" to variant, "B/icon.png" to kmeerPreview,
+            "A/style.cmo.png" to variant, "A/icon.png" to firstIcon)
+        val result = library.import(uri).success()
+        val other = result.alsoInstalled.single()
+        assertNotEquals(result.theme.id, other.id)
+        assertTrue(listOf(result.theme, other).all { it.kind == ThemeKind.SUB && it.origin == ThemeOrigin.KMEER })
+        for ((theme, expected) in listOf(result.theme to firstIcon, other to kmeerPreview)) {
+            val source = checkNotNull(library.repository().find(theme.id)).source
+            assertArrayEquals(expected, source.read(source.list().single { it.startsWith("assets/") }))
+            assertEquals(1, library.details(theme.id)?.conversion?.mapped)
+        }
+        assertTrue(library.delete(result.theme.id).isSuccess)
+        val before = library.themes.value
+        assertTrue(library.import(uri) is ImportResult.Failure)
+        assertEquals(before, library.themes.value)
+        assertNull(library.details(result.theme.id))
+    }
+
     @ConscryptMode(ConscryptMode.Mode.OFF)
-    @Test fun importsActualAdaptationAndCmoThroughManager() = runTest {
+    @Test fun importsActualAdaptationAndThemeZipsThroughManager() = runTest {
         val samplePath = System.getenv("VELUM_KMEER_SAMPLES")
         assumeTrue(!samplePath.isNullOrBlank())
         val samples = File(checkNotNull(samplePath))
@@ -91,17 +149,35 @@ class KmeerImportTest : ManagerTest() {
             .map(samples::resolve).first(File::isFile)
         val root = temp.newFolder()
         val library = DefaultThemeLibrary(context, root.resolve("themes"), UserAssets(context, root))
-        val bases = library.importKmeerLibrary(Uri.fromFile(adaptation)) as ImportResult.Success
+        val bases = library.importKmeerLibrary(Uri.fromFile(adaptation)).success()
         assertEquals(6, bases.alsoInstalled.size)
-        val source = temp.newFile("extracted-theme.bin")
-        ZipFile(samples.resolve("魔理沙1.0（芙兰）.zip"), Charset.forName("GB18030")).use { zip ->
-            val entry = zip.entries().asSequence().single { "[静态]" in it.name && it.name.endsWith(".cmo.png") }
-            zip.getInputStream(entry).use { input -> source.outputStream().use { input.copyTo(it) } }
+        val scarlet = checkNotNull(library.details("kmeer.compat.scarlet")?.conversion)
+        assertTrue(scarlet.notes.any { "74 项需要 Kmeer 账户授权" in it && "home_main_bg_1" in it })
+        for ((filename, base, count) in listOf(
+            Triple("初音未来1.0（花翼）.zip", "kmeer.compat.hana", 2),
+            Triple("魔理沙1.0（芙兰）.zip", "kmeer.compat.scarlet", 4),
+        )) {
+            val child = library.import(Uri.fromFile(samples.resolve(filename))).success()
+            val variants = listOf(child.theme) + child.alsoInstalled
+            assertEquals(count, variants.size)
+            assertTrue(variants.all { it.origin == ThemeOrigin.KMEER && it.parentId == base })
+            assertTrue(checkNotNull(child.conversion).mapped > 0)
+            assertEquals(child.conversion, library.details(child.theme.id)?.conversion)
         }
-        val child = library.import(Uri.fromFile(source)) as ImportResult.Success
-        assertEquals(ThemeOrigin.KMEER, child.theme.origin)
-        assertEquals("kmeer.compat.scarlet", child.theme.parentId)
-        assertTrue(checkNotNull(child.conversion).mapped > 0)
-        assertEquals(child.conversion, library.details(child.theme.id)?.conversion)
     }
+
+    private fun ImportResult.success(): ImportResult.Success {
+        check(this is ImportResult.Success) { toString() }
+        return this
+    }
+
+    private fun themeZip(vararg entries: Pair<String, ByteArray>): Uri = Uri.fromFile(temp.newFile("theme.zip").also { file ->
+        ZipOutputStream(file.outputStream()).use { zip ->
+            for ((path, bytes) in entries) {
+                zip.putNextEntry(ZipEntry(path))
+                zip.write(bytes)
+                zip.closeEntry()
+            }
+        }
+    })
 }

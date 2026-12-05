@@ -16,6 +16,7 @@ import io.github.kazewwk.velum.theme.ThemeView
 import io.github.kazewwk.velum.theme.model.Background
 import io.github.kazewwk.velum.theme.model.BarStyle
 import io.github.kazewwk.velum.theme.model.BurstTrigger
+import io.github.kazewwk.velum.theme.model.MessageScope
 import io.github.kazewwk.velum.theme.model.ParticleLayer
 import io.github.kazewwk.velum.theme.model.SurfaceStyle
 
@@ -218,9 +219,9 @@ class WindowDecorator internal constructor(
         }
         if (gate.allows(Feature.BAR)) applySystemBars(activity.window, surface, model)
         if (page.key == "chat" && gate.allows(Feature.BACKGROUND)) {
-            val specialRules = SpecialBackgroundTrigger.rules(theme!!)
-            special.enterRules(page.conversation, specialRules)
-            if (page.conversation != null && specialRules.any { it.source == null || it.source == SpecialBackgroundTrigger.Source.INPUT }) {
+            val specialRules = model.surface("chat").special
+            special.enter(page.conversation, specialRules)
+            if (page.conversation != null && specialRules.any { it.scope == MessageScope.ANY || it.scope == MessageScope.INPUT }) {
                 signals.chatInput?.let(::bindInput)
             }
         } else special.leave()

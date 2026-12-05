@@ -76,7 +76,7 @@ data class SurfaceStyle(
 
 data class SurfaceStatusBar(val color: StateValue<ThemeColor>? = null, val icons: BarStyle? = null)
 
-enum class MessageScope(val key: String) { RECEIVED("received"), SENT("sent"), ANY("any") }
+enum class MessageScope(val key: String) { INPUT("input"), RECEIVED("received"), SENT("sent"), ANY("any") }
 
 data class SpecialBackground(
     val keywords: List<String>,
@@ -84,10 +84,14 @@ data class SpecialBackground(
     val match: String = "contains",
     val duration: Long = 0,
     val scope: MessageScope = MessageScope.ANY,
+    val caseSensitive: Boolean = false,
 ) {
     fun matches(text: String, received: Boolean): Boolean =
-        (scope == MessageScope.ANY || received == (scope == MessageScope.RECEIVED)) &&
-            keywords.any { text.contains(it, ignoreCase = true) }
+        matches(text, if (received) MessageScope.RECEIVED else MessageScope.SENT)
+
+    fun matches(text: CharSequence, source: MessageScope): Boolean =
+        (scope == MessageScope.ANY || scope == source) && match == "contains" &&
+            keywords.take(MAX_KEYWORDS).any { it.isNotBlank() && text.contains(it, ignoreCase = !caseSensitive) }
 
     companion object {
         const val MAX_GROUPS = 16

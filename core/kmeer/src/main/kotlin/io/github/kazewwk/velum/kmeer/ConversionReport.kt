@@ -13,6 +13,7 @@ data class ConversionEntry(
     val status: ConversionStatus,
     val reason: String,
     val target: String? = null,
+    val reasonCode: String? = null,
 )
 
 data class ConversionReport(
@@ -23,8 +24,12 @@ data class ConversionReport(
     val counts: Map<ConversionStatus, Int> get() =
         ConversionStatus.entries.associateWith { status -> entries.count { it.status == status } }
 
+    val authorizationSkipped: Int get() =
+        entries.count { it.reasonCode == KmeerLibraryAccess.ACCOUNT_REQUIRED.reasonCode }
+
     fun toJson(): JsonObject = buildJsonObject {
         put("themeId", themeId)
+        put("authorizationSkipped", authorizationSkipped)
         put("counts", buildJsonObject { counts.forEach { (status, count) -> put(status.key, count) } })
         put("entries", JsonArray(entries.map { entry ->
             buildJsonObject {
@@ -32,6 +37,7 @@ data class ConversionReport(
                 put("source", entry.source)
                 put("status", entry.status.key)
                 put("reason", entry.reason)
+                entry.reasonCode?.let { put("reasonCode", it) }
                 entry.target?.let { put("target", it) }
             }
         }))

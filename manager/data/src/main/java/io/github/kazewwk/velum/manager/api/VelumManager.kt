@@ -193,7 +193,7 @@ sealed interface ImportResult {
         val replacedVersion: String?,
         val warnings: List<ValidationIssue>,
         val conversion: ConversionReport? = null,
-        /** Additional themes created by the same import, e.g. compatibility bases from a Kmeer package. */
+        /** Additional themes created by the same import, such as Kmeer variants or compatibility bases. */
         val alsoInstalled: List<ThemeSummary> = emptyList(),
     ) : ImportResult
 
@@ -209,8 +209,8 @@ interface ThemeLibrary {
     suspend fun details(id: String): ThemeDetails?
 
     /**
-     * Imports a theme file. Accepts Velum `.vtheme` archives and Kmeer `.cmo.png` theme containers;
-     * the latter are converted to a Velum sub theme on device.
+     * Imports Velum `.vtheme` archives, Kmeer `.cmo.png` containers, or Kmeer theme ZIPs with loose media.
+     * Each Kmeer variant is converted to a Velum sub theme on device.
      */
     suspend fun import(source: Uri, onProgress: (Float) -> Unit = {}): ImportResult
 

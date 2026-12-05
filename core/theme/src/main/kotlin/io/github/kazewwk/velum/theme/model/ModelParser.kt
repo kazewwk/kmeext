@@ -61,6 +61,8 @@ internal class ModelParser(
     )
 
     private fun special(n: ModelNode): SpecialBackground? {
+        val scope = n["scope"].choice(MessageScope.entries, MessageScope::key) ?: MessageScope.ANY
+        val caseSensitive = n["caseSensitive"].bool() ?: false
         val keywords = n["keywords"].required().items(SpecialBackground.MAX_KEYWORDS)?.mapNotNull {
             it.read("关键词须为非空字符串") { value -> value.asString?.takeIf(String::isNotBlank) }
         } ?: return null
@@ -73,7 +75,8 @@ internal class ModelParser(
             background = n["background"].required().background()?.forSurface() ?: return null,
             match = n["match"].choice("contains") ?: "contains",
             duration = n["duration"].nonNegativeLong() ?: 0,
-            scope = n["scope"].choice(MessageScope.entries, MessageScope::key) ?: MessageScope.ANY,
+            scope = scope,
+            caseSensitive = caseSensitive,
         )
     }
 
