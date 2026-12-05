@@ -21,9 +21,9 @@ jobs:
         with:
           cache-provider: basic
       - name: Run unit tests
-        run: ./gradlew test -PskipScreenshotTests
+        run: ./gradlew --no-daemon test -PskipScreenshotTests
       - name: Assemble debug builds
-        run: ./gradlew :app:assembleModernDebug :app:assembleLegacyDebug
+        run: ./gradlew --no-daemon --max-workers=2 --stacktrace :app:assembleModernDebug :app:assembleLegacyDebug
       - name: Upload unit test reports
         if: always()
         uses: actions/upload-artifact@v7
