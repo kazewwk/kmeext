@@ -269,7 +269,7 @@ private fun JsonElement?.fill(colors: JsonObject, materials: JsonObject): Previe
             if (s.startsWith("@material/")) return materials[s.removePrefix("@material/")].material(colors)?.let { PreviewFill.Glass(it) }
             if (s == "none") return PreviewFill.None
             color(colors, 0)?.let { return PreviewFill.Solid(it) }
-            if (s.startsWith("assets/") || s.startsWith("user-assets/") || s.contains(':')) {
+            if (s.startsWith("a/") || s.startsWith("assets/") || s.startsWith("user-assets/") || s.contains(':')) {
                 return if (s.endsWith(".mp4") || s.endsWith(".webm")) PreviewFill.Video(null) else PreviewFill.Image(s, 0f, 0f)
             }
             return null

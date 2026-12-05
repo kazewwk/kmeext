@@ -39,11 +39,17 @@ callApplicationOnCreate 之后
 ## 2. 配置与素材通道
 
 - 管理器 → 宿主：libxposed 远程首选项组 `velum`（小值）+ 远程文件（大文件）。宿主侧只读。
-  - 首选项键：`bundle`（当前 bundle 文件名）、`bundleSha256`、`bundleVersion`、`quality`、`fpsCap`、`pauseOnPowerSave`、`features`（逗号分隔的停用列表）、`safeModeResetSeq`、`adapt.<pkg>`（适配缓存文件名）、`verbose`。
+  - 首选项键：`bundle`（当前 bundle 文件名）、`bundleSha256`、`bundleVersion`、`quality`、`fpsCap`、`pauseOnPowerSave`、`features`（逗号分隔的停用列表）、`safeModeResetSeq`、`reloadSeq.<pkg>`（指定宿主的重载序号）、`adapt.<pkg>`（适配缓存文件名）、`verbose`。
   - 远程文件名不含 `/`：`b-<bundleVersion>.vbundle`、`adapt-<pkg>-<versionCode>-<n>.json`。管理器总是写新文件名（或先截断），fsync 后再改首选项指针；保留上一代以便回退。
   - 宿主打开 bundle 的 ParcelFileDescriptor 并持有；素材按 STORED 偏移直接解码 / 交给 MediaPlayer，不解压。
   - 首选项变更回调在 binder 线程：切到主线程后重载。
 - 宿主 → 管理器（状态、心跳、日志、宿主侧适配结果）：管理器导出一个 ContentProvider（`io.github.kazewwk.velum.status`），只接受调用方 uid 属于 QQ/微信的 `call()`；方法：`heartbeat`、`log`、`adaptReport`、`safeMode`。宿主只写不读。
+- 状态 Provider 只以 Binder uid 和已安装包的 uid 确认上报宿主。写入方法使用下列 Bundle 字段，成功返回 `ok=true`。
+  - `heartbeat` 接受可选 `loadedBundleVersion`（Long），0 表示当前未加载 bundle。心跳时间取管理器收件时间。
+  - `log` 接受`level`（DEBUG/INFO/WARN/ERROR）、`tag`、`message`，均为 String。
+  - `adaptReport` 接受`located`、`total`（Int），可选 `status`（UNKNOWN/RUNNING/READY/PARTIAL/FAILED）、`computedAtMillis`（Long）、`missing`（ArrayList<Bundle>，每项包含 String 类型的 `key`、`title`、`detail`）。
+  - `safeMode` 接受`level`（NORMAL/REDUCED/DISABLED）、可选 `reason`（String）和 `sinceMillis`（Long）。
+- legacy 读取当前配置时，对 `content://io.github.kazewwk.velum.status` 调用 `settings`。返回 `quality`（AUTO/HIGH/MEDIUM/LOW）、`fpsCap`（Int）、`pauseOnPowerSave`、`verbose`（Boolean）、`features`（小写功能名的逗号分隔停用列表）、`bundleSha256`、`bundleVersion`、`reloadSeq` 和 `safeModeResetSeq`（序号为 Long）。以 `r` 模式打开 `/bundle` 和 `/adapt` 获取只读 fd。`/adapt` 始终指向调用宿主自己的适配文件。读取设置与打开文件是两个调用，宿主可在版本不一致时重新读取。
 - 分身（多用户）宿主读不到主用户的配置：读取失败即不美化，并记日志。
 
 ## 3. 运行时组件（`android/engine`）
@@ -96,7 +102,7 @@ callApplicationOnCreate 之后
 
 - finder 规范：结构特征优先，精确字符串用 `usingEqStrings`；“未命中”和“多重命中”分开记录，多重命中视为失败；每个功能单独允许失败；不写 versionCode 分支。
 - 缓存格式（JSON）：`{schema, pkg, versionCode, apkSize, apkMtime, patchFingerprint, finderSetVersion, velumVersion, results: {key: descriptor}, failures: {key: "missing"|"ambiguous"}}`，描述符形如 `Lx/Y;->m(I)V`。
-- 路径一（首选）：管理器用 `DexKitBridge.create(apkPath)` 对已安装宿主（`sourceDir` + `splitSourceDirs`）批量跑全部 finder，写远程文件 `adapt-…json` 并更新指针。
+- 路径一（首选）：管理器用 `DexKitBridge.create(apkPath)` 对已安装宿主（`sourceDir` + `splitSourceDirs`）批量跑全部 finder，对各 APK 的相同描述符去重，写远程文件 `adapt-…json` 并更新指针。预跑缓存的 `apkSize` 为各 APK 大小之和，`apkMtime` 为最新修改时间，`patchFingerprint` 为空字符串，宿主按实际补丁状态判断是否接受。
 - 路径二（兜底）：宿主发现缓存缺失、`patchFingerprint` 不符（QQ：QFix/Tinker 补丁文件哈希；微信：tinkerId/patchId）或描述符还原失败时，在后台用 `create(hostClassLoader, true)` 重查，结果存宿主私有目录并经 ContentProvider 回报。
 - 还原：描述符 → `getMethodInstance(hostClassLoader)`；失败只停用该功能。
 - finder 定义与 `tools/finder-verify` 共用，CI 可对收录的宿主 APK 跑全部 finder，断言命中唯一并比对描述符快照。
@@ -142,4 +148,4 @@ interface HostAdapter {
 
 ## 8. 管理器数据层（`manager/data`）
 
-实现 `manager/api/VelumManager.kt` 契约：主题库（导入校验、导出、删除、内置主题）、方案持久化与混搭解析（`core/theme`）、bundle 生成与发布（libxposed service 写远程文件与首选项）、宿主状态（PackageManager + 状态 ContentProvider）、DexKit 预跑、设置与日志。`VelumManagerProvider.create` 改为返回真实实现；框架服务不可用时退回只读演示数据并在首页提示。
+实现 `manager/api/VelumManager.kt` 契约：主题库（导入校验、导出、删除、内置主题）、方案持久化与混搭解析（`core/theme`）、bundle 生成与发布（libxposed service 写远程文件与首选项）、宿主状态（PackageManager + 状态 ContentProvider）、DexKit 预跑、设置与日志。`VelumManagerProvider.create` 改为返回真实实现；框架服务不可用时，首页报告 Inactive，主题库、编辑、预览和导出仍使用本地真实数据。演示实现用于截图测试。管理器在 APK 带 `assets/xposed_init` 时选择 legacy 本地发布；其余构建使用 modern 远程发布。

@@ -16,5 +16,5 @@ object VelumManagerProvider {
         instance ?: synchronized(this) { instance ?: create(context.applicationContext).also { instance = it } }
 
     @Suppress("UNUSED_PARAMETER")
-    private fun create(context: Context): VelumManager = FakeVelumManager()
+    private fun create(context: Context): VelumManager = io.github.kazewwk.velum.manager.data.DefaultVelumManager(context)
 }

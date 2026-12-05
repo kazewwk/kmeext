@@ -122,7 +122,7 @@ fun StudioScreen(initialCategory: StudioCategory = StudioCategory.BACKGROUND) {
     var pendingKind by remember { mutableStateOf(UserAssetKind.IMAGE) }
     var exportOpen by remember { mutableStateOf(false) }
 
-    val preview = rememberPreview(app, dark, state.revision to scheme.layers)
+    val preview = rememberPreview(app, dark, scheme.updatedAtMillis)
     val msgPublished = stringResource(R.string.studio_published)
     val msgAssetFailed = stringResource(R.string.studio_asset_failed)
 

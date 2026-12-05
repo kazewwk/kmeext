@@ -3,17 +3,30 @@ package io.github.kazewwk.velum.theme
 import io.github.kazewwk.velum.theme.source.DirectoryThemeSource
 import io.github.kazewwk.velum.theme.source.ZipLimits
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
-import java.time.LocalDateTime
+import java.util.GregorianCalendar
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 object ThemeExporter {
     fun pack(directory: Path, output: Path) = DirectoryThemeSource(directory).use { write(it, output) }
+
+    /** Converts file references from private storage into self-contained theme references. */
+    fun localizeUserAssets(theme: JsonObject, copy: (from: String, to: String) -> Unit): JsonObject =
+        theme.mapStrings { path, value ->
+            if (AssetRefs.isUser(value) && !AssetRefs.isLiteral(path)) {
+                PathRules.require(value)
+                val local = "assets/user/" + value.removePrefix(AssetRefs.USER_PREFIX)
+                copy(value, local)
+                JsonPrimitive(local)
+            } else JsonPrimitive(value)
+        } as JsonObject
 
     fun write(source: DirectoryThemeSource, output: Path) {
         val outputPath = output.toAbsolutePath().normalize()
@@ -69,13 +82,17 @@ internal fun atomicZip(output: Path, write: (ZipOutputStream) -> Unit) {
 
 internal fun ZipOutputStream.putStored(name: String, bytes: ByteArray) {
     val entry = ZipEntry(name).apply {
-        setTimeLocal(LocalDateTime.of(2000, 1, 1, 0, 0))
-        method = ZipEntry.STORED
-        size = bytes.size.toLong()
-        compressedSize = size
-        crc = CRC32().apply { update(bytes) }.value
+        configureStored(bytes.size.toLong(), CRC32().apply { update(bytes) }.value)
     }
     putNextEntry(entry)
     write(bytes)
     closeEntry()
+}
+
+internal fun ZipEntry.configureStored(length: Long, checksum: Long) {
+    time = GregorianCalendar(2000, 0, 1, 0, 0, 0).timeInMillis
+    method = ZipEntry.STORED
+    size = length
+    compressedSize = length
+    crc = checksum
 }
