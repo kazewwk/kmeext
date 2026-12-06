@@ -23,6 +23,7 @@ android {
 
 dependencies {
     api(project(":android:engine"))
+    implementation(project(":manager:data"))
     compileOnly(libs.libxposed.api)
     testImplementation(libs.junit4)
     testImplementation(libs.robolectric)

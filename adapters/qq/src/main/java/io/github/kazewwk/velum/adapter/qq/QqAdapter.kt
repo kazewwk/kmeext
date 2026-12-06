@@ -1,0 +1,303 @@
+package io.github.kazewwk.velum.adapter.qq
+
+import android.app.Activity
+import android.app.Application
+import android.content.Context
+import android.graphics.drawable.BitmapDrawable
+import android.os.Build
+import android.os.Bundle
+import android.os.Looper
+import android.view.View
+import android.view.ViewTreeObserver
+import android.widget.ImageView
+import io.github.kazewwk.velum.engine.EngineContext
+import io.github.kazewwk.velum.engine.Feature
+import io.github.kazewwk.velum.engine.FinderResults
+import io.github.kazewwk.velum.engine.FinderSpec
+import io.github.kazewwk.velum.engine.FinderType
+import io.github.kazewwk.velum.engine.HookCallbacks
+import io.github.kazewwk.velum.engine.HookCall
+import io.github.kazewwk.velum.engine.HostAdapter
+import io.github.kazewwk.velum.engine.HostMode
+import io.github.kazewwk.velum.engine.PageBindings
+import io.github.kazewwk.velum.engine.TransparencyPolicy
+import io.github.kazewwk.velum.theme.ThemeView
+import java.io.File
+import java.lang.reflect.Executable
+import java.util.WeakHashMap
+
+class QqAdapter : HostAdapter {
+    override val packageName = QqFinders.PACKAGE
+    override val pages = QqPages.rules
+    override val transparency = QqPages.transparency
+    override val colors get() = QqColors.spec
+    override val finderSetVersion = QqFinders.VERSION
+    override val finders = QqFinders.queries.map { query ->
+        val kind = when {
+            query.constructor -> FinderType.CONSTRUCTOR
+            query.field -> FinderType.FIELD
+            else -> FinderType.METHOD
+        }
+        FinderSpec(query.key, kind, query.allowFailure) { query.candidates(this) }
+    }
+    private var runtime: QqRuntime? = null
+
+    @Suppress("DEPRECATION")
+    override fun patchFingerprint(app: Application): String {
+        val info = app.packageManager.getPackageInfo(packageName, 0)
+        val version = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+        return QqFingerprint.calculate(version, File(app.applicationInfo.sourceDir), File(app.applicationInfo.dataDir))
+    }
+
+    override fun isDark(activity: Activity) =
+        QqColors.nightTheme(activity.classLoader) ?: super.isDark(activity)
+
+    override fun hostMode(activity: Activity): HostMode {
+        val loader = activity.classLoader
+        return when {
+            runtime?.elderly() == true -> HostMode.ELDERLY
+            QqReflect.static(loader, QQ_THEME, "isNowSimpleUI") == true -> HostMode.SIMPLE
+            QqReflect.static(loader, QQ_THEME, "isNowEffectTheme") == true -> HostMode.DYNAMIC_THEME
+            QqReflect.static(loader, QQ_THEME, "isNowThemeIsSuperTheme") == true -> HostMode.SUPER_THEME
+            else -> HostMode.DEFAULT
+        }
+    }
+
+    override fun transparencyPolicy(mode: HostMode) = when (mode) {
+        HostMode.SIMPLE, HostMode.ELDERLY, HostMode.DYNAMIC_THEME -> TransparencyPolicy.DISABLE
+        HostMode.SUPER_THEME -> TransparencyPolicy.PREFER_VELUM
+        HostMode.DEFAULT -> TransparencyPolicy.ALLOW
+    }
+
+    override fun pageBindings(activity: Activity, page: String): PageBindings =
+        runtime?.bindings(activity, page) ?: QqViewSignals(activity).bindings(page)
+
+    override fun sourceName(view: View): String? {
+        val drawable = (view as? ImageView)?.drawable ?: view.background
+        val id = QqReflect.call(drawable, "getResId") as? Int ?: return null
+        return QqColors.resourceName(view.resources, id)
+    }
+
+    override fun fontTarget(activity: Activity, page: String, view: android.widget.TextView): String? = when {
+        view.isType(QqPages.CHAT_EDIT) -> "input"
+        view.hasParent(QqPages.CHAT_TITLE) || view.hasParent(QqPages.TOP_TITLE) -> "title"
+        view.hasParent(QqFinders.SWIPE) -> "list"
+        view.isType("${QqFinders.NT}.aio.widget.AIOMsgTextView") -> "chat"
+        else -> null
+    }
+
+    override fun installHostHooks(ctx: EngineContext, found: FinderResults) {
+        val active = runtime ?: QqRuntime(this).also { runtime = it }
+        active.install(ctx, found)
+    }
+
+    override fun onThemeChanged(ctx: EngineContext) {
+        runtime?.themeChanged()
+    }
+
+    internal companion object {
+        const val QQ_THEME = "${QqFinders.MOBILE}.utils.QQTheme"
+    }
+}
+
+internal class QqRuntime(private val adapter: QqAdapter) {
+    lateinit var ctx: EngineContext
+        private set
+    private lateinit var found: FinderResults
+    private var registered = false
+    private val watches = WeakHashMap<Activity, Watch>()
+    private val bootstrap = QqChrome(this)
+    private val rows = QqRows(this)
+    private val bubbles = QqBubbles(this)
+    private val colorHooks = QqColors.Hooks(this)
+    private var loadAssets: QqAssets? = null
+
+    private class Watch(val decor: View, val listener: ViewTreeObserver.OnGlobalLayoutListener) {
+        var signals: QqViewSignals? = null
+        var theme: ThemeView? = null
+        var anchor: List<View?> = emptyList()
+        var icons: List<io.github.kazewwk.velum.engine.IconTarget> = emptyList()
+        var pending = false
+        var forced = false
+    }
+
+    fun install(context: EngineContext, results: FinderResults) {
+        ctx = context
+        found = results
+        colorHooks.install()
+        rows.install()
+        bubbles.install()
+        bootstrap.install()
+        if (!registered) {
+            val callbacks = object : Application.ActivityLifecycleCallbacks {
+                override fun onActivityCreated(activity: Activity, state: Bundle?) {}
+                override fun onActivityStarted(activity: Activity) {}
+                override fun onActivityResumed(activity: Activity) = observe(activity)
+                override fun onActivityPaused(activity: Activity) = detach(activity)
+                override fun onActivityStopped(activity: Activity) {}
+                override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) {}
+                override fun onActivityDestroyed(activity: Activity) = detach(activity)
+            }
+            ctx.app.registerActivityLifecycleCallbacks(callbacks)
+            registered = true
+        }
+        ctx.foregroundActivity()?.let { observe(it); schedule(it, true) }
+    }
+
+    fun method(key: String) = found.method("qq.$key")
+    fun constructor(key: String) = found.constructor("qq.$key")
+    fun field(key: String) = found.field("qq.$key")
+
+    fun hook(member: Executable?, feature: Feature, callbacks: HookCallbacks) {
+        if (member != null) ctx.hook(member, feature, callbacks)
+    }
+
+    fun hook(key: String, feature: Feature, callbacks: HookCallbacks) = hook(method(key), feature, callbacks)
+    fun after(key: String, feature: Feature, action: (HookCall, Any?) -> Unit) =
+        hook(key, feature, HookCallbacks(after = { call, value -> action(call, value); value }))
+
+    fun named(owner: String, name: String, vararg params: Class<*>): java.lang.reflect.Method? =
+        QqReflect.load(ctx.hostClassLoader, owner)?.let { type ->
+            QqReflect.methods(type, name).firstOrNull { it.declaringClass == type && it.parameterTypes.contentEquals(params) }
+        }
+
+    fun elderly() = method("skin.elderly")?.let { runCatching { it.invoke(null) }.getOrNull() } == true
+
+    fun theme(context: Context?): ThemeView? = activity(context)?.let(ctx::theme)
+    fun colorTheme(context: Context? = null) = theme(context)?.model
+
+    fun activity(context: Context? = null): Activity? = context?.activity() ?: ctx.foregroundActivity()
+
+    fun assets(): QqAssets? {
+        val snapshot = ctx.themes.current ?: return null
+        return loadAssets?.takeIf { it.snapshot === snapshot } ?: QqAssets(ctx.app, snapshot).also { loadAssets = it }
+    }
+
+    fun image(view: View, asset: io.github.kazewwk.velum.theme.model.AssetRef): BitmapDrawable? =
+        assets()?.let { images -> images.render.bitmap(images.resolve(asset))?.let { BitmapDrawable(view.resources, it) } }
+
+    fun bindings(activity: Activity, page: String) =
+        (watches[activity]?.signals ?: QqViewSignals(activity)).bindings(page, ctx.theme(activity)?.model?.icons.orEmpty().keys)
+
+    fun themeChanged() {
+        colorHooks.refresh()
+        for (activity in watches.keys.toList()) {
+            rows.restoreCustom(activity)
+            schedule(activity, true)
+            activity.window.decorView.post {
+                val list = watches[activity]?.signals?.homeList ?: return@post
+                val adapter = QqReflect.call(list, "getAdapter") ?: return@post
+                if (QqReflect.call(list, "isComputingLayout") != true) QqReflect.call(adapter, "notifyDataSetChanged")
+            }
+        }
+    }
+
+    fun schedule(context: Context?, force: Boolean = false) {
+        if (Looper.myLooper() != Looper.getMainLooper()) return
+        val activity = activity(context) ?: return
+        if (activity.isDestroyed || activity.isFinishing) return
+        val watch = watches[activity] ?: return
+        watch.forced = watch.forced || force
+        if (watch.pending) return
+        watch.pending = true
+        watch.decor.post {
+            if (watches[activity] !== watch) return@post
+            watch.pending = false
+            ctx.hooks.run(Feature.ADAPTATION) { update(activity, watch) }
+        }
+    }
+
+    private fun observe(activity: Activity) {
+        if (activity in watches || activity.packageName != adapter.packageName) return
+        val decor = activity.window.decorView
+        val listener = ViewTreeObserver.OnGlobalLayoutListener { schedule(activity) }
+        watches[activity] = Watch(decor, listener)
+        decor.viewTreeObserver.addOnGlobalLayoutListener(listener)
+        schedule(activity)
+    }
+
+    private fun detach(activity: Activity) {
+        val watch = watches.remove(activity) ?: return
+        watch.decor.viewTreeObserver.removeOnGlobalLayoutListener(watch.listener)
+        rows.restoreCustom(activity)
+        bootstrap.restoreSplash(activity)
+        colorHooks.restoreBlur(activity)
+    }
+
+    private fun update(activity: Activity, watch: Watch) {
+        val signals = QqViewSignals(activity)
+        watch.signals = signals
+        val fragments = visibleFragments(activity)
+        val fragment = fragments.firstOrNull()
+        val fragmentName = fragment?.javaClass?.name
+        val login = fragments.firstOrNull { candidate ->
+            val name = candidate.javaClass.name
+            name.startsWith("${QqFinders.MOBILE}.login.") || name.endsWith("LoginFragment")
+        }
+        val name = when {
+            login != null -> login.javaClass.name
+            signals.isGroupAssistant -> QqPages.GROUP_ASSISTANT
+            signals.chatRoot != null || signals.edit != null -> QqPages.CHAT_VISIBLE
+            signals.tab != null || signals.homeList != null || fragmentName?.endsWith(".MainFragment") == true -> QqPages.HOME
+            signals.widget?.isShown == true -> QqPages.STARTUP
+            else -> fragmentName
+        }
+        val tab = if (signals.drawer != null) QqPages.DRAWER_VISIBLE else signals.tabKey(fragmentName)
+        val page = adapter.pages.match(activity.javaClass.name, name, tab)
+        val conversation = if (page == "chat") conversationKey(activity, fragments, signals.edit) else null
+        val previous = ctx.pages.page(activity)
+        ctx.pages.identify(activity, name, tab, conversation)
+        val tracked = ctx.pages.page(activity)
+        val binding = bindings(activity, tracked.key)
+        val anchor = listOf(binding.backgroundContainer, binding.listContainer, binding.headerContainer, binding.chatInput) +
+            binding.transparentViews
+        val changed = watch.forced || watch.anchor != anchor || watch.icons != binding.icons || watch.theme !== ctx.theme(activity)
+        watch.forced = false
+        watch.anchor = anchor
+        watch.icons = binding.icons
+        if (tracked == previous && changed) ctx.decorate(activity)
+        watch.theme = ctx.theme(activity)
+        if (changed || tracked != previous) {
+            bootstrap.apply(activity, tracked.key, signals)
+            colorHooks.syncBlur(activity, signals)
+            signals.homeList?.takeIf { tracked.key == "main" }?.tree {
+                it.isType(QqFinders.SWIPE)
+            }?.filter { it.isType(QqFinders.SWIPE) }?.forEach(rows::apply)
+        }
+    }
+
+    private fun visibleFragments(activity: Activity): List<Any> {
+        val public = QqReflect.call(activity, "getFragment")
+        if (public != null) return listOf(public)
+        fun visible(manager: Any?, depth: Int): List<Any> {
+            if (depth >= 4) return emptyList()
+            val fragments = (QqReflect.call(manager, "getFragments") as? List<*>) ?: return emptyList()
+            return fragments.asReversed().filterNotNull().filter { QqReflect.call(it, "isVisible") == true }.flatMap {
+                listOf(it) + visible(QqReflect.call(it, "getChildFragmentManager"), depth + 1)
+            }
+        }
+        return visible(QqReflect.call(activity, "getSupportFragmentManager"), 0)
+    }
+
+    private fun conversationKey(activity: Activity, fragments: List<Any>, input: View?): String? {
+        val contact = fragments.firstNotNullOfOrNull { QqReflect.call(it, "getAIOContact") }
+            ?: QqReflect.call(activity, "getAIOContact")
+        val peer = contact?.toString()?.substringAfter(", peerUid='", "")?.substringBefore("', guildId='")
+            ?.takeIf(String::isNotBlank)
+        val extras = activity.intent?.extras
+        val uin = (extras?.getString("uin") ?: extras?.getLong("uin")?.takeIf { it > 0 }?.toString())
+            ?.takeIf { it.isNotBlank() && it != "0" }
+        return when {
+            uin != null -> "qq:$uin"
+            peer != null -> "qq:$peer"
+            contact != null -> "qq:contact-${contact.hashCode()}"
+            input != null -> "qq:view-${System.identityHashCode(input)}"
+            else -> null
+        }
+    }
+}
+
+internal class QqAssets(context: Context, val snapshot: io.github.kazewwk.velum.engine.ThemeRuntime.Snapshot) {
+    val render = io.github.kazewwk.velum.render.RenderAssets(context, snapshot.assets)
+    val resolve = io.github.kazewwk.velum.engine.AssetResolver.forContext(context, render.source)
+}

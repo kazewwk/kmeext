@@ -22,12 +22,12 @@ class TransparencyController(private val spec: TransparencySpec, private val sou
         else -> Mode.SURFACE
     }
 
-    fun apply(root: View, page: String) {
+    fun apply(root: View, page: String, explicit: List<View> = emptyList()) {
         val selectors = spec.containers["global"].orEmpty() + spec.containers[page.takeUnless { it == "global" }].orEmpty()
-        if (selectors.isEmpty()) return
+        val selected = explicit.toHashSet()
         val present = hashSetOf<View>()
         visitViews(root) { view, depth ->
-            if (selectors.any { RuleEngine.matches(it, view, depth, sourceName) }) {
+            if (view in selected || selectors.any { RuleEngine.matches(it, view, depth, sourceName) }) {
                 present += view
                 if (!records.containsKey(view)) {
                     records[view] = view.background

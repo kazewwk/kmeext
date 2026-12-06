@@ -14,7 +14,12 @@ import io.github.kazewwk.velum.theme.model.VisualState
 import java.util.WeakHashMap
 
 enum class CompoundIcon { START, TOP, END, BOTTOM }
-data class IconTarget(val key: String, val view: View, val compound: CompoundIcon? = null)
+data class IconTarget(
+    val key: String,
+    val view: View,
+    val compound: CompoundIcon? = null,
+    val background: Boolean = false,
+)
 
 class IconStyler(private val assets: RenderAssets) {
     private val originals = WeakHashMap<View, MutableMap<CompoundIcon?, (View) -> Unit>>()
@@ -24,12 +29,13 @@ class IconStyler(private val assets: RenderAssets) {
         restore(target)
         val spec = mapping[key]?.takeIf { IconKeys.isKnown(key) } ?: return false
         val original = when {
+            target.background -> view.background
             view is ImageView && slot == null -> view.drawable
             view is TextView && slot != null -> view.compoundDrawablesRelative[slot.ordinal]
             else -> return false
         }
         if (spec == IconSpec.None) return false
-        if (spec is IconSpec.Tint && view is ImageView) {
+        if (spec is IconSpec.Tint && view is ImageView && !target.background) {
             val tint = view.imageTintList
             val next = spec.color.colorList(tint?.defaultColor) ?: return false
             save(view, slot) { (it as ImageView).imageTintList = tint }
@@ -46,7 +52,10 @@ class IconStyler(private val assets: RenderAssets) {
         val selected = if (spec is IconSpec.States) StateDrawableFactory.drawables(
             VisualStates(normal, variant(VisualState.PRESSED), variant(VisualState.SELECTED), variant(VisualState.DISABLED)),
         ) else normal
-        if (view is ImageView) {
+        if (target.background) {
+            save(view, slot) { TransparencyController.setVisualBackground(it, original) }
+            TransparencyController.setVisualBackground(view, selected)
+        } else if (view is ImageView) {
             val tint = view.imageTintList
             save(view, slot) { host ->
                 (host as ImageView).setImageDrawable(original)

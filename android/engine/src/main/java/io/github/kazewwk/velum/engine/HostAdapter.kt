@@ -46,6 +46,8 @@ data class PageBindings(
     val scroll: ScrollSource? = null,
     val visibleLayers: Map<String, Long> = emptyMap(),
     val chatInput: android.widget.EditText? = null,
+    val backgroundContainer: ViewGroup? = null,
+    val transparentViews: List<View> = emptyList(),
 )
 
 fun interface ScrollSource {

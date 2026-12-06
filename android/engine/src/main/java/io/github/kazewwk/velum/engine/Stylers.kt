@@ -11,7 +11,7 @@ class BubbleStyler internal constructor(private val styles: VisualStyles, privat
         val set = theme.components.bubble ?: return
         val bubble = (if (self) set.self else set.peer) ?: return
         val budget = styles.budget ?: return
-        if (bubble.image == null && bubble.background is Background.MaterialFill) {
+        if (bubble.image == null && bubble.pressedImage == null && bubble.background is Background.MaterialFill) {
             styles.background(view, bubble.background, bubble.radius ?: 18f)
         } else {
             styles.mapper.bubble(bubble, budget)?.let { styles.bubble(view, it) }
@@ -20,6 +20,17 @@ class BubbleStyler internal constructor(private val styles: VisualStyles, privat
         if ("text" in targets) styles.text(text, bubble.textColor)
         if ("reply" in targets) styles.text(reply, bubble.textColor)
         if ("link" in targets) styles.link(links, bubble.linkColor)
+    }
+
+    /** Data-layer host adapters can supply a static bubble before the row is bound. Glass is view-bound. */
+    fun staticDrawable(view: View, self: Boolean): android.graphics.drawable.Drawable? {
+        val set = theme.components.bubble ?: return null
+        val bubble = (if (self) set.self else set.peer) ?: return null
+        val budget = styles.budget ?: return null
+        val spec = styles.mapper.bubble(bubble, budget) ?: return null
+        if (spec.fill is io.github.kazewwk.velum.render.BubbleFill.Glass ||
+            spec.pressed is io.github.kazewwk.velum.render.BubbleFill.Glass) return null
+        return io.github.kazewwk.velum.render.BubbleDrawableFactory(styles.assets).create(view, spec)?.drawable
     }
 
     fun restore(vararg views: View?) = views.filterNotNull().distinct().forEach(styles::restore)
@@ -139,6 +150,10 @@ class ComponentStyler internal constructor(private val styles: VisualStyles, pri
         }
     }
 
+    fun pinnedTagBackgroundDrawable(view: View) = theme.components.listItem?.tag?.background?.let { styles.drawable(view, it) }
+
+    fun timeBackgroundDrawable(view: View) = theme.components.listItem?.timeBackground?.let { styles.drawable(view, it) }
+
     fun badge(view: TextView, muted: Boolean) { styles.restore(view); badge(view, muted, theme.components.badge) }
 
     private fun badge(view: TextView, muted: Boolean, spec: BadgeStyle?) {
@@ -188,8 +203,8 @@ class ComponentStyler internal constructor(private val styles: VisualStyles, pri
         styles.background(view, spec.background, spec.radius ?: 0f)
     }
 
-    fun inputField(view: TextView) {
-        styles.restore(view)
+    fun inputField(view: TextView, restore: Boolean = true) {
+        if (restore) styles.restore(view)
         val spec = theme.components.inputField ?: return
         styles.background(view, spec.background)
         styles.text(view, spec.textColor)

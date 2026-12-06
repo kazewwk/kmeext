@@ -41,11 +41,13 @@ class EngineContext internal constructor(
     private val window: (Activity) -> WindowDecorator?,
     private val refresh: (Activity) -> Unit,
     private val voice: (Boolean) -> Unit,
+    private val foreground: () -> Activity?,
 ) {
     private var hookRegistration: MutableList<AutoCloseable>? = null
 
     fun theme(activity: Activity): ThemeView? = window(activity)?.themeView()
     fun decorate(activity: Activity) = refresh(activity)
+    fun foregroundActivity(): Activity? = foreground()
 
     fun hook(member: Executable, feature: Feature, callbacks: HookCallbacks) =
         hook(member, feature.key, callbacks)
@@ -318,11 +320,12 @@ private class HostEngine(private val adapter: HostAdapter, private val backend: 
         if (gate.mode != before) status.safeMode(gate.mode)
         if (gate.mode != SafeMode.Level.DISABLED) runtime.reload(next)
         val refresh = previous.reloadSeq != next.reloadSeq
-        if (before != gate.mode || previous.disabled != next.disabled || refresh) {
+        val featuresChanged = before != gate.mode || previous.disabled != next.disabled
+        if (featuresChanged || refresh) {
             updateFonts()
             refreshWindows(force = true)
         }
-        if (refresh) hostContext?.let { context -> safe.run(Feature.ADAPTATION) { adapter.onThemeChanged(context) } }
+        if (featuresChanged || refresh) hostContext?.let { context -> safe.isolate("host-theme") { adapter.onThemeChanged(context) } }
         if (appCreated && gate.allows(Feature.ADAPTATION) && (!adaptationAttempted || adaptationPointer != next.adaptation || refresh)) {
             stageB(app, ignoreLocal = adaptationPointer != null && next.adaptation == null)
         }
@@ -332,7 +335,7 @@ private class HostEngine(private val adapter: HostAdapter, private val backend: 
         if (!gate.allows(Feature.ADAPTATION)) return
         val loader = application.classLoader
         val context = EngineContext(app, loader, backend, safe, gate, runtime, pages, colors, fonts, status,
-            windows::get, { decorate(it, force = true) }, { value -> main.post { media.setVoiceActive(value) } })
+            windows::get, { decorate(it, force = true) }, { value -> main.post { media.setVoiceActive(value) } }, { foreground.get() })
         hostContext = context
         adaptationAttempted = true
         adaptationPointer = gate.settings.adaptation

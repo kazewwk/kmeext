@@ -12,6 +12,6 @@ class VelumLegacyEntry : IXposedHookLoadPackage {
     override fun handleLoadPackage(param: XC_LoadPackage.LoadPackageParam) {
         if (!param.isFirstApplication || param.packageName !in NoopAdapter.targets ||
             param.processName != param.packageName || !started.compareAndSet(false, true)) return
-        Engine.start(NoopAdapter(param.packageName), null, XposedBridgeBackend(param.packageName))
+        Engine.start(if (param.packageName == "com.tencent.mobileqq") io.github.kazewwk.velum.adapter.qq.QqAdapter() else NoopAdapter(param.packageName), null, XposedBridgeBackend(param.packageName))
     }
 }
