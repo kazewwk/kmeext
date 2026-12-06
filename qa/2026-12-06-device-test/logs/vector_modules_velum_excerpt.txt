@@ -1,0 +1,80 @@
+[ 2026-12-06T22:58:05.318    10339: 20841: 20841 D/VectorModuleManager ] Loading module io.github.kazewwk.velum
+[ 2026-12-06T22:58:05.413    10339: 20856: 20856 D/VectorModuleManager ] Loading module io.github.kazewwk.velum
+[ 2026-12-06T22:58:05.497    10339: 20841: 20841 V/VectorModuleManager ] Loading class class io.github.kazewwk.velum.xposed.VelumEntry
+[ 2026-12-06T22:58:05.498    10339: 20841: 20841 D/VectorModuleManager ] Loaded module io.github.kazewwk.velum successfully.
+[ 2026-12-06T22:58:05.591    10339: 20856: 20856 V/VectorModuleManager ] Loading class class io.github.kazewwk.velum.xposed.VelumEntry
+[ 2026-12-06T22:58:05.592    10339: 20856: 20856 D/VectorModuleManager ] Loaded module io.github.kazewwk.velum successfully.
+[ 2026-12-06T22:58:07.785    10339: 21508: 21508 D/VectorModuleManager ] Loading module io.github.kazewwk.velum
+[ 2026-12-06T22:58:08.071    10339: 21508: 21508 V/VectorModuleManager ] Loading class class io.github.kazewwk.velum.xposed.VelumEntry
+[ 2026-12-06T22:58:08.071    10339: 21508: 21508 D/VectorModuleManager ] Loaded module io.github.kazewwk.velum successfully.
+[ 2026-12-06T22:58:16.389    10340: 21939: 21939 D/VectorModuleManager ] Loading module io.github.kazewwk.velum
+[ 2026-12-06T22:58:16.554    10340: 21939: 21939 V/VectorModuleManager ] Loading class class io.github.kazewwk.velum.xposed.VelumEntry
+[ 2026-12-06T22:58:16.556    10340: 21939: 21939 D/VectorModuleManager ] Loaded module io.github.kazewwk.velum successfully.
+[ 2026-12-06T22:58:18.727    10340: 22225: 22225 D/VectorModuleManager ] Loading module io.github.kazewwk.velum
+[ 2026-12-06T22:58:18.850    10340: 22223: 22223 D/VectorModuleManager ] Loading module io.github.kazewwk.velum
+[ 2026-12-06T22:58:19.197    10340: 22223: 22223 V/VectorModuleManager ] Loading class class io.github.kazewwk.velum.xposed.VelumEntry
+[ 2026-12-06T22:58:19.198    10340: 22223: 22223 D/VectorModuleManager ] Loaded module io.github.kazewwk.velum successfully.
+[ 2026-12-06T22:58:19.201    10340: 22225: 22225 V/VectorModuleManager ] Loading class class io.github.kazewwk.velum.xposed.VelumEntry
+[ 2026-12-06T22:58:19.203    10340: 22225: 22225 D/VectorModuleManager ] Loaded module io.github.kazewwk.velum successfully.
+[ 2026-12-06T22:58:20.284    10340: 22618: 22618 D/VectorModuleManager ] Loading module io.github.kazewwk.velum
+[ 2026-12-06T22:58:20.598    10340: 22618: 22618 V/VectorModuleManager ] Loading class class io.github.kazewwk.velum.xposed.VelumEntry
+[ 2026-12-06T22:58:20.601    10340: 22618: 22618 D/VectorModuleManager ] Loaded module io.github.kazewwk.velum successfully.
+[ 2026-12-06T23:02:11.300    10339: 27693: 27693 D/VectorModuleManager ] Loading module io.github.kazewwk.velum
+[ 2026-12-06T23:02:11.499    10339: 27693: 27693 V/VectorModuleManager ] Loading class class io.github.kazewwk.velum.xposed.VelumEntry
+[ 2026-12-06T23:02:11.500    10339: 27693: 27693 D/VectorModuleManager ] Loaded module io.github.kazewwk.velum successfully.
+[ 2026-12-06T23:02:25.800    10339: 28319: 28319 D/VectorModuleManager ] Loading module io.github.kazewwk.velum
+[ 2026-12-06T23:02:26.011    10339: 28319: 28319 V/VectorModuleManager ] Loading class class io.github.kazewwk.velum.xposed.VelumEntry
+[ 2026-12-06T23:02:26.012    10339: 28319: 28319 D/VectorModuleManager ] Loaded module io.github.kazewwk.velum successfully.
+[ 2026-12-06T23:02:37.233    10339: 28850: 28850 D/VectorModuleManager ] Loading module io.github.kazewwk.velum
+[ 2026-12-06T23:02:37.446    10339: 28850: 28850 V/VectorModuleManager ] Loading class class io.github.kazewwk.velum.xposed.VelumEntry
+[ 2026-12-06T23:02:37.448    10339: 28850: 28850 D/VectorModuleManager ] Loaded module io.github.kazewwk.velum successfully.
+[ 2026-12-06T23:02:50.892    10339: 29451: 29451 D/VectorModuleManager ] Loading module io.github.kazewwk.velum
+[ 2026-12-06T23:02:51.092    10339: 29451: 29451 V/VectorModuleManager ] Loading class class io.github.kazewwk.velum.xposed.VelumEntry
+[ 2026-12-06T23:02:51.094    10339: 29451: 29451 D/VectorModuleManager ] Loaded module io.github.kazewwk.velum successfully.
+[ 2026-12-06T23:03:04.811    10339: 30035: 30035 D/VectorModuleManager ] Loading module io.github.kazewwk.velum
+[ 2026-12-06T23:03:04.902    10339: 30052: 30052 D/VectorModuleManager ] Loading module io.github.kazewwk.velum
+[ 2026-12-06T23:03:04.985    10339: 30035: 30035 V/VectorModuleManager ] Loading class class io.github.kazewwk.velum.xposed.VelumEntry
+[ 2026-12-06T23:03:04.986    10339: 30035: 30035 D/VectorModuleManager ] Loaded module io.github.kazewwk.velum successfully.
+[ 2026-12-06T23:03:05.077    10339: 30052: 30052 V/VectorModuleManager ] Loading class class io.github.kazewwk.velum.xposed.VelumEntry
+[ 2026-12-06T23:03:05.078    10339: 30052: 30052 D/VectorModuleManager ] Loaded module io.github.kazewwk.velum successfully.
+[ 2026-12-06T23:03:06.420    10339: 30614: 30614 D/VectorModuleManager ] Loading module io.github.kazewwk.velum
+[ 2026-12-06T23:03:06.715    10339: 30614: 30614 V/VectorModuleManager ] Loading class class io.github.kazewwk.velum.xposed.VelumEntry
+[ 2026-12-06T23:03:06.715    10339: 30614: 30614 D/VectorModuleManager ] Loaded module io.github.kazewwk.velum successfully.
+[ 2026-12-06T23:06:49.788    10340:  5190:  5190 D/VectorModuleManager ] Loading module io.github.kazewwk.velum
+[ 2026-12-06T23:06:49.949    10340:  5190:  5190 V/VectorModuleManager ] Loading class class io.github.kazewwk.velum.xposed.VelumEntry
+[ 2026-12-06T23:06:49.950    10340:  5190:  5190 D/VectorModuleManager ] Loaded module io.github.kazewwk.velum successfully.
+[ 2026-12-06T23:06:51.337    10340:  5546:  5546 D/VectorModuleManager ] Loading module io.github.kazewwk.velum
+[ 2026-12-06T23:06:51.377    10340:  5562:  5562 D/VectorModuleManager ] Loading module io.github.kazewwk.velum
+[ 2026-12-06T23:06:51.386    10340:  5566:  5566 D/VectorModuleManager ] Loading module io.github.kazewwk.velum
+[ 2026-12-06T23:06:51.550    10340:  5546:  5546 V/VectorModuleManager ] Loading class class io.github.kazewwk.velum.xposed.VelumEntry
+[ 2026-12-06T23:06:51.551    10340:  5546:  5546 D/VectorModuleManager ] Loaded module io.github.kazewwk.velum successfully.
+[ 2026-12-06T23:06:51.828    10340:  5562:  5562 V/VectorModuleManager ] Loading class class io.github.kazewwk.velum.xposed.VelumEntry
+[ 2026-12-06T23:06:51.829    10340:  5562:  5562 D/VectorModuleManager ] Loaded module io.github.kazewwk.velum successfully.
+[ 2026-12-06T23:06:51.837    10340:  5566:  5566 V/VectorModuleManager ] Loading class class io.github.kazewwk.velum.xposed.VelumEntry
+[ 2026-12-06T23:06:51.839    10340:  5566:  5566 D/VectorModuleManager ] Loaded module io.github.kazewwk.velum successfully.
+[ 2026-12-06T23:08:01.330    10340:  8903:  8903 D/VectorModuleManager ] Loading module io.github.kazewwk.velum
+[ 2026-12-06T23:08:01.525    10340:  8903:  8903 V/VectorModuleManager ] Loading class class io.github.kazewwk.velum.xposed.VelumEntry
+[ 2026-12-06T23:08:01.527    10340:  8903:  8903 D/VectorModuleManager ] Loaded module io.github.kazewwk.velum successfully.
+[ 2026-12-06T23:10:36.056    10340: 14562: 14562 D/VectorModuleManager ] Loading module io.github.kazewwk.velum
+[ 2026-12-06T23:10:36.061    10340: 14563: 14563 D/VectorModuleManager ] Loading module io.github.kazewwk.velum
+[ 2026-12-06T23:10:36.086    10340: 14572: 14572 D/VectorModuleManager ] Loading module io.github.kazewwk.velum
+[ 2026-12-06T23:10:36.273    10340: 14563: 14563 V/VectorModuleManager ] Loading class class io.github.kazewwk.velum.xposed.VelumEntry
+[ 2026-12-06T23:10:36.274    10340: 14563: 14563 D/VectorModuleManager ] Loaded module io.github.kazewwk.velum successfully.
+[ 2026-12-06T23:10:36.289    10340: 14562: 14562 V/VectorModuleManager ] Loading class class io.github.kazewwk.velum.xposed.VelumEntry
+[ 2026-12-06T23:10:36.290    10340: 14562: 14562 D/VectorModuleManager ] Loaded module io.github.kazewwk.velum successfully.
+[ 2026-12-06T23:10:36.291    10340: 14572: 14572 V/VectorModuleManager ] Loading class class io.github.kazewwk.velum.xposed.VelumEntry
+[ 2026-12-06T23:10:36.292    10340: 14572: 14572 D/VectorModuleManager ] Loaded module io.github.kazewwk.velum successfully.
+[ 2026-12-06T23:11:07.155    10340: 16760: 16760 D/VectorModuleManager ] Loading module io.github.kazewwk.velum
+[ 2026-12-06T23:11:07.327    10340: 16760: 16760 V/VectorModuleManager ] Loading class class io.github.kazewwk.velum.xposed.VelumEntry
+[ 2026-12-06T23:11:07.327    10340: 16760: 16760 D/VectorModuleManager ] Loaded module io.github.kazewwk.velum successfully.
+[ 2026-12-06T23:11:08.580    10340: 16977: 16977 D/VectorModuleManager ] Loading module io.github.kazewwk.velum
+[ 2026-12-06T23:11:08.830    10340: 16977: 16977 V/VectorModuleManager ] Loading class class io.github.kazewwk.velum.xposed.VelumEntry
+[ 2026-12-06T23:11:08.831    10340: 16977: 16977 D/VectorModuleManager ] Loaded module io.github.kazewwk.velum successfully.
+[ 2026-12-06T23:11:09.525    10340: 17260: 17260 D/VectorModuleManager ] Loading module io.github.kazewwk.velum
+[ 2026-12-06T23:11:09.531    10340: 17253: 17253 D/VectorModuleManager ] Loading module io.github.kazewwk.velum
+[ 2026-12-06T23:11:09.733    10340: 17260: 17260 V/VectorModuleManager ] Loading class class io.github.kazewwk.velum.xposed.VelumEntry
+[ 2026-12-06T23:11:09.733    10340: 17253: 17253 V/VectorModuleManager ] Loading class class io.github.kazewwk.velum.xposed.VelumEntry
+[ 2026-12-06T23:11:09.733    10340: 17260: 17260 D/VectorModuleManager ] Loaded module io.github.kazewwk.velum successfully.
+[ 2026-12-06T23:11:09.734    10340: 17253: 17253 D/VectorModuleManager ] Loaded module io.github.kazewwk.velum successfully.
+[ 2026-12-06T23:11:42.340    10339: 18768: 18768 D/VectorModuleManager ] Loading module io.github.kazewwk.velum
+[ 2026-12-06T23:11:42.530    10339: 18768: 18768 V/VectorModuleManager ] Loading class class io.github.kazewwk.velum.xposed.VelumEntry

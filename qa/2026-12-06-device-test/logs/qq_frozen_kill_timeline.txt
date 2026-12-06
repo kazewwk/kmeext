@@ -1,0 +1,59 @@
+# QQ main process start/kill timeline (ActivityManager, filtered). Sender of the sync binder is QQ's own :MSF process.
+12-06 22:56:05.327  1949  3795 I ActivityManager: Start proc 10436:com.tencent.mobileqq/u0a339 for content provider {com.tencent.mobileqq/com.tencent.mqq.shared_file_accessor.ContentProviderImpl}
+12-06 22:56:27.963  1949  4537 I ActivityManager: Killing 10436:com.tencent.mobileqq/u0a339 (adj 700): stop com.tencent.mobileqq due to from pid 16734
+12-06 22:56:27.970  1949  4537 I ActivityManager: Killing 9601:com.tencent.mobileqq:MSF/u0a339 (adj 0): stop com.tencent.mobileqq due to from pid 16734
+12-06 22:56:28.518  1949  3795 I ActivityManager: Start proc 16768:com.tencent.mobileqq/u0a339 for next-top-activity {com.tencent.mobileqq/com.tencent.mobileqq.activity.SplashActivity}
+12-06 22:57:20.074  1949  4337 I ActivityManager: Killing 16768:com.tencent.mobileqq/u0a339 (adj 700): stop com.tencent.mobileqq due to from pid 19887
+12-06 22:57:20.081  1949  4337 I ActivityManager: Killing 17351:com.tencent.mobileqq:pushservice/u0a339 (adj 500): stop com.tencent.mobileqq due to from pid 19887
+12-06 22:57:20.082  1949  4337 I ActivityManager: Killing 16790:com.tencent.mobileqq:MSF/u0a339 (adj 500): stop com.tencent.mobileqq due to from pid 19887
+12-06 22:58:05.235  1949  3795 I ActivityManager: Start proc 20841:com.tencent.mobileqq/u0a339 for next-top-activity {com.tencent.mobileqq/com.tencent.mobileqq.activity.SplashActivity}
+12-06 23:02:11.032  1949  4511 W ActivityManager: pid 20856 com.tencent.mobileqq:MSF sent binder code 4 with flags 2 and got error -2147483646
+12-06 23:02:11.037  1949  3989 I ActivityManager: binder error: kill 20841 Sync transaction while frozen
+12-06 23:02:11.038  1949  3794 I ActivityManager: Killing 20841:com.tencent.mobileqq/u0a339 (adj 900): Sync transaction while frozen
+12-06 23:02:11.214  1949  3795 I ActivityManager: Start proc 27693:com.tencent.mobileqq/u0a339 for broadcast {com.tencent.mobileqq/mqq.app.QQBroadcastReceiver}
+12-06 23:02:25.555  1949  4511 W ActivityManager: pid 20856 com.tencent.mobileqq:MSF sent binder code 4 with flags 2 and got error -2147483646
+12-06 23:02:25.559  1949  3989 I ActivityManager: binder error: kill 27693 Sync transaction while frozen
+12-06 23:02:25.560  1949  3794 I ActivityManager: Killing 27693:com.tencent.mobileqq/u0a339 (adj 905): Sync transaction while frozen
+12-06 23:02:25.680  1949  3795 I ActivityManager: Start proc 28319:com.tencent.mobileqq/u0a339 for broadcast {com.tencent.mobileqq/mqq.app.QQBroadcastReceiver}
+12-06 23:02:37.040  1949  9105 W ActivityManager: pid 20856 com.tencent.mobileqq:MSF sent binder code 4 with flags 2 and got error -2147483646
+12-06 23:02:37.042  1949  3794 I ActivityManager: Killing 28319:com.tencent.mobileqq/u0a339 (adj 905): Sync transaction while frozen
+12-06 23:02:37.042  1949  3989 I ActivityManager: binder error: kill 28319 Sync transaction while frozen
+12-06 23:02:37.138  1949  3795 I ActivityManager: Start proc 28850:com.tencent.mobileqq/u0a339 for broadcast {com.tencent.mobileqq/mqq.app.QQBroadcastReceiver}
+12-06 23:02:50.708  1949 10338 W ActivityManager: pid 20856 com.tencent.mobileqq:MSF sent binder code 4 with flags 2 and got error -2147483646
+12-06 23:02:50.710  1949  3989 I ActivityManager: binder error: kill 28850 Sync transaction while frozen
+12-06 23:02:50.711  1949  3794 I ActivityManager: Killing 28850:com.tencent.mobileqq/u0a339 (adj 905): Sync transaction while frozen
+12-06 23:02:50.799  1949  3795 I ActivityManager: Start proc 29451:com.tencent.mobileqq/u0a339 for broadcast {com.tencent.mobileqq/mqq.app.QQBroadcastReceiver}
+12-06 23:03:02.732  1949  4512 I ActivityManager: Killing 29451:com.tencent.mobileqq/u0a339 (adj 905): stop com.tencent.mobileqq due to from pid 29981
+12-06 23:03:02.777  1949  4512 I ActivityManager: Killing 21508:com.tencent.mobileqq:pushservice/u0a339 (adj 905): stop com.tencent.mobileqq due to from pid 29981
+12-06 23:03:02.788  1949  4512 I ActivityManager: Killing 20856:com.tencent.mobileqq:MSF/u0a339 (adj 0): stop com.tencent.mobileqq due to from pid 29981
+12-06 23:03:04.726  1949  3795 I ActivityManager: Start proc 30035:com.tencent.mobileqq/u0a339 for next-top-activity {com.tencent.mobileqq/com.tencent.mobileqq.activity.SplashActivity}
+12-06 23:08:01.425  1949  3794 I ActivityManager: Killing 30614:com.tencent.mobileqq:pushservice/u0a339 (adj 905): Sync transaction while frozen
+12-06 23:08:01.425  1949  3989 I ActivityManager: binder error: kill 30614 Sync transaction while frozen
+12-06 23:08:01.425  1949  9105 W ActivityManager: pid 30052 com.tencent.mobileqq:MSF sent binder code 4 with flags 2 and got error -2147483646
+12-06 23:08:31.372  1949  3989 I ActivityManager: binder error: kill 12171 Sync transaction while frozen
+12-06 23:12:56.715  1949  4539 W ActivityManager: pid 30052 com.tencent.mobileqq:MSF sent binder code 4 with flags 2 and got error -2147483646
+12-06 23:12:56.721  1949  3794 I ActivityManager: Killing 30035:com.tencent.mobileqq/u0a339 (adj 900): Sync transaction while frozen
+12-06 23:12:56.721  1949  3989 I ActivityManager: binder error: kill 30035 Sync transaction while frozen
+12-06 23:12:57.535  1949  3795 I ActivityManager: Start proc 20578:com.tencent.mobileqq/u0a339 for broadcast {com.tencent.mobileqq/mqq.app.QQBroadcastReceiver}
+12-06 23:14:58.111  1949  3794 I ActivityManager: Killing 18768:com.tencent.mobileqq:pushservice/u0a339 (adj 905): Sync transaction while in frozen state
+12-06 23:14:58.137  1949  4511 W ActivityManager: pid 30052 com.tencent.mobileqq:MSF sent binder code 4 with flags 2 and got error -2147483646
+12-06 23:14:58.139  1949  3794 I ActivityManager: Killing 20578:com.tencent.mobileqq/u0a339 (adj 905): Sync transaction while frozen
+12-06 23:14:58.139  1949  3989 I ActivityManager: binder error: kill 18768 Sync transaction while frozen
+12-06 23:14:58.139  1949  3989 I ActivityManager: binder error: kill 20578 Sync transaction while frozen
+12-06 23:14:58.264  1949  3795 I ActivityManager: Start proc 23141:com.tencent.mobileqq/u0a339 for broadcast {com.tencent.mobileqq/mqq.app.QQBroadcastReceiver}
+12-06 23:15:10.980  1949  4536 I ActivityManager: Killing 23141:com.tencent.mobileqq/u0a339 (adj 905): stop com.tencent.mobileqq due to from pid 23736
+12-06 23:15:10.990  1949  4536 I ActivityManager: Killing 30052:com.tencent.mobileqq:MSF/u0a339 (adj 0): stop com.tencent.mobileqq due to from pid 23736
+12-06 23:15:12.332  1949  3795 I ActivityManager: Start proc 23772:com.tencent.mobileqq/u0a339 for next-top-activity {com.tencent.mobileqq/com.tencent.mobileqq.activity.SplashActivity}
+12-06 23:16:41.785  1949  4337 I ActivityManager: Killing 23772:com.tencent.mobileqq/u0a339 (adj 0): stop com.tencent.mobileqq due to from pid 26963
+12-06 23:16:41.797  1949  4337 I ActivityManager: Killing 24381:com.tencent.mobileqq:pushservice/u0a339 (adj 800): stop com.tencent.mobileqq due to from pid 26963
+12-06 23:16:41.801  1949  4337 I ActivityManager: Killing 23796:com.tencent.mobileqq:MSF/u0a339 (adj 100): stop com.tencent.mobileqq due to from pid 26963
+12-06 23:16:43.423  1949  3795 I ActivityManager: Start proc 27020:com.tencent.mobileqq/u0a339 for next-top-activity {com.tencent.mobileqq/com.tencent.mobileqq.activity.SplashActivity}
+12-06 23:23:32.668  1949  3794 I ActivityManager: Killing 10024:com.android.providers.calendar/u0a188 (adj 905): Sync transaction while frozen
+12-06 23:23:32.668  1949  3989 I ActivityManager: binder error: kill 10024 Sync transaction while frozen
+12-06 23:23:51.101  1949  4337 W ActivityManager: pid 27038 com.tencent.mobileqq:MSF sent binder code 4 with flags 2 and got error -32
+12-06 23:24:39.402  1949  4482 W ActivityManager: pid 27038 com.tencent.mobileqq:MSF sent binder code 4 with flags 2 and got error -2147483646
+12-06 23:24:39.405  1949  3989 I ActivityManager: binder error: kill 27584 Sync transaction while frozen
+12-06 23:24:39.406  1949  3794 I ActivityManager: Killing 27584:com.tencent.mobileqq:pushservice/u0a339 (adj 905): Sync transaction while frozen
+12-06 23:30:17.148  1949  3487 I ActivityManager: Killing 27020:com.tencent.mobileqq/u0a339 (adj 700): stop com.tencent.mobileqq due to from pid 19299
+12-06 23:30:17.156  1949  3487 I ActivityManager: Killing 27038:com.tencent.mobileqq:MSF/u0a339 (adj 700): stop com.tencent.mobileqq due to from pid 19299
+12-06 23:30:19.765  1949  3795 I ActivityManager: Start proc 19396:com.tencent.mobileqq/u0a339 for next-top-activity {com.tencent.mobileqq/com.tencent.mobileqq.activity.SplashActivity}

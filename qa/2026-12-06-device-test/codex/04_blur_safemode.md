@@ -1,0 +1,13 @@
+## A · QQ 聊天列表模糊
+
+- **首查输入栏玻璃挂错容器。** `QqChrome` 从编辑框和图标行找共同祖先，只排除 `chatRoot` 和 `content`，可能选中覆盖列表的中间容器。`includeHost=true` 会重放目标之前的宿主分支并模糊采样，安装时先把玻璃放在 `view.overlay`，首帧确认后才移到背景。输出受 Drawable 边界裁剪，所以要解释整片模糊，须核实实际目标是否覆盖列表，以及采样分支是否含列表。`QqChrome.kt:152` `Stylers.kt:78` `Backdrop.java:122` `GlassDrawable.kt:305` `VisualStyles.kt:197`
+- **次查 QQ 原生模糊与透明化的交互。** AIO 只要标题栏或输入栏配置了背景，就可能对整页匹配的 wrapper 抑制 `setEnableBlur(true)`。Hook 的改动限于开关和跳过通知条绘制。`QQBlurView$2` 入队不足以判断采样源。透明化还会清除并锁定匹配容器的背景，值得单独对照。`QqColors.kt:132` `QqColors.kt:145` `QqColors.kt:175` `QqPages.kt:77` `TransparencyController.kt:25`
+- **排查顺序。** 保持「玻璃效果」开启，把画质调到「低」，重进同一聊天。若恢复清晰，优先查 L2/L3 宿主采样。恢复原画质，在工作室「使用玻璃的部位」先关输入栏、再单独关标题栏，每次推送后重进。换成纯色仍保留背景配置，因此原生 blur 的抑制条件仍成立。若两栏都换纯色仍糊，再分别对照「玻璃效果」和「透明化」。`SettingsScreen.kt:118` `SettingsScreen.kt:144` `RenderGovernor.kt:22` `GlassDrawable.kt:330` `Panels.kt:283` `StudioScreen.kt:283` `QqColors.kt:180`
+- **修复。** 把玻璃限定到经边界校验的栏位，拒绝包含列表或覆盖消息区的目标，优先用栏位背景完成安装。失败或超时时移除临时 overlay。若定位到原生交互，只抑制已确认由 Velum 接管的 wrapper。当前底包转场是 `fade`，`morePanel` 是纯色。即使启用 `blurReveal`，效果也只挂在 Velum 自己的层上。`QqChrome.kt:144` `VisualStyles.kt:204` `QqColors.kt:175` `themes/velum.base.glass/theme.json:716` `themes/velum.base.glass/theme.json:1055` `WindowDecorator.kt:242`
+
+## B · 冻结杀进程误触发安全模式
+
+- **推断成立，计数从 0 开始。** Modern 入口只启动 QQ 主进程的引擎。`Application` attach 就写 `.velum/boot`，广播拉起也会写。若从干净标记起连续四次在清理前退出，四次启动分别写 `0 → 1 → 2（REDUCED）→ 3（DISABLED）`，23:03 仍是 `3`，跳过主题加载。主线程的 15 秒回调实际执行后，`stable()` 只清标记，保留当前进程的锁存状态。由此可以解释 23:12 后再冷启动恢复。`VelumEntry.kt:17` `Engine.kt:244` `Engine.kt:278` `SafeMode.kt:17` `SafeMode.kt:46`
+- **`resetSeq` 来自管理器的全局重置计数。** 「解除安全模式」递增 `safeModeResetSeq`，modern 从远程偏好读取。设置监听或 10 秒心跳触发 `refresh()`，序号变化即可在当前进程解除自动锁存。推主题更新的是 bundle 字段，手动 `velum_safe_mode` 文件仍有最高优先级。`HostRepository.kt:136` `Delivery.kt:50` `Delivery.kt:124` `LibxposedBackend.kt:19` `LibxposedBackend.kt:50` `Engine.kt:140` `Engine.kt:308` `SafeMode.kt:15`
+- **修复计数。** 在第一次实际装饰前台窗口前才写标记，从首帧后累计前台稳定时间。`DISABLED` 可用无主题前台首帧做恢复观察。标记记录 PID、进程名和启动时间，下次用 `getHistoricalProcessExitReasons` 匹配同一次退出。冻结、低内存、明确的用户强停跳过计数。`REASON_OTHER` 只在描述能确认是冻结等外因时跳过，先核对这台 ROM 的实际归类。`SafeMode.kt:17` `Engine.kt:278` `Engine.kt:401` `Engine.kt:427`
+- **HMA 下的提示。** 进入 `REDUCED` 或 `DISABLED` 时写框架日志，并在 QQ 首次前台时提示一次。管理器可常驻「解除安全模式」入口，用远程偏好重置。当前告警依赖 status provider 上报，调用失败会被吞掉，重置按钮也依赖已收到的状态。`Engine.kt:422` `Engine.kt:440` `StatusReporter.kt:38` `HomeScreen.kt:270` `HomeScreen.kt:339` `Delivery.kt:124`
