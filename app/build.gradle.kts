@@ -18,6 +18,8 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
+        // Real hosts are ARM; release ships ARM only. Debug adds x86_64 so the manager APK
+        // installs on x86_64 emulators for UI smoke tests.
         ndk.abiFilters += setOf("arm64-v8a", "armeabi-v7a")
     }
 
@@ -33,6 +35,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            ndk.abiFilters += "x86_64"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
