@@ -22,27 +22,27 @@ object WechatFinders {
     private const val CONVERSATION_TAG = "MicroMsg.ConversationAdapter.MvvmConversationAdapter"
 
     val specs: List<FinderSpec> = listOf(
-        known("launcher.resume", "$MM.ui.LauncherUI", "onResume", "void"),
-        known("tabs.selected", "$MM.ui.MainTabUI\$TabsAdapter", "onPageSelected", "void", "int"),
-        known("tabs.current", PAGER, "getCurrentItem", "int"),
-        known("tabs.iconDraw", "$MM.ui.TabIconView", "onDraw", "void", DRAW),
-        method("tabs.unread") {
+        known("launcher.resume", "主页恢复", "$MM.ui.LauncherUI", "onResume", "void"),
+        known("tabs.selected", "底栏标签切换", "$MM.ui.MainTabUI\$TabsAdapter", "onPageSelected", "void", "int"),
+        known("tabs.current", "当前底栏标签", PAGER, "getCurrentItem", "int"),
+        known("tabs.iconDraw", "底栏图标", "$MM.ui.TabIconView", "onDraw", "void", DRAW),
+        method("tabs.unread", "底栏未读角标") {
             declaredClass = BOTTOM
             returns("void", "int")
             usingEqStrings("updateMainTabUnread %d")
         },
-        method("title.refresh") {
+        method("title.refresh", "主页标题栏配色") {
             declaredClass = "$MM.ui.HomeUI"
             returns("void", "int")
             usingEqStrings("setActionBarColor")
         },
-        known("title.primary", "androidx.appcompat.widget.ActionBarContainer", "setPrimaryBackground",
+        known("title.primary", "标题栏背景", "androidx.appcompat.widget.ActionBarContainer", "setPrimaryBackground",
             "void", "android.graphics.drawable.Drawable"),
-        known("chat.fragment.content", FRAGMENT, "dealContentView", "void", VIEW),
-        known("chat.fragment.resume", FRAGMENT_BASE, "onResume", "void"),
-        known("chat.fragment.pause", FRAGMENT_BASE, "onPause", "void"),
-        method("chat.background") { chatBackground() },
-        FinderSpec.field("chat.background.image", allowFailure = true) {
+        known("chat.fragment.content", "聊天页容器", FRAGMENT, "dealContentView", "void", VIEW),
+        known("chat.fragment.resume", "聊天页恢复", FRAGMENT_BASE, "onResume", "void"),
+        known("chat.fragment.pause", "聊天页离开", FRAGMENT_BASE, "onPause", "void"),
+        method("chat.background", "聊天背景初始化") { chatBackground() },
+        FinderSpec.field("chat.background.image", allowFailure = true, title = "聊天背景图") {
             matcher {
                 type = "android.widget.ImageView"
                 declaredClass { addMethod { chatBackground() } }
@@ -57,20 +57,20 @@ object WechatFinders {
                 }
             }
         },
-        method("chat.bind") { bindMessage() },
-        method("chat.recycle") {
+        method("chat.bind", "聊天气泡绑定") { bindMessage() },
+        method("chat.recycle", "聊天行复用") {
             declaredClass = "$MM.view.recyclerview.WxRecyclerAdapter"
             returns("void", null)
             usingEqStrings("rvnotify-test-onViewRecycled viewType=")
         },
-        FinderSpec.field("chat.message", allowFailure = true) { matcher { storageMessage() } },
-        FinderSpec.field("chat.message.wrapper", allowFailure = true) {
+        FinderSpec.field("chat.message", allowFailure = true, title = "聊天消息项") { matcher { storageMessage() } },
+        FinderSpec.field("chat.message.wrapper", allowFailure = true, title = "聊天消息容器") {
             matcher {
                 type { addField { storageMessage() } }
                 addReadMethod { bindMessage() }
             }
         },
-        FinderSpec.field("chat.direction", allowFailure = true) {
+        FinderSpec.field("chat.direction", allowFailure = true, title = "消息收发方向") {
             matcher {
                 name = "field_isSend"
                 type = "int"
@@ -80,60 +80,60 @@ object WechatFinders {
                 }
             }
         },
-        method("chat.renderedText") {
+        method("chat.renderedText", "气泡文字") {
             declaredClass = NEAT
             returns("java.lang.CharSequence")
             addNoneOf { name = "getHint" }
         },
-        known("input.attached", FOOTER, "onAttachedToWindow", "void"),
-        method("input.resize") {
+        known("input.attached", "输入栏挂载", FOOTER, "onAttachedToWindow", "void"),
+        method("input.resize", "输入栏高度") {
             declaredClass = FOOTER
             returns("void", "int")
             usingEqStrings("[refreshBottomHeight] keyborPx:%d")
         },
-        method("input.panel") {
+        method("input.panel", "输入栏功能面板") {
             listGetView()
             declaredClass { usingEqStrings("MicroMsg.AppGrid") }
         },
-        method("list.conversation") {
+        method("list.conversation", "会话列表行") {
             listGetView()
             declaredClass { usingEqStrings(CONVERSATION_TAG) }
         },
-        method("list.conversation.recycler") {
+        method("list.conversation.recycler", "会话列表行（复用布局）") {
             returns("void", null, null, "int", "int", "boolean", "java.util.List")
             declaredClass { usingEqStrings(CONVERSATION_TAG) }
         },
-        known("list.backgroundPaint.draw", "$MM.ui.conversation.ConversationListView", "onDraw", "void", DRAW),
-        FinderSpec.field("list.backgroundPaint", allowFailure = true) {
+        known("list.backgroundPaint.draw", "会话列表背景绘制", "$MM.ui.conversation.ConversationListView", "onDraw", "void", DRAW),
+        FinderSpec.field("list.backgroundPaint", allowFailure = true, title = "会话列表背景画笔") {
             matcher {
                 declaredClass = "$MM.ui.conversation.ConversationListView"
                 type = "android.graphics.Paint"
                 addReadMethod { name = "onDraw"; returns("void", DRAW) }
             }
         },
-        method("contacts.legacy") {
+        method("contacts.legacy", "旧版联系人列表") {
             listGetView()
             declaredClass { usingEqStrings("MicroMsg.AddressAdapter") }
         },
-        method("contacts.mvvm") {
+        method("contacts.mvvm", "新版联系人列表") {
             declaredClass = "$MM.view.recyclerview.WxRecyclerAdapter"
             returns("void", null, "int", "java.util.List")
             addInvoke { declaredClass = "$MM.view.recyclerview.WxRecyclerAdapter"; returns("void", VIEW, null, "int") }
         },
-        method("contacts.header") {
+        method("contacts.header", "联系人列表页头") {
             declaredClass = "$MM.ui.contact.address.MvvmAddressUIFragment"
             returns("void")
             usingEqStrings("reportAddressHeaderExp SKIP reason=view_not_init")
         },
-        method("settings.preference") {
+        method("settings.preference", "设置页偏好项") {
             declaredClass = "$MM.ui.base.preference.Preference"
             returns(VIEW, VIEW, GROUP)
         },
-        method("settings.bind") {
+        method("settings.bind", "设置行绑定") {
             returns("void", null, "java.lang.Object", "int", null)
             usingEqStrings("setOptionView", "com/tencent/mm/plugin/setting/ui/setting_new/base/BaseSettingConvert")
         },
-        method("dialog.show") {
+        method("dialog.show", "对话框") {
             name = "show"
             returns("void")
             declaredClass {
@@ -142,19 +142,19 @@ object WechatFinders {
                 addMethod { name = "dismiss"; returns("void"); usingEqStrings("dialog dismiss error!") }
             }
         },
-        FinderSpec.clazz("popup.class", allowFailure = true) {
+        FinderSpec.clazz("popup.class", allowFailure = true, title = "弹出菜单") {
             matcher {
                 superClass("android.widget.PopupWindow")
                 usingEqStrings("MicroMsg.MMPopupWindow")
             }
         },
-        known("transparent.bounceColor", "$MM.ui.widget.pulldown.WeUIBounceViewV2", "setBgColor", "void", "int"),
-        known("transparent.dynamicDraw", "$MM.plugin.multitask.ui.bg.DynamicBgContainer", "onDraw", "void", DRAW),
-        known("transparent.gradientDraw", "$MM.dynamicbackground.view.GradientColorBackgroundView", "onDraw", "void", DRAW),
-        known("transparent.taskDraw", "$MM.plugin.taskbar.ui.TaskBarBottomView", "onDraw", "void", DRAW),
-        known("transparent.profile", "$MM.ui.MoreTabUI", "onViewCreated", "void", VIEW, "android.os.Bundle"),
-        known("frosted.draw", FROST, "dispatchDraw", "void", DRAW),
-        FinderSpec.field("frosted.bottomHeight", allowFailure = true) {
+        known("transparent.bounceColor", "下拉回弹背景", "$MM.ui.widget.pulldown.WeUIBounceViewV2", "setBgColor", "void", "int"),
+        known("transparent.dynamicDraw", "多任务动态背景", "$MM.plugin.multitask.ui.bg.DynamicBgContainer", "onDraw", "void", DRAW),
+        known("transparent.gradientDraw", "渐变背景", "$MM.dynamicbackground.view.GradientColorBackgroundView", "onDraw", "void", DRAW),
+        known("transparent.taskDraw", "任务栏背景", "$MM.plugin.taskbar.ui.TaskBarBottomView", "onDraw", "void", DRAW),
+        known("transparent.profile", "我页背景", "$MM.ui.MoreTabUI", "onViewCreated", "void", VIEW, "android.os.Bundle"),
+        known("frosted.draw", "毛玻璃容器绘制", FROST, "dispatchDraw", "void", DRAW),
+        FinderSpec.field("frosted.bottomHeight", allowFailure = true, title = "底栏毛玻璃高度") {
             matcher {
                 declaredClass = FROST
                 type = "int"
@@ -164,11 +164,11 @@ object WechatFinders {
         },
     )
 
-    private fun method(key: String, matcher: MethodMatcher.() -> Unit) =
-        FinderSpec.method(key, allowFailure = true) { matcher(matcher) }
+    private fun method(key: String, title: String, matcher: MethodMatcher.() -> Unit) =
+        FinderSpec.method(key, allowFailure = true, title = title) { matcher(matcher) }
 
-    private fun known(key: String, owner: String, member: String, result: String, vararg args: String) =
-        method(key) {
+    private fun known(key: String, title: String, owner: String, member: String, result: String, vararg args: String) =
+        method(key, title) {
             declaredClass = owner
             name = member
             returns(result, *args)

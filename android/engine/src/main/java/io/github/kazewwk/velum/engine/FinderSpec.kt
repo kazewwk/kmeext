@@ -12,20 +12,21 @@ class FinderSpec(
     val key: String,
     val type: FinderType,
     val allowFailure: Boolean = false,
+    val title: String = key,
     val query: DexKitBridge.() -> List<String>,
 ) {
     companion object {
-        fun method(key: String, allowFailure: Boolean = false, query: FindMethod.() -> Unit) =
-            FinderSpec(key, FinderType.METHOD, allowFailure) { findMethod(query).map { it.descriptor } }
+        fun method(key: String, allowFailure: Boolean = false, title: String = key, query: FindMethod.() -> Unit) =
+            FinderSpec(key, FinderType.METHOD, allowFailure, title) { findMethod(query).map { it.descriptor } }
 
-        fun constructor(key: String, allowFailure: Boolean = false, query: FindMethod.() -> Unit) =
-            FinderSpec(key, FinderType.CONSTRUCTOR, allowFailure) { findMethod(query).map { it.descriptor } }
+        fun constructor(key: String, allowFailure: Boolean = false, title: String = key, query: FindMethod.() -> Unit) =
+            FinderSpec(key, FinderType.CONSTRUCTOR, allowFailure, title) { findMethod(query).map { it.descriptor } }
 
-        fun field(key: String, allowFailure: Boolean = false, query: FindField.() -> Unit) =
-            FinderSpec(key, FinderType.FIELD, allowFailure) { findField(query).map { it.descriptor } }
+        fun field(key: String, allowFailure: Boolean = false, title: String = key, query: FindField.() -> Unit) =
+            FinderSpec(key, FinderType.FIELD, allowFailure, title) { findField(query).map { it.descriptor } }
 
-        fun clazz(key: String, allowFailure: Boolean = false, query: FindClass.() -> Unit) =
-            FinderSpec(key, FinderType.CLASS, allowFailure) { findClass(query).map { it.descriptor } }
+        fun clazz(key: String, allowFailure: Boolean = false, title: String = key, query: FindClass.() -> Unit) =
+            FinderSpec(key, FinderType.CLASS, allowFailure, title) { findClass(query).map { it.descriptor } }
     }
 }
 

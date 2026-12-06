@@ -7,7 +7,7 @@ object WechatFinderCatalog : FinderCatalog {
     private val wechat = FinderCatalog.FinderSet(
         WechatFinders.VERSION,
         WechatFinders.specs.map { spec ->
-            FinderCatalog.Finder(spec.key, "微信 · ${spec.key}") { bridge -> spec.query(bridge) }
+            FinderCatalog.Finder(spec.key, spec.title) { bridge -> spec.query(bridge) }
         },
         apkFingerprint = { _, info, files -> WechatFingerprint.fromApk(info, files) },
     )

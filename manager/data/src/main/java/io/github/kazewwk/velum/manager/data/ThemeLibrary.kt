@@ -1,10 +1,14 @@
 package io.github.kazewwk.velum.manager.data
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import io.github.kazewwk.velum.kmeer.CmoContainer
 import io.github.kazewwk.velum.kmeer.KmeerConverter
+import io.github.kazewwk.velum.kmeer.KmeerFormatException
 import io.github.kazewwk.velum.kmeer.KmeerLibraryImporter
+import io.github.kazewwk.velum.kmeer.KmeerPngReader
 import io.github.kazewwk.velum.kmeer.KmeerTheme
 import io.github.kazewwk.velum.manager.api.ConversionReport
 import io.github.kazewwk.velum.manager.api.ImageRef
@@ -44,6 +48,17 @@ internal const val DEFAULT_THEME = "velum.base.glass"
 private const val BUILT_IN_ASSETS = "velum-themes"
 private val builtInIds = listOf(DEFAULT_THEME, "velum.sub.sakura")
 private const val ARCHIVE_MAX = 270L * 1024 * 1024
+
+private val androidKmeerPngReader = KmeerPngReader { bytes, inspect ->
+    val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        ?: throw KmeerFormatException("Invalid NinePatch source PNG")
+    try {
+        inspect(bitmap::getPixel)
+    } finally {
+        bitmap.recycle()
+    }
+}
 
 internal class DefaultThemeLibrary(
     private val context: Context,
@@ -125,7 +140,7 @@ internal class DefaultThemeLibrary(
         importUri(source, ARCHIVE_MAX, onProgress) { archive ->
             val path = archive.toPath()
             val container = CmoContainer.readOrNull(path)
-            val converter = KmeerConverter()
+            val converter = KmeerConverter(androidKmeerPngReader)
             if (container == null && !converter.isThemeArchive(path)) {
                 installThemes(listOf(InstallInput(archive)), onProgress)
             } else {
@@ -147,7 +162,8 @@ internal class DefaultThemeLibrary(
     override suspend fun importKmeerLibrary(source: Uri, onProgress: (Float) -> Unit): ImportResult =
         importUri(source, KmeerLibraryImporter.MAX_ARCHIVE_BYTES, onProgress) { archive ->
             withConversionDirectory { output ->
-                val bases = KmeerLibraryImporter().import(archive.toPath(), output.toPath())
+                val bases = KmeerLibraryImporter(KmeerConverter(androidKmeerPngReader))
+                    .import(archive.toPath(), output.toPath())
                 installThemes(bases.values.map { report ->
                     InstallInput(File(output, report.themeId), origin = ThemeOrigin.KMEER_COMPAT_BASE,
                         conversion = report.toManagerReport())

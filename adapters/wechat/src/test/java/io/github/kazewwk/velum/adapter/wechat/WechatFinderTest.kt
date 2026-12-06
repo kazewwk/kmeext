@@ -66,7 +66,8 @@ class WechatFinderTest {
     @Test fun managerUsesSameOrderedCatalogueAndVersion() {
         val catalog = WechatFinderCatalog.forHost(HostApp.entries.single { it.packageName == WECHAT })
         assertEquals(WechatFinders.VERSION, catalog.version)
-        assertEquals(specs.map { it.key }, catalog.finders.map { it.key })
+        assertEquals(specs.map { it.key to it.title }, catalog.finders.map { it.key to it.title })
+        assertTrue(catalog.finders.all { finder -> finder.title.any { it in '一'..'龥' } })
         assertTrue(WechatFinderCatalog.forHost(HostApp.entries.single { it.packageName != WECHAT }).finders.isEmpty())
     }
 

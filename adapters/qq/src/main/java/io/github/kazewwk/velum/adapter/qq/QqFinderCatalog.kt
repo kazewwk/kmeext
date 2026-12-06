@@ -7,7 +7,7 @@ object QqFinderCatalog : FinderCatalog {
     private val qq = FinderCatalog.FinderSet(
         QqFinders.VERSION,
         QqFinders.queries.map { query ->
-            FinderCatalog.Finder(query.key, "${query.region} · ${query.key.removePrefix("qq.")}", query.candidates)
+            FinderCatalog.Finder(query.key, query.title, query.candidates)
         },
         apkFingerprint = { version, _, files -> QqFingerprint.calculate(version, files.first()) },
     )

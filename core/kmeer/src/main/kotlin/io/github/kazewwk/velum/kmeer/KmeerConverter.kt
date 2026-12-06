@@ -22,7 +22,9 @@ import java.util.stream.Collectors
 import kotlin.io.path.deleteRecursively
 import kotlin.io.path.ExperimentalPathApi
 
-class KmeerConverter {
+class KmeerConverter(private val pngReader: KmeerPngReader) {
+    constructor() : this(DesktopKmeerPngReader)
+
     fun convert(input: Path, output: Path, baseDir: Path? = null): ConversionReport =
         convert(KmeerTheme.read(input), output, baseDir)
 
@@ -70,7 +72,7 @@ class KmeerConverter {
     private fun write(
         theme: KmeerTheme, directory: Path, id: String, base: String?, skipped: List<ConversionEntry> = emptyList(),
     ): ConversionReport {
-        val assets = KmeerAssets(directory)
+        val assets = KmeerAssets(directory, pngReader)
         val conversion = StyleConversion(theme, assets)
         val style = conversion.convert()
         val cover = theme.cover?.let(assets::cover)

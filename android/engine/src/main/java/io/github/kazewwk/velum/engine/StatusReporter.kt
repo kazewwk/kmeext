@@ -30,7 +30,7 @@ class StatusReporter(
         putInt("total", found.keys.size + missing.size)
         putParcelableArrayList("missing", ArrayList(missing.map { (key, reason) -> Bundle().apply {
             putString("key", key)
-            putString("title", key)
+            putString("title", found.title(key))
             putString("detail", reason)
         } }))
     }

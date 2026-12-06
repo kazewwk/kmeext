@@ -128,6 +128,16 @@ class StatusTest : ManagerTest() {
             .bufferedReader().use { it.readText() })
         val cacheBytes = ParcelFileDescriptor.AutoCloseInputStream(provider.openFile(uri("adapt"), "r")).use { it.readBytes() }
         assertEquals(HostApp.QQ, AdaptationCache.parse(json(cacheBytes.decodeToString())).app)
+        val key = Delivery.adaptKey(HostApp.QQ)
+        val firstPointer = provider.call("settings", null, null).getString(key)
+        assertEquals(storage.delivery.currentFile(key)!!.name, firstPointer)
+        storage.delivery.publishAdaptation(cacheFor(HostApp.QQ))
+        assertNotEquals(firstPointer, provider.call("settings", null, null).getString(key))
+        setCaller(HostApp.WECHAT)
+        assertNull(provider.call("settings", null, null).getString(key))
+        setCaller(HostApp.QQ)
+        storage.delivery.clearAdaptation(HostApp.QQ)
+        assertNull(provider.call("settings", null, null).getString(key))
         assertThrows(FileNotFoundException::class.java) { provider.openFile(uri("bundle"), "rw") }
         assertThrows(FileNotFoundException::class.java) { provider.openFile(uri("adapt/${HostApp.WECHAT.packageName}"), "r") }
     }

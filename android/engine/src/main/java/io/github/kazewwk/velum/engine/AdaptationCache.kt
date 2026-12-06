@@ -31,7 +31,7 @@ data class AdaptationIdentity(
         fun of(app: Application, adapter: HostAdapter, velumVersion: String): AdaptationIdentity {
             val info = app.packageManager.getPackageInfo(app.packageName, 0)
             val paths = listOf(app.applicationInfo.sourceDir) + app.applicationInfo.splitSourceDirs.orEmpty()
-            val apks = paths.map(::File)
+            val apks = paths.map(::File).distinct()
             return AdaptationIdentity(
                 app.packageName, if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong(),
                 apks.sumOf(File::length), apks.maxOf(File::lastModified), adapter.patchFingerprint(app),
@@ -129,8 +129,10 @@ class FinderResults internal constructor(
     private val found: Map<String, Any>,
     val failures: Map<String, FinderFailure>,
     val invalidDescriptors: Set<String>,
-    specs: List<FinderSpec>,
+    private val specs: List<FinderSpec>,
 ) {
+    internal fun title(key: String) = specs.firstOrNull { it.key == key }?.title ?: key
+
     val requiredFailures = specs.filter { !it.allowFailure && (it.key in failures || it.key in invalidDescriptors) }
         .mapTo(linkedSetOf(), FinderSpec::key)
     val keys: Set<String> get() = found.keys

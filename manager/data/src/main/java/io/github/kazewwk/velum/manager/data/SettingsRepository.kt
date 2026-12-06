@@ -25,6 +25,7 @@ internal class DefaultSettingsRepository(
     private val reports: StatusStore,
     framework: DefaultFrameworkRepository,
     worker: CoroutineScope,
+    private val catalog: FinderCatalog = FinderCatalog.Empty,
 ) : SettingsRepository {
     private val lock = Any()
     private val _settings = MutableStateFlow(decodeSettings(delivery.preferences()))
@@ -72,8 +73,9 @@ internal class DefaultSettingsRepository(
         delivery.publishAdaptation(cache)
         val results = cache.json.objectAt("results")!!
         val failures = cache.json.objectAt("failures")!!
+        val titles = catalog.forHost(cache.app).finders.associate { it.key to it.title }
         reports.update(cache.app) {
-            it.copy(adaptation = adaptationFrom(results.keys, failures.keys.associateWith { key -> failures.text(key)!! }))
+            it.copy(adaptation = adaptationFrom(results.keys, failures.keys.associateWith { key -> failures.text(key)!! }, titles))
         }
     }
 }

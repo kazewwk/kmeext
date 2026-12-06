@@ -3,13 +3,9 @@ package io.github.kazewwk.velum.kmeer
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import java.io.ByteArrayInputStream
-import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
-import javax.imageio.ImageIO
-import javax.imageio.stream.MemoryCacheImageInputStream
 
 internal enum class Media(val extension: String) {
     PNG("png"), JPEG("jpg"), WEBP("webp"), GIF("gif"), MP4("mp4"), WEBM("webm");
@@ -34,7 +30,7 @@ internal enum class Media(val extension: String) {
     }
 }
 
-internal class KmeerAssets(private val root: Path) {
+internal class KmeerAssets(private val root: Path, private val pngReader: KmeerPngReader) {
     data class Reference(val json: JsonElement, val plainImage: Boolean, val skippedDensities: Int)
     private val written = hashSetOf<String>()
     private var total = 0L
@@ -79,27 +75,18 @@ internal class KmeerAssets(private val root: Path) {
     private fun isSourceNinePatch(bytes: ByteArray, png: PngStructure): Boolean {
         val (width, height) = png.width to png.height
         if (width !in 3..8192 || height !in 3..8192 || width.toLong() * height > 16L * MIB) return false
-        val reader = ImageIO.getImageReadersByFormatName("png").next()
-        try {
-            MemoryCacheImageInputStream(ByteArrayInputStream(bytes)).use { input ->
-                reader.setInput(input, true, true)
-                val image = reader.read(0)
-                fun transparent(x: Int, y: Int) = image.getRGB(x, y) ushr 24 == 0
-                fun marker(pixel: Int) = pixel == 0xff000000.toInt()
-                if (!transparent(0, 0) || !transparent(0, height - 1) ||
-                    !transparent(width - 1, 0) || !transparent(width - 1, height - 1)) return false
-                val horizontal = 1 until width - 1
-                val vertical = 1 until height - 1
-                fun edge(x: Int, y: Int) = transparent(x, y) || marker(image.getRGB(x, y))
-                return horizontal.any { marker(image.getRGB(it, 0)) } &&
-                    vertical.any { marker(image.getRGB(0, it)) } &&
-                    horizontal.all { edge(it, 0) && edge(it, height - 1) } &&
-                    vertical.all { edge(0, it) && edge(width - 1, it) }
-            }
-        } catch (e: IOException) {
-            throw KmeerFormatException("Invalid NinePatch source PNG", e)
-        } finally {
-            reader.dispose()
+        return pngReader.read(bytes) { pixel ->
+            fun transparent(x: Int, y: Int) = pixel(x, y) ushr 24 == 0
+            fun marker(x: Int, y: Int) = pixel(x, y) == 0xff000000.toInt()
+            if (!transparent(0, 0) || !transparent(0, height - 1) ||
+                !transparent(width - 1, 0) || !transparent(width - 1, height - 1)) return@read false
+            val horizontal = 1 until width - 1
+            val vertical = 1 until height - 1
+            fun edge(x: Int, y: Int) = transparent(x, y) || marker(x, y)
+            horizontal.any { marker(it, 0) } &&
+                vertical.any { marker(0, it) } &&
+                horizontal.all { edge(it, 0) && edge(it, height - 1) } &&
+                vertical.all { edge(0, it) && edge(width - 1, it) }
         }
     }
 

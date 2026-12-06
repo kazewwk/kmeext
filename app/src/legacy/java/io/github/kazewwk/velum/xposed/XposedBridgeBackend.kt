@@ -115,7 +115,6 @@ internal class XposedBridgeBackend(private val pkg: String) : HookBackend, Confi
         return settings.copy(
             bundle = settings.bundle ?: version?.let { "b-$it.vbundle" },
             bundleVersion = version,
-            adaptation = settings.adaptation ?: "adapt-" + response.getLong("reloadSeq", 0),
         )
     }
 

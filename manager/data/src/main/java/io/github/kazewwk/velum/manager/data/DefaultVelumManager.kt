@@ -44,7 +44,8 @@ class DefaultVelumManager internal constructor(
     override val themes: ThemeLibrary get() = library
     override val scheme: SchemeRepository = DefaultSchemeRepository(context, storage.root, library, userAssets, storage.delivery, worker)
     override val hosts: HostRepository = DefaultHostRepository(context, frameworkRepository, storage.reports, storage.delivery, catalog, worker)
-    override val settings: SettingsRepository = DefaultSettingsRepository(context, storage.delivery, storage.reports, frameworkRepository, worker)
+    override val settings: SettingsRepository =
+        DefaultSettingsRepository(context, storage.delivery, storage.reports, frameworkRepository, worker, catalog)
     override val logs: LogRepository = DefaultLogRepository(context, storage.logs)
 }
 

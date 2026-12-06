@@ -80,6 +80,7 @@ class StatusProvider internal constructor(private val suppliedStorage: ManagerSt
             }
             putLong("bundleVersion", local.number("bundleVersion") ?: 0)
             putString("bundleSha256", local.text("bundleSha256"))
+            putString(Delivery.adaptKey(app), local.text(Delivery.adaptKey(app)))
             putLong("reloadSeq", local.number(Delivery.reloadKey(app)) ?: 0)
             putLong("safeModeResetSeq", local.number("safeModeResetSeq") ?: 0)
         }

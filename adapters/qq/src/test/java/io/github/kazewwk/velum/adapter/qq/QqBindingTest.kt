@@ -1,6 +1,9 @@
 package io.github.kazewwk.velum.adapter.qq
 
 import android.app.Activity
+import android.app.Application
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Paint
@@ -9,7 +12,10 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
+import io.github.kazewwk.velum.engine.AdaptationCache
+import io.github.kazewwk.velum.engine.AdaptationIdentity
 import io.github.kazewwk.velum.engine.ColorMapper
+import io.github.kazewwk.velum.engine.FinderRunner
 import io.github.kazewwk.velum.engine.FinderType
 import io.github.kazewwk.velum.engine.HostMode
 import io.github.kazewwk.velum.engine.PageTracker
@@ -26,7 +32,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -178,12 +186,50 @@ class QqBindingTest {
         val adapter = QqAdapter()
         val catalog = QqFinderCatalog.forHost(HostApp.QQ)
         assertEquals(adapter.finderSetVersion, catalog.version)
-        assertEquals(adapter.finders.map { it.key }, catalog.finders.map { it.key })
+        assertEquals(adapter.finders.map { it.key to it.title }, catalog.finders.map { it.key to it.title })
+        assertTrue(catalog.finders.all { finder -> finder.title.any { it in '一'..'龥' } })
         assertEquals(adapter.finders.map { it.key }.toSet(), snapshot.keys().asSequence().toSet())
         assertEquals("Lcom/tencent/mobileqq/activity/home/view/ListViewBackgroundView;->J(F)V", snapshot.getString("qq.main.listBg"))
         assertEquals(setOf("qq.main.listBg", "qq.list.color"), adapter.finders.filterNot { it.allowFailure }.map { it.key }.toSet())
         assertEquals(FinderType.CONSTRUCTOR, adapter.finders.single { it.key == "qq.list.twoLevelCreate" }.type)
         assertTrue(QqFinderCatalog.forHost(HostApp.WECHAT).finders.isEmpty())
+    }
+
+    @Test fun qfixRejectsTheManagersBaseApkCache() {
+        val adapter = QqAdapter()
+        val catalog = QqFinderCatalog.forHost(HostApp.QQ)
+        val data = host.cacheDir.resolve("qq-fingerprint").apply { mkdirs() }
+        val base = data.resolve("base.apk").apply { writeText("base") }
+        val apk = ApplicationInfo().apply {
+            packageName = adapter.packageName
+            sourceDir = base.absolutePath
+            dataDir = data.absolutePath
+        }
+        val pkg = PackageInfo().apply {
+            packageName = adapter.packageName
+            longVersionCode = 16410
+            applicationInfo = apk
+        }
+        shadowOf(host.packageManager).installPackage(pkg)
+        val app = object : Application() {
+            override fun getApplicationInfo() = apk
+            override fun getPackageManager() = host.packageManager
+            override fun getPackageName() = adapter.packageName
+        }
+        val unpatched = AdaptationIdentity.of(app, adapter, "0.1.0")
+        val manager = unpatched.copy(patchFingerprint = catalog.apkFingerprint(16410, apk, listOf(base)))
+        val matches = FinderRunner.collect(adapter.finders) { emptyList() }
+        val cache = AdaptationCache(manager, matches)
+        assertTrue(cache.validFor(unpatched, adapter.finders))
+
+        File(data, "app_qfix/patch.dex").apply {
+            parentFile!!.mkdirs()
+            writeText("patched")
+        }
+        val patched = AdaptationIdentity.of(app, adapter, "0.1.0")
+        assertNotEquals(unpatched.patchFingerprint, patched.patchFingerprint)
+        assertFalse(cache.validFor(patched, adapter.finders))
+        assertTrue(cache.copy(identity = patched).validFor(patched, adapter.finders))
     }
 
     @Test fun restoringCustomRowColorRecoversHostStateList() {

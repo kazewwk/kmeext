@@ -38,7 +38,7 @@ class QqAdapter : HostAdapter {
             query.field -> FinderType.FIELD
             else -> FinderType.METHOD
         }
-        FinderSpec(query.key, kind, query.allowFailure) { query.candidates(this) }
+        FinderSpec(query.key, kind, query.allowFailure, query.title) { query.candidates(this) }
     }
     private var runtime: QqRuntime? = null
 

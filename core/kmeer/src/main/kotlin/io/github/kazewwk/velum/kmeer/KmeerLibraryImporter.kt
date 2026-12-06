@@ -13,7 +13,9 @@ import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 
-class KmeerLibraryImporter {
+class KmeerLibraryImporter(private val converter: KmeerConverter) {
+    constructor() : this(KmeerConverter())
+
     private data class LibraryModule(val theme: KmeerTheme, val skipped: List<ConversionEntry>)
 
     fun read(input: Path): Map<String, KmeerTheme> = readModules(input).mapValues { it.value.theme }
@@ -72,7 +74,6 @@ class KmeerLibraryImporter {
     fun import(input: Path, output: Path): Map<String, ConversionReport> {
         val themes = readModules(input)
         return withOutput(output, allowPack = false) { root ->
-            val converter = KmeerConverter()
             themes.mapValues { (module, library) ->
                 val directory = Files.createDirectory(root.resolve("kmeer.compat.$module"))
                 val report = converter.writeBase(library.theme, directory, module, library.skipped)

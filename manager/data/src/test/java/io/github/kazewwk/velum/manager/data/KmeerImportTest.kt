@@ -13,9 +13,13 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
+import org.robolectric.annotation.GraphicsMode
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import javax.imageio.ImageIO
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
@@ -116,6 +120,25 @@ class KmeerImportTest : ManagerTest() {
         assertEquals(1, result.conversion?.mapped)
         val source = checkNotNull(library.repository().find(result.theme.id)).source
         assertArrayEquals(icon, source.read(source.list().single { it.startsWith("assets/") }))
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun androidImportRecognizesSourceNinePatchBorder() = runTest {
+        val library = fixture(backgroundScope).library
+        val image = BufferedImage(3, 3, BufferedImage.TYPE_INT_ARGB).apply {
+            setRGB(1, 0, 0xff000000.toInt())
+            setRGB(0, 1, 0xff000000.toInt())
+            setRGB(1, 1, 0xffff0033.toInt())
+        }
+        val png = ByteArrayOutputStream().use {
+            ImageIO.write(image, "png", it)
+            it.toByteArray()
+        }
+        val imported = library.import(themeZip("theme.cmo.png" to cmoFixture("icon.png"), "icon.png" to png)).success()
+        val theme = checkNotNull(library.repository().find(imported.theme.id))
+        val asset = theme.source.list().single { it.startsWith("assets/") }
+        assertTrue(asset.endsWith(".9.png"))
+        assertArrayEquals(png, theme.source.read(asset))
     }
 
     @Test fun variantsWithTheSameMetadataInstallInMemberOrderAndRollBackOnConflict() = runTest {
