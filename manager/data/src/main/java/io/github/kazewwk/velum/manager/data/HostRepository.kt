@@ -73,7 +73,7 @@ internal class DefaultHostRepository(
 
     override suspend fun readapt(app: HostApp): Result<Adaptation> = adaptLocks.getValue(app).withLock {
         ioResult {
-            val pkg = packageInfo(app.packageName) ?: error("宿主未安装")
+            val pkg = packageInfo(app.packageName, PackageManager.GET_META_DATA) ?: error("宿主未安装")
             val apk = pkg.applicationInfo ?: error("无法读取宿主 APK")
             val files = (listOf(apk.sourceDir) + apk.splitSourceDirs.orEmpty()).map(::File).distinct()
             val finders = catalog.forHost(app)
@@ -86,7 +86,7 @@ internal class DefaultHostRepository(
                 }
                 val cache = AdaptationCache.create(app, pkg.versionCodeCompat(), files.sumOf(File::length),
                     files.maxOf(File::lastModified), finders.version, packageInfo(context.packageName)?.versionName ?: "dev",
-                    results, failures)
+                    results, failures, finders.apkFingerprint(apk, files))
                 delivery.publishAdaptation(cache)
                 val adaptation = adaptationFrom(results.keys, failures, finders.finders.associate { it.key to it.title })
                 status.update(app) { it.copy(adaptation = adaptation) }
@@ -138,8 +138,8 @@ internal class DefaultHostRepository(
     }
 
     @Suppress("DEPRECATION")
-    private fun packageInfo(pkg: String): PackageInfo? = try {
-        context.packageManager.getPackageInfo(pkg, 0)
+    private fun packageInfo(pkg: String, flags: Int = 0): PackageInfo? = try {
+        context.packageManager.getPackageInfo(pkg, flags)
     } catch (_: PackageManager.NameNotFoundException) {
         null
     }

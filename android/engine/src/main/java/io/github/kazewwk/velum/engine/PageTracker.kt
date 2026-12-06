@@ -25,7 +25,8 @@ class PageTracker(private val rules: PageRules) {
     fun page(activity: Activity): Page {
         val signals = activities[activity] ?: Signals()
         val name = activity.javaClass.name
-        val key = rules.match(name, signals.fragment, signals.tab)
+        val hierarchy = generateSequence<Class<*>>(activity.javaClass) { it.superclass }.map { it.name }.toList()
+        val key = rules.match(hierarchy, signals.fragment, signals.tab)
         return Page(key ?: "global", key != null, signals.visible, rules.excludes(name, key), signals.conversation)
     }
 

@@ -17,6 +17,6 @@ class VelumEntry : XposedModule() {
 
     override fun onPackageReady(param: PackageReadyParam) {
         if (!param.isFirstPackage || process != param.packageName || !started.compareAndSet(false, true)) return
-        Engine.start(NoopAdapter(param.packageName), null, LibxposedBackend(this, param.packageName))
+        Engine.start(if (param.packageName == "com.tencent.mm") io.github.kazewwk.velum.adapter.wechat.WechatAdapter() else NoopAdapter(param.packageName), null, LibxposedBackend(this, param.packageName))
     }
 }

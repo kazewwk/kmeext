@@ -23,6 +23,9 @@ android {
 
 dependencies {
     api(project(":android:engine"))
+    implementation(project(":manager:data"))
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.androidx.core.ktx)
     compileOnly(libs.libxposed.api)
     testImplementation(libs.junit4)
     testImplementation(libs.robolectric)

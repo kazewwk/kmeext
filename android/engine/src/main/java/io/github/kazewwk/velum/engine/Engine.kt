@@ -330,7 +330,7 @@ private class HostEngine(private val adapter: HostAdapter, private val backend: 
 
     private fun stageB(application: Application, ignoreLocal: Boolean = false) {
         if (!gate.allows(Feature.ADAPTATION)) return
-        val loader = application.classLoader
+        val loader = adapter.hostClassLoader(application)
         val context = EngineContext(app, loader, backend, safe, gate, runtime, pages, colors, fonts, status,
             windows::get, { decorate(it, force = true) }, { value -> main.post { media.setVoiceActive(value) } })
         hostContext = context
@@ -383,6 +383,7 @@ private class HostEngine(private val adapter: HostAdapter, private val backend: 
             val next = context.install(adapter, results)
             hostHooks.asReversed().forEach { runCatching(it::close) }
             hostHooks = next
+            refreshWindows(force = true)
         }
     }
 

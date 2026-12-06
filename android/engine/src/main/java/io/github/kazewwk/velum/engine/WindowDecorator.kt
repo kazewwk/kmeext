@@ -124,8 +124,7 @@ class WindowDecorator internal constructor(
         val model = theme?.model ?: run { clearScenes(); unmount(); return }
         val parent = root ?: return
         val renderAssets = assets ?: return
-        val surface = if (page.key == "chat" && page.conversation != null) theme!!.conversation(page.conversation!!)
-            else model.surface(page.key)
+        val surface = adapter.surface(activity, page.key, theme!!, page.conversation)
         val hostMode = adapter.hostMode(activity)
         val policy = adapter.transparencyPolicy(hostMode)
         if (policy == TransparencyPolicy.DISABLE && hostMode != HostMode.DEFAULT && hostMode != lastModeWarning) {
@@ -169,6 +168,7 @@ class WindowDecorator internal constructor(
         visual.budget = gatedBudget()
         stylers = WindowStylers(BubbleStyler(visual, model), AvatarStyler(io.github.kazewwk.velum.render.AvatarStyler(renderAssets),
             model.components.avatar, mapper), BarStyler(visual, model), ComponentStyler(visual, model), IconStyler(renderAssets))
+        stylers?.let { safe.run(Feature.ADAPTATION) { adapter.stylePage(activity, page.key, it, gate) } }
         if (gate.allows(Feature.ICONS)) {
             val icons = model.components.tabBar?.icons.orEmpty().mapKeys { "tab.${it.key.key}" }
                 .mapValues { (_, states) ->
@@ -219,7 +219,7 @@ class WindowDecorator internal constructor(
         }
         if (gate.allows(Feature.BAR)) applySystemBars(activity.window, surface, model)
         if (page.key == "chat" && gate.allows(Feature.BACKGROUND)) {
-            val specialRules = model.surface("chat").special
+            val specialRules = surface.special
             special.enter(page.conversation, specialRules)
             if (page.conversation != null && specialRules.any { it.scope == MessageScope.ANY || it.scope == MessageScope.INPUT }) {
                 signals.chatInput?.let(::bindInput)
