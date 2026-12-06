@@ -662,3 +662,25 @@ finder 规则沿用 ENGINE §5：结构特征优先，未命中和多重命中�
 7. 生成 Velum `manifest.json`：`id` 用 `kmeer.<宿主>.<封面 SHA-256 前 12 位>`；`kind: "sub"`；`targets: ["qq"]`；`license` 写“作者授权（见须知）”；作者和简介来自 ini。
 8. 产出导入报告：已映射的槽位、忽略的键、依赖 Kmeer 内置库而缺失的资源、Kmeer 与 Velum 行为不同之处（INSIDE 几何、关键词大小写、无连续音量）。
 9. 全程只读输入文件、限制内存（视频分片流式拼接到临时文件），不执行主题里的任何内容。
+
+## 7. 风控与反检测对比（核实 + 推断）
+
+Kmeer 是**二次打包（重打包 + 重签名）的 QQ**，不是 Xposed 模块。资料包里与"风控/检测"相关的措施，都是为了让这个改过、重签名的 QQ 能在本地启动并保持改动不被还原，不是对抗腾讯服务端的封号系统。
+
+| 措施 | 实现 | 性质 | 证据 |
+|---|---|---|---|
+| 签名校验绕过 | `TinkerApplication` 父类改为 `r.k.app`：伪造 `PackageInfo` 签名；`libk.so`（SONAME `libSignatureKiller.so`）内嵌 xhook，hook `open/openat`、读 `/proc/self/maps`，出处 ApkSignatureKillerEx | 让重签名 APK 通过**本地**签名自检 | §1.1；`code/java-loader/r/k/app.java`；`docs/NATIVE_ENTRYPOINTS.json` |
+| 关热补丁 | `getTinkerFlags()` 恒 0 | 防官方热补丁覆盖改过的 DEX，非对抗风控 | N28 |
+| 删/空上报 | `ChannelReport.eventReport` 删除、`QQBeaconReport.setBeaconPrivacyInfo` 置空 | 去遥测/隐私，间接减少识别数据 | N7、N8 |
+| 环境固定 | `ThemeLocator.getThemeId()` 恒 `"1000"`、`SimpleUIUtil.*` 恒 false、`util.al.c()` 恒 true | 固定皮肤状态以对齐布局注入 | §1.1、第 3.6 节 |
+
+**没有找到**：设备指纹伪造、登录环境检测绕过、行为检测对抗、代理/VPN 检测、root 隐藏等针对服务端风控的手段。主题包作者说明里的"三防·防冻结"指的就是上面这套"让改过的 QQ 能跑且不被还原"，不是对抗封号。
+
+### 对 Velum 的结论
+
+Velum 是 Xposed 模块，**不碰 QQ 的 APK**：不重打包、不重签名、不改 DEX，QQ 保持官方签名、Tinker 正常。因此：
+
+1. Velum **不实现**签名绕过、SignatureKiller、关热补丁。从本地完整性校验维度，Xposed 方案天生比二次打包干净。
+2. Velum 的暴露面是 Xposed 框架本身可被检测（框架存在、方法被 Hook、ClassLoader 异常）。这不在本资料包范围内。应对交给**框架层**（LSPosed/Vector 的作用域隔离与隐藏），而非在 Velum 里做对抗。
+3. Velum 坚持"只加视觉层、不改任何行为逻辑"（上表的 36 项不采纳即体现此原则），这本身就是最低风控暴露面。
+4. Velum **不做**任何主动对抗腾讯风控的代码：既有封号风险，也超出美化范畴。账号安全建议用户依赖框架隐藏功能，并自行评估第三方框架的风险。
