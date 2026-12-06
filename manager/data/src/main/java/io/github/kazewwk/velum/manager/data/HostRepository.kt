@@ -86,7 +86,7 @@ internal class DefaultHostRepository(
                 }
                 val cache = AdaptationCache.create(app, pkg.versionCodeCompat(), files.sumOf(File::length),
                     files.maxOf(File::lastModified), finders.version, packageInfo(context.packageName)?.versionName ?: "dev",
-                    results, failures)
+                    results, failures, finders.patchFingerprint(pkg.versionCodeCompat(), files.first()))
                 delivery.publishAdaptation(cache)
                 val adaptation = adaptationFrom(results.keys, failures, finders.finders.associate { it.key to it.title })
                 status.update(app) { it.copy(adaptation = adaptation) }

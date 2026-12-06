@@ -95,6 +95,8 @@ class WindowDecorator internal constructor(
     var stylers: WindowStylers? = null
         private set
 
+    private var mountedParent: ViewGroup? = null
+
     fun update(snapshot: ThemeRuntime.Snapshot?, tracked: PageTracker.Page, force: Boolean = false) {
         val content = activity.window.decorView.findViewById<ViewGroup>(android.R.id.content)
         if (content !== root) {
@@ -105,7 +107,8 @@ class WindowDecorator internal constructor(
         val next = selected.takeIf { !tracked.excluded && tracked.key !in adapter.transparency.excluded && gate.mode != SafeMode.Level.DISABLED }
         val appearanceChanged = force || next !== theme || tracked.copy(visible = page.visible) != page
         page = tracked
-        val detached = content != null && (back.parent !== content || front.parent !== content)
+        val mounted = mountedParent
+        val detached = mounted == null || !mounted.isAttachedToWindow || back.parent !== mounted || front.parent !== mounted
         if (appearanceChanged || next != null && (stylers == null || detached)) {
             if (next !== theme || snapshot !== generation || force) {
                 clearScenes()
@@ -122,7 +125,7 @@ class WindowDecorator internal constructor(
     private fun buildPage() {
         clearStyling()
         val model = theme?.model ?: run { clearScenes(); unmount(); return }
-        val parent = root ?: return
+        val content = root ?: return
         val renderAssets = assets ?: return
         val surface = if (page.key == "chat" && page.conversation != null) theme!!.conversation(page.conversation!!)
             else model.surface(page.key)
@@ -135,14 +138,14 @@ class WindowDecorator internal constructor(
         mode = transparency.mode(page, surface.transparent == true && gate.allows(Feature.TRANSPARENCY), policy)
         if (!gate.allows(Feature.TRANSPARENCY) && mode == TransparencyController.Mode.OVERLAY) mode = TransparencyController.Mode.OFF
         val background = surface.background.takeIf { gate.allows(Feature.BACKGROUND) && mode != TransparencyController.Mode.OFF }
-        mount(parent)
-
         signals = adapter.pageBindings(activity, page.key)
+        val parent = signals.backgroundContainer ?: content
+        mount(parent)
         if (gate.allows(Feature.LAYOUT)) model.layout[page.key]?.let { layout.apply(signals, it) }
 
         if (background != null && background != Background.None) {
             if (mode == TransparencyController.Mode.BACKGROUND) {
-                safe.run(Feature.TRANSPARENCY) { transparency.apply(activity.window.decorView, page.key) }
+                safe.run(Feature.TRANSPARENCY) { transparency.apply(signals.backgroundContainer ?: activity.window.decorView, page.key, signals.transparentViews) }
             } else if (mode == TransparencyController.Mode.SURFACE) {
                 val original: Drawable? = parent.background
                 TransparencyController.setVisualBackground(parent, null)
@@ -307,6 +310,8 @@ class WindowDecorator internal constructor(
     }
 
     private fun mount(parent: ViewGroup) {
+        if (mountedParent !== parent) unmount()
+        mountedParent = parent
         if (back.parent !== parent) parent.addView(back, 0, full())
         if (front.parent !== parent) parent.addView(front, full())
         if (overlayBackground.parent !== front) front.addView(overlayBackground, 0, full())
@@ -315,11 +320,12 @@ class WindowDecorator internal constructor(
     }
 
     private fun unmount() {
-        root?.let {
+        mountedParent?.let {
             it.viewTreeObserver.removeOnGlobalLayoutListener(layoutListener)
             it.removeView(front)
             it.removeView(back)
         }
+        mountedParent = null
     }
 
     private fun scene(key: String, value: Background?, dim: Float?, overlay: Boolean): Scene? {
@@ -444,7 +450,7 @@ class WindowDecorator internal constructor(
     internal fun themeView(): ThemeView? = theme
 
     private fun updateVisibility(prioritize: Boolean = false) {
-        val parent = root ?: return
+        val parent = mountedParent ?: return
         if (prioritize && front.parent === parent && parent.indexOfChild(front) != parent.childCount - 1) front.bringToFront()
         if (prioritize && back.parent === parent && parent.indexOfChild(back) != 0) {
             parent.removeView(back)

@@ -5,12 +5,17 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.luckypray.dexkit.DexKitBridge
+import java.io.File
 
 /** An adapter supplies one ordered finder set for each host. */
 interface FinderCatalog {
     fun forHost(app: HostApp): FinderSet
 
-    data class FinderSet(val version: Int, val finders: List<Finder>)
+    data class FinderSet(
+        val version: Int,
+        val finders: List<Finder>,
+        val patchFingerprint: (Long, File) -> String = { _, _ -> "" },
+    )
     data class Finder(
         val key: String,
         val title: String,
@@ -59,13 +64,14 @@ internal class AdaptationCache private constructor(val app: HostApp, val version
         fun create(
             app: HostApp, versionCode: Long, apkSize: Long, apkMtime: Long, finderSetVersion: Int,
             velumVersion: String, results: Map<String, String>, failures: Map<String, String>,
+            patchFingerprint: String = "",
         ): AdaptationCache = parse(buildJsonObject {
             put("schema", 1)
             put("pkg", app.packageName)
             put("versionCode", versionCode)
             put("apkSize", apkSize)
             put("apkMtime", apkMtime)
-            put("patchFingerprint", "")
+            put("patchFingerprint", patchFingerprint)
             put("finderSetVersion", finderSetVersion)
             put("velumVersion", velumVersion)
             put("results", buildJsonObject { results.forEach { (key, value) -> put(key, value) } })

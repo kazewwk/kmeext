@@ -33,6 +33,12 @@ class PageTracker(private val rules: PageRules) {
     fun fragment(activity: Activity, name: String?) = update(activity) { fragment = name }
     fun tab(activity: Activity, name: String?) = update(activity) { tab = name }
     fun conversation(activity: Activity, key: String?) = update(activity) { conversation = key }
+    fun identify(activity: Activity, fragment: String?, tab: String?, conversation: String?) = update(activity) {
+        this.fragment = fragment
+        this.tab = tab
+        this.conversation = conversation
+    }
+
     fun destroy(activity: Activity) { activities.remove(activity) }
     fun subscribe(listener: (Activity, Page) -> Unit): AutoCloseable {
         listeners += listener
