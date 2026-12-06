@@ -2,7 +2,7 @@
 
 开源的 QQ / 微信深度美化模块。一套主题包同时驱动两款应用：视频与动图背景、透明界面、毛玻璃与液态玻璃、NinePatch 气泡、字体、头像、顶栏底栏输入框、粒子与触摸特效，支持底包 + 子主题、混搭、可视化编辑与实时预览。
 
-> **开发中（v0.1 之前）。** 主题核心、渲染、宿主侧引擎、管理器与 Kmeer 主题导入已实现并通过 JVM 测试（约 600 项）与 CI；QQ / 微信适配器正在实现。**尚未在真机上验证**，请勿用于日常设备。进度见下文“路线图”。
+> **开发中（v0.1 之前）。** 全部模块已实现并通过约 730 项 JVM 测试与 CI；QQ 适配在 9.3.70 / 9.3.90 上离线定位 84/84，微信 8.0.78 为 37/39。**尚未在真机上验证**，请勿用于日常设备。每次构建的 APK 可在 [Actions](https://github.com/kazewwk/velum/actions) 的构建产物中下载。
 
 ## 设计原则
 
@@ -43,7 +43,8 @@
 需要 JDK 21 与 Android SDK（platform 37）。
 
 ```sh
-./gradlew :core:theme:test assembleDebug
+./gradlew test -PskipScreenshotTests
+./gradlew :app:assembleModernDebug :app:assembleLegacyDebug
 ```
 
 ## 路线图
@@ -55,8 +56,8 @@
 - [x] `android/engine`：两阶段加载、bundle 通道、透明化、Styler、规则引擎、媒体调度、安全模式；modern / legacy 两个变体
 - [x] 管理器数据层：主题库、方案、发布、状态通道
 - [x] `core/kmeer`：Kmeer 主题与适配包导入
-- [ ] QQ / 微信适配器与 DexKit finder，离线 finder 回归（进行中）
-- [ ] 端到端集成、release 构建与 CI 产物
+- [x] QQ / 微信适配器与 DexKit finder，离线 finder 回归
+- [x] 端到端集成、release 构建（R8）与 CI 产物
 - [ ] 真机验证与第一个预发布版本
 
 ## 许可证
