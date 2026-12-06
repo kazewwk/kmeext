@@ -9,7 +9,7 @@ object QqFinderCatalog : FinderCatalog {
         QqFinders.queries.map { query ->
             FinderCatalog.Finder(query.key, "${query.region} · ${query.key.removePrefix("qq.")}", query.candidates)
         },
-        patchFingerprint = { version, base -> QqFingerprint.calculate(version, base) },
+        apkFingerprint = { version, _, files -> QqFingerprint.calculate(version, files.first()) },
     )
 
     override fun forHost(app: HostApp): FinderCatalog.FinderSet =

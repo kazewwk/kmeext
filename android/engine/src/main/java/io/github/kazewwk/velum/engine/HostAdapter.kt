@@ -5,11 +5,14 @@ import android.app.Application
 import android.content.res.Configuration
 import android.view.View
 import android.view.ViewGroup
+import io.github.kazewwk.velum.theme.ThemeView
+import io.github.kazewwk.velum.theme.model.SurfaceStyle
 import io.github.kazewwk.velum.theme.HostTarget
 
 interface HostAdapter {
     val packageName: String
     fun wantsProcess(processName: String): Boolean = processName == packageName
+    fun hostClassLoader(app: Application): ClassLoader = app.classLoader
     fun patchFingerprint(app: Application): String = ""
     val finders: List<FinderSpec> get() = emptyList()
     val finderSetVersion: Int get() = 1
@@ -22,6 +25,9 @@ interface HostAdapter {
     fun installHostHooks(ctx: EngineContext, found: FinderResults) {}
     fun onThemeChanged(ctx: EngineContext) {}
     fun pageBindings(activity: Activity, page: String): PageBindings = PageBindings()
+    fun stylePage(activity: Activity, page: String, stylers: WindowStylers, features: FeatureGate) {}
+    fun surface(activity: Activity, page: String, theme: ThemeView, conversation: String?): SurfaceStyle =
+        if (page == "chat" && conversation != null) theme.conversation(conversation) else theme.model.surface(page)
     fun hostMode(activity: Activity): HostMode = HostMode.DEFAULT
     fun transparencyPolicy(mode: HostMode): TransparencyPolicy =
         if (mode == HostMode.DEFAULT) TransparencyPolicy.ALLOW else TransparencyPolicy.DISABLE
@@ -55,11 +61,21 @@ fun interface ScrollSource {
     fun subscribe(listener: (Float) -> Unit): AutoCloseable
 }
 
-data class PageRule(val page: String, val activity: String? = null, val fragment: String? = null, val tab: String? = null)
+data class PageRule(
+    val page: String,
+    val activity: String? = null,
+    val fragment: String? = null,
+    val tab: String? = null,
+    val includeSubclasses: Boolean = false,
+)
 data class PageRules(val rules: List<PageRule> = emptyList(), val excluded: Set<String> = emptySet()) {
     fun match(activity: String, fragment: String? = null, tab: String? = null): String? =
+        match(listOf(activity), fragment, tab)
+
+    fun match(activityHierarchy: List<String>, fragment: String? = null, tab: String? = null): String? =
         rules.withIndex().filter { (_, rule) ->
-            (rule.activity == null || matchGlob(rule.activity, activity)) &&
+            (rule.activity == null || (if (rule.includeSubclasses) activityHierarchy else activityHierarchy.take(1))
+                .any { matchGlob(rule.activity, it) }) &&
                 (rule.fragment == null || fragment != null && matchGlob(rule.fragment, fragment)) &&
                 (rule.tab == null || tab != null && matchGlob(rule.tab, tab))
         }.maxWithOrNull(compareBy<IndexedValue<PageRule>>(

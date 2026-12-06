@@ -73,6 +73,8 @@ class IconStyler(private val assets: RenderAssets) {
         return true
     }
 
+    fun isApplied(view: View): Boolean = originals[view]?.containsKey(null) == true
+
     fun restore(target: IconTarget) {
         val slots = originals[target.view] ?: return
         slots.remove(target.compound)?.invoke(target.view)

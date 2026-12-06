@@ -1,7 +1,6 @@
 package io.github.kazewwk.velum.xposed
 
 import io.github.kazewwk.velum.engine.Engine
-import io.github.kazewwk.velum.engine.NoopAdapter
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.ModuleLoadedParam
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
@@ -12,11 +11,13 @@ class VelumEntry : XposedModule() {
     private val started = AtomicBoolean()
 
     override fun onModuleLoaded(param: ModuleLoadedParam) {
-        process = param.processName.takeIf { !param.isSystemServer && it in NoopAdapter.targets }
+        process = param.processName.takeIf { !param.isSystemServer }
     }
 
     override fun onPackageReady(param: PackageReadyParam) {
-        if (!param.isFirstPackage || process != param.packageName || !started.compareAndSet(false, true)) return
-        Engine.start(if (param.packageName == "com.tencent.mobileqq") io.github.kazewwk.velum.adapter.qq.QqAdapter() else NoopAdapter(param.packageName), null, LibxposedBackend(this, param.packageName))
+        if (!param.isFirstPackage || process != param.packageName) return
+        val adapter = hostAdapter(param.packageName) ?: return
+        if (!started.compareAndSet(false, true)) return
+        Engine.start(adapter, null, LibxposedBackend(this, param.packageName))
     }
 }

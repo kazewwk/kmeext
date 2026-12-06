@@ -52,6 +52,8 @@ class TransparencyController(private val spec: TransparencySpec, private val sou
         private val lock = Any()
         private val moduleWrite = ThreadLocal<Boolean>()
 
+        fun isLocked(view: View): Boolean = view.getTag(LOCK_TAG) === lock
+
         internal fun install(safe: SafeHook) {
             val methods = mapOf("setBackground" to Drawable::class.java, "setBackgroundDrawable" to Drawable::class.java,
                 "setBackgroundColor" to Int::class.javaPrimitiveType!!, "setBackgroundResource" to Int::class.javaPrimitiveType!!)
@@ -59,7 +61,7 @@ class TransparencyController(private val spec: TransparencySpec, private val sou
                 safe.install(View::class.java.getMethod(name, type), Feature.TRANSPARENCY,
                     HookCallbacks(before = { call ->
                         val view = call.receiver as View
-                        if (moduleWrite.get() != true && view.getTag(LOCK_TAG) === lock) call.returnEarly(null)
+                        if (moduleWrite.get() != true && isLocked(view)) call.returnEarly(null)
                     }))
             }
         }

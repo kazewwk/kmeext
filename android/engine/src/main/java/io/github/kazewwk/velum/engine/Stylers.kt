@@ -1,6 +1,9 @@
 package io.github.kazewwk.velum.engine
 
+import android.content.res.ColorStateList
+import android.graphics.drawable.ColorDrawable
 import android.view.View
+import android.widget.ImageView
 import android.widget.TextView
 import io.github.kazewwk.velum.render.AvatarStyler as RenderAvatarStyler
 import io.github.kazewwk.velum.theme.model.*
@@ -11,7 +14,9 @@ class BubbleStyler internal constructor(private val styles: VisualStyles, privat
         val set = theme.components.bubble ?: return
         val bubble = (if (self) set.self else set.peer) ?: return
         val budget = styles.budget ?: return
-        if (bubble.image == null && bubble.pressedImage == null && bubble.background is Background.MaterialFill) {
+        if (bubble.image == null && bubble.pressedImage == null && bubble.padding == null &&
+            bubble.background is Background.MaterialFill
+        ) {
             styles.background(view, bubble.background, bubble.radius ?: 18f)
         } else {
             styles.mapper.bubble(bubble, budget)?.let { styles.bubble(view, it) }
@@ -32,6 +37,8 @@ class BubbleStyler internal constructor(private val styles: VisualStyles, privat
             spec.pressed is io.github.kazewwk.velum.render.BubbleFill.Glass) return null
         return io.github.kazewwk.velum.render.BubbleDrawableFactory(styles.assets).create(view, spec)?.drawable
     }
+
+    fun rememberTextColor(view: View, restore: (View) -> Unit) = styles.remember(view, "textColor", restore)
 
     fun restore(vararg views: View?) = views.filterNotNull().distinct().forEach(styles::restore)
 }
@@ -76,6 +83,20 @@ class BarStyler internal constructor(private val styles: VisualStyles, private v
         styles.text(send, spec.sendButton?.textColor)
         styles.background(send, spec.sendButton?.background)
     }
+
+    fun titleItems(labels: List<TextView>, icons: List<View>) {
+        val spec = theme.components.titleBar ?: return
+        labels.forEach { styles.text(it, spec.textColor) }
+        icons.forEach { tint(it, spec.iconTint) }
+    }
+
+    fun tabItems(labels: List<TextView>, icons: List<View>) {
+        val spec = theme.components.tabBar ?: return
+        labels.forEach { styles.text(it, spec.labelColor) }
+        icons.forEach { tint(it, spec.iconTint) }
+    }
+
+    fun inputIcons(icons: List<View>) = icons.forEach { tint(it, theme.components.inputBar?.iconTint) }
 
     private fun tint(view: View?, tint: Tint?) {
         if (view == null || tint !is Tint.Color) return
@@ -154,6 +175,20 @@ class ComponentStyler internal constructor(private val styles: VisualStyles, pri
 
     fun timeBackgroundDrawable(view: View) = theme.components.listItem?.timeBackground?.let { styles.drawable(view, it) }
 
+    fun customText(view: View, color: StateValue<ThemeColor>?, original: ColorStateList, setter: (View, ColorStateList) -> Unit) {
+        val next = color?.colorList(original.defaultColor) ?: return
+        styles.remember(view, "textColor") { setter(it, original) }
+        setter(view, next)
+    }
+
+    fun clearSolidImage(view: ImageView) {
+        val image = view.drawable as? ColorDrawable ?: return
+        styles.remember(view, "image") { host ->
+            (host as ImageView).let { if (it.drawable == null) it.setImageDrawable(image) }
+        }
+        view.setImageDrawable(null)
+    }
+
     fun badge(view: TextView, muted: Boolean) { styles.restore(view); badge(view, muted, theme.components.badge) }
 
     private fun badge(view: TextView, muted: Boolean, spec: BadgeStyle?) {
@@ -173,8 +208,8 @@ class ComponentStyler internal constructor(private val styles: VisualStyles, pri
         styles.text(view, if (muted) spec.mutedTextColor ?: spec.textColor else spec.textColor)
     }
 
-    fun chatTitle(title: TextView?, nickname: TextView?, extra: TextView?) {
-        restore(title, nickname, extra)
+    fun chatTitle(title: TextView?, nickname: TextView?, extra: TextView?, restore: Boolean = true) {
+        if (restore) restore(title, nickname, extra)
         val spec = theme.components.chatTitle ?: return
         styles.text(title, spec.textColor)
         styles.text(nickname, spec.nickname)

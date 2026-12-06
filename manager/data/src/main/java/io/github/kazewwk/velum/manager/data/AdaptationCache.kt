@@ -1,5 +1,6 @@
 package io.github.kazewwk.velum.manager.data
 
+import android.content.pm.ApplicationInfo
 import io.github.kazewwk.velum.manager.api.HostApp
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -8,13 +9,13 @@ import org.luckypray.dexkit.DexKitBridge
 import java.io.File
 
 /** An adapter supplies one ordered finder set for each host. */
-interface FinderCatalog {
+fun interface FinderCatalog {
     fun forHost(app: HostApp): FinderSet
 
     data class FinderSet(
         val version: Int,
         val finders: List<Finder>,
-        val patchFingerprint: (Long, File) -> String = { _, _ -> "" },
+        val apkFingerprint: (Long, ApplicationInfo, List<File>) -> String = { _, _, _ -> "" },
     )
     data class Finder(
         val key: String,
@@ -24,9 +25,7 @@ interface FinderCatalog {
     )
 
     companion object {
-        val Empty: FinderCatalog = object : FinderCatalog {
-            override fun forHost(app: HostApp) = FinderSet(0, emptyList())
-        }
+        val Empty = FinderCatalog { FinderSet(0, emptyList()) }
     }
 }
 
