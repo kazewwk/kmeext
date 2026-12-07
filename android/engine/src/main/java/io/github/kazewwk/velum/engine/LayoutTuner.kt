@@ -1,23 +1,60 @@
 package io.github.kazewwk.velum.engine
 
+import android.app.Activity
+import android.graphics.Canvas
 import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import io.github.kazewwk.velum.render.DecorationSpec
+import io.github.kazewwk.velum.render.ListTopFade
+import io.github.kazewwk.velum.render.clipHeaderTop
+import io.github.kazewwk.velum.render.hidePageAvatar
 import io.github.kazewwk.velum.theme.model.LayoutSpec
 import java.util.WeakHashMap
 import kotlin.math.roundToInt
+
+interface PageAvatarSource {
+    fun pageAvatars(activity: Activity, page: String): List<View>
+}
 
 class LayoutTuner(private val warn: (String) -> Unit = {}) {
     private data class Original(val left: Int, val top: Int, val right: Int, val bottom: Int, val clip: Boolean)
     private val applied = WeakHashMap<ViewGroup, Original>()
 
-    fun apply(bindings: PageBindings, spec: LayoutSpec) {
+    private val hiddenAvatars = mutableMapOf<View, AutoCloseable>()
+    private var header: Pair<View, Float>? = null
+    private var headerClip: AutoCloseable? = null
+    private var fadedList: ViewGroup? = null
+
+    fun apply(bindings: PageBindings, spec: LayoutSpec, avatars: List<View> = emptyList()) {
         val value = clamp(spec, warn)
         val list = bindings.listContainer?.takeUnless { it === bindings.headerContainer }
-        applied.keys.toList().filter { it !== list }.forEach(::restore)
+        applied.keys.toList().filter { it !== list }.forEach(::restorePadding)
         list?.let { set(it, value.listInset ?: 0f, value.listOffset ?: 0f) }
+
+        val nextHeader = bindings.headerContainer?.let { view ->
+            value.headerClipTop?.takeIf { it > 0f }?.let { view to it }
+        }
+        if (header != nextHeader) {
+            headerClip?.close()
+            header = nextHeader
+            headerClip = nextHeader?.let { (view, dp) -> clipHeaderTop(view, dp) }
+        }
+
+        val hidden = if (value.avatarVisible == false) avatars.toSet() else emptySet()
+        (hiddenAvatars.keys - hidden).forEach { hiddenAvatars.remove(it)?.close() }
+        hidden.forEach { avatar -> hiddenAvatars.getOrPut(avatar) { hidePageAvatar(avatar) } }
+
+        val fade = value.listTopFade ?: 0f
+        val nextList = list?.takeIf { fade > 0f }
+        if (fadedList !== nextList) {
+            fadedList?.setFade(null)
+            fadedList = nextList
+        }
+        nextList?.let {
+            if ((it.getTag(LIST_FADE) as? Fade)?.dp != fade) it.setFade(Fade(fade))
+        }
     }
 
     internal fun headerDecoration(view: View, heightDp: Float?, decoration: DecorationSpec): DecorationSpec? {
@@ -42,7 +79,7 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
     }
 
     private fun set(view: ViewGroup, inset: Float, offset: Float) {
-        if (inset == 0f && offset == 0f) { restore(view); return }
+        if (inset == 0f && offset == 0f) { restorePadding(view); return }
         val original = applied.getOrPut(view) {
             Original(view.paddingLeft, view.paddingTop, view.paddingRight, view.paddingBottom, view.clipToPadding)
         }
@@ -56,14 +93,67 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
     }
 
     fun restore(view: ViewGroup) {
+        restorePadding(view)
+        if (header?.first === view) clearHeader()
+        if (fadedList === view) clearFade()
+    }
+
+    private fun restorePadding(view: ViewGroup) {
         val original = applied.remove(view) ?: return
         view.setPadding(original.left, original.top, original.right, original.bottom)
         view.clipToPadding = original.clip
     }
 
-    fun restoreAll() = applied.keys.toList().forEach(::restore)
+    fun restoreAll() {
+        applied.keys.toList().forEach(::restorePadding)
+        clearHeader()
+        hiddenAvatars.values.forEach(AutoCloseable::close)
+        hiddenAvatars.clear()
+        clearFade()
+    }
+
+    private fun clearHeader() {
+        headerClip?.close()
+        headerClip = null
+        header = null
+    }
+
+    private fun clearFade() {
+        fadedList?.setFade(null)
+        fadedList = null
+    }
+
+    private fun ViewGroup.setFade(fade: Fade?) {
+        setTag(LIST_FADE, fade)
+        invalidate()
+    }
+
+    private class Fade(val dp: Float, val renderer: ListTopFade = ListTopFade()) {
+        var drawing = false
+    }
 
     companion object {
+        private const val LIST_FADE = 0x76656c06
+
+        /** Called from a host list's dispatchDraw, while the page owns the binding. */
+        fun drawListTopFade(list: ViewGroup, canvas: Canvas, content: () -> Unit) {
+            val fade = list.getTag(LIST_FADE) as? Fade
+            if (fade == null || fade.drawing) {
+                content()
+                return
+            }
+            fade.drawing = true
+            try {
+                fade.renderer.draw(canvas, list.width, list.height,
+                    fade.dp * list.resources.displayMetrics.density, content,
+                    left = list.paddingLeft, top = list.paddingTop,
+                    right = list.paddingRight, bottom = list.paddingBottom,
+                )
+            } finally {
+                fade.drawing = false
+            }
+        }
+
         fun clamp(spec: LayoutSpec, warn: (String) -> Unit = {}): LayoutSpec {
             fun bounded(name: String, value: Float?, bounds: ClosedFloatingPointRange<Float>): Float? {
                 if (value == null) return null
@@ -71,8 +161,13 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
                 if (result != value) warn("Velum layout ${name}: ${value} outside ${bounds}")
                 return result
             }
-            return LayoutSpec(bounded("headerHeight", spec.headerHeight, LayoutSpec.HEADER_HEIGHT),
-                bounded("listInset", spec.listInset, LayoutSpec.LIST_INSET), bounded("listOffset", spec.listOffset, LayoutSpec.LIST_OFFSET))
+            return spec.copy(
+                headerHeight = bounded("headerHeight", spec.headerHeight, LayoutSpec.HEADER_HEIGHT),
+                listInset = bounded("listInset", spec.listInset, LayoutSpec.LIST_INSET),
+                listOffset = bounded("listOffset", spec.listOffset, LayoutSpec.LIST_OFFSET),
+                listTopFade = bounded("listTopFade", spec.listTopFade, LayoutSpec.TOP_EFFECT_HEIGHT),
+                headerClipTop = bounded("headerClipTop", spec.headerClipTop, LayoutSpec.TOP_EFFECT_HEIGHT),
+            )
         }
     }
 }

@@ -1,6 +1,10 @@
 package io.github.kazewwk.velum.engine
 
+import android.app.Activity
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.widget.FrameLayout
 import io.github.kazewwk.velum.theme.BundleReader
 import io.github.kazewwk.velum.theme.BundleWriter
 import io.github.kazewwk.velum.theme.HostTarget
@@ -8,6 +12,10 @@ import io.github.kazewwk.velum.theme.InMemoryThemeRepository
 import io.github.kazewwk.velum.theme.LoadedTheme
 import io.github.kazewwk.velum.theme.ThemeResolver
 import io.github.kazewwk.velum.theme.source.ThemeSource
+import io.github.kazewwk.velum.theme.model.SpecialKeywordEdit
+import io.github.kazewwk.velum.theme.model.KeywordEditMode
+import io.github.kazewwk.velum.theme.model.ThemeModel
+import io.github.kazewwk.velum.theme.ThemeJson
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Rule
@@ -252,6 +260,54 @@ class ThemeRuntimeTest {
                     dark = true
                     window.update(runtime.current, page)
                     assertSame(runtime.current!!.dark, window.themeView())
+                }
+            }
+        }
+    }
+
+    @Test fun specialRuleOverlayAndSwapHonorKeywordEditsAndRestoreTheBase() {
+        val main = Handler(Looper.getMainLooper())
+        val activity = org.robolectric.Robolectric.buildActivity(Activity::class.java).setup().get()
+        activity.setContentView(FrameLayout(activity))
+        val gate = FeatureGate()
+        val adapter = object : HostAdapter, SpecialKeywordSource {
+            override val packageName = "com.tencent.mm"
+            override fun keywordEdits(activity: Activity, conversation: String) =
+                mapOf(0 to SpecialKeywordEdit(listOf("custom"), KeywordEditMode.OVERRIDE))
+        }
+        val media = MediaScheduler({ 0 }, object : MediaScheduler.AudioFocus {
+            override val callActive = false
+            override fun request() = false
+            override fun abandon() {}
+        })
+        val json = ThemeJson.parseObject("""{"surfaces":{"chat":{"background":"#aabbcc","special":[
+            {"keywords":["default"],"background":"#dd1122","display":"overlay"},
+            {"keywords":["swap"],"background":"#1122dd","display":"swap"}
+        ]}}}""".toByteArray(), "test-theme.json")
+        val page = PageTracker.Page("chat", true, true, false, "wechat:first")
+        fun advance() = org.robolectric.Shadows.shadowOf(main.looper).idleFor(java.time.Duration.ofSeconds(1))
+        ThemeRuntime(config, HostTarget.WECHAT, direct, direct).use { runtime ->
+            runtime.loadInitial(initial)
+            val original = runtime.current!!
+            val view = original.light.copy(json = json, model = ThemeModel.parse(json))
+            val snapshot = ThemeRuntime.Snapshot(original.version, view, view, original.files)
+            HostRenderGovernor(activity).use { governor ->
+                WindowDecorator(activity, adapter, gate, SafeHook(TestBackend(), gate), governor, FontController(activity),
+                    media, {}, main, { null }, {}).use { window ->
+                    window.update(snapshot, page)
+                    val base = window.wallpaper()!!
+                    assertFalse(window.message("default", received = true))
+                    assertTrue(window.message("custom", received = true))
+                    assertNotSame(base, window.wallpaper())
+                    advance()
+                    assertEquals(1f, base.alpha, 0f)
+                    assertTrue(window.message("swap", received = true))
+                    advance()
+                    assertEquals(0f, base.alpha, 0f)
+                    window.update(snapshot, page.copy(conversation = "wechat:second"))
+                    advance()
+                    assertSame(base, window.wallpaper())
+                    assertEquals(1f, base.alpha, 0f)
                 }
             }
         }

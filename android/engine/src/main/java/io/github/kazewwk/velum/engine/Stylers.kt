@@ -45,6 +45,10 @@ class BubbleStyler internal constructor(private val styles: VisualStyles, privat
 
     fun rememberTextColor(view: View, restore: (View) -> Unit) = styles.remember(view, "textColor", restore)
 
+    fun rememberLinkColor(view: View, restore: (View) -> Unit) = styles.remember(view, "linkColor", restore)
+
+    fun onRestore(view: View, cleanup: () -> Unit) = styles.remember(view, "bubbleBinding") { cleanup() }
+
     fun restoreHostBackground(view: View, drawable: android.graphics.drawable.Drawable?) {
         styles.restore(view)
         TransparencyController.setVisualBackground(view, drawable)
@@ -59,8 +63,18 @@ class AvatarStyler internal constructor(private val render: RenderAvatarStyler, 
         restore(view)
         spec?.let { render.apply(view, mapper.avatar(it)); views += view }
     }
-    fun restore(view: View) { render.restore(view); views -= view }
-    internal fun restoreAll() = views.toList().forEach(::restore)
+    private val hidden = mutableMapOf<View, AutoCloseable>()
+
+    fun hide(view: View) {
+        hidden.getOrPut(view) { io.github.kazewwk.velum.render.hidePageAvatar(view) }
+    }
+
+    fun restore(view: View) {
+        hidden.remove(view)?.close()
+        render.restore(view)
+        views -= view
+    }
+    internal fun restoreAll() = (views + hidden.keys).forEach(::restore)
 }
 
 class BarStyler internal constructor(private val styles: VisualStyles, private val theme: ThemeModel) {
@@ -69,6 +83,7 @@ class BarStyler internal constructor(private val styles: VisualStyles, private v
         val spec = theme.components.titleBar ?: return
         styles.background(view, spec.background, includeHost = true)
         styles.text(label, spec.textColor)
+        styles.link(label, spec.linkColor)
         tint(icon, spec.iconTint)
         divider(divider, spec.divider)
     }
@@ -98,7 +113,7 @@ class BarStyler internal constructor(private val styles: VisualStyles, private v
     }
 
     companion object {
-        private const val THEMED_TAB_TAG = 0x76656c02
+        private const val THEMED_TAB_TAG = 0x76656c03
         fun ownsTabBackground(view: View) = view.getTag(THEMED_TAB_TAG) == true
     }
 
@@ -116,7 +131,10 @@ class BarStyler internal constructor(private val styles: VisualStyles, private v
 
     fun titleItems(labels: List<TextView>, icons: List<View>) {
         val spec = theme.components.titleBar ?: return
-        labels.forEach { styles.text(it, spec.textColor) }
+        labels.forEach {
+            styles.text(it, spec.textColor)
+            styles.link(it, spec.linkColor)
+        }
         icons.forEach { tint(it, spec.iconTint) }
     }
 
@@ -282,7 +300,7 @@ class ComponentStyler internal constructor(private val styles: VisualStyles, pri
     fun timeBackgroundDrawable(view: View) = theme.components.listItem?.timeBackground?.let { styles.drawable(view, it) }
 
     fun customText(view: View, color: StateValue<ThemeColor>?, original: ColorStateList, setter: (View, ColorStateList) -> Unit) {
-        val next = color?.colorList(original.defaultColor) ?: return
+        val next = color?.colorList(original) ?: return
         styles.remember(view, "textColor") { setter(it, original) }
         setter(view, next)
     }
@@ -320,6 +338,7 @@ class ComponentStyler internal constructor(private val styles: VisualStyles, pri
         styles.text(title, spec.textColor)
         styles.text(nickname, spec.nickname)
         styles.text(extra, spec.nicknameExtra)
+        listOf(title, nickname, extra).forEach { styles.link(it, spec.linkColor) }
     }
 
     fun chatTip(view: View, unread: Boolean, label: TextView? = view as? TextView) =

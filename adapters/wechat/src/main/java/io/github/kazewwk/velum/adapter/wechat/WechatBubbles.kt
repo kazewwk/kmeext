@@ -1,5 +1,6 @@
 package io.github.kazewwk.velum.adapter.wechat
 
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -12,10 +13,14 @@ import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import io.github.kazewwk.velum.engine.BubbleStyler
 import io.github.kazewwk.velum.engine.FinderResults
+import io.github.kazewwk.velum.engine.colorList
 import io.github.kazewwk.velum.theme.ThemeView
 import io.github.kazewwk.velum.theme.model.Background
+import io.github.kazewwk.velum.theme.model.StateValue
+import io.github.kazewwk.velum.theme.model.ThemeColor
 import io.github.kazewwk.velum.theme.model.VisualState
 import java.lang.ref.WeakReference
+import java.lang.reflect.Method
 import java.util.WeakHashMap
 
 internal object WechatBubbleContrast {
@@ -43,9 +48,33 @@ internal class WechatBubbles(
         var text = emptyList<WeakReference<View>>()
         var installed: Drawable? = null
         var attempted = false
+        var press: AutoCloseable? = null
+        var owner: WeakReference<BubbleStyler>? = null
     }
 
     private val bindings = WeakHashMap<View, Binding>()
+    private class PressState(bubble: View) {
+        private val target = WeakReference(bubble)
+        private var original = bubble.isPressed
+        private var applied: Boolean? = null
+
+        fun sync(pressed: Boolean) {
+            val bubble = target.get() ?: return
+            if (bubble.isPressed == pressed) return
+            if (bubble.isPressed != applied) original = bubble.isPressed
+            applied = pressed
+            bubble.isPressed = pressed
+        }
+
+        fun restore() {
+            target.get()?.let { if (it.isPressed == applied) it.isPressed = original }
+        }
+    }
+
+    private class TextState(val colors: ColorStateList, val setter: Method, var current: Int)
+
+    private val pressTargets = WeakHashMap<View, PressState>()
+    private val textStates = WeakHashMap<View, TextState>()
     private val samples = WeakHashMap<Drawable.ConstantState, Int>()
 
     fun bind(row: View, item: Any?): Boolean? {
@@ -112,6 +141,7 @@ internal class WechatBubbles(
         val bubbles = theme.model.components.bubble ?: return diagnose("snapshot has no bubble component")
         val spec = (if (binding.self) bubbles.self else bubbles.peer) ?: return diagnose("snapshot has no bubble for direction")
         val original = bubble.background
+        binding.owner = WeakReference(styler)
         styler.apply(bubble, binding.self)
         val drawable = bubble.background?.takeUnless { it === original }
         binding.installed = drawable
@@ -121,6 +151,7 @@ internal class WechatBubbles(
             } else if (spec.background !is Background.MaterialFill) diagnose("bubble drawable unavailable")
             return
         }
+        if (drawable.isStateful) bindPress(row, bubble, labels.firstOrNull(), binding, styler)
         val surface = theme.model.surface("chat").background?.forState(VisualState.NORMAL)
         val base = (surface as? Background.Color)?.color?.argb ?: theme.model.color("surface")?.argb
             ?: if (theme.dark) Color.BLACK else Color.WHITE
@@ -136,9 +167,35 @@ internal class WechatBubbles(
         val targets = bubbles.applyTo ?: setOf("text", "reply", "link")
         labels.forEachIndexed { index, label ->
             if ((if (index == 0) "text" else "reply") in targets) {
-                recolor(label, background, spec.textColor?.normal?.argb, styler)
+                recolor(label, background, spec.textColor, styler)
             }
         }
+        if ("link" in targets) labels.firstOrNull()?.let { links(it, spec.linkColor, styler) }
+    }
+
+    private fun bindPress(row: View, bubble: View, text: View?, binding: Binding, styler: BubbleStyler) {
+        val chain = generateSequence(text ?: bubble) { if (it === row) null else it.parent as? View }.toList()
+        val source = chain.firstOrNull(View::isLongClickable) ?: chain.firstOrNull(View::isClickable) ?: row
+        if (source === bubble) return
+        val press = PressState(bubble)
+        val sourceRef = WeakReference(source)
+        pressTargets[source] = press
+        val cleanup = AutoCloseable {
+            sourceRef.get()?.let { if (pressTargets[it] === press) pressTargets.remove(it) }
+            press.restore()
+        }
+        binding.press = cleanup
+        styler.onRestore(bubble) {
+            if (binding.press === cleanup) {
+                binding.press = null
+                cleanup.close()
+            }
+        }
+        updatePressed(source)
+    }
+
+    fun updatePressed(source: View) {
+        pressTargets[source]?.sync(source.isPressed)
     }
 
     fun bindingToken(row: View): Any? = bindings[row]
@@ -158,25 +215,74 @@ internal class WechatBubbles(
 
     fun restore(row: View, styler: BubbleStyler?) {
         val binding = bindings.remove(row) ?: return
-        styler?.restore(binding.bubble?.get(), *binding.text.mapNotNull(WeakReference<View>::get).toTypedArray())
+        (binding.owner?.get() ?: styler)?.restore(binding.bubble?.get(), *binding.text.mapNotNull(WeakReference<View>::get).toTypedArray())
+        binding.press?.close()
+        binding.press = null
     }
 
-    private fun recolor(view: View, background: Int, preferred: Int?, styler: BubbleStyler) {
+    private fun recolor(view: View, background: Int, preferred: StateValue<ThemeColor>?, styler: BubbleStyler) {
+        fun colors(current: Int, original: ColorStateList): ColorStateList? {
+            val normal = preferred?.normal?.argb?.takeUnless {
+                WechatBubbleContrast.replacement(it, background) != null
+            }
+            val contrast = WechatBubbleContrast.replacement(current, background, normal)
+            val theme = preferred?.copy(normal = (normal ?: contrast)?.let(::ThemeColor))
+            return theme?.colorList(original) ?: contrast?.let(ColorStateList::valueOf)
+        }
         if (view is TextView) {
             val original = view.textColors
-            val color = WechatBubbleContrast.replacement(view.currentTextColor, background, preferred) ?: return
+            val next = colors(view.currentTextColor, original) ?: return
+            if (next == original) return
             styler.rememberTextColor(view) { (it as TextView).setTextColor(original) }
-            view.setTextColor(color)
+            view.setTextColor(next)
             return
         }
         val type = view.javaClass
-        val read = runCatching { type.getMethod("getCurrentTextColor") }.getOrNull() ?: return
-        val write = runCatching { type.getMethod("setTextColor", Int::class.javaPrimitiveType) }.getOrNull() ?: return
-        val original = runCatching { read.invoke(view) as? Int }.getOrNull() ?: return
-        val color = WechatBubbleContrast.replacement(original, background, preferred) ?: return
-        styler.rememberTextColor(view) { write.invoke(it, original) }
-        write.invoke(view, color)
+        val current = runCatching { type.getMethod("getCurrentTextColor").invoke(view) as? Int }.getOrNull() ?: return
+        val original = colorStateList(view, "getTextColors")
+        val setList = runCatching { type.getMethod("setTextColor", ColorStateList::class.java) }.getOrNull()
+        val next = colors(current, original ?: ColorStateList.valueOf(current)) ?: return
+        if (original != null && setList != null) {
+            styler.rememberTextColor(view) { setList.invoke(it, original) }
+            setList.invoke(view, next)
+            return
+        }
+        val setInt = runCatching { type.getMethod("setTextColor", Int::class.javaPrimitiveType) }.getOrNull() ?: return
+        if (next.isStateful) textStates[view] = TextState(next, setInt, current)
+        styler.rememberTextColor(view) {
+            textStates.remove(it)
+            setInt.invoke(it, current)
+        }
+        if (next.isStateful) updateTextState(view) else setInt.invoke(view, next.defaultColor)
     }
+
+    fun updateTextState(view: View) {
+        val state = textStates[view] ?: return
+        val next = state.colors.getColorForState(view.drawableState, state.colors.defaultColor)
+        if (next != state.current) {
+            state.current = next
+            state.setter.invoke(view, next)
+        }
+    }
+
+    private fun links(view: View, color: StateValue<ThemeColor>?, styler: BubbleStyler) {
+        if (color == null) return
+        if (view is TextView) {
+            val original = view.linkTextColors
+            val next = color.colorList(original) ?: return
+            styler.rememberLinkColor(view) { (it as TextView).setLinkTextColor(original) }
+            view.setLinkTextColor(next)
+            return
+        }
+        val original = colorStateList(view, "getLinkTextColors") ?: return
+        val next = color.colorList(original) ?: return
+        val setter = runCatching { view.javaClass.getMethod("setLinkTextColor", ColorStateList::class.java) }.getOrNull() ?: return
+        styler.rememberLinkColor(view) { setter.invoke(it, original) }
+        setter.invoke(view, next)
+    }
+
+    private fun colorStateList(view: View, getter: String): ColorStateList? =
+        runCatching { view.javaClass.getMethod(getter).invoke(view) as? ColorStateList }.getOrNull()
 
     /** Sample a clone so reading NinePatch or stateful fills leaves the live drawable untouched. */
     private fun sample(drawable: Drawable): Int? {

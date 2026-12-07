@@ -91,6 +91,11 @@ internal class WechatViews(private val sourceName: (View) -> String?) {
         return root.tree().firstOrNull { it.isHostType(TOOLBAR) && it.isShownWithin(root) }
     }
 
+    fun avatars(root: View): List<ImageView> = root.tree().filterIsInstance<ImageView>().filter {
+        it.entryName() in setOf("avatar_iv", "chatting_avatar_iv", "head_img", "head_image", "avatar") ||
+            it.isHostType("$WECHAT.ui.widget.AvatarImageView")
+    }.toList()
+
     fun tabs(root: View) = root.tree().filterIsInstance<ViewGroup>().firstOrNull {
         it.isHostType(BOTTOM_TAB) && it.isShownWithin(root)
     }

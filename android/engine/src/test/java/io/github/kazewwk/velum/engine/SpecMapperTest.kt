@@ -1,6 +1,7 @@
 package io.github.kazewwk.velum.engine
 
 import io.github.kazewwk.velum.render.BackgroundSpec
+import io.github.kazewwk.velum.render.BubbleFill
 import io.github.kazewwk.velum.render.GlassTier
 import io.github.kazewwk.velum.render.MaterialKind
 import io.github.kazewwk.velum.render.RenderConditions
@@ -64,12 +65,16 @@ class SpecMapperTest {
 
     @Test fun mapsImageScrollPlacementAndMotion() {
         val image = Background.Image(src, ScaleMode.SCROLL, Alignment.BOTTOM_RIGHT, 3f, .2f, .04f,
-            ScrollAnchor.BOTTOM, follow = true, motion = LayerMotion(LayerEnter.RISE, 600, LayerVisibility(300, 90)))
+            ScrollAnchor.BOTTOM, follow = true, motion = LayerMotion(LayerEnter.RISE, 600, LayerVisibility(300, 90)),
+            shortImageAnchor = ScrollAnchor.TOP, blurMode = BlurMode.KMEER, particles = SpriteParticles(1.5f))
         val layer = mapper.background(image)
         val spec = layer.spec as BackgroundSpec.Image
         assertEquals("SCROLL", spec.placement.scale.name)
         assertEquals("BOTTOM", spec.placement.anchor.name)
         assertTrue(spec.placement.follow)
+        assertEquals("TOP", spec.placement.shortImageAnchor?.name)
+        assertEquals("KMEER", spec.blurMode.name)
+        assertEquals(1.5f, spec.particleScale)
         assertEquals(3f, spec.blurDp)
         assertEquals("RISE", layer.timing.enter.name)
         assertEquals(600L, layer.timing.enterDurationMs)
@@ -84,10 +89,11 @@ class SpecMapperTest {
 
     @Test fun mapsVideoAudioAndPoster() {
         val spec = mapper.background(Background.Video(StateValue(AssetRef("assets/test.mp4")), src, false, .75f,
-            ScaleMode.FIT, volume = .3f)).spec as BackgroundSpec.Video
+            ScaleMode.FIT, volume = .3f, geometry = VideoGeometry.KMEER)).spec as BackgroundSpec.Video
         assertEquals(.3f, spec.volume)
         assertEquals(.75f, spec.speed)
         assertFalse(spec.loop)
+        assertEquals("KMEER", spec.geometry.name)
         assertEquals(asset.fhd, spec.poster?.fhd)
     }
 
@@ -110,6 +116,17 @@ class SpecMapperTest {
         val state = Background.Stateful(StateValue(Background.Color(red), Background.Color(ThemeColor.WHITE)))
         assertEquals(BackgroundSpec.Color(-1), mapper.background(state, VisualState.PRESSED).spec)
         assertEquals(BackgroundSpec.Color(red.argb), mapper.background(state, VisualState.DISABLED).spec)
+    }
+
+    @Test fun bothBubbleStatesMapAutoNinePatchAndRetainEveryDensityTier() {
+        val tiers = AssetRef("hd.png", "fhd.png", "qhd.png", AssetTier.QHD)
+        val spec = mapper.bubble(BubbleStyle(image = StateValue(tiers),
+            pressedImage = AssetRef("pressed.png"), autoNinePatch = true), high)!!
+        val normal = spec.fill as BubbleFill.Patch
+        assertEquals(listOf("hd.png", "fhd.png", "qhd.png"), with(normal.asset) { listOf(hd, fhd, qhd) })
+        assertEquals("QHD", normal.asset.preferred?.name)
+        assertTrue(normal.autoNinePatch)
+        assertTrue((spec.pressed as BubbleFill.Patch).autoNinePatch)
     }
 
     @Test fun mapsWallpaperMaterialToItsTint() {

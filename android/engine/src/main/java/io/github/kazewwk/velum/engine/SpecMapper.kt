@@ -5,6 +5,8 @@ import android.graphics.Rect
 import io.github.kazewwk.velum.render.*
 import io.github.kazewwk.velum.render.asset.AssetRef as RenderAsset
 import io.github.kazewwk.velum.render.asset.AssetSource
+import io.github.kazewwk.velum.render.asset.AssetTier
+import io.github.kazewwk.velum.render.asset.DensityPicker
 import io.github.kazewwk.velum.theme.model.*
 import io.github.kazewwk.velum.theme.model.Alignment as ThemeAlignment
 import io.github.kazewwk.velum.theme.model.AssetRef as ThemeAsset
@@ -14,17 +16,26 @@ import io.github.kazewwk.velum.theme.model.ScaleMode as ThemeScale
 import io.github.kazewwk.velum.theme.model.ScrollAnchor as ThemeAnchor
 
 object AssetResolver {
-    fun spec(ref: ThemeAsset) = RenderAsset(hd = ref.hd, fhd = ref.fhd, qhd = ref.qhd)
-    fun resolve(ref: ThemeAsset, shortEdgePx: Int, exists: (String) -> Boolean): String? {
-        val preferred = ref.select(shortEdgePx)
-        if (preferred != null && exists(preferred)) return preferred
-        return listOfNotNull(ref.qhd, ref.fhd, ref.hd).firstOrNull { it != preferred && exists(it) }
+    fun spec(ref: ThemeAsset) = RenderAsset(
+        hd = ref.hd, fhd = ref.fhd, qhd = ref.qhd, preferred = ref.preferred?.let { AssetTier.valueOf(it.name) },
+    )
+
+    private fun spec(ref: ThemeAsset, shortEdge: Int): RenderAsset = spec(ref).let {
+        if (it.preferred != null) it else it.copy(preferred = when {
+            shortEdge <= 720 -> AssetTier.HD
+            shortEdge <= 1080 -> AssetTier.FHD
+            else -> AssetTier.QHD
+        })
     }
 
+    fun resolve(ref: ThemeAsset, shortEdgePx: Int, exists: (String) -> Boolean): String? =
+        DensityPicker.pick(spec(ref, shortEdgePx), shortEdgePx, exists)
+
+    @Suppress("UNUSED_PARAMETER")
     fun forContext(context: Context, assets: AssetSource): (ThemeAsset) -> RenderAsset {
         val metrics = context.resources.displayMetrics
         val shortEdge = minOf(metrics.widthPixels, metrics.heightPixels)
-        return { ref -> RenderAsset(path = resolve(ref, shortEdge, assets::exists)) }
+        return { ref -> spec(ref, shortEdge) }
     }
 }
 
@@ -43,12 +54,16 @@ class SpecMapper(private val assetRef: (ThemeAsset) -> RenderAsset = AssetResolv
                 source.animate?.let { io.github.kazewwk.velum.render.GradientAnimation(GradientMotion.valueOf(it.mode.name), it.period) },
             )
             is Background.Image -> asset(source.src)?.let {
-                BackgroundSpec.Image(it, placement(source.scale, source.align, source.anchor, source.follow), source.blur, source.dim, source.parallax)
+                BackgroundSpec.Image(
+                    it, placement(source.scale, source.align, source.anchor, source.follow, source.shortImageAnchor),
+                    source.blur, source.dim, source.parallax,
+                    io.github.kazewwk.velum.render.BlurMode.valueOf(source.blurMode.name), source.particles?.spriteScale,
+                )
             }
             is Background.Animated -> asset(source.src)?.let { BackgroundSpec.Animated(it, source.fps ?: 30) }
             is Background.Video -> asset(source.src)?.let {
                 BackgroundSpec.Video(it, asset(source.poster), placement(source.scale, source.align, source.anchor, source.follow),
-                    source.loop, source.speed, source.volume)
+                    source.loop, source.speed, source.volume, io.github.kazewwk.velum.render.VideoGeometry.valueOf(source.geometry.name))
             }
             is Background.Slideshow -> BackgroundSpec.Slideshow(
                 source.items.mapNotNull(::asset), SlideAdvance.valueOf(source.advance.name), source.interval,
@@ -81,14 +96,14 @@ class SpecMapper(private val assetRef: (ThemeAsset) -> RenderAsset = AssetResolv
         fun fill(state: VisualState): BubbleFill? {
             value.imageFor(state)?.let {
                 val inset = value.insets?.let { size -> Rect(size.left.toInt(), size.top.toInt(), size.right.toInt(), size.bottom.toInt()) }
-                return BubbleFill.Patch(assetRef(it), inset)
+                return BubbleFill.Patch(assetRef(it), inset, autoNinePatch = value.autoNinePatch)
             }
             val bg = value.background?.forState(state)
             return when (bg) {
                 is Background.MaterialFill -> BubbleFill.Glass(material(bg.material, budget, state = state).spec)
                 is Background.Color -> BubbleFill.Color(bg.color.argb)
                 is Background.Gradient -> (background(bg, state).spec as? BackgroundSpec.Gradient)?.let(BubbleFill::Gradient)
-                is Background.Image -> bg.src[state]?.let { BubbleFill.Patch(assetRef(it)) }
+                is Background.Image -> bg.src[state]?.let { BubbleFill.Patch(assetRef(it), autoNinePatch = value.autoNinePatch) }
                 Background.None -> BubbleFill.Color(0)
                 else -> null
             }
@@ -143,9 +158,10 @@ class SpecMapper(private val assetRef: (ThemeAsset) -> RenderAsset = AssetResolv
     )
 
     private fun placement(scale: ThemeScale, align: ThemeAlignment = ThemeAlignment.CENTER, anchor: ThemeAnchor = ThemeAnchor.TOP,
-                          follow: Boolean = false) = Placement(
+                          follow: Boolean = false, shortImageAnchor: ThemeAnchor? = null) = Placement(
         io.github.kazewwk.velum.render.ScaleMode.valueOf(scale.name),
         io.github.kazewwk.velum.render.Alignment.valueOf(align.name),
         io.github.kazewwk.velum.render.ScrollAnchor.valueOf(anchor.name), follow,
+        shortImageAnchor?.let { io.github.kazewwk.velum.render.ScrollAnchor.valueOf(it.name) },
     )
 }

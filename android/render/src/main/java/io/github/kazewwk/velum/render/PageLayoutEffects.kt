@@ -1,3 +1,4 @@
+// Ported from Kmeer (red.lolita.aoba) with the author's permission.
 package io.github.kazewwk.velum.render
 
 import android.graphics.Canvas
@@ -31,30 +32,41 @@ fun clipHeaderTop(header: View, topDp: Float): AutoCloseable {
 
 /** Apply while this page owns the View and close before the host reuses it. */
 fun hidePageAvatar(avatar: View): AutoCloseable {
-    val previous = avatar.visibility
+    if (avatar.visibility != View.VISIBLE) return AutoCloseable {}
     avatar.visibility = View.INVISIBLE
-    return AutoCloseable { avatar.visibility = previous }
+    return AutoCloseable { if (avatar.visibility == View.INVISIBLE) avatar.visibility = View.VISIBLE }
 }
 
 /** The adapter calls this from the list's local draw pass, with its content as [content]. */
 class ListTopFade {
-    private var height = 0f
+    private var fadeTop = -1f
+    private var fadeHeight = 0f
     private val paint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
 
-    fun draw(canvas: Canvas, width: Int, height: Int, fadePx: Float, content: () -> Unit) {
-        val fade = fadePx.coerceIn(0f, height.toFloat())
-        if (fade == 0f || width <= 0) {
+    fun draw(
+        canvas: Canvas, width: Int, height: Int, fadePx: Float, content: () -> Unit,
+    ) = draw(canvas, width, height, fadePx, content, 0, 0, 0, 0)
+
+    fun draw(
+        canvas: Canvas, width: Int, height: Int, fadePx: Float, content: () -> Unit,
+        left: Int, top: Int, right: Int, bottom: Int,
+    ) {
+        val end = (width - right).toFloat()
+        val start = top.toFloat()
+        val fade = fadePx.coerceIn(0f, (height - top - bottom).coerceAtLeast(0).toFloat())
+        if (fade == 0f || end <= left) {
             content()
             return
         }
-        if (this.height != fade) {
-            this.height = fade
-            paint.shader = LinearGradient(0f, 0f, 0f, fade, 0xff000000.toInt(), 0, Shader.TileMode.CLAMP)
+        if (fadeTop != start || fadeHeight != fade) {
+            fadeTop = start
+            fadeHeight = fade
+            paint.shader = LinearGradient(0f, start, 0f, start + fade, 0xff000000.toInt(), 0, Shader.TileMode.CLAMP)
         }
         val save = canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
         try {
             content()
-            canvas.drawRect(0f, 0f, width.toFloat(), fade, paint)
+            canvas.drawRect(left.toFloat(), start, end, start + fade, paint)
         } finally {
             canvas.restoreToCount(save)
         }

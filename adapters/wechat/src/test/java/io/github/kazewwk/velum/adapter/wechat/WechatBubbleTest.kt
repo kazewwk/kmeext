@@ -77,6 +77,41 @@ class WechatBubbleTest {
         assertSame(original, bubble.background)
     }
 
+    @Test fun rowPressReachesTheBubbleAndIsReleasedBeforeReuse() {
+        val json = Json.parseToJsonElement("""{"components":{"bubble":{"self":{
+            "background":{"normal":"#ffffff","pressed":"#ff0000"}
+        }}}}""").jsonObject
+        val model = ThemeModel.parse(json)
+        val theme = ThemeView(HostTarget.WECHAT, false, json, model, emptyList(), emptyList())
+        val styler = BubbleFixture.styler(context, temporary.root, model)
+        val adapter = WechatBubbles(BubbleFixture.found(mapOf(
+            "chat.direction" to Message::class.java.getDeclaredField("sender"),
+        )))
+        val row = FrameLayout(context).apply { isLongClickable = true }
+        val native = ColorDrawable(Color.BLUE)
+        val bubble = FrameLayout(context).apply {
+            isClickable = true
+            background = native
+            addView(MMNeat7extView(context))
+        }
+        row.addView(bubble)
+        adapter.bind(row, Message(1))
+        adapter.apply(row, styler, theme)
+        val installed = bubble.background
+        assertTrue(installed.isStateful)
+
+        row.isPressed = true
+        adapter.updatePressed(row)
+        assertTrue(bubble.isPressed)
+        assertTrue(installed.state.contains(android.R.attr.state_pressed))
+
+        adapter.restore(row, null)
+        assertSame(native, bubble.background)
+        assertFalse(bubble.isPressed)
+        adapter.updatePressed(row)
+        assertFalse(bubble.isPressed)
+    }
+
     @Test fun rowBackgroundCanBeTheBubbleWhenTheRowIsTheNamedContainer() {
         val adapter = WechatBubbles(BubbleFixture.found(mapOf(
             "chat.direction" to Message::class.java.getDeclaredField("sender"),

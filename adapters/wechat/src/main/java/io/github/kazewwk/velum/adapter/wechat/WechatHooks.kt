@@ -23,6 +23,7 @@ import io.github.kazewwk.velum.engine.HookCall
 import io.github.kazewwk.velum.engine.HookCallbacks
 import io.github.kazewwk.velum.engine.IconStyler
 import io.github.kazewwk.velum.engine.IconTarget
+import io.github.kazewwk.velum.engine.LayoutTuner
 import io.github.kazewwk.velum.engine.TransparencyController
 import io.github.kazewwk.velum.engine.WindowStylers
 import io.github.kazewwk.velum.theme.ThemeView
@@ -54,6 +55,7 @@ internal class WechatHooks(
     )
 
     fun chatImage(activity: Activity): ImageView? = chatImages[activity]?.get()
+    fun conversation(activity: Activity): String? = ctx.pages.page(activity).conversation
     private val embeddedChats = WeakHashMap<Activity, WeakReference<Any>>()
     private val activeInputs = WeakHashMap<Activity, WeakReference<View>>()
     private val pendingRefresh = WeakHashMap<Activity, Boolean>()
@@ -71,6 +73,7 @@ internal class WechatHooks(
         installColors()
         installTabIcons()
         installBubbles()
+        installListDrawing()
         installComponents()
     }
 
@@ -275,13 +278,41 @@ internal class WechatHooks(
         }))
     }
 
+    private fun installListDrawing() {
+        val lists = listOf(CHAT_LIST, CONVERSATIONS, CONVERSATIONS_RECYCLER, RECYCLER_VIEW).mapNotNull { name ->
+            runCatching { ctx.hostClassLoader.loadClass(name) }.getOrNull()
+        } + ListView::class.java
+        lists.mapNotNull { list ->
+            generateSequence<Class<*>>(list) { it.superclass }.firstNotNullOfOrNull { type ->
+                runCatching { type.getDeclaredMethod("dispatchDraw", Canvas::class.java) }.getOrNull()
+            }
+        }.distinct().forEach { draw ->
+            ctx.hook(draw, Feature.LAYOUT, HookCallbacks(replace = { call, next ->
+                val view = call.receiver as ViewGroup
+                LayoutTuner.drawListTopFade(view, call.args[0] as Canvas) { next() }
+                null
+            }))
+        }
+    }
+
     private fun installBubbles() {
         val bind = found.method("chat.bind") ?: return bubbleLog.report("bind hook anchor unavailable")
+        val setPressed = View::class.java.getMethod("setPressed", Boolean::class.javaPrimitiveType)
+        ctx.hook(setPressed, Feature.BUBBLE, HookCallbacks(after = { call, result ->
+            bubbles.updatePressed(call.receiver as View)
+            result
+        }))
+        val refreshState = View::class.java.getMethod("refreshDrawableState")
+        ctx.hook(refreshState, Feature.BUBBLE, HookCallbacks(after = { call, result ->
+            bubbles.updateTextState(call.receiver as View)
+            result
+        }))
         fun restore(call: HookCall) {
             val row = call.args.firstOrNull().holderView() ?: return bubbleLog.report("restore could not read holder itemView")
             val activity = row.activity()
             if (activity == null) bubbles.restore(row, null)
             else {
+                styleRowAvatars(row, activity, "chat", restore = true)
                 var restored = false
                 ctx.style(activity, Feature.BUBBLE) { bubbles.restore(row, it.bubble); restored = true }
                 if (!restored) bubbles.restore(row, null)
@@ -299,9 +330,10 @@ internal class WechatHooks(
 
     private fun bindBubble(call: HookCall) {
         val row = call.args.firstOrNull().holderView() ?: return bubbleLog.report("bind could not read holder itemView")
+        val activity = row.activity()
+        if (activity != null && ctx.pages.page(activity).key == "chat") styleRowAvatars(row, activity, "chat")
         val self = bubbles.bind(row, call.args.getOrNull(1)) ?: return
         val token = bubbles.bindingToken(row) ?: return bubbleLog.report("row binding token unavailable")
-        val activity = row.activity()
         when {
             activity == null -> bubbleLog.report("row has no Activity at bind")
             ctx.pages.page(activity).key != "chat" -> bubbleLog.report("page at bind is not chat")
@@ -398,6 +430,7 @@ internal class WechatHooks(
     private fun restoreRow(view: View, page: String) {
         val activity = view.context.activity() ?: return
         if (ctx.pages.page(activity).key != page) return
+        styleRowAvatars(view, activity, page, restore = true)
         ctx.style(activity, Feature.COMPONENTS) { stylers ->
             val nodes = view.tree().toList()
             nodes.forEach(stylers.icons::restore)
@@ -411,7 +444,15 @@ internal class WechatHooks(
         ctx.style(activity, Feature.COMPONENTS) { styleRow(row, page, it) }
     }
 
+    private fun styleRowAvatars(row: View, activity: Activity, page: String, restore: Boolean = false) {
+        if (!restore && ctx.theme(activity)?.model?.layout?.get(page)?.avatarVisible != false) return
+        ctx.style(activity, Feature.LAYOUT) { stylers ->
+            views.avatars(row).forEach { if (restore) stylers.avatar.restore(it) else stylers.avatar.hide(it) }
+        }
+    }
+
     private fun styleRow(row: View, page: String, stylers: WindowStylers) {
+        row.activity()?.let { styleRowAvatars(row, it, page) }
         val icons = views.rowIcons(row, page)
         when (page) {
             "main" -> {
@@ -491,6 +532,10 @@ internal class WechatHooks(
                 candidates.distinct().forEach(stylers.components::clearSolidImage)
             }
         }
+        if (page == "chat" && features.allows(Feature.LAYOUT) && theme?.model?.layout?.get(page)?.avatarVisible == false) {
+            root.tree().filterIsInstance<ViewGroup>().firstOrNull { it.isHostType(CHAT_LIST) && it.isShownWithin(root) }
+                ?.let { styleRowAvatars(it, activity, page) }
+        }
         if (page == "chat" && features.allows(Feature.BUBBLE)) {
             if (!sawChatBind) bubbleLog.report("chat laid out without a bind callback yet")
             ctx.hooks.run(Feature.BUBBLE) { ctx.theme(activity)?.let { bubbles.restyle(root, stylers.bubble, it) } }
@@ -500,7 +545,7 @@ internal class WechatHooks(
             root.tree().filterIsInstance<ViewGroup>().filter { candidate ->
                 candidate.isShownWithin(root) && when (page) {
                     "main" -> candidate.isHostType(CONVERSATIONS) || candidate.isHostType(CONVERSATIONS_RECYCLER)
-                    else -> candidate is ListView || candidate.isHostType("androidx.recyclerview.widget.RecyclerView")
+                    else -> candidate is ListView || candidate.isHostType(RECYCLER_VIEW)
                 }
             }.forEach { list ->
                 for (index in 0 until list.childCount) styleRow(list.getChildAt(index), page, stylers)

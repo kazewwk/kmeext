@@ -6,6 +6,7 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewOverlay
 import android.widget.FrameLayout
+import android.widget.TextView
 import io.github.kazewwk.velum.render.GlassTier
 import io.github.kazewwk.velum.render.RenderAssets
 import io.github.kazewwk.velum.render.RenderBudget
@@ -14,6 +15,8 @@ import io.github.kazewwk.velum.render.asset.DirectoryAssetSource
 import io.github.kazewwk.velum.theme.model.Background
 import io.github.kazewwk.velum.theme.model.Material
 import io.github.kazewwk.velum.theme.model.MaterialType
+import io.github.kazewwk.velum.theme.model.StateValue
+import io.github.kazewwk.velum.theme.model.ThemeColor
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -81,6 +84,28 @@ class VisualStylesTest {
         styles.restore(parent)
         assertSame(original, parent.background)
         assertFalse(InstalledVisualBackground.isInstalled(parent))
+    }
+
+    @Test fun textLinkAndHintApplyFocusStatesOverTheirOwnNativeDefaults() {
+        val view = TextView(app).apply {
+            setTextColor(Color.BLACK)
+            setLinkTextColor(Color.BLUE)
+            setHintTextColor(Color.GRAY)
+        }
+        val original = listOf(view.textColors, view.linkTextColors, view.hintTextColors)
+        val colors = StateValue(focused = ThemeColor(Color.CYAN), windowFocused = ThemeColor(Color.RED),
+            enabledFocused = ThemeColor(Color.GREEN))
+        styles.text(view, colors)
+        styles.link(view, colors)
+        styles.hint(view, colors)
+        for ((styled, native) in listOf(view.textColors, view.linkTextColors, view.hintTextColors).zip(original)) {
+            assertEquals(native.defaultColor, styled.defaultColor)
+            assertEquals(Color.GREEN, styled.getColorForState(intArrayOf(android.R.attr.state_enabled, android.R.attr.state_focused), 0))
+            assertEquals(Color.CYAN, styled.getColorForState(intArrayOf(android.R.attr.state_focused), 0))
+            assertEquals(Color.RED, styled.getColorForState(intArrayOf(android.R.attr.state_window_focused), 0))
+        }
+        styles.restore(view)
+        assertEquals(original, listOf(view.textColors, view.linkTextColors, view.hintTextColors))
     }
 
     private fun overlayIsEmpty(view: View): Boolean =

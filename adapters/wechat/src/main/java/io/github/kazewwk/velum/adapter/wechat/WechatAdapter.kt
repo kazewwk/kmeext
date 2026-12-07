@@ -5,6 +5,7 @@ import android.app.Application
 import android.graphics.drawable.ColorDrawable
 import android.view.View
 import android.view.ViewGroup
+import android.widget.AbsListView
 import android.widget.ImageView
 import android.widget.TextView
 import io.github.kazewwk.velum.engine.EngineContext
@@ -13,6 +14,7 @@ import io.github.kazewwk.velum.engine.FeatureGate
 import io.github.kazewwk.velum.engine.FinderResults
 import io.github.kazewwk.velum.engine.HostAdapter
 import io.github.kazewwk.velum.engine.IconTarget
+import io.github.kazewwk.velum.engine.PageAvatarSource
 import io.github.kazewwk.velum.engine.PageBindings
 import io.github.kazewwk.velum.engine.WindowStylers
 import io.github.kazewwk.velum.theme.ThemeView
@@ -21,7 +23,7 @@ import io.github.kazewwk.velum.theme.model.SurfaceStyle
 import java.util.Collections
 import java.util.WeakHashMap
 
-class WechatAdapter : HostAdapter {
+class WechatAdapter : HostAdapter, PageAvatarSource {
     override val packageName = WECHAT
     override fun wantsProcess(processName: String) = processName == packageName
     override fun hostClassLoader(app: Application): ClassLoader = app.baseContext.classLoader
@@ -35,6 +37,8 @@ class WechatAdapter : HostAdapter {
     private val images = Collections.synchronizedMap(WeakHashMap<View, String>())
     private val views = WechatViews(::sourceName)
     private var host: WechatHooks? = null
+    private data class ScrollBinding(val page: String, val conversation: String?, val source: WechatScrollSource)
+    private val scrollSources = WeakHashMap<ViewGroup, ScrollBinding>()
 
     override fun installHostHooks(ctx: EngineContext, found: FinderResults) {
         host = WechatHooks(ctx, found, views, images).also { it.install() }
@@ -51,13 +55,29 @@ class WechatAdapter : HostAdapter {
         val list = root.tree().filterIsInstance<ViewGroup>().firstOrNull {
             it.isShownWithin(root) && when (page) {
                 "main" -> it.isHostType(CONVERSATIONS) || it.isHostType(CONVERSATIONS_RECYCLER)
-                "chat" -> it.isHostType("$WECHAT.ui.chatting.view.MMChattingListView")
-                "contacts", "settings" -> it is android.widget.ListView || it.isHostType("androidx.recyclerview.widget.RecyclerView")
+                "chat" -> it.isHostType(CHAT_LIST)
+                "contacts", "settings" -> it is android.widget.ListView || it.isHostType(RECYCLER_VIEW)
                 else -> false
             }
         }
-        return PageBindings(icons, listContainer = list, headerContainer = title as? ViewGroup, chatInput = footer?.let(views::edit))
+        val scrolling = list?.tree()?.filterIsInstance<ViewGroup>()?.firstOrNull {
+            it.isShownWithin(list) && (it is AbsListView || it.isHostType(RECYCLER_VIEW))
+        }
+        val conversation = if (page == "chat") host?.conversation(activity) else null
+        val scroll = scrolling?.let { view ->
+            val existing = scrollSources[view]
+            if (existing?.page == page && existing.conversation == conversation) existing.source
+            else WechatScrollSource(view).also { scrollSources[view] = ScrollBinding(page, conversation, it) }
+        }
+        return PageBindings(
+            icons, listContainer = scrolling ?: list, headerContainer = title as? ViewGroup,
+            scroll = scroll,
+            chatInput = footer?.let(views::edit),
+        )
     }
+
+    override fun pageAvatars(activity: Activity, page: String): List<View> =
+        views.title(activity.window.decorView)?.let(views::avatars).orEmpty()
 
     override fun stylePage(activity: Activity, page: String, stylers: WindowStylers, features: FeatureGate) {
         val root = activity.window.decorView

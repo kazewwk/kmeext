@@ -39,7 +39,7 @@ class IconStyler(private val assets: RenderAssets) {
         if (spec == IconSpec.None) return false
         if (spec is IconSpec.Tint && view is ImageView && !target.background) {
             val tint = view.imageTintList
-            val next = spec.color.colorList(tint?.defaultColor) ?: return false
+            val next = spec.color.colorList(tint) ?: return false
             save(view, slot) { (it as ImageView).imageTintList = tint }
             view.imageTintList = next
             return true

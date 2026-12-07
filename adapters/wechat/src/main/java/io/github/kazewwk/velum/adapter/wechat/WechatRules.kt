@@ -14,6 +14,8 @@ internal const val CHAT_FOOTER = "$WECHAT.pluginsdk.ui.chat.ChatFooter"
 internal const val CHAT_IMAGE_BG = "$WECHAT.ui.chatting.ChattingImageBGView"
 internal const val BOUNCE = "$WECHAT.ui.widget.pulldown.WeUIBounceViewV2"
 internal const val CONVERSATIONS = "$WECHAT.ui.conversation.ConversationListView"
+internal const val CHAT_LIST = "$WECHAT.ui.chatting.view.MMChattingListView"
+internal const val RECYCLER_VIEW = "androidx.recyclerview.widget.RecyclerView"
 internal const val CONVERSATIONS_RECYCLER = "$WECHAT.ui.conversation.ConversationListRecyclerView"
 internal const val DYNAMIC_BG = "$WECHAT.plugin.multitask.ui.bg.DynamicBgContainer"
 internal const val GRADIENT_BG = "$WECHAT.dynamicbackground.view.GradientColorBackgroundView"
@@ -59,7 +61,7 @@ internal object WechatRules {
             "contacts" to containers(WX_PAGER, BOUNCE),
             "discover" to containers(WX_PAGER, BOUNCE),
             "profile" to containers(WX_PAGER, BOUNCE, "$WECHAT.ui.widget.pulldown.NestedBounceView"),
-            "chat" to containers(BOUNCE, CHAT_IMAGE_BG, "$WECHAT.ui.chatting.view.MMChattingListView"),
+            "chat" to containers(BOUNCE, CHAT_IMAGE_BG, CHAT_LIST),
         ),
     )
 

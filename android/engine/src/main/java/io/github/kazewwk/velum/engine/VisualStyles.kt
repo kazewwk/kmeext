@@ -29,9 +29,13 @@ import io.github.kazewwk.velum.theme.model.VisualState
 import java.util.WeakHashMap
 import kotlin.math.roundToInt
 
-internal fun StateValue<ThemeColor>.colorList(fallback: Int? = null): ColorStateList? {
-    val base = normal?.argb ?: fallback ?: return null
-    return StateDrawableFactory.colors(VisualStates(base, pressed?.argb, selected?.argb, disabled?.argb))
+fun StateValue<ThemeColor>.colorList(fallback: ColorStateList? = null): ColorStateList? {
+    val base = normal?.argb ?: fallback?.defaultColor ?: return null
+    return StateDrawableFactory.textColors(
+        VisualStates(normal?.argb, pressed?.argb, selected?.argb, disabled?.argb,
+            focused?.argb, windowFocused?.argb, enabledFocused?.argb),
+        fallback ?: ColorStateList.valueOf(base),
+    )
 }
 
 /** Reports a replacement background that is currently installed on this exact view. */
@@ -80,7 +84,7 @@ internal class VisualStyles(
     fun text(view: TextView?, color: StateValue<ThemeColor>?) {
         if (view == null || color == null) return
         val original = view.textColors
-        val next = color.colorList(original.defaultColor) ?: return
+        val next = color.colorList(original) ?: return
         remember(view, "textColor") { (it as TextView).setTextColor(original) }
         view.setTextColor(next)
     }
@@ -88,7 +92,7 @@ internal class VisualStyles(
     fun link(view: TextView?, color: StateValue<ThemeColor>?) {
         if (view == null || color == null) return
         val original = view.linkTextColors
-        val next = color.colorList(original?.defaultColor) ?: return
+        val next = color.colorList(original) ?: return
         remember(view, "linkColor") { (it as TextView).setLinkTextColor(original) }
         view.setLinkTextColor(next)
     }
@@ -97,7 +101,7 @@ internal class VisualStyles(
         if (view == null) return
         if (color != null) {
             val original = view.hintTextColors
-            color.colorList(original?.defaultColor)?.let { next ->
+            color.colorList(original)?.let { next ->
                 remember(view, "hintColor") { (it as TextView).setHintTextColor(original) }
                 view.setHintTextColor(next)
             }

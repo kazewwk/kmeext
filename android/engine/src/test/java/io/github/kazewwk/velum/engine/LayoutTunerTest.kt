@@ -2,6 +2,8 @@ package io.github.kazewwk.velum.engine
 
 import android.content.res.Configuration
 import android.graphics.Insets
+import android.graphics.Rect
+import android.view.View
 import android.view.WindowInsets
 import android.widget.FrameLayout
 import io.github.kazewwk.velum.render.DecorationSpec
@@ -36,6 +38,27 @@ class LayoutTunerTest {
             assertEquals(host, statusInset + 5, list.paddingTop)
         }
     }
+    @Test fun headerClipAndAvatarsRestoreWhenABindingChanges() {
+        val app = RuntimeEnvironment.getApplication()
+        val context = app.createConfigurationContext(Configuration(app.resources.configuration).apply { densityDpi = 320 })
+        val header = FrameLayout(context).apply {
+            layout(0, 0, 100, 60)
+            clipBounds = Rect(2, 3, 95, 57)
+        }
+        val avatar = View(context)
+        val tuner = LayoutTuner()
+        val spec = LayoutSpec(headerClipTop = 8f, avatarVisible = false)
+        val bindings = PageBindings(headerContainer = header)
+        tuner.apply(bindings, spec, listOf(avatar))
+        tuner.apply(bindings, spec, listOf(avatar))
+        assertEquals(Rect(2, 16, 95, 57), header.clipBounds)
+        assertEquals(View.INVISIBLE, avatar.visibility)
+        tuner.apply(PageBindings(), spec)
+        assertEquals(Rect(2, 3, 95, 57), header.clipBounds)
+        assertEquals(View.VISIBLE, avatar.visibility)
+        assertEquals(20f, LayoutSpec.fadeDpFromKmeerPixels(40, 2f), 0f)
+    }
+
     @Test fun decorationStartsBelowTheStatusBarOnlyWhenTheOverlayExtendsBehindIt() {
         val app = RuntimeEnvironment.getApplication()
         val config = Configuration(app.resources.configuration).apply { densityDpi = 504 }

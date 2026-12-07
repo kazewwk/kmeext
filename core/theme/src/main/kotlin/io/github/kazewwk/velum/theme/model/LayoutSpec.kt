@@ -4,8 +4,11 @@ data class LayoutSpec(
     val headerHeight: Float? = null,
     val listInset: Float? = null,
     val listOffset: Float? = null,
+    /** A host layout mode ID, with no length unit. */
     val preset: Int? = null,
+    /** Length in dp, measured inward from the list's top content edge. */
     val listTopFade: Float? = null,
+    /** A top clip in dp on the bound header, independent of the list's folded height. */
     val headerClipTop: Float? = null,
     val avatarVisible: Boolean? = null,
 ) {
@@ -14,6 +17,12 @@ data class LayoutSpec(
         val LIST_INSET = 0f..24f
         val LIST_OFFSET = -48f..48f
         val TOP_EFFECT_HEIGHT = 0f..320f
+
+        /** Convert Kmeer's raw fade length before writing it into a dp-based layout. */
+        fun fadeDpFromKmeerPixels(pixels: Int, sourceDensity: Float): Float {
+            require(sourceDensity.isFinite() && sourceDensity > 0f)
+            return (pixels / sourceDensity).coerceIn(TOP_EFFECT_HEIGHT)
+        }
     }
 }
 

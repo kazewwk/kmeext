@@ -19,6 +19,10 @@ import io.github.kazewwk.velum.theme.model.BurstTrigger
 import io.github.kazewwk.velum.theme.model.LayoutSpec
 import io.github.kazewwk.velum.theme.model.MessageScope
 import io.github.kazewwk.velum.theme.model.ParticleLayer
+import io.github.kazewwk.velum.theme.model.SpecialBackground
+import io.github.kazewwk.velum.theme.model.SpecialBackgroundTrigger as ThemeSpecialBackgroundTrigger
+import io.github.kazewwk.velum.theme.model.SpecialDisplay
+import io.github.kazewwk.velum.theme.model.SpecialKeywordEdit
 import io.github.kazewwk.velum.theme.model.SurfaceStyle
 
 class OverlayLayer(context: android.content.Context) : FrameLayout(context), EngineLayer {
@@ -52,6 +56,10 @@ class WindowStylers internal constructor(
     val icons: IconStyler,
 )
 
+interface SpecialKeywordSource {
+    fun keywordEdits(activity: Activity, conversation: String): Map<Int, SpecialKeywordEdit>
+}
+
 class WindowDecorator internal constructor(
     private val activity: Activity,
     private val adapter: HostAdapter,
@@ -83,6 +91,7 @@ class WindowDecorator internal constructor(
     private var rules: RuleEngine? = null
     private var scroll: AutoCloseable? = null
     private var input: AutoCloseable? = null
+    private var listensForInput = false
     private var progress = 0f
     private var signals: PageBindings = PageBindings()
     private var touch: TouchEffects? = null
@@ -97,9 +106,10 @@ class WindowDecorator internal constructor(
     private val scenes = linkedMapOf<String, Scene>()
     private var activeScene: Scene? = null
     private var specialScene: Scene? = null
+    private var swapsBackground = false
     private var transition: android.animation.Animator? = null
     private val fading = mutableSetOf<Scene>()
-    private val special = SpecialBackgroundTrigger(::delay, ::showSpecial)
+    private val special = ThemeSpecialBackgroundTrigger(::delay, ::showSpecial)
     private var budget = governor.budget
     private val budgetHandle = governor.subscribe { if (it != budget) { budget = it; applyBudget() } }
     private val fontViews = java.util.Collections.newSetFromMap(java.util.WeakHashMap<TextView, Boolean>())
@@ -185,7 +195,7 @@ class WindowDecorator internal constructor(
         val parent = signals.backgroundContainer ?: content
         mount(parent)
         val layoutSpec = model.layout[page.key]?.takeIf { gate.allows(Feature.LAYOUT) }
-        layoutSpec?.let { layout.apply(signals, it) }
+        layoutSpec?.let { layout.apply(signals, it, pageAvatars()) }
 
         if (background != null && background != Background.None) {
             if (mode == TransparencyController.Mode.BACKGROUND) {
@@ -200,7 +210,8 @@ class WindowDecorator internal constructor(
         activeScene = scene(page.key, background, surface.dim, overlay)
         activeScene?.view?.let {
             it.animate().cancel()
-            it.alpha = if (specialScene == null) 1f else 0f
+            it.alpha = if (swapsBackground) 0f else 1f
+            it.setScrollProgress(progress)
         }
         val live = model.effects.liveWallpaper
             ?.takeIf { gate.allows(Feature.BACKGROUND) && mode != TransparencyController.Mode.OFF }
@@ -214,6 +225,12 @@ class WindowDecorator internal constructor(
                     (if (overlay) overlayBackground else back).addView(it, full())
                 }
             }
+        }
+
+        wallpaper?.let {
+            it.animate().cancel()
+            it.alpha = if (swapsBackground) 0f else 1f
+            it.setScrollProgress(progress)
         }
 
         val visual = VisualStyles(renderAssets, mapper, { specialScene?.view ?: activeScene?.view }, { safe.failed(Feature.GLASS.key, it) })
@@ -263,32 +280,31 @@ class WindowDecorator internal constructor(
         touchSpec?.let { spec ->
             touch = TouchEffects(parent, burst, spec, mapper) { direction -> if (page.key == "main") activeScene?.view?.onSwipe(direction) }
         }
-        if (layoutSpec != null) {
-            val installed = stylers
-            parent.doOnFirstFrame {
-                if (stylers === installed) safe.run(Feature.LAYOUT) {
-                    val current = adapter.pageBindings(activity, page.key)
-                    layout.apply(current, layoutSpec)
+        val installed = stylers
+        parent.doOnFirstFrame {
+            if (stylers === installed) safe.isolate("window") {
+                val current = adapter.pageBindings(activity, page.key)
+                if (layoutSpec != null) safe.run(Feature.LAYOUT) {
+                    layout.apply(current, layoutSpec, pageAvatars())
                 }
+                if (current.scroll != signals.scroll) bindScroll(current.scroll)
+                if (listensForInput && current.chatInput !== signals.chatInput) bindInput(current.chatInput)
+                signals = current
             }
         }
         if (gate.allows(Feature.BAR)) applySystemBars(activity.window, surface, model)
-        if (page.key == "chat" && gate.allows(Feature.BACKGROUND)) {
-            val specialRules = surface.special
-            special.enter(page.conversation, specialRules)
-            if (page.conversation != null && specialRules.any { it.scope == MessageScope.ANY || it.scope == MessageScope.INPUT }) {
-                signals.chatInput?.let(::bindInput)
+        val conversation = page.conversation
+        if (page.key == "chat" && conversation != null && mode != TransparencyController.Mode.OFF &&
+            gate.allows(Feature.BACKGROUND)
+        ) {
+            val keywordEdits = (adapter as? SpecialKeywordSource)?.keywordEdits(activity, conversation).orEmpty()
+            special.enter(conversation, surface, keywordEdits)
+            listensForInput = surface.specialEnabled && surface.special.any {
+                it.scope == MessageScope.ANY || it.scope == MessageScope.INPUT
             }
+            if (listensForInput) bindInput(signals.chatInput)
         } else special.leave()
-        scroll = signals.scroll?.subscribe { value ->
-            safe.isolate("scroll") {
-                progress = if (value.isFinite()) value.coerceIn(0f, 1f) else 0f
-                activeScene?.view?.setScrollProgress(progress)
-                specialScene?.view?.setScrollProgress(progress)
-                wallpaper?.setScrollProgress(progress)
-                decorations.values.forEach { it.setScrollProgress(progress) }
-            }
-        }
+        bindScroll(signals.scroll)
         applyBudget()
         scanFonts()
         model.effects.transition?.takeIf { gate.allows(Feature.TRANSITION) && budget.fps > 0 }?.let { spec ->
@@ -484,13 +500,34 @@ class WindowDecorator internal constructor(
         }
 
         fun close() {
+            view.animate().cancel()
             if (moving) media.remove(this)
             view.release()
             (view.parent as? ViewGroup)?.removeView(view)
         }
     }
 
-    private fun bindInput(view: android.widget.EditText) {
+    private fun pageAvatars(): List<View> =
+        (adapter as? PageAvatarSource)?.pageAvatars(activity, page.key).orEmpty()
+
+    private fun bindScroll(source: ScrollSource?) {
+        scroll?.close()
+        setScrollProgress(0f)
+        scroll = source?.subscribe { value -> safe.isolate("scroll") { setScrollProgress(value) } }
+    }
+
+    private fun setScrollProgress(value: Float) {
+        progress = if (value.isFinite()) value.coerceIn(0f, 1f) else 0f
+        activeScene?.view?.setScrollProgress(progress)
+        specialScene?.view?.setScrollProgress(progress)
+        wallpaper?.setScrollProgress(progress)
+        decorations.values.forEach { it.setScrollProgress(progress) }
+    }
+
+    private fun bindInput(view: android.widget.EditText?) {
+        input?.close()
+        input = null
+        if (view == null) return
         val watcher = object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
@@ -503,26 +540,36 @@ class WindowDecorator internal constructor(
         safe.run(Feature.BACKGROUND) { special.input(view.text) }
     }
 
-    private fun showSpecial(value: Background?) {
+    private fun showSpecial(rule: SpecialBackground?) {
         val old = specialScene
-        specialScene = value?.let {
-            val layer = mapper.background(it)
+        specialScene = rule?.let {
+            val layer = mapper.background(it.background).takeUnless { mapped -> mapped.spec == BackgroundSpec.None }
+                ?: return@let null
             val fade = LayerTiming(enter = LayerEnter.FADE, enterDurationMs = 800, showMs = 800, hideMs = 200)
-            Scene(layer.copy(timing = fade), mode == TransparencyController.Mode.OVERLAY, if (activeScene == null) 0 else 1)
+            val overlay = mode == TransparencyController.Mode.OVERLAY
+            val host = if (overlay) overlayBackground else back
+            val index = maxOf(host.indexOfChild(activeScene?.view), host.indexOfChild(wallpaper)) + 1
+            Scene(layer.copy(timing = fade), overlay, index)
         }
         if (old != null) {
             old.visibility(false, 0)
             fading += old
             delay(215) { if (fading.remove(old)) dispose(old) }
         }
-        activeScene?.view?.let { base ->
-            base.animate().cancel()
-            base.animate().alpha(if (value == null) 1f else 0f).setDuration(if (value == null) 800 else 200).start()
+        val swap = specialScene != null && rule?.display == SpecialDisplay.SWAP
+        if (swapsBackground != swap) {
+            swapsBackground = swap
+            listOfNotNull(activeScene?.view, wallpaper).forEach { base ->
+                base.animate().cancel()
+                base.animate().alpha(if (swap) 0f else 1f).setDuration(if (swap) 200 else 800).start()
+            }
         }
         updateVisibility()
     }
 
-    fun message(text: CharSequence, received: Boolean): Boolean = special.message(text, received)
+    fun message(text: CharSequence, received: Boolean): Boolean =
+        page.key == "chat" && page.visible && gate.allows(Feature.BACKGROUND) && special.message(text, received)
+
     fun dispatch(event: MotionEvent) { touch?.dispatch(event) }
     fun burst(trigger: BurstTrigger, x: Float, y: Float) { touch?.burst(trigger, x, y) }
     fun swipe(direction: Int) { activeScene?.view?.onSwipe(direction) }
@@ -558,7 +605,7 @@ class WindowDecorator internal constructor(
                 scene === activeScene -> area
                 else -> signals.visibleLayers[key] ?: 0
             }
-            scene.visibility(show && (scene === activeScene || visibleArea > 0), if (specialScene == null) visibleArea else 0)
+            scene.visibility(show && (scene === activeScene || visibleArea > 0), if (swapsBackground) 0 else visibleArea)
         }
         specialScene?.visibility(show, area)
         if (show) {
@@ -601,6 +648,7 @@ class WindowDecorator internal constructor(
         scroll = null
         input?.close()
         input = null
+        listensForInput = false
         progress = 0f
         touch?.close()
         touch = null
@@ -650,6 +698,7 @@ class WindowDecorator internal constructor(
         special.leave()
         specialScene?.let(::dispose)
         specialScene = null
+        swapsBackground = false
         fading.toList().forEach(::dispose)
         fading.clear()
         scenes.values.toList().forEach(::dispose)
