@@ -10,6 +10,8 @@ import io.github.kazewwk.velum.render.StateDrawableFactory
 import io.github.kazewwk.velum.render.VisualStates
 import io.github.kazewwk.velum.theme.model.IconKeys
 import io.github.kazewwk.velum.theme.model.IconSpec
+import io.github.kazewwk.velum.theme.model.StateValue
+import io.github.kazewwk.velum.theme.model.ThemeModel
 import io.github.kazewwk.velum.theme.model.VisualState
 import java.util.WeakHashMap
 
@@ -43,7 +45,7 @@ class IconStyler(private val assets: RenderAssets) {
             return true
         }
         fun variant(state: VisualState): Drawable? = when (val value = spec.forState(state)) {
-            is IconSpec.Image -> assets.bitmap(AssetResolver.forContext(view.context, assets.source)(value.src))?.let { BitmapDrawable(view.resources, it) }
+            is IconSpec.Image -> image(view, value)
             is IconSpec.Tint -> copy(original, view)?.apply { value.color[state]?.let { setTint(it.argb) } }
             IconSpec.None, null -> copy(original, view)
             is IconSpec.States -> null
@@ -73,6 +75,10 @@ class IconStyler(private val assets: RenderAssets) {
         return true
     }
 
+    /** Resolve a replacement for host widgets that perform their own drawing. */
+    fun image(view: View, spec: IconSpec.Image): Drawable? =
+        assets.bitmap(AssetResolver.forContext(view.context, assets.source)(spec.src))?.let { BitmapDrawable(view.resources, it) }
+
     fun isApplied(view: View): Boolean = originals[view]?.containsKey(null) == true
 
     fun restore(target: IconTarget) {
@@ -98,5 +104,12 @@ class IconStyler(private val assets: RenderAssets) {
         val drawables = view.compoundDrawablesRelative
         drawables[slot.ordinal] = drawable
         view.setCompoundDrawablesRelative(drawables[0], drawables[1], drawables[2], drawables[3])
+    }
+    companion object {
+        fun mapping(model: ThemeModel): Map<String, IconSpec> =
+            model.components.tabBar?.icons.orEmpty().mapKeys { "tab.${it.key.key}" }.mapValues { (_, value) ->
+                IconSpec.States(StateValue(value.normal?.let(IconSpec::Image), value.pressed?.let(IconSpec::Image),
+                    value.selected?.let(IconSpec::Image), value.disabled?.let(IconSpec::Image)))
+            } + model.icons
     }
 }
