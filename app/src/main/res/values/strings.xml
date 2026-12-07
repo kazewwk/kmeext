@@ -51,9 +51,9 @@
     <string name="host_safe_disabled">安全模式 · 已停用</string>
     <string name="host_safe_reduced">安全模式 · 已降级</string>
     <string name="host_never_seen">未收到宿主回报</string>
-    <string name="host_no_report">%1$s 可能未运行，或 Velum 被隐藏应用列表类模块隔离；主题推送不受影响。</string>
-    <string name="host_no_report_legacy">%1$s 可能未运行，或 Velum 被隐藏应用列表类模块隔离。</string>
+    <string name="host_no_report">未收到回报的宿主可能未运行，或 Velum 被隐藏应用列表类模块隔离；主题推送不受影响。</string>
     <string name="framework_scope_cleared">框架里的 Velum 作用域或配置已被清空</string>
+    <string name="framework_scope_cleared_body">通常是模块停用期间重启手机导致。恢复会重新申请作用域并推送当前方案。</string>
     <string name="framework_restore">一键恢复</string>
     <string name="framework_restore_failed">恢复框架配置失败</string>
     <string name="host_working">运行正常</string>
@@ -82,6 +82,14 @@
     <plurals name="library_warnings">
         <item quantity="other">%1$d 条告警</item>
     </plurals>
+    <string name="library_kmeer_base_group">Kmeer 兼容底包 · %1$d</string>
+    <string name="kmeer_module_usagi">兔子</string>
+    <string name="kmeer_module_hana">花翼</string>
+    <string name="kmeer_module_amai">甜物语</string>
+    <string name="kmeer_module_ocha">涩味清茶</string>
+    <string name="kmeer_module_scarlet">芙兰</string>
+    <string name="kmeer_module_breeze">青空</string>
+    <string name="kmeer_module_rrine">璃音</string>
     <string name="library_group_expanded">已展开</string>
     <string name="library_group_collapsed">已折叠</string>
     <string name="detail_base_builtin">已内置</string>

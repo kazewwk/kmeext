@@ -110,7 +110,7 @@ class ManagerModelTest {
         val kmeer = checkNotNull(manager.themes.details(KMEER_FIXTURE))
         val missing = checkNotNull(manager.themes.details(MISSING_BASE_THEME))
         assertEquals(ThemeBaseStatus.State.BUILT_IN, sakura.baseStatus(themes)?.state)
-        val installedParent = themes.first { it.id == HANA }.copy(builtIn = false)
+        val installedParent = themes.first { it.id == kmeer.summary.parentId }.copy(builtIn = false)
         assertEquals(ThemeBaseStatus.State.INSTALLED, kmeer.copy(chain = emptyList()).baseStatus(listOf(installedParent))?.state)
         assertEquals(ThemeBaseStatus("kmeer.compat.absent", ThemeBaseStatus.State.MISSING), missing.baseStatus(themes))
     }

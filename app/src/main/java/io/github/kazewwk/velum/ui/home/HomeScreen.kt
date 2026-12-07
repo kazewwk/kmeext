@@ -109,7 +109,19 @@ fun HomeScreen(onOpenStudio: () -> Unit, onOpenLibrary: () -> Unit, onOpenLogs: 
                 modifier = Modifier.widthIn(max = 640.dp),
             )
         }
-        item { SectionHeader(stringResource(R.string.home_hosts), Modifier.widthIn(max = 640.dp)) }
+        item {
+            Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
+                SectionHeader(stringResource(R.string.home_hosts))
+                if (hosts.any { it.installed && it.inScope && it.lastSeenMillis == null }) {
+                    Text(
+                        stringResource(R.string.host_no_report),
+                        modifier = Modifier.padding(horizontal = Space.xxs),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Velum.colors.textSecondary,
+                    )
+                }
+            }
+        }
         items(hosts.size) { i -> HostCard(hosts[i], Modifier.widthIn(max = 640.dp)) }
         if (alerts.isNotEmpty()) {
             item {
@@ -183,6 +195,12 @@ private fun ScopeRecoveryCard(modifier: Modifier = Modifier) {
     var restoring by remember { mutableStateOf(false) }
     GlassCard(modifier.fillMaxWidth()) {
         Text(stringResource(R.string.framework_scope_cleared), style = MaterialTheme.typography.titleMedium)
+        Text(
+            stringResource(R.string.framework_scope_cleared_body),
+            modifier = Modifier.padding(top = Space.xxs),
+            style = MaterialTheme.typography.bodyMedium,
+            color = Velum.colors.textSecondary,
+        )
         Spacer(Modifier.height(Space.s))
         VelumButton(
             stringResource(R.string.framework_restore),
@@ -282,17 +300,6 @@ private fun HostCard(host: HostState, modifier: Modifier = Modifier) {
                         tone = Tone.Warning,
                     )
                 }
-            }
-            if (host.inScope && host.lastSeenMillis == null) {
-                Spacer(Modifier.height(Space.xs))
-                Text(
-                    stringResource(
-                        if (manager.legacy) R.string.host_no_report_legacy else R.string.host_no_report,
-                        hostName(host.app),
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Velum.colors.textSecondary,
-                )
             }
             Spacer(Modifier.height(Space.s))
             Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {

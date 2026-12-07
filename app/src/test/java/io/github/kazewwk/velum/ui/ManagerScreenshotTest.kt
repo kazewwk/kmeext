@@ -82,6 +82,7 @@ class ManagerScreenshotTest {
     @Test fun baseMissingDark() = detail(MISSING_BASE_THEME, "missing", "缺失", true)
     @Test fun baseGroupLight() = baseGroup(false)
     @Test fun baseGroupDark() = baseGroup(true)
+    @Test fun baseGroupExpandedLight() = baseGroup(dark = false, expanded = true)
 
     private fun glass(dark: Boolean) {
         studio(screenshotManager(), StudioCategory.MATERIAL, dark)
@@ -145,12 +146,20 @@ class ManagerScreenshotTest {
         }
     }
 
-    private fun baseGroup(dark: Boolean) {
+    private fun baseGroup(dark: Boolean, expanded: Boolean = false) {
         app(TopDestination.Library.route, dark)
-        compose.onNodeWithText("Hana 兼容底包").assertDoesNotExist()
-        shoot("library-base-group", dark)
-        compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "已折叠")).performClick()
-        compose.onNodeWithText("Hana 兼容底包").assertIsDisplayed()
+        compose.onNodeWithText("花翼").assertDoesNotExist()
+        compose.onNodeWithText("棱镜玻璃").assertIsDisplayed()
+        val group = compose.onNode(hasText("Kmeer 兼容底包 · 7") and hasClickAction())
+        if (expanded) {
+            group.performClick()
+            for (module in listOf("兔子", "花翼", "甜物语", "涩味清茶", "芙兰", "青空", "璃音")) {
+                compose.onNodeWithText(module).assertIsDisplayed()
+            }
+        } else {
+            group.assertIsDisplayed()
+        }
+        shoot(if (expanded) "library-base-group-expanded" else "library-base-group", dark)
     }
 
     private fun studio(manager: VelumManager, category: StudioCategory, dark: Boolean) {

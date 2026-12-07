@@ -5,12 +5,19 @@ import android.content.ClipboardManager
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -85,10 +92,15 @@ internal fun ImportFailureDialog(failure: ImportFailure, onDismiss: () -> Unit) 
                 Text(failure.summary, style = MaterialTheme.typography.bodyMedium)
                 TextButton(
                     onClick = { expanded = !expanded },
-                    modifier = Modifier.sizeIn(minHeight = 48.dp),
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                 ) {
-                    Text(stringResource(if (expanded) R.string.import_hide_detail else R.string.import_show_detail),
-                        color = MaterialTheme.colorScheme.onSurface)
+                    Icon(
+                        if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.width(Space.xxs))
+                    Text(stringResource(if (expanded) R.string.import_hide_detail else R.string.import_show_detail))
                 }
                 if (expanded) {
                     SelectionContainer {
