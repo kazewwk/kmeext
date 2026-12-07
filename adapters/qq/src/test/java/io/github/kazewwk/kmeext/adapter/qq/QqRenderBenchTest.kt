@@ -146,7 +146,20 @@ class QqRenderBenchTest {
                         val search = checkNotNull(signals.homeSearch)
                         val list = checkNotNull(fixture.list)
                         val searchPosition = IntArray(2).also(search::getLocationInWindow)
-                        return listOf(searchPosition[1], search.height, list.paddingTop, list.height)
+                        val columns = fixture.rows.map { row ->
+                            val time = row.fill.tree().filterIsInstance<android.widget.TextView>().single {
+                                it.text.toString().matches(Regex("[0-9]{2}:[0-9]{2}"))
+                            }
+                            listOf(row.avatar, row.name, time).map { view ->
+                                IntArray(2).also(view::getLocationInWindow)[0]
+                            }
+                        }
+                        for (column in 0..2) {
+                            val x = columns.map { it[column] }
+                            assertTrue("Column $column in dark=$dark shifts by more than 1dp: $x",
+                                x.max() - x.min() <= fixture.dp(1))
+                        }
+                        return listOf(searchPosition[1], search.height, list.paddingTop, list.height) + columns.flatten()
                     }
                 }
                 assertEquals(geometry(false), geometry(true))
@@ -609,6 +622,23 @@ class QqRenderBenchTest {
                             "qq-chat-${label.removeSuffix("-static")}-$mode.png"
                         } else "$key-$phase$postfix.png"
                         save(output.resolve(filename), content, reference?.root)
+                        if (phase == "after" && suffix == "qqnav") {
+                            val signals = QqViewSignals(host.activity)
+                            val scope = when (screen) {
+                                "home-pull" -> signals.refreshHeaders.asSequence().flatMap { it.tree() }
+                                "home-half", "home-open" -> fixture.panel?.tree()
+                                "drawer" -> signals.drawer?.tree()
+                                "login" -> signals.loginFields.asSequence().flatMap { it.tree() }
+                                "assistant", "forward" -> content.tree()
+                                "group-todo" -> signals.notificationList?.tree()
+                                "home" -> fixture.rows.asSequence().flatMap { it.row.tree() } + fixture.tab.tree()
+                                else -> null
+                            }
+                            if (scope != null) {
+                                val audits = output.resolve("audit").apply { mkdirs() }
+                                auditQqText(audits.resolve("$key.tsv"), content, if (reference == null) 1080 else 540, scope.asIterable())
+                            }
+                        }
                     }
                 }
             }
