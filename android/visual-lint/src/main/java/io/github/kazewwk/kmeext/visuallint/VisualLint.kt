@@ -146,17 +146,21 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
             val icon = control.icon ?: continue
             val box = Rect(g.visible(icon))
             if (box.isEmpty) continue
-            val drawable = if (control.iconUsesBackground) icon.background else (icon as? ImageView)?.drawable
             val layout = if (!control.iconUsesBackground && icon is TextView) icon.displayLayout() else null
-            val mask = if (layout != null && icon is TextView) {
-                if (control.iconTextLength > 0) {
-                    val end = layout.getPrimaryHorizontal(control.iconTextLength.coerceAtMost(layout.text.length)).toInt()
-                    val line = icon.hostText(layout).localLineBox(0)
-                    line.right = icon.compoundPaddingLeft + end
-                    box.intersect(g.box(icon, line))
+            val mask = when {
+                control.iconUsesBackground -> icon.background?.let { drawableMask(icon, it, g) }
+                layout != null && icon is TextView -> {
+                    if (control.iconTextLength > 0) {
+                        val end = layout.getPrimaryHorizontal(control.iconTextLength.coerceAtMost(layout.text.length)).toInt()
+                        val line = icon.hostText(layout).localLineBox(0)
+                        line.right = icon.compoundPaddingLeft + end
+                        box.intersect(g.box(icon, line))
+                    }
+                    textMask(icon.hostText(layout), g)
                 }
-                textMask(icon.hostText(layout), g)
-            } else drawable?.let { drawableMask(icon, it, g, if (control.iconUsesBackground) null else icon as? ImageView) }
+                icon is ImageView -> drawnImageMask(icon, g)
+                else -> null
+            }
             val contrast = mask?.let { localContrast(pixels, it, box, 12) }
             if (contrast == null || contrast < 3.0) {
                 fail(Rule.V2, icon, if (contrast == null) "no measurable icon strokes" else "${number(contrast)}:1 < 3:1")

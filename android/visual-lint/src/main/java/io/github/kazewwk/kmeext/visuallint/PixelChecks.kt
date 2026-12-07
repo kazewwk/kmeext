@@ -106,22 +106,38 @@ internal fun textMask(text: HostText, g: ViewGeometry): Mask {
     }
 }
 
-internal fun drawableMask(view: View, drawable: Drawable, g: ViewGeometry, image: android.widget.ImageView? = null): Mask =
+internal fun drawableMask(view: View, drawable: Drawable, g: ViewGeometry): Mask =
     Mask.draw(g.visible(view)) { canvas ->
         canvas.concat(g.matrix(view))
-        if (image != null) {
-            canvas.translate(image.paddingLeft.toFloat(), image.paddingTop.toFloat())
-            canvas.concat(image.imageMatrix)
-        }
         drawable.draw(canvas)
     }
+
+internal fun drawnImageMask(view: android.widget.ImageView, g: ViewGeometry): Mask {
+    val background = view.background
+    val originalAlpha = background?.alpha
+    return try {
+        if (background != null) background.alpha = 0
+        // Some host icons replace the drawable only inside onDraw.
+        Mask.draw(g.visible(view)) { canvas ->
+            canvas.concat(g.matrix(view))
+            view.draw(canvas)
+        }
+    } finally {
+        if (background != null && originalAlpha != null) background.alpha = originalAlpha
+    }
+}
 
 internal fun localContrast(pixels: Pixels, mask: Mask, area: Rect, radius: Int = 6): Double? {
     val strengths = ArrayList<Double>()
     val ink = mask.ink(area)
     if (ink.isEmpty) return null
+    var peakAlpha = 0
     for (y in ink.top until ink.bottom) for (x in ink.left until ink.right) {
-        if (mask.alpha(x, y) < 210) continue
+        peakAlpha = maxOf(peakAlpha, mask.alpha(x, y))
+    }
+    val coreAlpha = (peakAlpha * .82f).toInt().coerceAtLeast(1)
+    for (y in ink.top until ink.bottom) for (x in ink.left until ink.right) {
+        if (mask.alpha(x, y) < coreAlpha) continue
         // Find uninked pixels next to the stroke, including beyond the glyph box.
         val nearby = ArrayList<Double>(4)
         for ((dx, dy) in directions) {

@@ -72,14 +72,16 @@ class VisualLintTest {
     @Test fun v2MeasuresOperationIcon() {
         for ((color, bad) in listOf(Color.BLACK to false, Color.WHITE to true)) {
             val root = root()
-            val icon = android.widget.ImageView(context).apply {
-                setImageDrawable(object : ColorDrawable(color) {
-                    override fun draw(canvas: android.graphics.Canvas) {
-                        val paint = android.graphics.Paint().apply { this.color = color }
-                        canvas.drawRect(10f, 10f, 22f, 22f, paint)
-                    }
-                })
-                isClickable = true
+            val icon = object : android.widget.ImageView(context) {
+                init {
+                    setImageDrawable(ColorDrawable(Color.RED))
+                    isClickable = true
+                }
+
+                override fun onDraw(canvas: android.graphics.Canvas) {
+                    val paint = android.graphics.Paint().apply { this.color = color }
+                    canvas.drawRect(10f, 10f, 22f, 22f, paint)
+                }
             }
             root.place(icon, 16, 16, 32, 32)
             inspect(VisualScene(root, controls = listOf(Control(icon, "return", icon)))).expect(Rule.V2, bad)
