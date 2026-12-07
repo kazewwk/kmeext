@@ -3,6 +3,7 @@ package io.github.kazewwk.velum.theme
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 data class MixLayer(
     val theme: String,
@@ -105,10 +106,19 @@ internal class PathSelection(includes: List<String>?, excludes: List<String>) {
         val selected = root && includes == null || includes?.any(::matches) != false
         if (node is JsonObject) {
             val kept = node.mapNotNull { (key, value) ->
-                val child = if (key == JsonMerge.REPLACE) null else visit(value, path + key.split('.'), prefix)
+                val child = when (key) {
+                    JsonMerge.REPLACE, PAGE_BACKGROUND_ORIGIN -> null
+                    else -> visit(value, path + key.split('.'), prefix)
+                }
                 child?.let { key to it }
             }.toMap(LinkedHashMap())
             if (root || selected || kept.isNotEmpty()) {
+                node[PAGE_BACKGROUND_ORIGIN]?.let { origin ->
+                    val insideBackground = path.lastOrNull { it != JsonMerge.DARK } == "background"
+                    val keepsBackground = if (insideBackground) kept.keys.any { it != JsonMerge.DARK }
+                        else kept["background"] is JsonPrimitive
+                    if (keepsBackground) kept[PAGE_BACKGROUND_ORIGIN] = origin
+                }
                 if (selected && JsonMerge.REPLACE in node) {
                     kept[JsonMerge.REPLACE] = node.getValue(JsonMerge.REPLACE)
                 }

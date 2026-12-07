@@ -86,6 +86,7 @@ data class PreviewStyle(
 
 @Immutable
 data class ListDetail(
+    val hasHeaderDecoration: Boolean,
     val card: PreviewFill?,
     val cardInset: Float,
     val timeColor: Color?,
@@ -182,6 +183,7 @@ fun parsePreviewStyle(theme: JsonObject): PreviewStyle {
     val unreadTip = components.obj("chatTips").obj("unread")
     val drawerPanel = components.obj("drawerPanel")
     val listDetail = ListDetail(
+        hasHeaderDecoration = !model.decorations["main"].isNullOrEmpty(),
         card = modelComponents.listItem?.card?.background.toPreviewFill()?.takeIf { it != PreviewFill.None },
         cardInset = listItem.obj("card").let { c -> ((c["inset"] as? JsonArray)?.firstOrNull() as? JsonPrimitive)?.floatOrNull } ?: 0f,
         timeColor = listItem["timeColor"].color(colors, 0),
@@ -226,7 +228,7 @@ fun parsePreviewStyle(theme: JsonObject): PreviewStyle {
                 page to if (dim > 0f) PreviewFill.Layers(listOf(it, PreviewFill.Solid(Color.Black.copy(alpha = dim)))) else it
             }
         }.toMap(),
-        decorations = model.decorations,
+        decorations = PreviewPage.entries.associate { it.themeKey to model.decorationsFor(it.themeKey) },
         sprites = model.effects.particles.filter { it.sprites.isNotEmpty() },
         icons = model.icons,
         tabIcons = modelComponents.tabBar?.icons.orEmpty(),

@@ -15,19 +15,12 @@ import android.widget.PopupWindow
 import android.widget.TextView
 import io.github.kazewwk.velum.engine.Feature
 import io.github.kazewwk.velum.engine.HookCallbacks
-import io.github.kazewwk.velum.engine.OverlayLayer
-import io.github.kazewwk.velum.engine.SpecMapper
 import io.github.kazewwk.velum.engine.WindowStylers
-import io.github.kazewwk.velum.render.DecorationLayerView
 import io.github.kazewwk.velum.render.StateDrawableFactory
 import io.github.kazewwk.velum.render.VisualStates
 import io.github.kazewwk.velum.theme.model.AssetRef
 import io.github.kazewwk.velum.theme.model.Background
-import io.github.kazewwk.velum.theme.model.Decoration
-import io.github.kazewwk.velum.theme.model.ParticleLayer
 import io.github.kazewwk.velum.theme.model.StateValue
-import io.github.kazewwk.velum.theme.model.ThemeModel
-import io.github.kazewwk.velum.theme.model.VisualState
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
@@ -37,7 +30,6 @@ internal class QqChrome(private val runtime: QqRuntime) {
     private val contactImages = QqDrawableOverrides()
     private val contactColors = QqRowColors()
     private val homeTitleAreas = WeakHashMap<Activity, WeakReference<View>>()
-    private val adjustedHomeDecorations = WeakHashMap<DecorationLayerView, Unit>()
     private var nextInputBarWarning = 0L
 
     fun install() {
@@ -169,7 +161,6 @@ internal class QqChrome(private val runtime: QqRuntime) {
             }
         }
         when (page) {
-            "main" -> adjustHomeDecorations(activity, signals)
             "chat" -> {
                 signals.chatTitle?.let { bar ->
                     title(bar)
@@ -207,19 +198,6 @@ internal class QqChrome(private val runtime: QqRuntime) {
                 }
             }
         }
-    }
-
-    private fun adjustHomeDecorations(activity: Activity, signals: QqViewSignals) {
-        if (!ctx.features.allows(Feature.DECORATIONS) || !runtime.hasHomeArtwork(activity)) return
-        val parent = runtime.bindings(activity, "main").backgroundContainer ?: signals.content
-        val back = parent?.getChildAt(0) as? OverlayLayer ?: return
-        val layer = (0 until back.childCount).map(back::getChildAt).filterIsInstance<DecorationLayerView>().singleOrNull()
-            ?: return
-        if (layer in adjustedHomeDecorations) return
-        val decorations = runtime.theme(activity)?.model?.homeBackdropDecorations() ?: return
-        val assets = runtime.assets() ?: return
-        layer.setDecorations(decorations.mapNotNull(SpecMapper(assets.resolve)::decoration))
-        adjustedHomeDecorations[layer] = Unit
     }
 
     private fun applyLogin(activity: Activity, signals: QqViewSignals) {
@@ -428,26 +406,4 @@ internal class QqDrawableOverrides {
             if (relative) view.setPaddingRelative(left, top, right, bottom) else view.setPadding(left, top, right, bottom)
         }
     }
-}
-
-
-/** Packaged asset paths preserve the content digest, even for art inherited from a base theme. */
-private val glassSampleDecorations = setOf(
-    "a/e3c8878a5a21989e4251d87c640d988361c3506cef6f376f6f13c488d8480b93.png",
-    "a/d32ec9f501046fe8e086796e66f9c3d95861c8136cd7a2ba9ace78acb52fa6cd.png",
-)
-
-internal fun ThemeModel.homeBackdropDecorations(): List<Decoration>? {
-    val background = surface("main").background?.forState(VisualState.NORMAL)
-    // A dedicated wallpaper carries its own art. Keep the sample theme's layered composition.
-    if (background !is Background.Image && background !is Background.Video &&
-        background !is Background.Animated && background !is Background.Slideshow
-    ) return null
-    val main = decorations["main"].orEmpty().filter { it.layer == ParticleLayer.BACK }
-    val retained = main.filterNot { item ->
-        val paths = item.src.normal?.paths.orEmpty()
-        paths.isNotEmpty() && glassSampleDecorations.containsAll(paths)
-    }
-    if (retained.size == main.size) return null
-    return decorations["global"].orEmpty().filter { it.layer == ParticleLayer.BACK } + retained
 }

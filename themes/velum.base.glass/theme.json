@@ -972,6 +972,7 @@
         ],
         "scale": "inside",
         "layer": "back",
+        "yieldTo": "pageBackground",
         "fadeOnScroll": true,
         "enter": "fade",
         "dark": {
@@ -992,6 +993,7 @@
         ],
         "scale": "inside",
         "layer": "back",
+        "yieldTo": "pageBackground",
         "fadeOnScroll": true,
         "enter": "fade",
         "dark": {
