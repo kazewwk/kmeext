@@ -390,7 +390,7 @@ class QqRenderBenchTest {
                         host.show(screen, dark)
                         host.awaitArtwork()
                         val content = host.activity.findViewById<View>(android.R.id.content)
-                        val reference = if (module != null && suffix != "qq4") host.newFixture(screen, dark).also {
+                        val reference = if (module != null && suffix !in setOf("dark", "qq4")) host.newFixture(screen, dark).also {
                             KmeerRenderReference(theme, theme.view(HostTarget.QQ, dark), it, source).assemble(screen)
                             host.layout(it.root, content.width, content.height)
                         } else null
@@ -407,7 +407,7 @@ class QqRenderBenchTest {
 
     private fun save(file: File, velum: View, reference: View?) {
         val columns = if (reference == null) 1 else 2
-        val width = if (suffix == "r3" || suffix == "qq4") 1080 / columns else if (reference == null) 620 else 600
+        val width = if (suffix in setOf("r3", "dark", "qq4")) 1080 / columns else if (reference == null) 620 else 600
         val scale = width.toFloat() / velum.width
         val height = (velum.height * scale).toInt()
         val bitmap = Bitmap.createBitmap(width * columns, height + 32, Bitmap.Config.ARGB_8888)
