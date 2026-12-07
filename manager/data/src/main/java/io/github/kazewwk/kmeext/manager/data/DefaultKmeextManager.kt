@@ -1,7 +1,6 @@
 package io.github.kazewwk.kmeext.manager.data
 
 import android.app.Activity
-import androidx.work.WorkManager
 import android.app.Application
 import android.content.Context
 import android.content.pm.PackageManager
@@ -53,10 +52,8 @@ class DefaultKmeextManager internal constructor(
 
     private val library = DefaultThemeLibrary(context, File(storage.root, "themes"), userAssets)
     override val themes: ThemeLibrary get() = library
-    private val schemes = DefaultSchemeRepository(context, storage.root, library, userAssets, storage.delivery, worker,
-        cancelRotationWork = { WorkManager.getInstance(context).cancelUniqueWork(ROTATION_WORK) })
+    private val schemes = DefaultSchemeRepository(context, storage.root, library, userAssets, storage.delivery, worker)
     override val scheme: SchemeRepository get() = schemes
-    internal suspend fun rotateTheme(retry: Boolean = false) = schemes.rotateTheme(retry)
 
     override val kmeerLab: KmeerLabRepository get() = schemes.kmeerLab
     private val recovery = FrameworkRecovery(legacy, frameworkRepository, storage.delivery, schemes::publishNow) {
@@ -94,7 +91,6 @@ class DefaultKmeextManager internal constructor(
             override fun onActivityDestroyed(activity: Activity) {}
         })
         worker.launch { refresh() }
-        observeKmeerRotation(context, worker, library, schemes)
         if (!legacy) worker.launch {
             frameworkRepository.remote.collect { service ->
                 if (service != null) {

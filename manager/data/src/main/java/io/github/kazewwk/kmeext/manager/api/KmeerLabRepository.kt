@@ -45,8 +45,5 @@ enum class KmeerLabItem(internal val clear: KmeerLab.() -> KmeerLab) {
     EGG_KEYWORDS({ copy(egg = egg?.copy(keywords = null)) }),
     DISPLAY_CHAT_BACKGROUND({ copy(display = display?.copy(chatBackground = null)) }),
     DISPLAY_CAMERA_ENTRY({ copy(display = display?.copy(cameraEntry = null)) }),
-    ROTATION_ENABLED({ copy(rotation = rotation?.copy(enabled = null)) }),
-    ROTATION_INTERVAL_HOURS({ copy(rotation = rotation?.copy(intervalHours = null)) }),
-    ROTATION_SCOPE({ copy(rotation = rotation?.copy(scope = null)) }),
     ANTI_REVOKE({ copy(experimental = experimental?.copy(antiRevoke = null)) }),
 }

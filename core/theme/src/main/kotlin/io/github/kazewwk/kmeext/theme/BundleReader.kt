@@ -54,7 +54,7 @@ class BundleReader private constructor(private val zip: ZipArchive) : Closeable 
     }
 
     fun kmeerLab(app: HostTarget): KmeerLab =
-        KmeerLab.fromHostJson(views[app.key]?.asObject?.get("kmeerLab"))
+        KmeerLab.fromJson(views[app.key]?.asObject?.get("kmeerLab"))
 
     fun view(app: HostTarget, dark: Boolean = false): ThemeView {
         val mode = if (dark) "dark" else "light"

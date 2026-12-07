@@ -12,11 +12,7 @@ import io.github.kazewwk.kmeext.manager.api.SchemeRepository
 import io.github.kazewwk.kmeext.manager.api.SubThemeExport
 import io.github.kazewwk.kmeext.manager.api.UserAssetKind
 import io.github.kazewwk.kmeext.manager.api.ValidationIssue
-import io.github.kazewwk.kmeext.manager.api.rotationCandidates
 import io.github.kazewwk.kmeext.manager.api.usesTheme
-import io.github.kazewwk.kmeext.manager.api.KmeerRotationStatus
-import io.github.kazewwk.kmeext.theme.KmeerLab
-import io.github.kazewwk.kmeext.theme.HostTarget
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import io.github.kazewwk.kmeext.theme.AssetLocation
@@ -58,50 +54,40 @@ internal class DefaultSchemeRepository(
     private val delivery: Delivery,
     worker: CoroutineScope,
     private val io: CoroutineDispatcher = Dispatchers.IO,
-    private val cancelRotationWork: () -> Unit = {},
 ) : SchemeRepository {
     private val file = File(root, "scheme.json")
     private val stored = file.readJson()
     private val _active = MutableStateFlow(stored?.let(::decodeScheme) ?: defaultScheme())
     override val active = _active.asStateFlow()
-    private val rotationFile = File(root, "rotation.json")
-    private val rotationDisk = rotationFile.readJson()
-    private val rotation = MutableStateFlow(rotationDisk?.let(RotationSelection::read))
-    private var restorePending = rotationDisk?.flag("restorePending") == true
-    private var publishBlocked = rotationDisk?.flag("publishBlocked") == true
-    private var userPublishedHosts = rotationDisk?.strings("userPublishedHosts").orEmpty()
-        .mapNotNull(HostTarget::fromKey).toSet()
+    private var publishBlocked = stored?.flag("publishBlocked") == true
     private val cleanupRequests = AtomicInteger()
     private val cleanupEpoch = AtomicLong()
     override val previewRevision = library.revision
-    private val mutableRotationStatus = MutableStateFlow(KmeerRotationStatus())
-    override val rotationStatus = mutableRotationStatus.asStateFlow()
-    private val _publish = MutableStateFlow<PublishState>(if (restorePending) PublishState.Pending else PublishState.Idle)
+    private val _publish = MutableStateFlow<PublishState>(PublishState.Idle)
     override val publish = _publish.asStateFlow()
     private val _liveSync = MutableStateFlow(stored?.flag("liveSync") ?: false)
     override val liveSync = _liveSync.asStateFlow()
     private val publishing = Mutex()
-    val kmeerLab = DefaultKmeerLabRepository(root, library.lock, delivery, io, ::publishPendingLab) {
-        publish(PublishReason.ROTATION_DISABLED)
-    }
-    private var verifiedCandidates: CandidateValidation? = null
+    val kmeerLab = DefaultKmeerLabRepository(root, library.lock, delivery, io, ::publishPendingLab)
     private var cachedRevision = -1L
     private var observedRevision = 0L
     private var selectedSubTheme = stored?.text("selectedSubTheme")
     private val previews = mutableMapOf<Pair<HostApp, Boolean>, ResolvedPreview>()
 
     init {
-        library.isActiveTheme = { id ->
-            _active.value.usesTheme(id) || rotation.value?.targetThemeId == id ||
-                id in delivery.publishedThemes()?.ids.orEmpty()
+        val retiredScheduleFile = File(root, "rotation.json")
+        if (retiredScheduleFile.isFile) {
+            // Carry forward the cleanup fence before discarding the retired state file.
+            if (stored?.flag("publishBlocked") == null &&
+                resultOf { retiredScheduleFile.readJson()?.flag("publishBlocked") }.getOrNull() == true
+            ) {
+                store(_active.value, _liveSync.value, blocked = true)
+            }
+            retiredScheduleFile.delete()
         }
+        library.isActiveTheme = { id -> _active.value.usesTheme(id) || id in delivery.publishedThemeIds() }
         observeLibrary(worker)
         startLiveSync(worker)
-        worker.launch(io) {
-            library.initialize()
-            combine(library.revision, active, kmeerLab.settings, rotation) { _, _, _, _ -> Unit }
-                .collect { synchronized(library.lock) { refreshRotationStatus() } }
-        }
     }
 
     private fun observeLibrary(worker: CoroutineScope) = worker.launch {
@@ -122,11 +108,8 @@ internal class DefaultSchemeRepository(
                     previews.clear()
                     cachedRevision = revision
                 }
-                val displayed = rotation.value?.takeIf { it.published }?.targetThemeId
                 (migrated != null && !_liveSync.value) || changed.isNotEmpty() && resultOf {
-                    val sources = if (displayed == null) resolve(repaired, repo).sources
-                        else ThemeResolver(repo).resolve(displayed).sources
-                    sources.any { it.id in changed }
+                    resolve(repaired, repo).sources.any { it.id in changed }
                 }.getOrDefault(false)
             }
             if (publishKmeerUpdate) publish(PublishReason.KMEER_UPDATE)
@@ -176,89 +159,6 @@ internal class DefaultSchemeRepository(
         store(new, _liveSync.value, theme.id.takeIf { theme != base })
     }
 
-    suspend fun rotateTheme(retry: Boolean = false): Result<Unit> =
-        publish(if (retry) PublishReason.ROTATION_RETRY else PublishReason.ROTATE)
-
-    private fun candidates(scope: KmeerLab.Rotation.Scope): List<io.github.kazewwk.kmeext.manager.api.ThemeSummary> {
-        val repo = library.repository()
-        val hosts = publishedUserTargets(repo)
-        val revision = library.revision.value
-        val checked = verifiedCandidates?.takeIf { it.revision == revision && it.hosts == hosts }
-            ?: CandidateValidation(revision, hosts, mutableMapOf()).also { verifiedCandidates = it }
-        val hostApps = HostApp.entries.filterTo(linkedSetOf()) { it.target() in hosts }
-        return rotationCandidates(library.themes.value, _active.value, scope, hostApps) { id ->
-            checked.results.getOrPut(id) {
-                resultOf {
-                    val target = ThemeResolver(repo).resolve(id)
-                    check(target.issues.none { it.isError })
-                    for (host in hostApps) for (dark in listOf(false, true)) target.view(host.target(), dark)
-                }.isSuccess
-            }
-        }
-    }
-
-    private fun publishedUserTargets(repo: ThemeRepository): Set<HostTarget> =
-        userPublishedHosts.ifEmpty {
-            delivery.publishedThemes()?.hosts ?: resolve(repair(_active.value, repo), repo).targets
-        }
-
-    private fun refreshRotationStatus() {
-        val config = kmeerLab.settings.value.withDefaults().rotation!!
-        val selected = rotation.value
-        val shown = selected?.let { if (it.published) it.targetThemeId else it.previousShownId }
-        val name = library.themes.value.firstOrNull { it.id == shown }?.name
-        mutableRotationStatus.value = KmeerRotationStatus(
-            KmeerLab.Rotation.Scope.entries.associateWith { scope ->
-                resultOf { candidates(scope).mapTo(linkedSetOf()) { it.id } }.getOrDefault(emptySet())
-            },
-            name,
-            selected?.takeIf { name != null }?.let {
-                it.selectedAt + config.intervalHours!!.coerceAtLeast(1) * 3_600_000L
-            },
-        )
-    }
-
-    private fun storeRotation(selection: RotationSelection?) {
-        rotationFile.writeJson(buildJsonObject {
-            put("restorePending", restorePending)
-            put("publishBlocked", publishBlocked)
-            put("userPublishedHosts", jsonStrings(userPublishedHosts.map { it.key }.sorted()))
-            selection?.let {
-                put("targetThemeId", it.targetThemeId)
-                put("selectedAt", it.selectedAt)
-                put("schemeVersion", it.schemeVersion)
-                put("published", it.published)
-                it.previousShownId?.let { id -> put("previousShownId", id) }
-            }
-        })
-        rotation.value = selection
-    }
-
-    private fun rotationTarget(reason: PublishReason): RotationSelection? {
-        val config = kmeerLab.settings.value.withDefaults().rotation!!
-        if (config.enabled != true) return null
-        val candidates = candidates(config.scope!!)
-        val prior = rotation.value
-        val applicable = prior != null && candidates.size >= 3 &&
-            prior.schemeVersion == _active.value.updatedAtMillis && candidates.any { it.id == prior.targetThemeId }
-        if (prior != null && !applicable) {
-            restorePending = true
-            storeRotation(null)
-            if (reason.isRotation) return null
-        }
-        if (candidates.size < 3) return null
-        if (reason == PublishReason.ROTATION_RETRY && prior != null) return prior.takeIf { applicable && !it.published }
-        if (reason.isRotation) {
-            if (applicable && !prior.published) return prior
-            val shown = prior?.takeIf { applicable }?.targetThemeId ?: selectedFor(_active.value)
-            val next = candidates.filterNot { it.id == shown }.randomOrNull() ?: return null
-            if (userPublishedHosts.isEmpty()) userPublishedHosts = publishedUserTargets(library.repository())
-            return RotationSelection(next.id, System.currentTimeMillis(), _active.value.updatedAtMillis,
-                published = false, previousShownId = shown).also(::storeRotation)
-        }
-        return prior?.takeIf { applicable }
-    }
-
     override suspend fun update(transform: (Scheme) -> Scheme): Result<Scheme> = ioResult(io) {
         synchronized(library.lock) {
             val current = _active.value
@@ -282,11 +182,7 @@ internal class DefaultSchemeRepository(
         publish(PublishReason.LAB_CHANGE)
     }
 
-    private enum class PublishReason {
-        MANUAL, LIVE_SYNC, KMEER_UPDATE, LAB_CHANGE, ROTATE, ROTATION_RETRY, ROTATION_DISABLED;
-
-        val isRotation: Boolean get() = this == ROTATE || this == ROTATION_RETRY
-    }
+    private enum class PublishReason { MANUAL, LIVE_SYNC, KMEER_UPDATE, LAB_CHANGE }
 
     private suspend fun publish(reason: PublishReason): Result<Unit> {
         val epoch = cleanupEpoch.get()
@@ -302,27 +198,11 @@ internal class DefaultSchemeRepository(
                         val enabled = when (reason) {
                             PublishReason.LIVE_SYNC -> _liveSync.value
                             PublishReason.LAB_CHANGE -> _liveSync.value && kmeerLab.pendingPublish.value
-                            PublishReason.KMEER_UPDATE -> true
-                            PublishReason.ROTATION_DISABLED -> {
-                                if (kmeerLab.settings.value.rotation?.enabled == true || (rotation.value == null && !restorePending)) {
-                                    return@synchronized null
-                                }
-                                restorePending = true
-                                storeRotation(null)
-                                if (!_liveSync.value) _publish.value = PublishState.Pending
-                                _liveSync.value
-                            }
-                            else -> true
+                            PublishReason.MANUAL, PublishReason.KMEER_UPDATE -> true
                         }
                         if (!enabled) return@synchronized null
                         val repo = library.repository()
-                        val selected = rotationTarget(reason)
-                        if (reason.isRotation && selected == null) {
-                            if (restorePending) _publish.value = PublishState.Pending
-                            return@synchronized null
-                        }
-                        val resolved = if (selected == null) resolve(repair(_active.value, repo), repo)
-                            else ThemeResolver(repo).resolve(selected.targetThemeId)
+                        val resolved = resolve(repair(_active.value, repo), repo)
                         val lab = kmeerLab.settings.value
                         _publish.value = PublishState.Building
                         val published = delivery.publishBundle(lab, validate = {
@@ -330,12 +210,10 @@ internal class DefaultSchemeRepository(
                         }) { version, target ->
                             BundleWriter.write(resolved, target.toPath(), bundleVersion = version, kmeerLab = lab)
                         }
-                        publishBlocked = false
-                        restorePending = false
-                        if (selected == null) userPublishedHosts = resolved.targets
-                        storeRotation(selected?.copy(published = true))
+                        if (publishBlocked) {
+                            store(_active.value, _liveSync.value, blocked = false)
+                        }
                         kmeerLab.refreshPending()
-                        refreshRotationStatus()
                         published
                     }
                 }
@@ -359,13 +237,7 @@ internal class DefaultSchemeRepository(
             return publishing.withLock {
                 ioResult(io) {
                     synchronized(library.lock) {
-                        publishBlocked = true
-                        restorePending = false
-                        userPublishedHosts = emptySet()
-                        storeRotation(null)
-                        kmeerLab.writeLocked { it.copy(rotation = (it.rotation ?: KmeerLab.Rotation()).copy(enabled = false)) }
-                        cancelRotationWork()
-                        if (_liveSync.value) store(_active.value, false)
+                        store(_active.value, live = false, blocked = true)
                         try {
                             delivery.cleanupHosts()
                         } finally {
@@ -456,8 +328,11 @@ internal class DefaultSchemeRepository(
         }
     }
 
-    private fun store(scheme: Scheme, live: Boolean, selection: String? = selectedSubTheme) {
-        file.writeJson(encodeScheme(scheme, live, selection))
+    private fun store(
+        scheme: Scheme, live: Boolean, selection: String? = selectedSubTheme, blocked: Boolean = publishBlocked,
+    ) {
+        file.writeJson(encodeScheme(scheme, live, selection, blocked))
+        publishBlocked = blocked
         if (scheme != _active.value || selection != selectedSubTheme) previews.clear()
         selectedSubTheme = selection
         _active.value = scheme
@@ -476,32 +351,6 @@ internal class DefaultSchemeRepository(
     }
 }
 
-private data class CandidateValidation(
-    val revision: Long,
-    val hosts: Set<io.github.kazewwk.kmeext.theme.HostTarget>,
-    val results: MutableMap<String, Boolean>,
-)
-
-private data class RotationSelection(
-    val targetThemeId: String,
-    val selectedAt: Long,
-    val schemeVersion: Long,
-    val published: Boolean,
-    val previousShownId: String?,
-) {
-    companion object {
-        fun read(json: JsonObject): RotationSelection? {
-            return RotationSelection(
-                json.text("targetThemeId") ?: return null,
-                json.number("selectedAt") ?: return null,
-                json.number("schemeVersion") ?: return null,
-                json.flag("published") == true,
-                json.text("previousShownId"),
-            )
-        }
-    }
-}
-
 private fun Scheme.touched() = copy(updatedAtMillis = maxOf(System.currentTimeMillis(), updatedAtMillis + 1))
 private fun defaultScheme() = Scheme("棱镜玻璃", DEFAULT_THEME, emptyList(), emptyJson, emptyMap(), 0)
 
@@ -510,7 +359,9 @@ private fun Scheme.profile() = MixProfile(
     overrides, JsonObject(perConversation),
 )
 
-private fun encodeScheme(scheme: Scheme, live: Boolean, selectedSubTheme: String?) = buildJsonObject {
+private fun encodeScheme(
+    scheme: Scheme, live: Boolean, selectedSubTheme: String?, publishBlocked: Boolean,
+) = buildJsonObject {
     put("format", 1)
     put("name", scheme.name)
     put("base", scheme.baseId)
@@ -525,6 +376,7 @@ private fun encodeScheme(scheme: Scheme, live: Boolean, selectedSubTheme: String
     put("perConversation", JsonObject(scheme.perConversation))
     put("updatedAtMillis", scheme.updatedAtMillis)
     put("liveSync", live)
+    put("publishBlocked", publishBlocked)
     selectedSubTheme?.let { put("selectedSubTheme", it) }
 }
 

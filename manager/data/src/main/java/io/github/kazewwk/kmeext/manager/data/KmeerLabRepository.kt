@@ -13,7 +13,6 @@ internal class DefaultKmeerLabRepository(
     private val delivery: Delivery,
     private val io: CoroutineDispatcher,
     private val publishPending: suspend () -> Unit,
-    private val rotationDisabled: suspend () -> Unit,
 ) : KmeerLabRepository {
     private val file = File(root, "kmeer-lab.json")
     private val saved = MutableStateFlow(KmeerLab.fromJson(file.readJson()))
@@ -25,28 +24,17 @@ internal class DefaultKmeerLabRepository(
         val result = ioResult(io) {
             synchronized(lock) {
                 val current = saved.value
-                val next = writeLocked(transform)
-                val disabled = current.rotation?.enabled == true && next.rotation?.enabled != true
-                val hostChanged = next.toHostJson() != current.toHostJson()
-                Triple(next, disabled, hostChanged)
+                val next = transform(current).normalized()
+                if (next != current) {
+                    file.writeJson(next.toJson())
+                    saved.value = next
+                    refreshPending()
+                }
+                next to (next != current)
             }
         }
-        result.getOrNull()?.let { (_, disabled, hostChanged) ->
-            if (disabled) rotationDisabled()
-            else if (hostChanged) publishPending()
-        }
+        if (result.getOrNull()?.second == true) publishPending()
         return result.map { it.first }
-    }
-
-    fun writeLocked(transform: (KmeerLab) -> KmeerLab): KmeerLab {
-        val current = saved.value
-        val next = transform(current).normalized()
-        if (next != current) {
-            file.writeJson(next.toJson())
-            saved.value = next
-            refreshPending()
-        }
-        return next
     }
 
     /** Called under the same lock as settings writes and bundle delivery. */
@@ -54,5 +42,5 @@ internal class DefaultKmeerLabRepository(
         pending.value = hasPendingPublish()
     }
 
-    private fun hasPendingPublish() = saved.value.toHostJson().toString() != delivery.publishedKmeerLab()
+    private fun hasPendingPublish() = saved.value.toJson().toString() != delivery.publishedKmeerLab()
 }

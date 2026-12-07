@@ -310,7 +310,6 @@ interface PreviewAssets {
 sealed interface PublishState {
     data object Idle : PublishState
     data object Building : PublishState
-    data object Pending : PublishState
     data class Published(val atMillis: Long, val bundleVersion: Long, val sizeBytes: Long) : PublishState
     data class Failed(val message: String) : PublishState
 }
@@ -328,7 +327,6 @@ data class SubThemeExport(
 interface SchemeRepository {
     val active: StateFlow<Scheme>
     val publish: StateFlow<PublishState>
-    val rotationStatus: StateFlow<KmeerRotationStatus>
     val previewRevision: StateFlow<Long>
 
     /** When true, every scheme change is published to hosts after a short debounce. */

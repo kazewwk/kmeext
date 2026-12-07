@@ -34,7 +34,6 @@ dependencies {
     api(libs.kotlinx.coroutines.android)
     implementation(libs.libxposed.service)
     implementation(libs.dexkit)
-    implementation("androidx.work:work-runtime:2.11.0")
     testImplementation(libs.junit4)
     testImplementation(libs.robolectric)
     testImplementation(project(":android:engine"))

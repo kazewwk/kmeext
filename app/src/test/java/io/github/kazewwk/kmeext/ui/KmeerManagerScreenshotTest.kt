@@ -27,8 +27,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
@@ -49,7 +47,6 @@ import io.github.kazewwk.kmeext.ui.theme.Kmeext
 import io.github.kazewwk.kmeext.ui.theme.KmeextTheme
 import io.github.kazewwk.kmeext.ui.theme.Space
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -295,8 +292,6 @@ class KmeerLabScreenshotTest : KmeerManagerCapture() {
     @Test fun confirmDark() = confirm(true)
     @Test fun aboutLight() = about(false)
     @Test fun aboutDark() = about(true)
-    @Test fun rotationLight() = rotation(false)
-    @Test fun rotationDark() = rotation(true)
 
     @Test
     fun resetClearsFadeOverride() {
@@ -323,23 +318,17 @@ class KmeerLabScreenshotTest : KmeerManagerCapture() {
     }
 
     private fun scrolled(dark: Boolean) {
-        val rotation = KmeerLab.Rotation(enabled = false, intervalHours = 12, scope = KmeerLab.Rotation.Scope.ALL)
         val manager = labManager(KmeerLab(
             egg = KmeerLab.Egg(keywords = listOf("小星星", "晚安", "云朵")),
-            rotation = rotation,
         ))
         app(dark, Routes.LAB, manager)
-        val interval = compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "每 12 小时"))
-        interval.performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+        compose.onNodeWithText("修复子主题").performScrollTo()
+        for (group in listOf("彩蛋", "显示", "实验", "维护")) {
+            compose.onNodeWithText(group).assertIsDisplayed()
+        }
         compose.onNodeWithText("启用聊天彩蛋").assertIsDisplayed()
-        compose.onNodeWithText("主题轮换").assertIsDisplayed()
-        val toggle = compose.onNode(hasText("自动轮换主题") and hasClickAction()).assertIsOff()
+        compose.onNodeWithText("修复子主题").assertIsDisplayed()
         capture("lab-scrolled", dark)
-        interval.performTouchInput { swipeRight() }
-        compose.runOnIdle { assertEquals(rotation, manager.kmeerLab.settings.value.rotation) }
-        toggle.performClick()
-        interval.assertIsEnabled().performSemanticsAction(SemanticsActions.SetProgress) { setProgress -> setProgress(4f) }
-        compose.runOnIdle { assertEquals(6, manager.kmeerLab.settings.value.rotation?.intervalHours) }
     }
 
     private fun margins(dark: Boolean) {
@@ -358,23 +347,6 @@ class KmeerLabScreenshotTest : KmeerManagerCapture() {
         compose.onNodeWithText("防撤回（实验）").performScrollTo().assertIsDisplayed()
         click("防撤回（实验）")
         compose.onNodeWithText("开启防撤回").assertIsDisplayed()
-    }
-
-    private fun rotation(dark: Boolean) {
-        val manager = labManager(KmeerLab(rotation = KmeerLab.Rotation(true, 8, KmeerLab.Rotation.Scope.MODULE)))
-        val seed = manager.scheme.rotationStatus.value
-        val shown = object : KmeextManager by manager {
-            override val scheme = object : SchemeRepository by manager.scheme {
-                override val rotationStatus = MutableStateFlow(seed.copy(
-                    currentThemeName = "花窗微光", nextAtMillis = 1_764_905_400_000,
-                ))
-            }
-        }
-        app(dark, Routes.LAB, shown)
-        compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "每 8 小时"))
-            .performScrollTo().assertIsEnabled()
-        compose.onNodeWithText("当前：花窗微光 · 下次约", substring = true).assertIsDisplayed()
-        capture("lab-rotation", dark)
     }
 
     private fun labManager(lab: KmeerLab) = moduleManager().also { manager ->
@@ -495,11 +467,6 @@ private fun moduleManager(): KmeextManager {
         original.scheme.update { it.copy(baseId = h.id, layers = listOf(MixLayer(children.first().id))) }
     }
     return object : KmeextManager by original {
-        override val scheme = object : SchemeRepository by original.scheme {
-            override val rotationStatus = MutableStateFlow(KmeerRotationStatus(
-                KmeerLab.Rotation.Scope.entries.associateWith { children.mapTo(linkedSetOf()) { theme -> theme.id } },
-            ))
-        }
         override val themes = object : ThemeLibrary by original.themes {
             override val themes = kotlinx.coroutines.flow.MutableStateFlow(original.themes.themes.value + children)
         }

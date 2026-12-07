@@ -36,11 +36,7 @@ import io.github.kazewwk.kmeext.ui.theme.Kmeext
 import io.github.kazewwk.kmeext.ui.theme.Space
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
-import kotlin.math.abs
 import kotlin.math.roundToInt
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 private val scalableModules = setOf(KmeerModule.HANA, KmeerModule.AMAI, KmeerModule.SCARLET, KmeerModule.BREEZE, KmeerModule.RRINE)
 
@@ -53,7 +49,6 @@ internal fun KmeerLabScreen(onBack: () -> Unit) {
     val overrides by repository.settings.collectAsStateWithLifecycle()
     val scheme by manager.scheme.active.collectAsStateWithLifecycle()
     val revision by manager.scheme.previewRevision.collectAsStateWithLifecycle()
-    val rotationStatus by manager.scheme.rotationStatus.collectAsStateWithLifecycle()
     var themeDefaults by remember { mutableStateOf(KmeerLab()) }
     var dialog by rememberSaveable { mutableStateOf<LabDialog?>(null) }
 
@@ -73,8 +68,6 @@ internal fun KmeerLabScreen(onBack: () -> Unit) {
     }
 
     val current = overrides.withDefaults(themeDefaults)
-    val rotation = current.rotation!!
-    val sufficient = rotationStatus.candidates[rotation.scope].orEmpty().size >= 3
     val display = current.display!!
     val experimental = current.experimental!!
     val scroll = rememberScrollState()
@@ -185,28 +178,6 @@ internal fun KmeerLabScreen(onBack: () -> Unit) {
                 SwitchRow("显示相机入口", display.cameraEntry == true,
                     { v -> update { it.copy(display = (it.display ?: KmeerLab.Display()).copy(cameraEntry = v)) } })
             }
-            ControlGroup("主题轮换") {
-                SwitchRow("自动轮换主题", rotation.enabled == true && sufficient, enabled = sufficient,
-                    onChange = { v -> update { it.copy(rotation = (it.rotation ?: KmeerLab.Rotation()).copy(enabled = v)) } })
-                val currentRotation = rotationStatus.currentThemeName
-                val nextRotation = rotationStatus.nextAtMillis
-                LabNote(if (currentRotation != null && nextRotation != null)
-                    "当前：$currentRotation · 下次约 ${rotationTime.format(Instant.ofEpochMilli(nextRotation))}"
-                    else "尚未轮换")
-                if (!sufficient) LabNote("候选范围内至少需要 3 个可用主题")
-                LabDivider()
-                SegmentedRow("候选范围", listOf(Choice(KmeerLab.Rotation.Scope.MODULE, "当前模块"),
-                    Choice(KmeerLab.Rotation.Scope.ALL, "全部主题")), rotation.scope, { v ->
-                    val enough = rotationStatus.candidates[v].orEmpty().size >= 3
-                    update { lab -> lab.copy(rotation = (lab.rotation ?: KmeerLab.Rotation()).let {
-                        it.copy(scope = v, enabled = if (enough) it.enabled else false)
-                    }) }
-                }, fillWidth = true)
-                LabDivider()
-                IntervalSlider(rotation.intervalHours!!, enabled = rotation.enabled == true && sufficient) { v ->
-                    update { it.copy(rotation = (it.rotation ?: KmeerLab.Rotation()).copy(intervalHours = v)) }
-                }
-            }
             ControlGroup("实验") {
                 SwitchRow("防撤回（实验）", experimental.antiRevoke == true, onChange = { enabled ->
                     if (enabled) dialog = LabDialog.ANTI_REVOKE
@@ -283,7 +254,6 @@ private fun LabAction(title: String, value: String? = null, summary: String? = n
     }
 }
 
-private val rotationTime = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault())
 
 private const val OVERRIDE_NOTE = "带圆点的项已单独调整，点旁边的按钮恢复主题设定"
 
@@ -294,25 +264,6 @@ private fun FadeControl(label: String, value: Int, overridden: Boolean, reset: (
     SliderRow(label, value.coerceIn(range).toFloat(), range.first.toFloat()..range.last.toFloat(),
         onChange = { pending = it.roundToInt() }, format = { "${it.roundToInt()} px" },
         overridden = overridden, onReset = reset, onChangeFinished = { edit(pending) })
-}
-
-private val intervalSteps = listOf(1, 2, 3, 4, 6, 8, 12, 24, 48, 72)
-
-private fun intervalLabel(hours: Int) = when {
-    hours == 24 -> "每天"
-    hours > 24 && hours % 24 == 0 -> "每 ${hours / 24} 天"
-    else -> "每 $hours 小时"
-}
-
-/** Snaps to sensible intervals instead of a 72-position slider. */
-@Composable
-private fun IntervalSlider(hours: Int, enabled: Boolean, edit: (Int) -> Unit) {
-    val index = intervalSteps.indices.minBy { abs(intervalSteps[it] - hours) }
-    var pending by remember(index) { mutableIntStateOf(index) }
-    SliderRow("间隔", index.toFloat(), 0f..intervalSteps.lastIndex.toFloat(), steps = intervalSteps.size - 2,
-        onChange = { pending = it.roundToInt() },
-        format = { intervalLabel(intervalSteps[it.roundToInt().coerceIn(intervalSteps.indices)]) },
-        onChangeFinished = { edit(intervalSteps[pending.coerceIn(intervalSteps.indices)]) }, enabled = enabled)
 }
 
 @Composable

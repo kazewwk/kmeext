@@ -59,7 +59,6 @@ class KmeerLabDeliveryTest : ManagerTest() {
                 fade = KmeerLab.Fade(chatTop = 400),
                 chat = KmeerLab.Chat(inputHint = "user-assets/prompt.txt"),
                 egg = KmeerLab.Egg(keywords = listOf("a/keyword")),
-                rotation = KmeerLab.Rotation(true, 12, KmeerLab.Rotation.Scope.MODULE),
             )
             val saved = lab.update { requested }.getOrThrow()
             assertEquals(requested.normalized(), saved)
@@ -75,12 +74,11 @@ class KmeerLabDeliveryTest : ManagerTest() {
             assertEquals(before + 1, published.bundleVersion)
             assertFalse("publishedKmeerLab" in f.service.prefs)
 
-            val expected = saved.copy(rotation = null)
+            val expected = saved
             val local = f.storage.delivery.currentFile("bundle")!!
             BundleReader.open(local.toPath()).use { bundle ->
                 val wire = bundle.resolvedJson.objectAt("views")!!.objectAt(app.target().key)!!.objectAt("kmeerLab")!!
-                assertEquals(expected.toHostJson(), wire)
-                assertFalse("rotation" in wire)
+                assertEquals(expected.toJson(), wire)
             }
             runtime.reload(published)
             assertEquals(listOf(expected), notifications)
@@ -91,10 +89,7 @@ class KmeerLabDeliveryTest : ManagerTest() {
             val effective = snapshot.kmeerLabView.resolve(KmeerLab(fade = KmeerLab.Fade(homeTop = 71)))
             assertEquals(KmeerLab.Fade(71, 120, 300, 120), effective.fade)
             assertEquals("user-assets/prompt.txt", effective.chat?.inputHint)
-            assertNull(effective.rotation)
 
-            val rotationReset = lab.reset(KmeerLabItem.ROTATION_ENABLED).getOrThrow()
-            assertEquals(KmeerLab.Rotation(intervalHours = 12, scope = KmeerLab.Rotation.Scope.MODULE), rotationReset.rotation)
             assertEquals(published.bundleVersion, config.settings().bundleVersion)
             assertFalse(lab.pendingPublish.value)
         }
@@ -130,6 +125,36 @@ class KmeerLabDeliveryTest : ManagerTest() {
         assertFalse(lab.pendingPublish.value)
     }
 
+    @Test fun legacySettingsAndBundleIgnoreRetiredFields() = runTest {
+        val saved = """{"blur":{"chat":true},"rotation":{"enabled":true,"intervalHours":8,"scope":"module"}}"""
+        val root = temp.newFolder()
+        File(root, "kmeer-lab.json").writeText(saved)
+        val retiredState = File(root, "rotation.json").apply {
+            writeText("""{"publishBlocked":true,"targetThemeId":"old.theme"}""")
+        }
+        val f = Fixture(root, context, backgroundScope, legacy = true)
+        assertFalse(retiredState.exists())
+        assertEquals(true, File(root, "scheme.json").readJson()?.flag("publishBlocked"))
+        val expected = KmeerLab(blur = KmeerLab.Blur(chat = true))
+        assertEquals(expected, f.scheme.kmeerLab.settings.value)
+
+        val legacy = rawArchive(
+            "resolved.json" to """{
+                "bundleVersion":1,"generatedAt":"1970-01-01T00:00:00Z","sources":["test.theme@1.0.0"],
+                "views":{"qq":{"light":{},"dark":{},"kmeerLab":$saved},
+                         "wechat":{"light":{},"dark":{},"kmeerLab":$saved}}
+            }""".trimIndent(),
+            "rules.json" to """{"rules":[]}""",
+            "index.json" to """{"assets":[]}""",
+        )
+        BundleReader.open(File(checkNotNull(legacy.path)).toPath()).use { bundle ->
+            for (app in HostApp.entries) assertEquals(expected, bundle.kmeerLab(app.target()))
+        }
+
+        f.scheme.kmeerLab.update { it.copy(topScale = 50) }.getOrThrow()
+        assertEquals(json("""{"blur":{"chat":true},"topScale":50}"""), File(root, "kmeer-lab.json").readJson())
+    }
+
     @Test fun olderBundleResolvesDefaultsForBothHosts() {
         val legacy = rawArchive(
             "resolved.json" to """{
@@ -152,7 +177,7 @@ class KmeerLabDeliveryTest : ManagerTest() {
                 runtime.loadInitial(config.settings())
                 val snapshot = requireNotNull(runtime.current)
                 assertEquals(KmeerLab(), snapshot.kmeerLab)
-                assertEquals(KmeerLab.DEFAULTS.copy(rotation = null), snapshot.kmeerLabView.resolve())
+                assertEquals(KmeerLab.DEFAULTS, snapshot.kmeerLabView.resolve())
             }
         }
     }

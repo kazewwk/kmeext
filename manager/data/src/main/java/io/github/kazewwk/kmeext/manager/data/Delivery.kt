@@ -5,7 +5,6 @@ import android.os.ParcelFileDescriptor
 import io.github.kazewwk.kmeext.manager.api.HostApp
 import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.BundleReader
-import io.github.kazewwk.kmeext.theme.HostTarget
 import io.github.kazewwk.kmeext.theme.ThemeJson
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -49,18 +48,16 @@ internal class Delivery(
         local.text(PUBLISHED_KMEER_LAB) ?: "{}"
     }
 
-    data class BundleThemes(val ids: Set<String>, val hosts: Set<HostTarget>)
+    private var bundleSources: Pair<String, Set<String>>? = null
 
-    private var bundleThemes: Pair<String, BundleThemes?>? = null
-
-    fun publishedThemes(): BundleThemes? = synchronized(lock) {
-        val current = currentFile("bundle") ?: return@synchronized null
-        bundleThemes?.takeIf { it.first == current.name }?.let { return@synchronized it.second }
+    fun publishedThemeIds(): Set<String> = synchronized(lock) {
+        val current = currentFile("bundle") ?: return@synchronized emptySet()
+        bundleSources?.takeIf { it.first == current.name }?.let { return@synchronized it.second }
         resultOf {
             BundleReader.open(current.toPath()).use { bundle ->
-                BundleThemes(bundle.sources.mapTo(linkedSetOf()) { it.id }, bundle.targets)
+                bundle.sources.mapTo(linkedSetOf()) { it.id }
             }
-        }.getOrNull().also { bundleThemes = current.name to it }
+        }.getOrDefault(emptySet()).also { bundleSources = current.name to it }
     }
 
     fun publishBundle(
@@ -104,7 +101,7 @@ internal class Delivery(
                 val values = mapOf("bundle" to name, "bundleVersion" to version, "bundleSha256" to pending.sha256())
                 deliver(service, "bundle", name, pending, values, BUNDLE_NAME, remoteCurrent,
                     mapOf("previousBundle" to previous, "bundlePublishedAt" to at,
-                        PUBLISHED_KMEER_LAB to kmeerLab.toHostJson().toString()), validate)
+                        PUBLISHED_KMEER_LAB to kmeerLab.toJson().toString()), validate)
                 PublishedBundle(version, at, File(directory, name).length())
             }
         } finally {

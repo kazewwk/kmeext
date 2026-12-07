@@ -7,7 +7,11 @@ import io.github.kazewwk.kmeext.manager.api.HostApp
 import io.github.kazewwk.kmeext.manager.api.Feature
 import io.github.kazewwk.kmeext.manager.api.Quality
 import io.github.kazewwk.kmeext.theme.BundleReader
+import io.github.kazewwk.kmeext.theme.KmeerLab
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -18,6 +22,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
@@ -88,6 +94,41 @@ class DeliveryTest : ManagerTest() {
         assertTrue(f.service.events.first().startsWith("commit:bundle"))
         assertNull(f.storage.delivery.currentFile("bundle"))
         assertNull(f.service.prefs["bundle"])
+    }
+
+    @Test fun cleanupFencesAnInFlightPublicationUntilManualPublish() = runTest {
+        val f = fixture(backgroundScope, legacy = false)
+        f.scheme.publishNow().getOrThrow()
+        val scheme = DefaultSchemeRepository(context, f.root, f.library, f.userAssets, f.storage.delivery,
+            backgroundScope, Dispatchers.IO)
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        f.service.beforeListFiles = {
+            entered.countDown()
+            check(release.await(10, TimeUnit.SECONDS))
+        }
+        val publishing = async(Dispatchers.Default) { scheme.publishNow() }
+        try {
+            assertTrue(entered.await(10, TimeUnit.SECONDS))
+            val cleanup = async(start = CoroutineStart.UNDISPATCHED) { scheme.cleanupHosts() }
+            release.countDown()
+            assertTrue(publishing.await().isFailure)
+            cleanup.await().getOrThrow()
+        } finally {
+            release.countDown()
+            f.service.beforeListFiles = null
+        }
+        assertNull(f.storage.delivery.currentFile("bundle"))
+        assertNull(f.service.prefs["bundle"])
+        scheme.setLiveSync(true)
+        scheme.kmeerLab.update {
+            it.copy(blur = KmeerLab.Blur(chat = true))
+        }.getOrThrow()
+        assertNull(f.storage.delivery.currentFile("bundle"))
+        assertNull(f.service.prefs["bundle"])
+        scheme.publishNow().getOrThrow()
+        assertNotNull(f.storage.delivery.currentFile("bundle"))
+        assertNotNull(f.service.prefs["bundle"])
     }
 
     @Test fun failedWriteLeavesCurrentPointerAndCanRetry() = runTest {
