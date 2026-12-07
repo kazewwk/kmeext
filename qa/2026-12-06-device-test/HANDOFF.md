@@ -10,10 +10,11 @@
 - 改 QQ/微信自身的设置（比如 QQ 的深色模式）前先问用户。
 - 截图里有隐私，不要提交到公开仓库。
 
-## 手机当前状态（2026-12-07 续测结束时）
+## 手机当前状态（2026-12-07 续测结束时，已按用户要求恢复原状）
 
-- Velum 0.1.0 modern-debug **已启用**，作用域是 `com.tencent.mobileqq/0` 和 `com.tencent.mm/0`。
-- 当前主题是 Kmeer 导入的 “初音未来1.0[有漂浮]”（`kmeer.sub.6056485e854431ca1447962b`），继承 `velum.base.glass`。工作室已 “清除全部修改”，推送到 generation 21。
+- Velum 0.1.0 modern-debug **已安装，在 Vector 里已禁用**（`modules ls` 显示 disabled），作用域仍是 `com.tencent.mobileqq/0` 和 `com.tencent.mm/0`。**下次重启后作用域和 RemotePreferences 可能被清空**（REPORT N3），恢复测试时先 `scope ls`，必要时 `scope add` 并重新推送。
+- QQ 和微信已强停后重新打开，确认是原生外观。宿主的 `files/.velum/` 已删除。
+- 管理器里选中的主题仍是 Kmeer 导入的 “初音未来1.0[有漂浮]”（`kmeer.sub.6056485e854431ca1447962b`），继承 `velum.base.glass`。工作室已 “清除全部修改”，最后推送 generation 21。
 - 管理器设置：实时同步关，详细日志关，功能开关全开，画质 “自动”，帧率 60。
 - 系统深色模式是 **yes**（原状态）。
 - “Gemini娘优化”（`dev.gemini.scenes`）的作用域已按用户要求去掉微信。`com.mockrun.app` 仍作用于微信，未动。
