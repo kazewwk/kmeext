@@ -2,6 +2,7 @@ package io.github.kazewwk.velum.manager.data
 
 import android.net.Uri
 import io.github.kazewwk.velum.manager.api.ImportResult
+import io.github.kazewwk.velum.manager.api.PublishState
 import io.github.kazewwk.velum.manager.api.ThemeKind
 import io.github.kazewwk.velum.manager.api.ThemeOrigin
 import io.github.kazewwk.velum.theme.BundleReader
@@ -10,6 +11,8 @@ import io.github.kazewwk.velum.theme.HostTarget
 import io.github.kazewwk.velum.theme.LoadedTheme
 import io.github.kazewwk.velum.theme.ThemeJson
 import io.github.kazewwk.velum.theme.ThemeResolver
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -34,6 +37,7 @@ import javax.imageio.ImageIO
 @Config(sdk = [33])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @ConscryptMode(ConscryptMode.Mode.OFF)
+@OptIn(ExperimentalCoroutinesApi::class)
 class KmeerImportTest : ManagerTest() {
     @Test fun cmoWithoutExtensionUsesBuiltInParentsAndPersistsLooseMediaHint() = runTest {
         val f = fixture(backgroundScope)
@@ -107,6 +111,26 @@ class KmeerImportTest : ManagerTest() {
         assertNull(library.importKmeerLibrary(different).success().replacedVersion)
     }
 
+    @Test fun updatesAnActiveRegionalParentAndPublishesOnceWithLiveSyncDisabled() = runTest {
+        val f = fixture(backgroundScope)
+        val child = f.library.import(input("active.cmo.png", cmoFixture())).success()
+        f.scheme.useTheme(child.theme.id).getOrThrow()
+        f.scheme.publishNow().getOrThrow()
+        val old = f.scheme.publish.value as PublishState.Published
+        assertFalse(f.scheme.liveSync.value)
+        runCurrent()
+
+        val archive = fixtureAdaptation("3.14.5")
+        f.library.importKmeerLibrary(archive).success()
+        runCurrent()
+        val updated = f.scheme.publish.value as PublishState.Published
+        assertEquals(old.bundleVersion + 1, updated.bundleVersion)
+        assertEquals("kmeer.compat.scarlet", f.scheme.active.value.baseId)
+        f.library.importKmeerLibrary(archive).success()
+        runCurrent()
+        assertEquals(updated, f.scheme.publish.value)
+    }
+
     @Test fun reattachesAnOldChildOnlyWhenOriginalHostIsRecorded() = runTest {
         val f = fixture(backgroundScope)
         val result = f.library.import(input("theme.cmo.png", cmoFixture())).success()
@@ -127,9 +151,26 @@ class KmeerImportTest : ManagerTest() {
         assertTrue(old.details(result.theme.id)?.conversion?.notes.orEmpty().contains(KMEER_REIMPORT))
 
         report.writeJson(originalReport)
+        File(f.root, "scheme.json").writeJson(buildJsonObject {
+            put("format", 1)
+            put("name", "旧 Kmeer")
+            put("base", DEFAULT_THEME)
+            put("layers", JsonArray(listOf(buildJsonObject { put("theme", result.theme.id) })))
+            put("selectedSubTheme", result.theme.id)
+        })
         val reopened = DefaultThemeLibrary(context, themeRoot, f.userAssets)
         assertEquals("kmeer.compat.scarlet", reopened.details(result.theme.id)?.summary?.parentId)
         assertFalse(reopened.details(result.theme.id)?.conversion?.notes.orEmpty().contains(KMEER_REIMPORT))
+        val scheme = DefaultSchemeRepository(context, f.root, reopened, f.userAssets, f.storage.delivery, backgroundScope,
+            kotlinx.coroutines.test.StandardTestDispatcher(testScheduler))
+        runCurrent()
+        assertEquals("kmeer.compat.scarlet", scheme.active.value.baseId)
+        assertTrue(scheme.publish.value is PublishState.Published)
+        scheme.update { it.copy(baseId = DEFAULT_THEME) }.getOrThrow()
+        val manual = DefaultSchemeRepository(context, f.root, reopened, f.userAssets, f.storage.delivery, backgroundScope,
+            kotlinx.coroutines.test.StandardTestDispatcher(testScheduler))
+        runCurrent()
+        assertEquals(DEFAULT_THEME, manual.active.value.baseId)
     }
 
     @Test fun unknownHostIsReportedAndUsesUsagi() = runTest {

@@ -70,10 +70,12 @@ abstract class PackBuiltInThemes @Inject constructor(private val exec: ExecOpera
             }.assertNormalExitValue()
         }
         val versionPattern = Regex("""(?m)^\s*"version"\s*:\s*"([^"]+)"""")
+        val versionCodePattern = Regex("""(?m)^\s*"versionCode"\s*:\s*(\d+)""")
         output.resolve("index.txt").writeText(ids.joinToString("\n", postfix = "\n") { id ->
             val manifest = themes.resolve("$id/manifest.json").readText()
             val version = checkNotNull(versionPattern.find(manifest)) { "Missing version for $id" }.groupValues[1]
-            "$id\t$version"
+            val code = versionCodePattern.find(manifest)?.groupValues?.get(1).orEmpty()
+            "$id\t$version\t$code"
         })
     }
 }

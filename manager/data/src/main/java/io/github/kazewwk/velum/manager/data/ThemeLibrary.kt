@@ -72,6 +72,7 @@ internal class DefaultThemeLibrary(
     private val _revision = MutableStateFlow(0L)
     val revision = _revision.asStateFlow()
     private val records = linkedMapOf<String, InstalledTheme>()
+    private val kmeerChanges = mutableMapOf<String, Long>()
     @Volatile private var imageRecords = emptyMap<String, InstalledTheme>()
     private var initialized = false
 
@@ -104,12 +105,17 @@ internal class DefaultThemeLibrary(
         val packaged = context.assets.list(BUILT_IN_ASSETS).orEmpty().toSet()
         if ("index.txt" !in packaged) return
         val ids = context.assets.open("$BUILT_IN_ASSETS/index.txt").bufferedReader().useLines { entries ->
-            entries.map { entry ->
-                val (id, version) = entry.split('\t', limit = 2)
-                id to checkNotNull(SemVer.parseOrNull(version))
-            }.filter { (id, version) ->
-                !id.startsWith("kmeer.compat.") || (records[id]?.loaded?.version?.let { it < version } ?: true)
-            }.map { it.first }.toList()
+            entries.mapNotNull { entry ->
+                val fields = entry.split('\t', limit = 3)
+                val id = fields[0]
+                val version = checkNotNull(SemVer.parseOrNull(fields[1]))
+                val code = fields.getOrNull(2)?.toLongOrNull() ?: 0
+                val previous = records[id]?.loaded?.manifest
+                id.takeIf {
+                    !id.startsWith("kmeer.compat.") || previous == null ||
+                        version > previous.version || (version == previous.version && code > (previous.versionCode ?: 0))
+                }
+            }.toList()
         }
         if (ids.isEmpty()) return
         val temporary = Files.createTempDirectory(root.toPath(), ".builtin-").toFile()
@@ -156,7 +162,11 @@ internal class DefaultThemeLibrary(
                 if (report != null) {
                     val notices = report.strings("notices").filterNot { DEFAULT_THEME in it } +
                         "已迁移到 Kmeer 兼容底包 $parent。"
-                    File(directory, KMEER_REPORT).writeJson(JsonObject(report + ("notices" to jsonStrings(notices))))
+                    File(directory, KMEER_REPORT).writeJson(buildJsonObject {
+                        report.forEach { (key, value) -> put(key, value) }
+                        put("notices", jsonStrings(notices))
+                        put("migratedFrom", DEFAULT_THEME)
+                    })
                 }
                 installThemes(listOf(InstallInput(directory, origin = ThemeOrigin.KMEER,
                     conversion = File(directory, KMEER_REPORT).readJson()?.toKmeerReport(), replaceSameVersion = true)))
@@ -167,6 +177,21 @@ internal class DefaultThemeLibrary(
     fun repository(): InMemoryThemeRepository = synchronized(lock) {
         initialize()
         InMemoryThemeRepository(records.values.map { it.loaded })
+    }
+
+    /** Called with the library lock held by the active scheme observer. */
+    internal fun changedKmeerThemes(afterRevision: Long): Set<String> =
+        kmeerChanges.filterValues { it > afterRevision }.keys
+
+    /** A user selection made after this migration takes priority over the recorded old parent. */
+    internal fun migratedKmeerBase(id: String, oldBase: String, selectedAt: Long): String? {
+        val child = records[id]?.takeIf { it.origin == ThemeOrigin.KMEER && it.installedAt >= selectedAt } ?: return null
+        val parent = child.loaded.manifest.extends?.id?.takeIf { it.startsWith("kmeer.compat.") } ?: return null
+        val report = File(child.directory, KMEER_REPORT).readJson() ?: return null
+        return parent.takeIf {
+            report.text("migratedFrom") == oldBase || (oldBase == DEFAULT_THEME &&
+                report.strings("notices").any { it == "已迁移到 Kmeer 兼容底包 $parent。" })
+        }
     }
 
     override suspend fun details(id: String): ThemeDetails? = withContext(Dispatchers.IO) {
@@ -322,7 +347,14 @@ internal class DefaultThemeLibrary(
                 if (manifest == null || !result.isValid) return importFailure(ImportStage.VALIDATION,
                     "主题包校验失败", issues.joinToString("\n") { "${it.location} ${it.message}" }, issues)
                 val previous = updated[manifest.id]
-                if (previous != null && !manifest.isNewerThan(previous.loaded.manifest)) {
+                val isKmeer = input.origin == ThemeOrigin.KMEER || input.origin == ThemeOrigin.KMEER_COMPAT_BASE
+                val newer = previous?.loaded?.manifest?.let { installedManifest ->
+                    if (isKmeer && input.origin == previous.origin) {
+                        manifest.version > installedManifest.version || (manifest.version == installedManifest.version &&
+                            (manifest.versionCode ?: 0) > (installedManifest.versionCode ?: 0))
+                    } else manifest.isNewerThan(installedManifest)
+                } ?: true
+                if (previous != null && !newer) {
                     val sameVersion = manifest.version == previous.loaded.version
                     val sameCompatOrigin = input.origin == ThemeOrigin.KMEER_COMPAT_BASE && previous.origin == input.origin
                     val recoveringChild = sameVersion && input.origin == ThemeOrigin.KMEER && previous.origin == input.origin &&
@@ -351,7 +383,12 @@ internal class DefaultThemeLibrary(
             }
             for (previous in replaced) validateDependents(previous.loaded.id, updated)
             progress(.95f)
-            if (created.isNotEmpty()) save(updated)
+            if (created.isNotEmpty()) {
+                val changed = replaced.map { it.loaded.id }.filter { id ->
+                    updated[id]?.origin == ThemeOrigin.KMEER_COMPAT_BASE || updated[id]?.origin == ThemeOrigin.KMEER
+                }
+                save(updated, changed)
+            }
             committed = true
             replaced.forEach { it.directory.removeGeneration() }
             progress(1f)
@@ -457,7 +494,7 @@ internal class DefaultThemeLibrary(
         }
     }
 
-    private fun save(updated: Map<String, InstalledTheme>) {
+    private fun save(updated: Map<String, InstalledTheme>, changedKmeer: List<String> = emptyList()) {
         indexFile.writeJson(JsonObject(updated.mapValues { (_, record) ->
             buildJsonObject {
                 put("folder", record.directory.relativeTo(root).invariantSeparatorsPath)
@@ -478,7 +515,9 @@ internal class DefaultThemeLibrary(
         records.putAll(updated)
         imageRecords = records.toMap()
         _themes.value = records.values.map(InstalledTheme::summary)
-        _revision.value++
+        val nextRevision = _revision.value + 1
+        changedKmeer.forEach { kmeerChanges[it] = nextRevision }
+        _revision.value = nextRevision
     }
 
     private data class InstalledTheme(
