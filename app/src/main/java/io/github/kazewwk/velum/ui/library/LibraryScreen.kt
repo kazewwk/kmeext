@@ -129,7 +129,6 @@ fun LibraryScreen(
     val gridState = rememberLazyGridState()
 
     val msgImported = stringResource(R.string.import_success)
-    val msgKmeer = stringResource(R.string.import_success_kmeer)
     val msgLibrary = stringResource(R.string.import_kmeer_library_success)
     val msgMissingParent = stringResource(R.string.import_missing_parent)
     val msgParentVersion = stringResource(R.string.import_parent_version)
@@ -171,9 +170,7 @@ fun LibraryScreen(
                                 resultCard = result.theme to missing
                                 gridState.scrollToItem(0)
                             } else {
-                                snackbar.showSnackbar(conversion?.let {
-                                    msgKmeer.format(result.theme.name, it.mapped, it.unmapped)
-                                } ?: msgImported.format(result.theme.name))
+                                snackbar.showSnackbar(msgImported.format(result.theme.name))
                                 onOpenTheme(result.theme.id)
                             }
                         }

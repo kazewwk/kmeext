@@ -57,6 +57,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.kazewwk.velum.R
+import io.github.kazewwk.velum.manager.api.ConversionCategory
+import io.github.kazewwk.velum.manager.api.ConversionReport
 import io.github.kazewwk.velum.manager.api.MixLayer
 import io.github.kazewwk.velum.manager.api.ThemeDetails
 import io.github.kazewwk.velum.manager.api.ThemeKind
@@ -249,19 +251,7 @@ private fun DetailContent(
 
             details.conversion?.let { c ->
                 SectionHeader(stringResource(R.string.detail_conversion))
-                GlassCard(Modifier.fillMaxWidth()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-                        Pill(stringResource(R.string.conversion_mapped, c.mapped), tone = Tone.Success)
-                        if (c.ignored > 0) Pill(stringResource(R.string.conversion_ignored, c.ignored))
-                        if (c.unmapped > 0) Pill(stringResource(R.string.conversion_unmapped, c.unmapped), tone = Tone.Warning)
-                    }
-                    if (c.notes.isNotEmpty()) {
-                        Spacer(Modifier.height(Space.s))
-                        c.notes.take(8).forEach { note ->
-                            Text("· $note", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 2.dp))
-                        }
-                    }
-                }
+                ConversionCard(c)
             }
 
             if (details.issues.isNotEmpty()) {
@@ -331,6 +321,48 @@ private fun DetailContent(
 
 internal data class ThemeBaseStatus(val name: String, val state: State) {
     enum class State { BUILT_IN, INSTALLED, MISSING }
+}
+
+@Composable
+private fun ConversionCard(report: ConversionReport) {
+    val counts = listOf(
+        Triple(ConversionCategory.MAPPED, "已映射", report.mapped),
+        Triple(ConversionCategory.BASE, "使用底包", report.baseFallback),
+        Triple(ConversionCategory.IGNORED, "忽略", report.ignored),
+        Triple(ConversionCategory.UNMAPPED, "真正未映射", report.unmapped),
+    )
+    GlassCard(Modifier.fillMaxWidth()) {
+        counts.forEachIndexed { index, (category, label, count) ->
+            if (index > 0) Divider(inset = 0.dp)
+            val reasons = remember(report, category) { report.entries.filter { it.category == category } }
+            var expanded by remember(report, category) { mutableStateOf(false) }
+            val hasReasons = reasons.isNotEmpty() && category in setOf(ConversionCategory.IGNORED, ConversionCategory.UNMAPPED)
+            Column(Modifier.fillMaxWidth().padding(vertical = Space.xs)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(label, style = MaterialTheme.typography.bodyMedium)
+                    Pill(count.toString(), tone = when (category) {
+                        ConversionCategory.MAPPED -> Tone.Success
+                        ConversionCategory.UNMAPPED -> if (count > 0) Tone.Warning else Tone.Neutral
+                        else -> Tone.Neutral
+                    })
+                }
+                if (category == ConversionCategory.BASE) {
+                    Text("主题未提供，由底包补齐", style = MaterialTheme.typography.bodySmall, color = Velum.colors.textSecondary)
+                }
+                if (hasReasons) {
+                    TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "收起原因" else "查看原因") }
+                    if (expanded) reasons.distinct().forEach { entry ->
+                        Text(entry.id, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = Space.xs))
+                        Text(entry.reason, style = MaterialTheme.typography.bodySmall, color = Velum.colors.textSecondary)
+                    }
+                }
+            }
+        }
+        report.notes.take(8).forEach { note ->
+            Text(note, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = Space.xxs))
+        }
+    }
 }
 
 /** Older imports can still extend Velum after Kmeer conversion fell back to the default base. */

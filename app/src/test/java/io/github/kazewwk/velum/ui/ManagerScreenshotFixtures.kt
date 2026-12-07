@@ -1,6 +1,9 @@
 package io.github.kazewwk.velum.ui
 
 import android.net.Uri
+import io.github.kazewwk.velum.manager.api.ConversionCategory
+import io.github.kazewwk.velum.manager.api.ConversionReport
+import io.github.kazewwk.velum.manager.api.ConversionReportEntry
 import io.github.kazewwk.velum.manager.api.HostApp
 import io.github.kazewwk.velum.manager.api.ImageRef
 import io.github.kazewwk.velum.manager.api.ImportResult
@@ -66,6 +69,16 @@ internal fun screenshotManager(themeId: String = SAKURA): VelumManager {
     val repo = ThemeResolver(InMemoryThemeRepository(loaded.values))
     return object : VelumManager by fake {
         override val themes: ThemeLibrary = object : ThemeLibrary by fake.themes {
+            override suspend fun details(id: String) = fake.themes.details(id)?.let {
+                if (id != KMEER_FIXTURE) it else it.copy(conversion = ConversionReport(
+                    mapped = 88, ignored = 7, unmapped = 9, notes = emptyList(), baseFallback = 34,
+                    entries = listOf(
+                        ConversionReportEntry("home_item_bg_top", ConversionCategory.IGNORED, "列表复用同一行底，置顶状态使用标记"),
+                        ConversionReportEntry("chat_float_img", ConversionCategory.UNMAPPED, "主题和底包均缺少对应的素材文件"),
+                    ),
+                ))
+            }
+
             override fun openImage(ref: ImageRef) = (ref as? ImageRef.ThemeAsset)?.let {
                 loaded[it.themeId]?.source?.open(it.path)
             }

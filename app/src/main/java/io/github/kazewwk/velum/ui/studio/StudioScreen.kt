@@ -70,14 +70,20 @@ import io.github.kazewwk.velum.manager.api.HostApp
 import io.github.kazewwk.velum.manager.api.PublishState
 import io.github.kazewwk.velum.manager.api.SubThemeExport
 import io.github.kazewwk.velum.manager.api.UserAssetKind
+import io.github.kazewwk.velum.render.Placement
+import io.github.kazewwk.velum.render.ScaleMode
 import io.github.kazewwk.velum.ui.BottomBarSpace
 import io.github.kazewwk.velum.ui.LocalManager
 import io.github.kazewwk.velum.ui.LocalSnackbar
 import io.github.kazewwk.velum.ui.components.Skeleton
+import io.github.kazewwk.velum.ui.preview.BubbleStyle
 import io.github.kazewwk.velum.ui.preview.MockHostScreen
 import io.github.kazewwk.velum.ui.preview.PhoneFrame
+import io.github.kazewwk.velum.ui.preview.PreviewFill
 import io.github.kazewwk.velum.ui.preview.PreviewPage
+import io.github.kazewwk.velum.ui.preview.PreviewStyle
 import io.github.kazewwk.velum.ui.preview.ScaledPhone
+import io.github.kazewwk.velum.ui.preview.obj
 import io.github.kazewwk.velum.ui.preview.parsePreviewStyle
 import io.github.kazewwk.velum.ui.preview.rememberPreview
 import io.github.kazewwk.velum.ui.theme.GlassLevel
@@ -85,6 +91,7 @@ import io.github.kazewwk.velum.ui.theme.Space
 import io.github.kazewwk.velum.ui.theme.Velum
 import io.github.kazewwk.velum.ui.theme.glass
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 
 enum class StudioCategory(val label: Int) {
     BACKGROUND(R.string.cat_background),
@@ -360,7 +367,7 @@ private fun PreviewPane(
             if (preview == null) {
                 Skeleton(Modifier.fillMaxHeight().aspectRatio(9f / 18.5f), RoundedCornerShape(28.dp))
             } else {
-                val style = remember(preview.theme) { parsePreviewStyle(preview.theme) }
+                val style = remember(preview.theme) { studioPreviewStyle(preview.theme) }
                 PhoneFrame(Modifier.fillMaxHeight().aspectRatio(360f / 740f)) {
                     ScaledPhone(Modifier.fillMaxSize()) {
                         MockHostScreen(style, app, page, preview.assets, Modifier.fillMaxSize())
@@ -369,6 +376,18 @@ private fun PreviewPane(
             }
         }
     }
+}
+
+private fun studioPreviewStyle(theme: JsonObject): PreviewStyle {
+    val style = parsePreviewStyle(theme)
+    val bubbles = theme.obj("components").obj("bubble")
+    fun shade(side: String, bubble: BubbleStyle): BubbleStyle {
+        val image = bubble.image ?: return bubble
+        val dim = bubbles.obj(side)["imageDim"].asFloat()?.coerceIn(0f, 1f) ?: 0f
+        if (dim == 0f) return bubble
+        return bubble.copy(image = null, fill = PreviewFill.Image(image, Placement(ScaleMode.STRETCH), dim))
+    }
+    return style.copy(bubbleSelf = shade("self", style.bubbleSelf), bubblePeer = shade("peer", style.bubblePeer))
 }
 
 private fun pageLabel(p: PreviewPage, app: HostApp) = when (p) {
