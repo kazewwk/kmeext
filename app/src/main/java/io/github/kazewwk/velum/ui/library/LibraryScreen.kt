@@ -194,9 +194,12 @@ fun LibraryScreen(
         }
     }
     val active = setOf(scheme.baseId) + scheme.layers.map { it.themeId }
+    val moduleNames = themes.filter(ThemeSummary::isBuiltInKmeerBase).associate { theme ->
+        theme.id to (KmeerModuleNames[theme.id.removePrefix("kmeer.compat.")]?.let { stringResource(it) } ?: theme.name)
+    }
     val visible = themes.filter { t ->
         (filter == LibraryFilter.ALL || (filter == LibraryFilter.BASE) == (t.kind == ThemeKind.BASE)) &&
-            (query.isBlank() || t.name.contains(query, true) || t.author.orEmpty().contains(query, true) || t.tags.any { it.contains(query, true) })
+            (query.isBlank() || t.name.contains(query, true) || moduleNames[t.id]?.contains(query, true) == true || t.author.orEmpty().contains(query, true) || t.tags.any { it.contains(query, true) })
     }
     val (builtInBases, regularThemes) = visible.partition(ThemeSummary::isBuiltInKmeerBase)
 
@@ -251,10 +254,17 @@ fun LibraryScreen(
             }
             if (builtInBases.isNotEmpty()) {
                 item(key = "built-in-bases", span = { GridItemSpan(maxLineSpan) }) {
-                    BaseGroupHeader(basesExpanded, onClick = { basesExpanded = !basesExpanded })
+                    BaseGroupHeader(basesExpanded, builtInBases.size, onClick = { basesExpanded = !basesExpanded })
                 }
-                if (basesExpanded) items(builtInBases, key = { it.id }) { theme ->
-                    ThemeCard(theme, inUse = theme.id in active, onClick = { onOpenTheme(theme.id) })
+                if (basesExpanded) {
+                    items(builtInBases, key = { it.id }) { theme ->
+                        CompatibleBaseCard(theme, moduleNames.getValue(theme.id), theme.id in active) { onOpenTheme(theme.id) }
+                    }
+                    if (regularThemes.isNotEmpty()) {
+                        item(key = "built-in-bases-end", span = { GridItemSpan(maxCurrentLineSpan) }) {
+                            Spacer(Modifier.height(0.dp))
+                        }
+                    }
                 }
             }
             items(regularThemes, key = { it.id }) { theme ->
@@ -289,10 +299,40 @@ fun LibraryScreen(
 }
 
 private fun ThemeSummary.isBuiltInKmeerBase() = builtIn && kind == ThemeKind.BASE &&
-    (origin == ThemeOrigin.KMEER_COMPAT_BASE || id.startsWith("kmeer.compat."))
+    origin == ThemeOrigin.KMEER_COMPAT_BASE
+
+private val KmeerModuleNames = mapOf(
+    "usagi" to R.string.kmeer_module_usagi,
+    "hana" to R.string.kmeer_module_hana,
+    "amai" to R.string.kmeer_module_amai,
+    "ocha" to R.string.kmeer_module_ocha,
+    "scarlet" to R.string.kmeer_module_scarlet,
+    "breeze" to R.string.kmeer_module_breeze,
+    "rrine" to R.string.kmeer_module_rrine,
+)
 
 @Composable
-private fun BaseGroupHeader(expanded: Boolean, onClick: () -> Unit) {
+private fun CompatibleBaseCard(theme: ThemeSummary, moduleName: String, inUse: Boolean, onClick: () -> Unit) {
+    val colors = Velum.colors
+    val cover = rememberImage(theme.cover)
+    Box(
+        Modifier.fillMaxWidth().height(88.dp).glass(colors, RoundedCornerShape(16.dp))
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (cover != null) {
+            Image(cover, moduleName, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+        } else {
+            Text(moduleName, style = MaterialTheme.typography.titleMedium)
+        }
+        if (inUse) {
+            Pill(stringResource(R.string.library_in_use), Modifier.align(Alignment.TopEnd).padding(Space.xxs), tone = Tone.Accent)
+        }
+    }
+}
+
+@Composable
+private fun BaseGroupHeader(expanded: Boolean, count: Int, onClick: () -> Unit) {
     val state = stringResource(if (expanded) R.string.library_group_expanded else R.string.library_group_collapsed)
     GlassCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(0.dp)) {
         Row(
@@ -302,7 +342,7 @@ private fun BaseGroupHeader(expanded: Boolean, onClick: () -> Unit) {
                 .padding(horizontal = Space.m, vertical = Space.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(stringResource(R.string.library_base), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.library_kmeer_base_group, count), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = Velum.colors.textSecondary)
         }
     }

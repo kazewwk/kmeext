@@ -23,6 +23,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -38,12 +39,12 @@ class KmeerSamplesTest {
     }
 
     private val samples by lazy { Path.of(System.getenv("VELUM_KMEER_SAMPLES")) }
-    private val bases by lazy {
+    private val adaptation by lazy {
         val archive = listOf("adaptation-3.14.4-qq9.3.70.zip", "美化适配文件3.14.4(适用9.3.70）.zip")
             .map(samples::resolve).firstOrNull(Files::isRegularFile)
         assertNotNull(archive, "Add the original 3.14.4 adaptation ZIP to $samples")
-        KmeerLibraryImporter().import(archive, output.resolve("bases"))
     }
+    private val bases by lazy { KmeerLibraryImporter().import(adaptation, output.resolve("bases")) }
 
     private fun sampleArchive(host: String): Path =
         samples.resolve(if (host == "flower") "初音未来1.0（花翼）.zip" else "魔理沙1.0（芙兰）.zip")
@@ -158,15 +159,23 @@ class KmeerSamplesTest {
 
     @Test
     fun adaptationLibrary() {
-        val modules = listOf("usagi", "hana", "amai", "ocha", "scarlet", "breeze", "rrine")
-        assertEquals(modules.toSet(), bases.keys)
-        for ((module, report) in bases) {
+        val modules = mapOf(
+            "rabbit" to "usagi", "flower" to "hana", "sweet" to "amai", "tea" to "ocha",
+            "flan" to "scarlet", "ccon" to "breeze", "ling" to "rrine",
+        )
+        assertEquals(modules.values.toSet(), bases.keys)
+        val shared = KmeerLibraryImporter().read(adaptation).getValue("usagi").resources
+        for ((host, module) in modules) {
+            val report = bases.getValue(module)
             val path = output.resolve("bases").resolve(report.themeId)
             val result = ThemeValidator().validate(path)
             assertTrue(result.isValid, result.errors.joinToString())
             assertEquals("kmeer.compat.$module", result.manifest?.id)
             assertEquals("3.14.4", result.manifest?.version.toString())
             assertEquals("Kmeer", result.manifest?.author?.name)
+            val cover = assertNotNull(result.manifest?.cover, "Missing cover for $module")
+            val original = shared.getValue("theme_card_bg_$host").preferred(KmeerDensity.QHD)
+            assertContentEquals(original, Files.readAllBytes(path.resolve(cover)), "Cover bytes changed for $module")
             assertTrue(report.counts.getValue(ConversionStatus.MAPPED) > 0)
             val catalog = readJson(path.resolve("kmeer-resources.json"))
             assertTrue(catalog.isNotEmpty())

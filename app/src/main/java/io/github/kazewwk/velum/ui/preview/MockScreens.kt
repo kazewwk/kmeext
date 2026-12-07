@@ -148,7 +148,7 @@ private fun BoxScope.ListPage(style: PreviewStyle, app: HostApp, assets: Preview
                 Modifier.padding(horizontal = inset + 2.dp, vertical = 4.dp).fillMaxWidth().height(style.headerHeight.dp)
                     .clip(RoundedCornerShape(16.dp)),
             ) {
-                if (style.decorations["main"].isNullOrEmpty()) {
+                if (!style.list.hasHeaderDecoration) {
                     FillLayer(
                         PreviewFill.Gradient(160f, listOf(0f to style.primary.copy(alpha = 0.35f), 1f to style.primary.copy(alpha = 0.08f))),
                         assets, Modifier.fillMaxSize(),
@@ -604,14 +604,9 @@ private fun Avatar(style: PreviewStyle, assets: PreviewAssets?, index: Int, size
 
 @Composable
 private fun BoxScope.DecorationImage(decoration: Decoration, assets: PreviewAssets?) {
-    val alignment = androidx.compose.ui.BiasAlignment(decoration.anchor.horizontal.toFloat(), decoration.anchor.vertical.toFloat())
-    val inset = decoration.inset
-    val modifier = Modifier.align(alignment)
-        .padding(start = inset?.left?.dp ?: 0.dp, top = inset?.top?.dp ?: 0.dp,
-            end = inset?.right?.dp ?: 0.dp, bottom = inset?.bottom?.dp ?: 0.dp)
-        .then(decoration.width?.let { Modifier.width(it.dp) } ?: Modifier.fillMaxWidth())
-        .then(decoration.height?.let { Modifier.height(it.dp) } ?: Modifier.height(96.dp))
-    PreviewMedia(assets, decoration.src.normal, modifier, placement(decoration.scale, decoration.anchor))
+    PreviewMedia(
+        assets, decoration.src.normal, Modifier.matchParentSize(), placement(decoration.scale), decoration = decoration,
+    )
 }
 
 @Composable

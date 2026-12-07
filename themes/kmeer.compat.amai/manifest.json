@@ -3,7 +3,7 @@
   "id": "kmeer.compat.amai",
   "name": "Kmeer amai",
   "version": "3.14.4",
-  "versionCode": 2,
+  "versionCode": 3,
   "kind": "base",
   "targets": [
     "qq",
@@ -13,5 +13,6 @@
     "name": "Kmeer"
   },
   "license": "Kmeer 作者许可，见 NOTICE.md",
-  "description": "Kmeer 适配 3.14.4 / QQ 9.3.70 默认资源库。assets/lolita SHA-256 ebe0cb904d77c5ffa87a92cb0a318f0532e1d9ad02f018bbe2fb1827dbf50f35"
+  "description": "Kmeer 适配 3.14.4 / QQ 9.3.70 默认资源库。assets/lolita SHA-256 ebe0cb904d77c5ffa87a92cb0a318f0532e1d9ad02f018bbe2fb1827dbf50f35",
+  "cover": "preview/cover.webp"
 }

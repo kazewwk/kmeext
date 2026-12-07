@@ -1,6 +1,9 @@
 package io.github.kazewwk.velum.theme.model
 
 import io.github.kazewwk.velum.theme.IssueCollector
+import io.github.kazewwk.velum.theme.PAGE_BACKGROUND_ORIGIN
+import io.github.kazewwk.velum.theme.asLong
+import io.github.kazewwk.velum.theme.asObject
 import io.github.kazewwk.velum.theme.JsonMerge
 import io.github.kazewwk.velum.theme.ThemeIssue
 import kotlinx.serialization.json.JsonObject
@@ -33,6 +36,18 @@ data class ThemeModel(
         val page = if (name in SurfaceStyle.KNOWN_PAGES) s[name] as? JsonObject else null
         val merged = if (page == null || name == SurfaceStyle.GLOBAL) global else JsonMerge.merge(global, page)
         return ModelParser(IssueCollector(), "theme.json").surface(merged, "surfaces.$name")
+    }
+
+    /** Decorations that survive a newer layer's explicit background on this page. */
+    fun decorationsFor(page: String): List<Decoration> {
+        val global = decorations[SurfaceStyle.GLOBAL].orEmpty()
+        if (page == SurfaceStyle.GLOBAL) return global
+        val candidates = global + decorations[page].orEmpty()
+        val background = surfaces[page]?.background?.forState(VisualState.NORMAL)
+        if (background == null || background == Background.None) return candidates
+        val surface = source["surfaces"]?.asObject?.get(page)?.asObject
+        val origin = (surface?.get("background")?.asObject ?: surface)?.get(PAGE_BACKGROUND_ORIGIN)?.asLong ?: 0
+        return candidates.filterNot { it.yieldTo == DecorationYield.PAGE_BACKGROUND && origin > it.origin }
     }
 
     /** 颜色 token（含标准键）。 */

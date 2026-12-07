@@ -353,6 +353,7 @@ preview/*.webp       可选，预览截图
 - `anchor`：`top`、`bottom`、`top-left`、`top-right`、`bottom-left`、`bottom-right`、`center`；`width`/`height` 缺省时按图片比例与页面宽度计算。
 - `layer`：`back`（背景层之上、内容之下）或 `front`（内容之上，不拦截触摸，请避免遮挡文字）。
 - `fadeOnScroll`：主列表向下滚动时淡出。
+- `yieldTo: "pageBackground"`：子主题或后续混搭层为当前页提供 `surfaces.<page>.background` 时隐藏此继承装饰。按当前宿主和深浅模式取值。同层定义的背景、仅从 `surfaces.global` 继承的背景以及为空或 `none` 的页面背景不会触发隐藏。
 - 每个页面最多 8 个装饰。
 
 ### 3.10 页面背景叠层与 Kmeer 兼容字段

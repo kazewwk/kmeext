@@ -1,5 +1,6 @@
 package io.github.kazewwk.velum.theme.model
 
+import io.github.kazewwk.velum.theme.DECORATION_ORIGIN
 import io.github.kazewwk.velum.theme.IssueCollector
 import io.github.kazewwk.velum.theme.asString
 import kotlinx.serialization.json.JsonObject
@@ -112,6 +113,8 @@ internal class ModelParser(
             fadeOnScroll = n["fadeOnScroll"].bool() ?: false,
             enter = n["enter"].choice(LayerEnter.entries, LayerEnter::key) ?: LayerEnter.NONE,
             topInsetWidthRatio = n["topInsetWidthRatio"].bounded(0f..1f) ?: 0f,
+            yieldTo = n["yieldTo"].choice(DecorationYield.entries, DecorationYield::key),
+            origin = n[DECORATION_ORIGIN].long() ?: 0,
         )
 
     }

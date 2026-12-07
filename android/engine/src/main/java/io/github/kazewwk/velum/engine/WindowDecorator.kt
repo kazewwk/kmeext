@@ -322,7 +322,7 @@ class WindowDecorator internal constructor(
         val header = model.layout[page.key]?.takeIf { gate.allows(Feature.LAYOUT) }?.headerHeight
             ?.coerceIn(LayoutSpec.HEADER_HEIGHT)
         val next = if (gate.allows(Feature.DECORATIONS)) {
-            (model.decorations["global"].orEmpty() + model.decorations[page.key.takeUnless { it == "global" }].orEmpty())
+            model.decorationsFor(page.key)
                 .groupBy({ it.layer }, { mapper.decoration(it) })
                 .mapValues { (_, specs) -> specs.filterNotNull().mapNotNull { layout.headerDecoration(parent, header, it) } }
                 .filterValues { it.isNotEmpty() }

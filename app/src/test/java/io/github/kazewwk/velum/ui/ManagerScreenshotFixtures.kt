@@ -33,7 +33,6 @@ import javax.imageio.ImageIO
 
 internal const val GLASS_BASE = "velum.base.glass"
 internal const val SAKURA = "velum.sub.sakura"
-internal const val HANA = "kmeer.compat.hana"
 internal const val KMEER_FIXTURE = "kmeer.import.preview-fixture"
 internal const val MISSING_BASE_THEME = "kmeer.import.missing-base"
 internal const val DIRECTORY_DETAIL = """java.nio.charset.MalformedInputException: Input length = 1
@@ -41,18 +40,20 @@ Entry 18: assets/preview.png
 The ZIP directory has an invalid UTF-8 entry name."""
 
 internal fun screenshotManager(themeId: String = SAKURA): VelumManager {
-    val loaded = listOf(
-        LoadedTheme.load(File("../themes", GLASS_BASE).toPath()),
-        LoadedTheme.load(File("../themes", SAKURA).toPath()),
-        fixtureTheme(HANA, "Hana 兼容底包", "base", GLASS_BASE, "{}"),
-        fixtureTheme(KMEER_FIXTURE, "海岸微光", "sub", HANA, fixtureStyle, fixtureMedia()),
+    val themesDir = File("../themes")
+    val compatBases = themesDir.listFiles { file -> file.isDirectory && file.name.startsWith("kmeer.compat.") }
+        .orEmpty().sortedBy { it.name }.map { LoadedTheme.load(it.toPath()) }
+    val loaded = (listOf(
+        LoadedTheme.load(File(themesDir, GLASS_BASE).toPath()),
+        LoadedTheme.load(File(themesDir, SAKURA).toPath()),
+        fixtureTheme(KMEER_FIXTURE, "海岸微光", "sub", GLASS_BASE, fixtureStyle, fixtureMedia()),
         fixtureTheme(MISSING_BASE_THEME, "晨雾来信", "sub", "kmeer.compat.absent", "{}"),
-    ).associateBy { it.id }
+    ) + compatBases).associateBy { it.id }
     val catalog = loaded.values.map { theme ->
         val m = theme.manifest
-        val origin = when (m.id) {
-            HANA -> ThemeOrigin.KMEER_COMPAT_BASE
-            KMEER_FIXTURE, MISSING_BASE_THEME -> ThemeOrigin.KMEER
+        val origin = when {
+            m.id.startsWith("kmeer.compat.") -> ThemeOrigin.KMEER_COMPAT_BASE
+            m.id == KMEER_FIXTURE || m.id == MISSING_BASE_THEME -> ThemeOrigin.KMEER
             else -> ThemeOrigin.VELUM
         }
         ThemeSummary(
@@ -86,7 +87,7 @@ internal fun screenshotManager(themeId: String = SAKURA): VelumManager {
         }.also { scheme ->
             if (themeId != SAKURA) {
                 kotlinx.coroutines.runBlocking {
-                    scheme.update { it.copy(baseId = HANA, name = "海岸微光", layers = listOf(MixLayer(themeId))) }
+                    scheme.update { it.copy(baseId = GLASS_BASE, name = "海岸微光", layers = listOf(MixLayer(themeId))) }
                 }
             }
         }

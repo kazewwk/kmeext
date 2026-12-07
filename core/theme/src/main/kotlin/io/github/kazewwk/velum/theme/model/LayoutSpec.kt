@@ -35,6 +35,8 @@ data class LayoutSpec(
 
 enum class FadeUnit(val key: String) { DP("dp"), PX("px") }
 
+enum class DecorationYield(val key: String) { PAGE_BACKGROUND("pageBackground") }
+
 data class Decoration(
     val src: StateValue<AssetRef>,
     val anchor: Alignment = Alignment.TOP,
@@ -46,6 +48,8 @@ data class Decoration(
     val fadeOnScroll: Boolean = false,
     val enter: LayerEnter = LayerEnter.NONE,
     val topInsetWidthRatio: Float = 0f,
+    val yieldTo: DecorationYield? = null,
+    internal val origin: Long = 0,
 ) {
     companion object {
         const val MAX_PER_PAGE = 8

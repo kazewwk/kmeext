@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
 import android.graphics.Color as AndroidColor
 import android.graphics.Canvas as AndroidCanvas
+import android.graphics.NinePatch
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
@@ -42,6 +43,7 @@ import io.github.kazewwk.velum.render.ScaleMode
 import io.github.kazewwk.velum.render.bitmap.DecodeMath
 import io.github.kazewwk.velum.render.bitmap.FitMode
 import io.github.kazewwk.velum.theme.model.AssetRef
+import io.github.kazewwk.velum.theme.model.Decoration
 import io.github.kazewwk.velum.theme.model.Insets
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -57,7 +59,13 @@ private class LoadedAsset<T>(val value: T?)
 private fun Modifier.assetLoading(loading: Boolean): Modifier =
     if (loading) semantics { this[PreviewAssetLoading] = true } else this
 
-private data class PreviewBitmap(val bitmap: Bitmap, val width: Int, val height: Int, val sample: Int = 1)
+private data class PreviewBitmap(
+    val bitmap: Bitmap,
+    val width: Int,
+    val height: Int,
+    val sample: Int = 1,
+    val patch: NinePatchDrawable? = null,
+)
 
 internal fun previewSampleSize(source: IntSize, target: IntSize, mode: ScaleMode): Int {
     return DecodeMath.sampleSize(
@@ -82,6 +90,31 @@ private fun PreviewAssets.decode(path: String, target: IntSize, mode: ScaleMode)
     return open(path)?.use {
         BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
     }?.let { PreviewBitmap(it, bounds.outWidth, bounds.outHeight, sample) }
+}
+
+private fun PreviewAssets.picture(
+    path: String,
+    target: IntSize,
+    scale: ScaleMode,
+    bubble: Boolean,
+    insets: Insets?,
+    density: Float,
+): PreviewBitmap? {
+    val sourcePatch = path.endsWith(".9.png", ignoreCase = true)
+    val image = decode(path, target, if (sourcePatch || bubble) ScaleMode.STRETCH else scale) ?: return null
+    val compiled = image.bitmap.ninePatchChunk?.let(NinePatch::isNinePatchChunk) == true
+    if (!sourcePatch && !compiled && !bubble) return image
+
+    val bitmap = if (sourcePatch && !compiled && image.sample > 1) {
+        sampleSourceNinePatch(path, image) ?: return null
+    } else image.bitmap
+    val guideScale = density / image.sample
+    val fixed = insets?.let {
+        Rect((it.left * guideScale).roundToInt(), (it.top * guideScale).roundToInt(),
+            (it.right * guideScale).roundToInt(), (it.bottom * guideScale).roundToInt())
+    }
+    val patch = NinePatchFactory.create(bitmap, uncompiled = sourcePatch, insets = fixed) ?: return null
+    return image.copy(bitmap = bitmap, patch = patch)
 }
 
 private fun PreviewAssets.videoFrame(context: Context, path: String, target: IntSize, mode: ScaleMode): PreviewBitmap? {
@@ -124,6 +157,9 @@ internal fun PreviewMedia(
     placement: Placement = Placement(ScaleMode.FIT),
     video: AssetRef? = null,
     blur: Float = 0f,
+    decoration: Decoration? = null,
+    bubble: Boolean = false,
+    insets: Insets? = null,
     fallback: @Composable () -> Unit = {},
 ) {
     val viewport = LocalPreviewViewport.current
@@ -133,11 +169,12 @@ internal fun PreviewMedia(
     val path = image?.select(shortEdge)
     val videoPath = video?.select(shortEdge)
     val context = LocalContext.current
+    val density = LocalDensity.current.density
     val shouldLoad = assets != null && target != IntSize.Zero && (path != null || videoPath != null)
-    val loaded = key(assets, path, videoPath, target, placement.scale) {
+    val loaded = key(assets, path, videoPath, target, placement.scale, bubble, insets, density) {
         val decoded by produceState<LoadedAsset<PreviewBitmap>?>(null) {
             if (assets != null && shouldLoad) value = LoadedAsset(withContext(Dispatchers.IO) {
-                safelyReadAsset { path?.let { assets.decode(it, target, placement.scale) } }
+                safelyReadAsset { path?.let { assets.picture(it, target, placement.scale, bubble, insets, density) } }
                     ?: safelyReadAsset { videoPath?.let { assets.videoFrame(context, it, target, placement.scale) } }
             })
         }
@@ -149,25 +186,40 @@ internal fun PreviewMedia(
         else {
             val paint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
             val bounds = remember { RectF() }
+            val region = remember { RectF() }
             Canvas(Modifier.fillMaxSize().then(if (blur > 0) Modifier.blur(blur.dp) else Modifier)) {
-                val width = bitmap.width / viewport.scale
-                val height = bitmap.height / viewport.scale
-                ImagePlacement.bounds(bounds, width, height, this.size.width, this.size.height, placement)
+                val imageScale = if (decoration == null) viewport.scale else 1f
+                val width = bitmap.width / imageScale
+                val height = bitmap.height / imageScale
+                if (decoration == null) region.set(0f, 0f, this.size.width, this.size.height)
+                else decorationBounds(region, decoration, density, width / height, this.size.width, this.size.height)
+                if (region.isEmpty) return@Canvas
+                ImagePlacement.bounds(bounds, width, height, region.width(), region.height(), placement)
+                bounds.offset(region.left, region.top)
                 drawIntoCanvas { canvas ->
                     val native = canvas.nativeCanvas
-                    if (placement.scale == ScaleMode.TILE) {
-                        val save = native.save()
-                        native.clipRect(0f, 0f, this.size.width, this.size.height)
-                        val shader = android.graphics.BitmapShader(bitmap.bitmap, android.graphics.Shader.TileMode.REPEAT,
-                            android.graphics.Shader.TileMode.REPEAT)
-                        shader.setLocalMatrix(android.graphics.Matrix().apply {
-                            setScale(width / bitmap.bitmap.width, height / bitmap.bitmap.height)
-                        })
-                        paint.shader = shader
-                        native.drawRect(0f, 0f, this.size.width, this.size.height, paint)
-                        paint.shader = null
-                        native.restoreToCount(save)
-                    } else native.drawBitmap(bitmap.bitmap, null, bounds, paint)
+                    val save = native.save()
+                    native.clipRect(region)
+                    val patch = bitmap.patch
+                    when {
+                        patch != null -> {
+                            patch.setBounds(region.left.roundToInt(), region.top.roundToInt(),
+                                region.right.roundToInt(), region.bottom.roundToInt())
+                            patch.draw(native)
+                        }
+                        placement.scale == ScaleMode.TILE -> {
+                            val shader = android.graphics.BitmapShader(bitmap.bitmap, android.graphics.Shader.TileMode.REPEAT,
+                                android.graphics.Shader.TileMode.REPEAT)
+                            shader.setLocalMatrix(android.graphics.Matrix().apply {
+                                ImagePlacement.matrix(this, bounds, bitmap.bitmap.width, bitmap.bitmap.height)
+                            })
+                            paint.shader = shader
+                            native.drawRect(region, paint)
+                            paint.shader = null
+                        }
+                        else -> native.drawBitmap(bitmap.bitmap, null, bounds, paint)
+                    }
+                    native.restoreToCount(save)
                 }
             }
         }
@@ -193,45 +245,33 @@ internal fun BubbleImage(
     modifier: Modifier,
     fallback: @Composable () -> Unit,
 ) {
-    val viewport = LocalPreviewViewport.current
-    var size by remember { mutableStateOf(IntSize.Zero) }
-    val target = size.scaled(viewport.scale)
-    val path = image?.select(viewport.shortEdge.takeIf { it > 0 } ?: target.width)
-    val density = LocalDensity.current.density
-    val shouldLoad = path != null && assets != null && target != IntSize.Zero
-    val loaded = key(assets, path, target, insets, density) {
-        val patch by produceState<LoadedAsset<NinePatchDrawable>?>(null) {
-            if (path != null && assets != null && shouldLoad) value = LoadedAsset(withContext(Dispatchers.IO) {
-                safelyReadAsset {
-                    assets.decode(path, target, ScaleMode.STRETCH)?.let { image ->
-                        val guideScale = density / image.sample
-                        val fixed = insets?.let { i ->
-                            Rect((i.left * guideScale).roundToInt(), (i.top * guideScale).roundToInt(),
-                                (i.right * guideScale).roundToInt(), (i.bottom * guideScale).roundToInt())
-                        }
-                        val sourcePatch = path.endsWith(".9.png", ignoreCase = true)
-                        val bitmap = if (sourcePatch && image.sample > 1 && image.bitmap.ninePatchChunk == null) {
-                            assets.sampleSourceNinePatch(path, image)
-                        } else image.bitmap
-                        bitmap?.let { NinePatchFactory.create(it, sourcePatch, fixed) }
-                    }
-                }
-            })
-        }
-        patch
-    }
-    val drawable = loaded?.value
-    Box(modifier.onSizeChanged { size = it }.assetLoading(shouldLoad && loaded == null)) {
-        if (drawable == null) fallback()
-        else Canvas(Modifier.fillMaxSize()) {
-            drawIntoCanvas {
-                drawable.setBounds(0, 0, this.size.width.roundToInt(), this.size.height.roundToInt())
-                drawable.draw(it.nativeCanvas)
-            }
-        }
-    }
+    PreviewMedia(assets, image, modifier, Placement(ScaleMode.STRETCH), bubble = true, insets = insets, fallback = fallback)
 }
 
+// Use the renderer's decoration box geometry. At rest fadeOnScroll has zero progress.
+private fun decorationBounds(
+    out: RectF,
+    decoration: Decoration,
+    density: Float,
+    ratio: Float,
+    width: Float,
+    height: Float,
+) {
+    val inset = decoration.inset
+    val left = (inset?.left?.times(density) ?: 0f).roundToInt()
+    val top = (inset?.top?.times(density) ?: 0f).roundToInt()
+    val availableWidth = width - left - (inset?.right?.times(density) ?: 0f).roundToInt()
+    val availableHeight = height - top - (inset?.bottom?.times(density) ?: 0f).roundToInt()
+    if (availableWidth <= 0 || availableHeight <= 0) {
+        out.setEmpty()
+        return
+    }
+    val boxWidth = decoration.width?.times(density) ?: decoration.height?.times(density)?.times(ratio) ?: availableWidth
+    val boxHeight = decoration.height?.times(density) ?: boxWidth / ratio
+    val x = left + (availableWidth - boxWidth) * (decoration.anchor.horizontal + 1) / 2f
+    val y = top + (availableHeight - boxHeight) * (decoration.anchor.vertical + 1) / 2f
+    out.set(x, y, x + boxWidth, y + boxHeight)
+}
 
 /** Source .9.png files carry one-pixel guides that ordinary bitmap sampling can discard. */
 @Suppress("DEPRECATION")

@@ -123,9 +123,13 @@ internal class KmeerAssets(private val root: Path, private val pngReader: KmeerP
             plainImage, resource.variants.size - paths.size)
     }
 
-    fun cover(bytes: ByteArray): String = "preview/cover.png".also { path ->
-        checkFormat(PngStructure.read(bytes).end == bytes.size) { "Trailing bytes in cover PNG" }
+    fun cover(bytes: ByteArray): String {
+        val media = Media.detect(bytes)?.takeIf { it.kind == MediaKind.IMAGE }
+            ?: throw KmeerFormatException("Unsupported Kmeer cover image")
+        if (media == Media.PNG) inspectPng(bytes)
+        val path = originalPaths[hash(bytes) to media.extension] ?: "preview/cover.${media.extension}"
         writeFile(path, bytes)
+        return path
     }
 
     private fun writeFile(path: String, bytes: ByteArray) {

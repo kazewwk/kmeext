@@ -8,8 +8,13 @@ import com.tencent.mobileqq.activity.recent.cur.DragFrameLayout
 import com.tencent.qqnt.chats.view.ConversationPullRefreshHeaderView
 import com.tencent.qqnt.chats.view.QQChatListTwoLevelHeader
 import io.github.kazewwk.velum.engine.TransparencyController
+import io.github.kazewwk.velum.theme.HostTarget
+import io.github.kazewwk.velum.theme.InMemoryThemeRepository
+import io.github.kazewwk.velum.theme.LoadedTheme
 import io.github.kazewwk.velum.theme.ThemeJson
+import io.github.kazewwk.velum.theme.ThemeResolver
 import io.github.kazewwk.velum.theme.model.ThemeModel
+import io.github.kazewwk.velum.theme.source.MemoryThemeSource
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,16 +54,39 @@ class QqHomeViewsTest {
         assertSame(original, refreshRoot.background)
     }
 
-    @Test fun dedicatedWallpaperDropsOnlyTheInheritedGlassTopDecoration() {
-        val sample = "a/e3c8878a5a21989e4251d87c640d988361c3506cef6f376f6f13c488d8480b93.png"
-        val json = """
-            {"surfaces":{"main":{"transparent":true,"background":{"type":"image","src":"a/wallpaper.png"}}},
-             "decorations":{"global":[{"src":"a/global.png"}],
-             "main":[{"src":"$sample"},{"src":"a/custom.png"},{"src":"a/front.png","layer":"front"}]}}
-        """.trimIndent()
-        val model = ThemeModel.parse(ThemeJson.parseObject(json.encodeToByteArray(), "test-theme.json"))
-        assertTrue(model.hasHomeArtwork())
-        assertEquals(listOf("a/global.png", "a/custom.png"), model.homeBackdropDecorations()!!.map { it.src.normal!!.hd })
+    @Test fun inheritedDecorationsYieldOnlyToAChildHomeBackground() {
+        val base = LoadedTheme.load(MemoryThemeSource(mapOf(
+            "manifest.json" to """{"format":1,"id":"test.base","name":"Base","version":"1.0.0",
+                "kind":"base","targets":["qq"]}""".encodeToByteArray(),
+            "theme.json" to """
+                {"surfaces":{"main":{"transparent":true,"background":"#112233"}},
+                 "decorations":{"global":[{"src":"assets/global.png"}],
+                 "main":[{"src":"assets/prism.png","yieldTo":"pageBackground"},
+                         {"src":"assets/custom.png"},{"src":"assets/front.png","layer":"front"}]}}
+            """.trimIndent().encodeToByteArray(),
+            "assets/global.png" to byteArrayOf(1),
+            "assets/prism.png" to byteArrayOf(2),
+            "assets/custom.png" to byteArrayOf(3),
+            "assets/front.png" to byteArrayOf(4),
+        )))
+        fun homeDecorations(childStyle: String): List<String?> {
+            val child = LoadedTheme.load(MemoryThemeSource(mapOf(
+                "manifest.json" to """{"format":1,"id":"test.sub","name":"Sub","version":"1.0.0",
+                    "kind":"sub","extends":{"id":"test.base","version":"*"},"targets":["qq"]}""".encodeToByteArray(),
+                "theme.json" to childStyle.encodeToByteArray(),
+                "assets/wallpaper.png" to byteArrayOf(5),
+            )))
+            val model = ThemeResolver(InMemoryThemeRepository(listOf(base, child)))
+                .resolve(child).view(HostTarget.QQ).model
+            assertTrue(model.hasHomeArtwork())
+            return model.decorationsFor("main").map { it.src.normal?.hd?.substringAfterLast('/') }
+        }
+
+        assertEquals(listOf("global.png", "prism.png", "custom.png", "front.png"), homeDecorations("{}"))
+        assertEquals(
+            listOf("global.png", "custom.png", "front.png"),
+            homeDecorations("""{"surfaces":{"main":{"background":{"type":"image","src":"assets/wallpaper.png"}}}}"""),
+        )
     }
 
     @Test fun timestampUsesCustomFillAndSkipsInheritedSurfaceChip() {

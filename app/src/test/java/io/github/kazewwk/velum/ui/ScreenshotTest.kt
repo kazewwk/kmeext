@@ -3,11 +3,11 @@ package io.github.kazewwk.velum.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -61,7 +61,8 @@ class ScreenshotTest {
             it.copy(lastSeenMillis = null, adaptation = Adaptation.Unknown, safeMode = SafeModeState.Normal)
         }
         shoot("home-no-host-report", false, app(TopDestination.Home.route, FakeVelumManager(hosts = hosts)))
-        compose.onAllNodesWithText("未收到宿主回报").onFirst().assertExists()
+        compose.onAllNodesWithText("未收到宿主回报").assertCountEquals(2)
+        compose.onAllNodesWithText("未收到回报的宿主可能未运行，或 Velum 被隐藏应用列表类模块隔离；主题推送不受影响。").assertCountEquals(1)
     }
 
     @Test fun homeFrameworkScopeCleared() {
@@ -73,6 +74,7 @@ class ScreenshotTest {
         )
         shoot("home-framework-scope-cleared", false, app(TopDestination.Home.route, manager))
         compose.onNodeWithText("一键恢复").assertExists()
+        compose.onNodeWithText("通常是模块停用期间重启手机导致。恢复会重新申请作用域并推送当前方案。").assertExists()
     }
 
     @Test fun settingsConfirmHostCleanup() {

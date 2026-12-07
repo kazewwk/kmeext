@@ -43,7 +43,8 @@ class ResolvedTheme internal constructor(
         val style = styles[app] ?: throw ThemeResolveException("主题不支持应用 ${app.key}")
         val diagnostics = IssueCollector()
         val darkStyle = JsonMerge.applyDark(style, dark)
-        val expanded = ReferenceExpander.expand(JsonMerge.stripMarkers(darkStyle) as JsonObject, diagnostics)
+        val normalized = (JsonMerge.stripMarkers(darkStyle) as JsonObject).withoutUnusedDecorationOrigins()
+        val expanded = ReferenceExpander.expand(normalized, diagnostics)
         val rules = ThemeRules.resolve(ruleInputs, app, dark, darkStyle["tokens"]?.asObject ?: EMPTY_JSON, diagnostics, strictLimits)
         val model = if (strictLimits) ModelParser(diagnostics, "theme.json", true).model(expanded)
         else ThemeModel.parse(expanded, diagnostics)
@@ -84,9 +85,12 @@ class ThemeResolver(private val repository: ThemeRepository) {
             }
         } ?: baseTheme
         val base = prepare(selected)
+        var origin = base.lastOrigin
         val layers = profile.layers.map { layer ->
             val theme = requireTheme(layer.theme)
-            Triple(layer, theme.manifest.targets, prepare(theme))
+            val prepared = prepare(theme, origin)
+            origin = prepared.lastOrigin
+            Triple(layer, theme.manifest.targets, prepared)
         }
         val diagnostics = IssueCollector()
         diagnostics.addAll(base.issues)
@@ -102,7 +106,7 @@ class ThemeResolver(private val repository: ThemeRepository) {
                 }
             }
         }
-        val overrides = rewrite(profile.overrides, "mix.json:overrides", emptyList(), userAssets, assets, diagnostics)
+        val overrides = rewrite(profile.overrides.withDecorationOrigins(origin + 1), "mix.json:overrides", emptyList(), userAssets, assets, diagnostics)
         val perConversation = rewrite(profile.perConversation, "mix.json:perConversation", emptyList(), userAssets, assets, diagnostics)
         val targets = selected.manifest.targets
         val styles = targets.associateWith { app ->
@@ -163,24 +167,26 @@ class ThemeResolver(private val repository: ThemeRepository) {
         }
     }
 
-    private fun prepare(theme: LoadedTheme): Prepared {
+    private fun prepare(theme: LoadedTheme, startOrigin: Int = 0): Prepared {
         val chain = chain(theme)
         val issues = IssueCollector()
         val assets = linkedMapOf<String, AssetLocation>()
         val sectionBases = linkedSetOf<LoadedTheme>()
         var json = EMPTY_JSON
+        var origin = startOrigin
         for (item in chain.asReversed()) {
+            origin++
             for ((section, id) in sectionParents(item)) {
                 val parent = repository.find(id)?.takeIf { it.manifest.kind == ThemeKind.BASE }
                     ?: throw ThemeResolveException("缺少 Kmeer 分区父主题 $id", "$SECTION_PARENTS:$section")
                 val parents = chain(parent)
                 sectionBases.addAll(parents)
-                val alternate = JsonMerge.mergeAll(parents.asReversed().map { it.theme })
+                val alternate = JsonMerge.mergeAll(parents.asReversed().map { it.theme }).withDecorationOrigins(origin)
                 val scoped = rewrite(alternate, "$SECTION_PARENTS:$section", parents, null, assets, issues)
                 json = replaceSection(json, scoped, section)
             }
             val patch = if (item.id.startsWith("kmeer.sub.")) inheritKmeerLayers(json, item.theme) else item.theme
-            json = JsonMerge.merge(json, patch)
+            json = JsonMerge.merge(json, patch.withDecorationOrigins(++origin))
         }
         val scopedReferences = assets.keys.toSet()
         val rewritten = rewrite(json, "theme.json:", chain, null, assets, issues, scopedReferences)
@@ -194,7 +200,7 @@ class ThemeResolver(private val repository: ThemeRepository) {
                 }
             }
         }
-        return Prepared((chain.asReversed() + sectionBases).map { it.ref }.distinct(), rewritten, rules, assets, issues.issues)
+        return Prepared((chain.asReversed() + sectionBases).map { it.ref }.distinct(), rewritten, rules, assets, issues.issues, origin)
     }
 
     private fun inheritKmeerLayers(base: JsonObject, patch: JsonObject): JsonObject {
@@ -358,6 +364,7 @@ class ThemeResolver(private val repository: ThemeRepository) {
         val rules: List<RuleInput>,
         val assets: Map<String, AssetLocation>,
         val issues: List<ThemeIssue>,
+        val lastOrigin: Int,
     )
 
     companion object {
