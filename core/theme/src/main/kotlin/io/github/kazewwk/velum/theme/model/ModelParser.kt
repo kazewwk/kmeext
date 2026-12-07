@@ -58,6 +58,7 @@ internal class ModelParser(
         logo = n["logo"].assets(),
         loginButton = n["loginButton"].assets(),
         special = n["special"].items(SpecialBackground.MAX_GROUPS).orEmpty().mapNotNull { it.obj(::special) },
+        specialEnabled = n["specialEnabled"].bool() ?: true,
     )
 
     private fun special(n: ModelNode): SpecialBackground? {
@@ -77,6 +78,7 @@ internal class ModelParser(
             duration = n["duration"].nonNegativeLong() ?: 0,
             scope = scope,
             caseSensitive = caseSensitive,
+            display = n["display"].choice(SpecialDisplay.entries, SpecialDisplay::key) ?: SpecialDisplay.SWAP,
         )
     }
 
@@ -84,6 +86,10 @@ internal class ModelParser(
         headerHeight = n["headerHeight"].bounded(LayoutSpec.HEADER_HEIGHT, clamp = true),
         listInset = n["listInset"].bounded(LayoutSpec.LIST_INSET, clamp = true),
         listOffset = n["listOffset"].bounded(LayoutSpec.LIST_OFFSET, clamp = true),
+        preset = n["preset"].int(),
+        listTopFade = n["listTopFade"].bounded(LayoutSpec.TOP_EFFECT_HEIGHT, clamp = true),
+        headerClipTop = n["headerClipTop"].bounded(LayoutSpec.TOP_EFFECT_HEIGHT, clamp = true),
+        avatarVisible = n["avatarVisible"].bool(),
     )
 
     private fun decoration(n: ModelNode): Decoration? {

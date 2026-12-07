@@ -1,23 +1,36 @@
 package io.github.kazewwk.velum.theme.model
 
+enum class AssetTier(val key: String) { HD("hd"), FHD("fhd"), QHD("qhd") }
+
 /** Resolution-specific paths. A single path fills all three slots. */
-data class AssetRef(val hd: String? = null, val fhd: String? = null, val qhd: String? = null) {
+data class AssetRef(
+    val hd: String? = null,
+    val fhd: String? = null,
+    val qhd: String? = null,
+    val preferred: AssetTier? = null,
+) {
     constructor(path: String) : this(path, path, path)
 
     val paths: List<String> get() = listOfNotNull(hd, fhd, qhd).distinct()
 
     fun select(shortEdgePx: Int): String? {
-        val preferred = when {
-            shortEdgePx <= 720 -> hd
-            shortEdgePx <= 1080 -> fhd
-            else -> qhd
+        val tier = preferred ?: when {
+            shortEdgePx <= 720 -> AssetTier.HD
+            shortEdgePx <= 1080 -> AssetTier.FHD
+            else -> AssetTier.QHD
         }
-        return preferred ?: qhd ?: fhd ?: hd
+        val path = when (tier) {
+            AssetTier.HD -> hd
+            AssetTier.FHD -> fhd
+            AssetTier.QHD -> qhd
+        }
+        return path ?: qhd ?: fhd ?: hd
     }
 }
 
 enum class VisualState(val key: String) {
     NORMAL("normal"), PRESSED("pressed"), SELECTED("selected"), DISABLED("disabled"),
+    FOCUSED("focused"), WINDOW_FOCUSED("windowFocused"), ENABLED_FOCUSED("enabledFocused"),
 }
 
 data class StateValue<out T>(
@@ -25,12 +38,30 @@ data class StateValue<out T>(
     val pressed: T? = null,
     val selected: T? = null,
     val disabled: T? = null,
+    val focused: T? = null,
+    val windowFocused: T? = null,
+    val enabledFocused: T? = null,
 ) {
+    val hasVariants: Boolean get() =
+        pressed != null || selected != null || disabled != null ||
+            focused != null || windowFocused != null || enabledFocused != null
+
+    internal val variants: List<T> get() =
+        listOfNotNull(normal, pressed, selected, disabled, focused, windowFocused, enabledFocused)
+
+    internal fun <R> map(transform: (T) -> R): StateValue<R> = StateValue(
+        normal?.let(transform), pressed?.let(transform), selected?.let(transform), disabled?.let(transform),
+        focused?.let(transform), windowFocused?.let(transform), enabledFocused?.let(transform),
+    )
+
     operator fun get(state: VisualState): T? = when (state) {
         VisualState.NORMAL -> normal
         VisualState.PRESSED -> pressed ?: normal
         VisualState.SELECTED -> selected ?: normal
         VisualState.DISABLED -> disabled ?: normal
+        VisualState.FOCUSED -> focused ?: normal
+        VisualState.WINDOW_FOCUSED -> windowFocused ?: normal
+        VisualState.ENABLED_FOCUSED -> enabledFocused ?: focused ?: normal
     }
 }
 
