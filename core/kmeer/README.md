@@ -1,16 +1,16 @@
 # Kmeer import
 
 `:core:kmeer` converts Kmeer CMO files and the default resource library in an
-adaptation ZIP into Velum themes with QQ and WeChat views. It runs on JDK 21.
+adaptation ZIP into Kmeext themes with QQ and WeChat views. It runs on JDK 21.
 
 ```sh
 ./gradlew :core:kmeer:run --args='library "/path/to/adaptation.zip" /path/to/compatibility-themes'
-./gradlew :core:kmeer:run --args='convert "/path/to/theme.cmo.png" /path/to/theme.vtheme --base-dir /path/to/compatibility-themes'
+./gradlew :core:kmeer:run --args='convert "/path/to/theme.cmo.png" /path/to/theme.kxtheme --base-dir /path/to/compatibility-themes'
 ./gradlew :core:kmeer:run --args='convert "/path/to/theme.zip" /path/to/variants --base-dir /path/to/compatibility-themes'
 ./gradlew :core:kmeer:run --args='inspect "/path/to/theme.cmo.png"'
 ```
 
-Use a new output path. Omit the `.vtheme` suffix to write a directory.
+Use a new output path. Omit the `.kxtheme` suffix to write a directory.
 A ZIP with several CMO variants writes one directory per variant.
 For file-name settings, the ZIP import looks for an exact match by relative
 path or a unique basename, preferring media near the CMO. An embedded
@@ -27,7 +27,7 @@ resource or setting. The report lists unresolved file-name settings and
 records the member path of each imported loose file. Compiled NinePatch
 images retain their original bytes. Bounded-size PNGs with a source NinePatch border retain
 that border and receive the same `.9.png` suffix. Author comments appear
-in directory `theme.json` and in the report. The Velum exporter strips
+in directory `theme.json` and in the report. The Kmeext exporter strips
 JSON comments when packing.
 
 Themes with regional host overrides include `kmeer-parents.json`. The
@@ -44,7 +44,7 @@ slash-separated, case-sensitive keywords in the input field, with
 
 The seven bases under `themes/kmeer.compat.*` use the named media from
 Kmeer adaptation 3.14.4 for QQ 9.3.70. Kmeer's author licenses distribution
-with Velum. See [NOTICE](../../NOTICE.md) for the asset license. The base
+with Kmeext. See [NOTICE](../../NOTICE.md) for the asset license. The base
 manifest records resource-library provenance and SHA-256. A later import uses
 the adaptation version in the original archive filename as its package
 version. Kmeer themes use `versionCode` as a conversion revision within that
@@ -82,7 +82,7 @@ selected CMO variants and referenced media under an aggregate 256 MiB limit.
 
 ```sh
 ./gradlew :core:kmeer:test
-VELUM_KMEER_SAMPLES=/path/to/samples ./gradlew :core:kmeer:test
+KMEEXT_KMEER_SAMPLES=/path/to/samples ./gradlew :core:kmeer:test
 ```
 
 The second command expects the two original theme ZIPs and the original

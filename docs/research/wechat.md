@@ -82,7 +82,7 @@ private val methodChatItemOnBindView by dexMethod(allowMultiple = true, allowFai
 
 ## 5. 版本兼容
 
-- **MDWechat**：离线解析 APK 生成混淆名表，按 versionName 加载（`MD:auto_search/Main.kt:30-78`），和 Velum 的预跑思路相同。
+- **MDWechat**：离线解析 APK 生成混淆名表，按 versionName 加载（`MD:auto_search/Main.kt:30-78`），和 Kmeext 的预跑思路相同。
 - **Wex**：手写名字映射，找不到就退回 8.0.76 那一份（`WE:xposed/HookEntry.kt:69-98`）。
 - **WeKit**：规定用结构探针 + `allowFailure`，不写 versionCode 分支（`WeKit/AGENTS.md:133-150`）。
 - **新版变化**：MVVM 化（`MvvmChattingItem`、`MvvmConversationAdapter`）；8.0.78 的会话列表可能改成 RecyclerView（`WK:features/api/ui/WeConversationListViewApi.kt:159-167,221-305`）；出现 Kotlin internal 名字改写 `$app_release`（同文件 `:305`）。部分锚点在 8.0.80 失效（`wcx/adaptation/anchor-audit-8.0.80.md:62`）。没有找到针对微信 Compose 页面的 Hook。
@@ -126,9 +126,9 @@ private val methodChatItemOnBindView by dexMethod(allowMultiple = true, allowFai
 
 图片气泡没有任何项目实现。
 
-## 8. 可移植代码清单（GPL-3.0，与 Velum 兼容）
+## 8. 可移植代码清单（GPL-3.0，与 Kmeext 兼容）
 
-| 来源 | 内容 | 用在 Velum |
+| 来源 | 内容 | 用在 Kmeext |
 |---|---|---|
 | `WK:dexkit/`（`DexDelegates`、`DexCacheManager`、`resolution/*`）+ `GenerateMethodHashesTask.kt` | finder DSL、占位、哈希失效、批量查找 | engine 的 DexKit |
 | `WK:loader/startup/UnifiedEntryPoint.kt`、`StartupAgent.kt`、`ModuleLoader.kt` | 启动时机、真实 ClassLoader | app 入口 |
@@ -148,13 +148,13 @@ private val methodChatItemOnBindView by dexMethod(allowMultiple = true, allowFai
 - MDWechat 的 `NinePatchBitmapFactory`：padding 全写成 0（`MD:util/NinePatchBitmapFactory.java:57-61`）。
 - wcx ThemeStore 的 9-patch：推断 X/Y 写反了（`WXB:ThemeStore.kt:639-666`）。
 
-## 9. 对 Velum 的建议
+## 9. 对 Kmeext 的建议
 
 1. **入口**：在 `onPackageReady`（`isFirstPackage`）里先装框架层 Hook。宿主层照 WeKit 的时机：`attachBaseContext` → `callApplicationOnCreate` → 用 `baseContext.classLoader` 初始化 DexKit。只用 API 101 和 102 共有的接口。Vector 没有实测。
 2. **进程**：只在主进程生效。`surfaces.miniapp` 需要支持 `:appbrand*` 进程，建议放到第二期。
-3. **缓存键**：宿主 `versionName+versionCode` + tinkerId/patchId（读取方式参考 `HC:hooks/api/runtime/WeChatVersionApi.java:120-200`）+ APK mtime + finder 哈希 + Velum 版本。**管理器预跑时看不到 Tinker 补丁**，所以宿主发现 tinkerId 不一致时，丢弃预跑结果，在后台本地重新查找。
+3. **缓存键**：宿主 `versionName+versionCode` + tinkerId/patchId（读取方式参考 `HC:hooks/api/runtime/WeChatVersionApi.java:120-200`）+ APK mtime + finder 哈希 + Kmeext 版本。**管理器预跑时看不到 Tinker 补丁**，所以宿主发现 tinkerId 不一致时，丢弃预跑结果，在后台本地重新查找。
 4. **finder 规范**：结构特征优先，精确匹配用 `usingEqStrings`。“未命中”和“多重命中”分开处理。每个槽位单独 `allowFailure`，不写 versionCode 分支。`tools/finder-verify` 对普通版和 Play 版都要跑（参考 WeKit 的 `./x dex-test`）。
-5. **透明化**（Velum 用底衬方案）：实现第 3 节的不透明容器清单；engine 提供通用背景锁和颜色锁，纳入 SafeHook；识别不了的页面退回顶层覆盖（透明度 ≤ 0.6）；聊天页、图片查看页、扫码页不挂全局背景。
+5. **透明化**（Kmeext 用底衬方案）：实现第 3 节的不透明容器清单；engine 提供通用背景锁和颜色锁，纳入 SafeHook；识别不了的页面退回顶层覆盖（透明度 ≤ 0.6）；聊天页、图片查看页、扫码页不挂全局背景。
 6. **页面映射**：
    - ViewPager 第 0–3 页对应 `main`、`contacts`、`discover`、`profile`。
    - `ChattingUI` 的所有子类和 LauncherUI 内嵌的 `ChattingUIFragment` 对应 `chat`。
@@ -163,7 +163,7 @@ private val methodChatItemOnBindView by dexMethod(allowMultiple = true, allowFai
 7. **THEME_FORMAT**：微信的 id 名多数被混淆，`match.id` 基本无效。建议在第 7 节注明，增加 `srcName` 匹配项（drawable 名）；微信的规则优先用 `contentDescription`。
 8. **气泡**：Hook `MvvmChattingItem.onBindView`，在 `onViewRecycled` 时恢复原样。文本和引用找 `MMNeat7extView`，语音找 `AnimImageView`；图片气泡需要单独研究。NinePatch 要支持 padding。文字色按气泡亮度选黑或白，只在对比度低于 4.5 时才改。
 9. **配色**：用 `primary` 替换品牌绿 `#07C160`；全局 `Paint.setColor` 只在必要控件上启用。
-10. **稳定性**：自动安全模式是 Velum 的加分项（WeKit 没有）。宿主层 Hook 批量放到后台注册，框架层 Hook 在主线程同步注册。
+10. **稳定性**：自动安全模式是 Kmeext 的加分项（WeKit 没有）。宿主层 Hook 批量放到后台注册，框架层 Hook 在主线程同步注册。
 11. **配置**：没有项目用过 libxposed 远程首选项或远程文件，要尽早在 LSPosed 和 Vector 上分别验证。
 
 ## 10. 未确认

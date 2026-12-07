@@ -9,7 +9,7 @@
 2. 最关键的技巧是 `Backdrop.draw`：反射调用 `ViewGroup.drawChild`，在硬件画布上直接复用页面本帧已录好的 display list，不再执行宿主的 `draw()`。这在微信上是硬约束：8.0.72 起页面是 `FrostedContentView`，被 `page.draw()` 重画会导致整屏 damage（`WLG/Backdrop.java:11-30`）。
 3. 刷新由“脏标记 + 自身位置/缩放变化”触发，画面静止时完全不重录（`WLG/LiquidGlassPanel.java:191-195,310-327`）；效果链只在尺寸或参数变化时重建。两个项目都没有帧率上限，也没有任何实测性能数据。
 4. 折射来自 Kyant0 AndroidLiquidGlass 的圆角矩形 SDF 透镜（Apache-2.0）：只弯曲边缘一圈，中心原样透出。色散是 7 次采样的光谱叠加。所谓高光只是 1dp 描边加按压时的径向 bloom；README 写的“重力传感器高光”在代码里不存在。
-5. SuperLiquid 的“极致”模式在宿主进程里跑 Compose + Glasmio。仓库无 Glasmio 源码，其 `glasmio-ui`、`glasmio-icons` AAR 含 Apple 版权素材，Velum 不宜引入。
+5. SuperLiquid 的“极致”模式在宿主进程里跑 Compose + Glasmio。仓库无 Glasmio 源码，其 `glasmio-ui`、`glasmio-icons` AAR 含 Apple 版权素材，Kmeext 不宜引入。
 
 ## 1 背景捕获与刷新
 
@@ -133,7 +133,7 @@ uniform：`size` 玻璃尺寸；`offset` 取 `-pad`，把 node 坐标换回玻�
 
 ## 4 可移植清单（含许可证）
 
-两个仓库都是 MIT（Copyright 2026 liuran001），与 Velum 的 GPL-3.0 兼容，移植时需保留版权声明。透镜相关 shader 源自 Kyant0 AndroidLiquidGlass，许可证 Apache-2.0，与 GPLv3 兼容，需保留出处说明。
+两个仓库都是 MIT（Copyright 2026 liuran001），与 Kmeext 的 GPL-3.0 兼容，移植时需保留版权声明。透镜相关 shader 源自 Kyant0 AndroidLiquidGlass，许可证 Apache-2.0，与 GPLv3 兼容，需保留出处说明。
 
 | 文件 | 价值 | 移植注意 |
 |---|---|---|
@@ -147,7 +147,7 @@ uniform：`size` 玻璃尺寸；`offset` 取 `-pad`，把 node 坐标换回玻�
 
 不建议引入 Glasmio，原因有三：仓库里没有源码；需要在宿主进程里跑 Compose；`glasmio-ui`（含 Tapback webp）和 `glasmio-icons` 带有 Apple 版权素材，不在 Apache-2.0 的覆盖范围内（`SuperLiquid/app/src/main/assets/licenses/glasmio-0.1.4/THIRD_PARTY_NOTICES.md:22-38`）。
 
-## 5 对 Velum 的建议
+## 5 对 Kmeext 的建议
 
 ### 5.1 玻璃分级
 
@@ -155,17 +155,17 @@ uniform：`size` 玻璃尺寸；`offset` 取 `-pad`，把 node 坐标换回玻�
 |---|---|---|---|
 | L3 | API 33+，high 档 | 实时捕获 + 模糊 + 透镜（另有液滴色散、bloom） | 实时捕获 + 模糊 |
 | L2 | API 31–32，或 API 33+ 的 medium 档 | 实时捕获 + 模糊，直边，配描边和 gloss | 同左 |
-| L1 | API 26–30，或 low 档 | 只采样 Velum 背景层的预模糊位图，不含宿主内容 | 同左 |
+| L1 | API 26–30，或 low 档 | 只采样 Kmeext 背景层的预模糊位图，不含宿主内容 | 同左 |
 | L0 | 安全模式、省电、失败熔断 | `tint` 纯色 + 描边 | 同左 |
 
-- 这套分级比 THEME_FORMAT 第 8 节多了 L1 这一档。Velum 自己掌握背景层，可以在加载 bundle 时（或在管理器里）把静态背景模糊一次；玻璃组件按自己的屏幕位置，用 BitmapShader 取出对应区域，逐帧成本几乎为零【推断：两个项目都没这样做】。建议在第 8 节补一句：“frosted 在 API < 31 时退化为背景层预模糊”。
+- 这套分级比 THEME_FORMAT 第 8 节多了 L1 这一档。Kmeext 自己掌握背景层，可以在加载 bundle 时（或在管理器里）把静态背景模糊一次；玻璃组件按自己的屏幕位置，用 BitmapShader 取出对应区域，逐帧成本几乎为零【推断：两个项目都没这样做】。建议在第 8 节补一句：“frosted 在 API < 31 时退化为背景层预模糊”。
 - 运行时降档：绘制抛异常时，仿照 `LiquidGlassPanel` 的 `mSupported` 做法降到 L0，并计入 SafeHook；shader 编译失败时降到 L2。
 
 ### 5.2 背景捕获
 
 1. **做成 Drawable**：`GlassDrawable` 设为宿主控件的 background，不像 WLG 那样把底栏挪到别的父布局，符合“只加视觉层”原则。`draw()` 在 RecordingCanvas 上 `drawRenderNode(node)`；浮动样式（`tabBar.style=floating`、`margin`）用 Drawable 内缩加圆角表现，不改控件边界；只有要溢出的液滴才另加不拦截触摸的兄弟层（参照 `SL/GlassBackdropSurface.kt:84`）。
 2. **两类采样源**：
-   - (a) Velum 背景层：这是我们自己的 RenderNode，不需要反射。
+   - (a) Kmeext 背景层：这是我们自己的 RenderNode，不需要反射。
    - (b) 宿主内容：从目标视图沿父链往上走，在每一级父节点里，对排在目标分支之前的兄弟调用 drawChild。这是 `Backdrop.draw` 的推广，天然不会采到自己【推断】。
    - 顶栏、底栏、输入栏需要 (a)+(b)；气泡、卡片、对话框默认只用 (a)，成本低，也不会牵动列表重绘。
 3. **共享模糊节点**【推断，需真机验证】：背景静态时，全屏只录一个“背景 + 模糊”的 RenderNode，各个玻璃按自己的屏幕位置平移、裁剪后重复 `drawRenderNode`。挂了 RenderEffect 的节点会被提升为 layer，在没有失效时应能跨帧复用，因此滚动中的气泡不必重新模糊。

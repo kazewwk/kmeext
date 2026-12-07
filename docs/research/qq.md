@@ -124,14 +124,14 @@
 
 只有 ModernQQ 可以直接移植（GPL-3.0，保留 linx3141 和 haperwu 的署名）；qqmoremd 和 QAuxiliary 只借思路。
 
-| 文件 / 函数 | 许可证 | 在 Velum 中的位置 |
+| 文件 / 函数 | 许可证 | 在 Kmeext 中的位置 |
 |---|---|---|
 | `ModernQQ/…/ModuleResources.kt`（取 APK 路径、建 Resources、注入、重启恢复）、`…/ModuleContext.kt` | GPL-3.0 | `android/engine`：宿主侧模块资源与 Context，仅用于恢复界面等场景 |
 | `ModernQQ/…/UiHost.kt:419-482`：节流重设沉浸窗口 | GPL-3.0 | `android/engine` 窗口层，只在透明页面启用 |
 | `ModernQQ/…/ModernQQModule.kt:59-74`（取进程名）、`…/QqUiHook.kt:48-61`（登录判定） | GPL-3.0 | `app`、`adapters/qq` |
 | `ModernQQ/…/liquid/Lens.kt:89-226`：AGSL 写的 SDF、折射、色散，改编自 Kyant0/AndroidLiquidGlass | **Apache-2.0** | `android/render` 液态玻璃，需从 Compose 改到 RenderNode |
 
-## 10. 对 Velum 的建议
+## 10. 对 Kmeext 的建议
 
 1. **入口与进程**：`libxposed:service` 必须用 implementation 依赖。在 `onModuleLoaded` 记录进程名，拿不到时读 cmdline。只在主进程启用；`:peak`（图片查看器）作为可选扩展。
 2. **两阶段加载【推断】**
@@ -141,7 +141,7 @@
    - 缓存键 = versionCode + base.apk 的大小与修改时间 + `tinker/patch-*.apk` 哈希 + finder 版本。
    - 管理器预跑时看不到补丁，所以宿主要先用实际 CL 验证缓存，验证失败再到后台重查。
    - 失败结果用哨兵缓存；查到多个结果时返回 null；字符串类 finder 合并成一次批量查询；不阻塞启动。
-4. **颜色走 QQ 自己的出口**：`adapters/qq` 维护数据化的 `qq_token_map`（QUI token 与 SkinEngine 资源名 → Velum 标准颜色键）。
+4. **颜色走 QQ 自己的出口**：`adapters/qq` 维护数据化的 `qq_token_map`（QUI token 与 SkinEngine 资源名 → Kmeext 标准颜色键）。
    - 气泡、输入栏走 QUIUtil；顶栏、底栏走 SkinEngine 和 QUITintHelper；会话行走 `ChatsColorCache.m`。
    - 只改值，保留 alpha；按 `getResourceEntryName` 识别资源。
    - 全局 Paint/Canvas Hook 只用于诊断，默认关闭。
@@ -150,7 +150,7 @@
    - `tabBar`：替换 `QQTabWidget` 的背景，并停用 `QQBlurViewWrapper`。
    - `chat`：清空 AIO 根背景和 window 背景，同时接管 `calculateTextColor`。
    - 系统栏只改颜色。
-6. **气泡**：圆角写死，只能整体替换 Drawable。在 `AIOBubbleMsgItemVB.handleUIState` 之后给内容 View 换上 Velum 的 Drawable；缓存反射结果，回调里不分配对象。
+6. **气泡**：圆角写死，只能整体替换 Drawable。在 `AIOBubbleMsgItemVB.handleUIState` 之后给内容 View 换上 Kmeext 的 Drawable；缓存反射结果，回调里不分配对象。
 7. **深色模式**：是否应用 `dark` 以 QQ 夜间主题 ID 为准，系统 uiMode 只作参考；简洁模式当作适配器的一个变体。
 8. **热重载**：不用 `recreate`，按“清缓存 → `notifyUIChanged` → 在 layout 外 post `notifyDataSetChanged`”的顺序刷新；token 表等要重启才生效的字段，在管理器里标出来。
 9. **页面识别**：主界面和登录页同属 SplashActivity，设置页在 QPublicFragmentActivity 里，所以要按 Fragment 和 Tab Frame 类识别。登录页不做透明化。
@@ -158,7 +158,7 @@
 11. **稳定性**
     - `SafeHook` = PROTECTIVE + 自己的 try/catch；回调未调用原方法时补调 `proceed`；返回值类型严格一致。
     - 按功能去重记录错误，并接入熔断。
-    - 在自动安全模式之外，再加一个 `Android/data/com.tencent.mobileqq/velum_safe_mode` 文件作手动开关。
+    - 在自动安全模式之外，再加一个 `Android/data/com.tencent.mobileqq/kmeext_safe_mode` 文件作手动开关。
     - 哨兵染色和分组关闭 Hook 放进管理器的“诊断”页。
 12. **兼容 LSPosed 与 Vector**
     - 宿主内 RemotePreferences 只读。

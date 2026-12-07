@@ -49,7 +49,7 @@
 - 管理器端 RemotePreferences 创建时一次拉取整组 map（`svc/…/RemotePreferences.java:44-52`），`commit/apply` 发 diff（:210-245）；监听器存在 WeakHashMap，须自持强引用（:34）。
 - 宿主端【实】：`getRemotePreferences` 只读（`XposedInterface.java:566-574`）；Vector 的 `edit()` 直接抛异常，变更经 binder 回调推送（`V/x/…/VectorRemotePreferences.kt:30-71,108-109`），【推】回调在 binder 线程，需切回主线程。`openRemoteFile` 只读（`XposedInterface.java:585-594`；`V/d/…/ipc/InjectedModuleService.kt:62-73`）。先查 `PROP_CAP_REMOTE`（:64-67）。
 - Vector 存储【实】：`/data/adb/lspd/modules/<userId>/<模块包名>/files/`（`V/d/…/data/FileSystem.kt:77-80,479-492`）；名字禁止含分隔符及 `.`、`..`（:473-477）；管理器端 `MODE_CREATE|MODE_READ_WRITE`，不截断（`V/d/…/ipc/ModuleAppService.kt:759-771`）；按调用方 userId 存取（:438-445），【推】分身里的宿主读不到主用户写的数据。初始 map 走单个 Bundle（`InjectedModuleService.kt:43-60`），【推】受 binder 事务上限约束。
-- 大文件【推】：宿主拿到的是普通文件 fd，可 `FileChannel.map(offset,len)` 交给 ImageDecoder，`setDataSource(fd, offset, len)` 播视频，`Font.Builder(pfd, offset, size)` 加载字体，无需解压复制（对应 ARCHITECTURE §4）。没有 rename 也不截断，所以用“代号文件名 + 首选项指针”切换：写 `b-<gen>.vbundle` → 校验 → `commit()` 指针与 SHA-256 → 宿主打开新 fd 后关闭旧 fd → 管理器延迟删除旧文件（已打开的 fd 不受 unlink 影响）。
+- 大文件【推】：宿主拿到的是普通文件 fd，可 `FileChannel.map(offset,len)` 交给 ImageDecoder，`setDataSource(fd, offset, len)` 播视频，`Font.Builder(pfd, offset, size)` 加载字体，无需解压复制（对应 ARCHITECTURE §4）。没有 rename 也不截断，所以用“代号文件名 + 首选项指针”切换：写 `kmeext-b-<gen>.kxbundle` → 校验 → `commit()` 指针与 SHA-256 → 宿主打开新 fd 后关闭旧 fd → 管理器延迟删除旧文件（已打开的 fd 不受 unlink 影响）。
 
 ## B5. LSPosed 与 Vector
 
@@ -100,7 +100,7 @@ DexKitBridge.create(apk).use { b ->
 }
 ```
 
-## D. 对 Velum 的建议
+## D. 对 Kmeext 的建议
 
 **依赖**
 ```kotlin
@@ -116,7 +116,7 @@ android {
 **`app/src/main/resources/META-INF/xposed/`**
 ```
 # java_init.list（单入口，不写注释行）
-io.github.velum.app.VelumEntry
+io.github.kazewwk.kmeext.xposed.KmeextEntry
 # module.prop
 minApiVersion=102
 targetApiVersion=102
@@ -131,7 +131,7 @@ minApiVersion 取 102：要用 detach/setId，且唯一实现 101+ 的 Vector �
 
 **入口模板**
 ```kotlin
-class VelumEntry : XposedModule() {              // 构造里不碰 API
+class KmeextEntry : XposedModule() {              // 构造里不碰 API
     private val started = AtomicBoolean()
     override fun onModuleLoaded(p: ModuleLoadedParam) {
         if (p.isSystemServer || !Adapters.wantsProcess(p.processName)) { detach(); return }
@@ -145,14 +145,14 @@ class VelumEntry : XposedModule() {              // 构造里不碰 API
 }
 ```
 - `wantsProcess` 默认只放主进程；做 `miniapp` 槽位时加微信 `:appbrand*`【推】。
-- SafeHook：`hook(m).setId("velum:$feature").setExceptionMode(PROTECTIVE)`；按功能捕获 `HookFailedError` 并停用该功能。
+- SafeHook：`hook(m).setId("kmeext:$feature").setExceptionMode(PROTECTIVE)`；按功能捕获 `HookFailedError` 并停用该功能。
 - `HookBackend` 接口隔离 libxposed，将来若出传统 API 变体只需新增后端。
 
 **配置与素材**
-- 首选项组 `velum`：`bundle`（当前文件名）、`bundleSha256`、`adapt.<pkg>`、功能开关、安全模式重置序号，只放小值。
-- 远程文件 `b-<gen>.vbundle`、`adapt-<pkg>-<versionCode>-<n>.json`：永远写新名字（或先 `Os.ftruncate`），fsync 后改指针，保留上一代用于回退。
+- 首选项组 `kmeext`：`bundle`（当前文件名）、`bundleSha256`、`adapt.<pkg>`、功能开关、安全模式重置序号，只放小值。
+- 远程文件 `kmeext-b-<gen>.kxbundle`、`kmeext-adapt-<pkg>-<versionCode>-<n>.json`：永远写新名字（或先 `Os.ftruncate`），fsync 后改指针，保留上一代用于回退。
 - 宿主：读指针 → 持有 fd → mmap 读 `resolved.json`/`index.json`；监听器强引用，回调切主线程后重载。
-- 安全模式启动标记写宿主自身 `filesDir/.velum/`【推】；管理器用 `getRunningTargets()` 显示宿主状态，重置经首选项下发。
+- 安全模式启动标记写宿主自身 `cacheDir/kmeext/<cleanupSeq>/`；管理器用 `getRunningTargets()` 显示宿主状态，重置经首选项下发。
 - 分身要在该用户装管理器；读不到 bundle 不美化。
 
 **DexKit 缓存**
@@ -216,7 +216,7 @@ class VelumEntry : XposedModule() {              // 构造里不碰 API
 | 远程首选项与文件 | `getRemotePreferences`、`listRemoteFiles`、`openRemoteFile`（:456-476）；宿主端只读、`edit()` 抛异常、支持变更回调（`LSP@1.9.2/core/src/main/java/org/lsposed/lspd/impl/LSPosedRemotePreferences.java:26,112-113`） | 同左 |
 | 其他 | `getFrameworkPrivilege()`（ROOT/CONTAINER/APP/EMBEDDED，:37-50,269）、`parseDex()`（:440）、`log(String)`、`getApplicationInfo()`；minSdk 24 | `getFrameworkProperties()`、`log(priority, tag, msg)`、`getModuleApplicationInfo()`、`detach()`、热重载、`setId`/`replaceHook`；minSdk 26；target 102 禁用 de.robv |
 
-对 Velum 意味着什么【推】：
+对 Kmeext 意味着什么【推】：
 - 视觉层要用的能力 100 都有：before/after 改返回值和参数、调原方法、远程首选项与文件、deoptimize。
 - 真正少掉的是 hook 原子替换、`detach`、热重载、ExceptionMode。可以这样补：不需要的进程直接 return 不装 hook；SafeHook 自己 try/catch。
 - 最大的损失不在 API 本身：100 在 Vector 上完全不加载，在 LSPosed 上也只覆盖 Android ≤14。所以 100 只适合作为 LSPosed 1.9.2 的**附加入口**，不能作为唯一 API。
@@ -228,7 +228,7 @@ class VelumEntry : XposedModule() {              // 构造里不碰 API
 - GitHub Packages：构建脚本里声明了 GitHubPackages 仓库（`api@a42f85d/api/build.gradle.kts:73-80`），但该提交的 CI 只执行 `publishToMavenLocal`（`api@a42f85d/.github/workflows/android.yml:39`）。当前 token 无 read:packages 权限，无法列出（403）。即便发布过，GitHub Packages 的 Maven 仓库也必须鉴权才能拉。结论：无证据表明可用。
 - LSPosed 仓库没有内置 jar，也没有子模块，靠 CI 现场构建（F0）。
 - **自行编译可行**：
-  - 许可证是 Apache-2.0（`api@a42f85d/LICENSE`），可与 GPL-3.0 共存。若把 jar 放进 Velum 仓库，附上 LICENSE 即可。
+  - 许可证是 Apache-2.0（`api@a42f85d/LICENSE`），可与 GPL-3.0 共存。若把 jar 放进 Kmeext 仓库，附上 LICENSE 即可。
   - 源码只有 10 个 Java 文件，只依赖 Android SDK 和 `androidx.annotation`（`api@a42f85d/api/build.gradle.kts:9-13,94-97`）：`XposedInterface`、`XposedInterfaceWrapper`、`XposedModule`、`XposedModuleInterface`、`annotations/{XposedHooker,BeforeInvocation,AfterInvocation}`、`errors/{HookFailedError,XposedFrameworkError}`、`utils/DexParser`。
 
   编译方法（未执行）：

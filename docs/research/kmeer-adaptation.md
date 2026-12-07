@@ -4,11 +4,11 @@ Kmeer 的基线是 QQ 9.3.70（16410）。资料包 `docs/ADAPTATION_MAP.md` 和
 
 目标 APK 为 `com.tencent.mobileqq` 9.3.90（17090），SHA-256 为 `638b2b6fe53b7c363b8f225e172259641b4af005a5410f4f3c010cbcb291563c`。本轮使用 AAPT2 37 的 `dump badging/resources/xmltree` 对照二进制资源，并用 Androguard 核对联系人绑定方法引用的布局 ID。使用桌面 DexKit 2.3.1 与 `:tools:finder-verify:verifyQq` 在 17090 和 16410 各复扫一次。两个版本均为 **86/86 唯一命中，0 项必需失败**。新增 finder 是 `RecyclerView.draw(Canvas)` 和 `ViewPager.draw(Canvas)`。实际布局运行行为仍以真机为准。
 
-布局名以下均相对 APK 内的 `r/i/`。9.3.90 重用了若干 9.3.70 短名，尤其 `ej4/cne/cmq/e5j/fzc`。运行时从类、当前页和绑定方法定位，数值资源 ID 仅用于验证。源码位置均在 `adapters/qq/src/main/java/io/github/kazewwk/velum/adapter/qq/`，测试同包。下表共 **33 个接入点**，其中 **已有 9、本轮新增或扩展 17、不移植 7**。另有 **8 组字段或渲染协作项**，与接入点计数重叠。
+布局名以下均相对 APK 内的 `r/i/`。9.3.90 重用了若干 9.3.70 短名，尤其 `ej4/cne/cmq/e5j/fzc`。运行时从类、当前页和绑定方法定位，数值资源 ID 仅用于验证。源码位置均在 `adapters/qq/src/main/java/io/github/kazewwk/kmeext/adapter/qq/`，测试同包。下表共 **33 个接入点**，其中 **已有 9、本轮新增或扩展 17、不移植 7**。另有 **8 组字段或渲染协作项**，与接入点计数重叠。
 
 ## 首页、会话列表和二楼
 
-| 编号与状态 | Kmeer 在 9.3.70 的改法 | QQ 9.3.90 定位证据 | Velum 现状与本轮落点 | 测试 |
+| 编号与状态 | Kmeer 在 9.3.70 的改法 | QQ 9.3.90 定位证据 | Kmeext 现状与本轮落点 | 测试 |
 |---|---|---|---|---|
 | H01 已有 · NTHomeBG | `ej4.xml` 在 `DragFrameLayout` 底部插入主页背景，二楼构造与绑定去掉原生底片。 | `ek2.xml` → `TabFrameLayout#3f3`、`DragFrameLayout#b9o`。DexKit 定位 `QQChatListTwoLevelHeader.<init>`、`MiniAppRefreshPart.ib`。 | `QqViews.kt:182` 的背景根覆盖标题、主列表和二楼。使用 `surfaces.main.background` 与已有二楼透明绑定。 | `QqHomeViewsTest` 共用背景及二楼底片。 |
 | H02 新增 · HomeMarginTop | `ej4.xml` 给首页头部留白，flan 按 `home_layout_mode` 选择屏宽关联或固定偏移。 | `ek2.xml` 的主页框架及 `cnx.xml` 的 `ClipSkinnableRecycleView#ob7`。 | 原先只有 `layout.main.headerHeight`；`QqKmeerLayout.kt:31` 接 `preset`，在首页或联系人原容器上计算绝对间距，主题已指定的高度与列表偏移仍可应用。 | `QqKmeerAdaptationTest` 两种 preset、原 padding 恢复。 |
@@ -25,7 +25,7 @@ Kmeer 的基线是 QQ 9.3.70（16410）。资料包 `docs/ADAPTATION_MAP.md` 和
 
 ## 聊天、输入、启动和二级页
 
-| 编号与状态 | Kmeer 在 9.3.70 的改法 | QQ 9.3.90 定位证据 | Velum 现状与本轮落点 | 测试 |
+| 编号与状态 | Kmeer 在 9.3.70 的改法 | QQ 9.3.90 定位证据 | Kmeext 现状与本轮落点 | 测试 |
 |---|---|---|---|---|
 | C01 新增 · NTAddBubbleObserver | `93/9v/ax0.xml` 加探针和 `You/My/Tips` 标记，通过 RecyclerView 装饰器识别。 | 三个 XML 仍是 `TemplateLayout`。三个 factory 分别是 `template.g/l/n.d`，返回对应的 x2j 模板。 | `QqBubbles.kt:63` 在返回的 View 私有记录模板身份，语音及提示保留独立路径，复用时重绑；模块专用的 RecyclerView ItemDecoration 间距等待槽位。 | `QqLiveChatTest` 独立渲染亲友双方与提示，`QqKmeerAdaptationTest` 模板身份。 |
 | C02 新增 · setDiyBubble / BubbleTextColor | `aio.utils.q.g` 用哨兵 Drawable 区分对方与自己，并写入相应文字状态色。 | `q.g`、`AIOBubbleSkinInfo.b.c(Drawable)`、颜色访问器和 `AIOBubbleMsgItemVB.handleUIState` 均命中。 | `QqBubbles.kt:30` 继续用 `components.bubble.self/peer`，直接用渲染 Drawable。去掉全局强设对方颜色的逻辑，保留每条消息对应状态色。 | `QqLiveChatTest` 用两种颜色证明 self 与 peer 无串色，快照更新覆盖当前行。 |
@@ -40,7 +40,7 @@ Kmeer 的基线是 QQ 9.3.70（16410）。资料包 `docs/ADAPTATION_MAP.md` 和
 
 ## 联系人和侧栏
 
-| 编号与状态 | Kmeer 在 9.3.70 的改法 | QQ 9.3.90 定位证据 | Velum 现状与本轮落点 | 测试 |
+| 编号与状态 | Kmeer 在 9.3.70 的改法 | QQ 9.3.90 定位证据 | Kmeext 现状与本轮落点 | 测试 |
 |---|---|---|---|---|
 | L01 新增 · LxrView | `cmq.xml` 插页头留白，隐藏原头图，Pager 外套渐隐。 | `cn9.xml` 与 `f2o.xml` 的 `HeaderScrollView#b8a`、`ContactsViewPager#b8d`。 | `QqViews.kt:138` 给联系人定位自己的列表与页头；`QqKmeerLayout.kt:108` 表现显式间距与渐隐，使用 `surfaces.contacts.background`；preset 生效且仅有默认表面色时共享首页背景。 | `QqKmeerAdaptationTest` 页头、Pager、实际子列表的边界。 |
 | L02 新增 · LxrTopCard | `cmq.xml` 为“新朋友”“群通知”加自绘卡片，隐藏旧入口。 | `cn9.xml` 的 `HeaderScrollView` 下入口 `b7z`，`f2o.xml` 是另一版联系人根。 | `QqChrome.kt:277` 原地给入口卡片设背景、标签设文字状态色；主题背景启用时清除确认过的装饰 ImageView。 | `QqKmeerAdaptationTest` 识别联系人专属树，`QqBindingTest` 还原宿主 Drawable。 |
@@ -54,9 +54,9 @@ Kmeer 的基线是 QQ 9.3.70（16410）。资料包 `docs/ADAPTATION_MAP.md` 和
 |---|---|
 | X01 · AntiRevoke | `MsgListUtil`、`BaseMsgRepo` 和撤回文案路径。读取或修改消息记录超出外观适配。 |
 | X02 · ChatMsgItemTips | `AioNavAnimView.L/x` 的消息提示复制与注入。仅保留此前已在原控件上的主题着色。 |
-| X03 · 8 个 Kmeer 管理 Activity | `ThemeManagerActivity`、`InstallActivity`、`ImportActivity`、`ThemeBuildActivity`、`ModActivity`、`AobaSetActivity`、`AobaLabActivity`、`AobaHelpActivity` 属于应用管理；Velum 有独立管理器。 |
+| X03 · 8 个 Kmeer 管理 Activity | `ThemeManagerActivity`、`InstallActivity`、`ImportActivity`、`ThemeBuildActivity`、`ModActivity`、`AobaSetActivity`、`AobaLabActivity`、`AobaHelpActivity` 属于应用管理；Kmeext 有独立管理器。 |
 | X04 · MANAGE_EXTERNAL_STORAGE | 适配 Manifest 的全盘访问权限。运行时外观接线只读当前已解析的主题快照与资产。 |
-| X05 · Tinker 父类替换 | `TinkerApplication` 的类声明变化属于模块加载链。Velum 走现有运行时 hook 入口。 |
+| X05 · Tinker 父类替换 | `TinkerApplication` 的类声明变化属于模块加载链。Kmeext 走现有运行时 hook 入口。 |
 | X06 · 签名绕过与重打包 | 适配输入的启动链和重新打包不属于界面美化。官方 APK 只用于离线定位。 |
 
 剩余原始方法差异可按 `comparison/overlay/method-index.csv` 和 [Kmeer 研究记录](kmeer.md) 的 H/C/L/N 分类追溯。其中同功能的原生背景 setter、x2j/XML 两条构造路径、重复的 padding 或资源赋值，归入上表对应接入点。自绘替代控件里附带的模块入口、文件导出及手势动作不作为兼容前提。
@@ -99,22 +99,22 @@ NT 首页按 `5dp + 80dp × cut_size` 计算折叠视口，茶模块增加 40dp 
 | `ChatBG` 静态 mode 0 的 Smali 对 ScrollView 和内容同时旋转 180°。`FillViewport` 使短图停在底边。 | 清理消息视口的背景链，按 QQ 可见页绘制对应场景。静态 mode 0 的短图以底部对齐。非当前页的场景可保留解码缓存。 |
 | `cnx.xml` 将会话列表放在刷新容器内。初音继承 Hana 的 `home_item_bg_top/untop`，行背景中心 `#E6FFFCFC` 叠在 `#FFF5F5` 上会得到 `#FFFBFB`。初音旧转换把页面 `home_card_bg` 放进普通行槽，中心 RGBA（249,247,173,128）叠加浅粉可得 `#FCF6D1`。QQ 的 `list.itemBgInject` 另给原生背景承载层绑定状态底。 | 用实际背景承载层换置顶和普通行的九宫格。旧包的大尺寸页面卡回退到仍在包内的 `home_item_bg_untop`。复用前清理状态，按本次数据重新判断置顶。报告里淡蓝、淡黄在测试台作为原生状态层复现，真机的精确 token 与优先级尚未取得。 |
 | `HomeMarginTop`、`NTHomeBG` 和二楼刷新容器各自维护绘制层。 | 顶部大留白只在顶部装饰已确认可解码时保留。二楼的整幅白色背景容器透明，应用卡片保留自身背景。 |
-| QQ NT 的 `MsgRecord.msgAttrs[1].vasMsgInfo.bubbleInfo` 标识会员皮肤。Kmeer `NTDiyBubble` 先看配置色或九宫格，消息正文留在宿主控件。 | 气泡只在已绑定的 View 上样式化。有会员皮肤或挂件时恢复原背景。九宫格沿用伸缩区，原生边距从 Drawable 边界继承。Velum 示例装饰默认裁出 16dp 圆角。 |
+| QQ NT 的 `MsgRecord.msgAttrs[1].vasMsgInfo.bubbleInfo` 标识会员皮肤。Kmeer `NTDiyBubble` 先看配置色或九宫格，消息正文留在宿主控件。 | 气泡只在已绑定的 View 上样式化。有会员皮肤或挂件时恢复原背景。九宫格沿用伸缩区，原生边距从 Drawable 边界继承。Kmeext 示例装饰默认裁出 16dp 圆角。 |
 | 快捷按钮的 Drawable 显示边界与资源像素大小独立。发送按钮仍是可点击的 TextView。 | 一行完整命中才装主题素材，图标缩放到原生边界。发送图形的状态资源安装成功时隐藏同位置文字，并保留可访问名称。 |
 | QQ 聊天标题、消息昵称和频道文字来自不同的原生绑定。 | 全部经共享 `VisualStyles.text` 着色，标题和频道的纯色背景与玻璃 tint 走 4.5:1 的颜色回退。动态图像各处亮度和实际设备的玻璃输出仍需实测。 |
 
 截图右栏是根据 Smali 及资源装配的静态参考。上下页切换、传感器漂浮与视频连续帧为真机项目，静态参考能显示的是壁纸、初始位置、控件样式和可用的 poster。QQ 的导航所有权、会员装扮、对比度回退及无独立头图时的留白限制是预期的画面差异。甜物语和璃音自绘聊天卡的近不透明前置图 `chat_card_fg` 也不盖在 QQ 消息上。QQ 宿主 APK、第三方样本与 PNG 留在本地工作目录之外或未跟踪的 `.collab/` 中。
 
-运行 `:adapters:qq:testDebugUnitTest --tests '*QqRenderBenchTest' -PqqShotPhase=after` 输出到 `.collab/shots/qq/`。设置 `VELUM_KMEER_SAMPLES` 以包含发行样本，传 `-PqqKmeerReferenceDir=<staging 路径>` 读取原始素材。用 `-PqqShotThemes=rrine,miku-static` 可只检查指定主题。基线用同一测试台在 `cfd3eb8` 运行，参数为 `-PqqShotPhase=before`。
+运行 `:adapters:qq:testDebugUnitTest --tests '*QqRenderBenchTest' -PqqShotPhase=after` 输出到 `.collab/shots/qq/`。设置 `KMEEXT_KMEER_SAMPLES` 以包含发行样本，传 `-PqqKmeerReferenceDir=<staging 路径>` 读取原始素材。用 `-PqqShotThemes=rrine,miku-static` 可只检查指定主题。基线用同一测试台在 `cfd3eb8` 运行，参数为 `-PqqShotPhase=before`。该历史版本的样本变量名为 `VELUM_KMEER_SAMPLES`。
 
 ## QQ 9.3.90 第二轮图像复审
 
 - 气泡裁字在 `7c6aa6d` 稳定复现。初音首条文字需要 68px，可见区只有 43px。共享工厂把 NinePatch 的内容边距写进已量测的 QQ 气泡。QQ 现在保留宿主内容边距，仅换背景与 Drawable 边界，短句、长句和语音条共用此规则。
 - 花翼的 `HomeMarginTop.m1090` 使用默认 160dp 或 `home_top_height`。 `C1967.m4123` 有 70dp 模块位移和 10dp 基础位移。初音文件给出 200dp。芙兰 `NTHomeBG.m1112` Smali 中的 `119dp + width/8` 是下部背景卡的起点，会话位置另由 NT 控制器计算。QQ 仅在壁纸可解码并能画到顶部时留空间，同时清理标题和时间线到背景根之间的容器底色。真机旧版 #FFF5F5 的具体 Drawable 实例仍需在设备上确认。
-- Kmeer 补丁 `ej4.xml` 将 QQTabLayout 置为 0×0，`HomeBottomView` 接管导航。右栏按 `RunnableC0007.m89` 与 `HomeBottomView` 画稳态。花翼/涩味清茶为 76dp 展开入口，右/底边分别为 40/40dp、25/40dp。璃音为 80dp、右/底各 40dp。芙兰为底部居中 80dp、底距 30dp。甜物语为 60dp 高横条，侧距和底距 35dp。青空为右侧 180×82dp 双槽，侧/底各 25dp。兔子为 80dp 高横条，侧距 15dp、底距 20dp。Kmeer 这套入口只有消息、联系人、空间及模块菜单等动作。Velum 保留 17090 的四标签通栏和原生尺寸图标，使用主题表面色和可读的标签，延续 P0 导航验收。
-- `C1950.m4100/m4097` 读六个快捷槽，`m4109` 读 `chat_edit_bg`。初音 Realm 中六个快捷图标缺媒体，Kmeer `m3914` 使用彩色底包。旧 Velum 转换把 ZIP 中六张 250×250 灰色散图作为覆盖。QQ 对整套旧花翼灰图恢复底包，对缺失槽单独补底包图。相机别名包含 QQ 实际“拍摄”。花翼将 `chat_edit_bg` 画到编辑和发送区的连续底形，保留 QQ 的位置、点击和原输入行材质。发送图沿 `m4100` 的方形位显示，原生 60×36dp 控件内显示上限 36dp，Kmeer 的花翼 mode 0 方形控件为 40dp。
-- 花翼 `MessageListItem.m1110 → m1104` 读取 `home_item_topico_text/textcolor/bg`。 `setTop` 的调用把“取消置顶”反相传入，置顶时走显示标签分支。初音原始值为 `MIKU` 与 `#FF99DAF0`，右栏改用真实样本值。Velum 低对比时调整字色。
-- 璃音 `MessageListItem.m1110` 的 14dp 图标位在标题行内。之前适配器把 `list.unpinned` 独立画到行左缘，产生橙点。现取消该悬浮绘制。 `C1967.m4120` 右部资源是消息盒子，`home_menubtn_ico` 是 `m4121` 的另一模块入口。Velum 保留 QQ 原生添加按钮及动作，右栏显示 Kmeer 消息盒子。按本轮验收要求，璃音折叠按钮用主题色居中显示在列表下方。
+- Kmeer 补丁 `ej4.xml` 将 QQTabLayout 置为 0×0，`HomeBottomView` 接管导航。右栏按 `RunnableC0007.m89` 与 `HomeBottomView` 画稳态。花翼/涩味清茶为 76dp 展开入口，右/底边分别为 40/40dp、25/40dp。璃音为 80dp、右/底各 40dp。芙兰为底部居中 80dp、底距 30dp。甜物语为 60dp 高横条，侧距和底距 35dp。青空为右侧 180×82dp 双槽，侧/底各 25dp。兔子为 80dp 高横条，侧距 15dp、底距 20dp。Kmeer 这套入口只有消息、联系人、空间及模块菜单等动作。Kmeext 保留 17090 的四标签通栏和原生尺寸图标，使用主题表面色和可读的标签，延续 P0 导航验收。
+- `C1950.m4100/m4097` 读六个快捷槽，`m4109` 读 `chat_edit_bg`。初音 Realm 中六个快捷图标缺媒体，Kmeer `m3914` 使用彩色底包。旧 Kmeext 转换把 ZIP 中六张 250×250 灰色散图作为覆盖。QQ 对整套旧花翼灰图恢复底包，对缺失槽单独补底包图。相机别名包含 QQ 实际“拍摄”。花翼将 `chat_edit_bg` 画到编辑和发送区的连续底形，保留 QQ 的位置、点击和原输入行材质。发送图沿 `m4100` 的方形位显示，原生 60×36dp 控件内显示上限 36dp，Kmeer 的花翼 mode 0 方形控件为 40dp。
+- 花翼 `MessageListItem.m1110 → m1104` 读取 `home_item_topico_text/textcolor/bg`。 `setTop` 的调用把“取消置顶”反相传入，置顶时走显示标签分支。初音原始值为 `MIKU` 与 `#FF99DAF0`，右栏改用真实样本值。Kmeext 低对比时调整字色。
+- 璃音 `MessageListItem.m1110` 的 14dp 图标位在标题行内。之前适配器把 `list.unpinned` 独立画到行左缘，产生橙点。现取消该悬浮绘制。 `C1967.m4120` 右部资源是消息盒子，`home_menubtn_ico` 是 `m4121` 的另一模块入口。Kmeext 保留 QQ 原生添加按钮及动作，右栏显示 Kmeer 消息盒子。按本轮验收要求，璃音折叠按钮用主题色居中显示在列表下方。
 - 频道 `dt5` 的全高背景面板纳入透明绑定，保留频道项及底栏。右栏的频道内容仍是相同的合成宿主结构。动画背景的连续帧、QQ 实际 Blur 和真机入口还需设备复核。
 
 ## QQ 9.3.90 第三轮图像复审
@@ -122,6 +122,6 @@ NT 首页按 `5dp + 80dp × cut_size` 计算折叠视口，茶模块增加 40dp 
 - 17090 的 `ek2.xml` 把 54dp 的 `QQBlurViewWrapper#kmr` 放在 QQTabLayout 后面。沿用原生布局和点击区，主题一侧更换这两个 View 的绘制表面。纯色表面在浅色用 204/255 alpha，深色用 184/255，顶部 16dp 渐入。材料为玻璃时沿用玻璃渲染并在独立背板绘制顶缘。将可换肤背景和手势控件的可见性分开处理。
 - 搜索优先使用搜索栏左、中、右槽位。没有槽位时在 QQ 自己的输入背景使用主题半透明表面。深色模式下调暗复用的浅色表面。搜索文字、图标和底栏标签通过前景对比度回退；卡片型会话行清掉语义分隔子层和底部的薄线。
 - 魔理沙动态 3 的白带来自回退的白色芙兰 `home_card_bg` 九宫格。优先的紫色 299×308 页卡的 Y 伸缩段以 308 结尾，并保留了零宽边界对应的多余色块。严格检查拒绝该 chunk 后，从别的档位取到了白底图。QQ 在这一旧格式中保留原档位的像素弧边。黄色方块是样本 `home_item_time_bg = #fffde0a8`，`MessageListItem.m1103` 的芙兰分支也会读取它。本轮按验收要求对该旧黄色槽只画时间文字。
-- 初音人形和花翼猫爪为 `home_tab_ico_open`，由 `HomeBottomView.m1078` 以 76×76dp 布置在右边、底边各 40dp。点击 `ViewOnClickListenerC1955` 的分支 13 调用 `m1085` 展开快捷导航。其子项可触发 QQ 标签，另有独立的模块动作。芙兰的 `home_popmenu_ico_open` 在 `m1076` 用 80dp 居中、底距 30dp。Velum 在不接收触摸的装饰 ImageView 中显示图标，宿主照常接收手势。为保留已验收的四标签，不盖住原生底栏，底沿至少落在底栏顶部。旧芙兰包未把动态 3 的 `home_popmenu_ico_open` 写进 bundle，Velum 对该包使用已授权芙兰底包的图标。
+- 初音人形和花翼猫爪为 `home_tab_ico_open`，由 `HomeBottomView.m1078` 以 76×76dp 布置在右边、底边各 40dp。点击 `ViewOnClickListenerC1955` 的分支 13 调用 `m1085` 展开快捷导航。其子项可触发 QQ 标签，另有独立的模块动作。芙兰的 `home_popmenu_ico_open` 在 `m1076` 用 80dp 居中、底距 30dp。Kmeext 在不接收触摸的装饰 ImageView 中显示图标，宿主照常接收手势。为保留已验收的四标签，不盖住原生底栏，底沿至少落在底栏顶部。旧芙兰包未把动态 3 的 `home_popmenu_ico_open` 写进 bundle，Kmeext 对该包使用已授权芙兰底包的图标。
 - 初音收到的气泡 `npTc` 左、上、右、下为 47、67、39、37 px，发送为 51、61、53、47 px。`NTDiyBubble` 构造 NinePatchDrawable。17090 的 `93.xml` 和 `9v.xml` 中 `BubbleLayoutCompatPress` 高度为 wrap-content。可随内容增长的 QQ 气泡从可见图片边界应用 padding，将主题显式的外边距同步到内容位置。固定高度视图保留宿主已量测的边距，没有素材 padding 则沿用宿主值。渲染夹具改用可随气泡增高的消息行，继续核对完整文字。
 - 花翼 `C1942` 的左右标题动作读取 `chat_titlebar_ico_back/menu`，图位均为 36dp。初音原始嵌入媒体缺这两个槽，旧转换的 250px 灰图来自 ZIP 散图。QQ 对这一旧图、空图和低对比图保留原生返回和菜单图形。可用的主题图裁去透明边缘，在宿主原图标显示边界内等比放置，保留原生动作和命中区。

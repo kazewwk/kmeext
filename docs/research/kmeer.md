@@ -1,7 +1,7 @@
 # Kmeer 3.14.4（QQ 9.3.70）研究报告
 
 > 资料：Kmeer 兼容资料包 `kmeer-compatibility-kit-3.14.4-qq9.3.70`（适配版本 3.14.4，底包 QQ 9.3.70 / versionCode 16410，APK SHA-256 `e8c28713…e55c`）。只做静态阅读，没有安装或运行其中任何 APK、DEX、so 或脚本。
-> 许可：Kmeer 是闭源付费模块，作者已允许 Velum 参考功能并随 APK 分发指定默认库素材。第三方主题素材遵守各自作者的授权条件。本文用自己的话描述行为、结构、参数与位置。
+> 许可：Kmeer 是闭源付费模块，作者已允许 Kmeext 参考功能并随 APK 分发指定默认库素材。第三方主题素材遵守各自作者的授权条件。本文用自己的话描述行为、结构、参数与位置。
 > 证据写法（路径相对资料包根目录）：
 > - `M:<id>` = `comparison/overlay/methods/<dex>/<id>.diff.txt`（方法前后指令差异，id 见 `comparison/overlay/method-index.csv`）
 > - `X:<名>` = `comparison/overlay/xml/readable-diff/r/i/<名>.diff.txt`
@@ -13,10 +13,10 @@
 ## 0. 要点
 
 1. **Kmeer 用的是二次打包的 QQ，不是 Xposed。** 它改了 13 个 DEX 里的 82 个方法（60 个类），改了 1 处类声明和 20 个布局、1 个颜色资源，另外新增 classes42（模块）、classes43（加载器）和 `libk.so`。**82 个方法里 46 个与视觉有关，36 个不采纳**（防撤回、闪照、上报、热补丁开关、功能裁剪等）。
-2. **QQ 9.3.70 的大量布局走 x2j 预编译**（`com.tx.x2j.*Binding` 在代码里直接 new View），修改 XML 不会生效。Kmeer 为此改了 5 个方法，强制它们回退到 `LayoutInflater.inflate`（C1–C5）。Velum 不能依赖布局 XML，只能在 View 构建完成之后处理。
-3. **Kmeer 的视觉实现基本靠“探针 View + 按类名遍历 + 重排/隐藏宿主控件 + 自绘替身”。** 主页底栏、顶栏、会话行、聊天顶栏、输入栏、侧栏全部被自绘控件取代。这与 Velum“只改视觉、不改布局和可见性”的原则冲突，所以 Velum 只借用它找到的落点，不照搬做法。好在这些落点大都是明文类（第 3.8 节列出 30 多个）。
-4. **气泡用的是数据层哨兵。** Kmeer 在默认气泡工厂 `aio.utils.q.g(Context, AIOMsgItem)` 里把背景换成特殊颜色值的 ColorDrawable，再由 RecyclerView 装饰器识别后换成 NinePatch。Velum 可以在同一个方法 after 里直接替换结果对象，比 qq.md 建议的 `handleUIState` 更早，也更稳（C6）。
-5. **聊天“彩蛋背景”由输入框文字触发，不是收到的消息。** 触发方式是给 `AIOEditText` 挂 TextWatcher：输入内容包含关键词（`/` 分隔）时，主背景和视频层用 200 ms 淡出，彩蛋层用 800 ms 淡入。Velum 现有格式写的是“消息中出现关键词”，建议增加 `scope: "input"`（第 2.8 节）。
+2. **QQ 9.3.70 的大量布局走 x2j 预编译**（`com.tx.x2j.*Binding` 在代码里直接 new View），修改 XML 不会生效。Kmeer 为此改了 5 个方法，强制它们回退到 `LayoutInflater.inflate`（C1–C5）。Kmeext 不能依赖布局 XML，只能在 View 构建完成之后处理。
+3. **Kmeer 的视觉实现基本靠“探针 View + 按类名遍历 + 重排/隐藏宿主控件 + 自绘替身”。** 主页底栏、顶栏、会话行、聊天顶栏、输入栏、侧栏全部被自绘控件取代。这与 Kmeext“只改视觉、不改布局和可见性”的原则冲突，所以 Kmeext 只借用它找到的落点，不照搬做法。好在这些落点大都是明文类（第 3.8 节列出 30 多个）。
+4. **气泡用的是数据层哨兵。** Kmeer 在默认气泡工厂 `aio.utils.q.g(Context, AIOMsgItem)` 里把背景换成特殊颜色值的 ColorDrawable，再由 RecyclerView 装饰器识别后换成 NinePatch。Kmeext 可以在同一个方法 after 里直接替换结果对象，比 qq.md 建议的 `handleUIState` 更早，也更稳（C6）。
+5. **聊天“彩蛋背景”由输入框文字触发，不是收到的消息。** 触发方式是给 `AIOEditText` 挂 TextWatcher：输入内容包含关键词（`/` 分隔）时，主背景和视频层用 200 ms 淡出，彩蛋层用 800 ms 淡入。Kmeext 现有格式写的是“消息中出现关键词”，建议增加 `scope: "input"`（第 2.8 节）。
 6. **版本差异有实证。** 9.3.70 的 `ListViewBackgroundView` 页底方法叫 `J(F)`，qqmoremd 在 9.3.85 写的是 `H(F)`。会话行 `ChatsColorCache.m(Context,int)` 和 `itempart.background.b.a(j, View)` 两个版本一致。混淆方法名必须用 DexKit 定位（第 4 节）。
 
 ---
@@ -81,11 +81,11 @@
 
 主页 `NTHomeBG` 结构相同（`h_a_b`，`home_float_img`）。部分模块会再叠加装饰卡片层，用 `HomeMarginTop` 作为顶部占位，例如 flan 的 `home_card_bg`、`home_top_bg_card`（`K:View/Home/NTHomeBG` 的 `m1111` 至 `m1116`）。侧栏在 `C2006` 里按同样方式叠加，视频文件是 `s_a_b`。
 
-→ Velum：`BackgroundLayerView` 的 `layers` 足够表达。白底对应页面底色，彩蛋层用 `special`。
+→ Kmeext：`BackgroundLayerView` 的 `layers` 足够表达。白底对应页面底色，彩蛋层用 `special`。
 
 ### 2.2 静态图 mode 与长图滚动【核实，方向以 Smali 为准，见 `docs/RUNTIME_MAPPING.md` §2】
 
-| `*_main_bg_1.mode` / `chat_main_bg_sp.mode` | 构造 | Velum 映射 |
+| `*_main_bg_1.mode` / `chat_main_bg_sp.mode` | 构造 | Kmeext 映射 |
 |---|---|---|
 | 0 | ScrollView（无回弹、无滚动条、fillViewport），滚动容器和内容各旋转 180°，图片宽度铺满并 `adjustViewBounds`。效果是初始露出长图底端，向上拖看顶端【推断】 | `scale: "scroll", anchor: "bottom"` |
 | 1 | 同上，不旋转，露出顶端 | `scale: "scroll", anchor: "top"` |
@@ -94,12 +94,12 @@
 | 其他（样本均为 2） | `CENTER_CROP` | `crop`, `center` |
 
 - 主页传入的缺省 mode 按模块不同（0 或 1），主题值覆盖缺省。
-- Kmeer 的长图不随列表滚动，只能手指拖动背景本身（ScrollView 位于内容之下，实际很难拖到）【推断】。Velum 的 `follow: true` 属于增强功能。
+- Kmeer 的长图不随列表滚动，只能手指拖动背景本身（ScrollView 位于内容之下，实际很难拖到）【推断】。Kmeext 的 `follow: true` 属于增强功能。
 - 位图加载走 `AbstractC1901.m3932(bytes, ImageView, 动画时长, 是否模糊)`：主页时长 222 ms，聊天 200 ms（Glide 交叉淡入）【推断：参数为过渡时长】。
 
 ### 2.3 视频【核实】
 
-- **mode 1–12**（`*_anim_bg.mode`，`K:p149/AbstractC1914.m3968`）与 Velum `scale`/`align` 的对应：
+- **mode 1–12**（`*_anim_bg.mode`，`K:p149/AbstractC1914.m3968`）与 Kmeext `scale`/`align` 的对应：
   - 1 CENTER_CROP → crop/center
   - 2 LEFT_CENTER_CROP → crop/left
   - 3 RIGHT_CENTER_CROP → crop/right
@@ -113,9 +113,9 @@
   - 11 FIT_END → fit/bottom-right
   - 12 FIT_XY → stretch
   - 其他值不生效
-- CROP 取两轴缩放比的最大值，FIT 取最小值，再按锚点建 `Matrix`。INSIDE 分支用视频高度分别与视图宽、高比较，这是 Kmeer 的几何错误，Velum 应按标准 inside 实现（`docs/RUNTIME_MAPPING.md` §2）。
+- CROP 取两轴缩放比的最大值，FIT 取最小值，再按锚点建 `Matrix`。INSIDE 分支用视频高度分别与视图宽、高比较，这是 Kmeer 的几何错误，Kmeext 应按标准 inside 实现（`docs/RUNTIME_MAPPING.md` §2）。
 - **音量** `*_anim_bg_vol`：有效数字 1 → 音量 1.0，其他数字 → 0.0，缺省不处理（静音）。只有开和关两档。
-- **入场**：首帧渲染回调里，若图层 alpha 为 0，先设 scaleY=0.96、translationY=−66dp，再用 `AnticipateOvershootInterpolator` 动画回原位：缩放和位移 888 ms，alpha 999 ms，延迟 0（`K:p155/C1933.mo2042`）。Velum 的 `enter: "rise"` 已与此一致。
+- **入场**：首帧渲染回调里，若图层 alpha 为 0，先设 scaleY=0.96、translationY=−66dp，再用 `AnticipateOvershootInterpolator` 动画回原位：缩放和位移 888 ms，alpha 999 ms，延迟 0（`K:p155/C1933.mo2042`）。Kmeext 的 `enter: "rise"` 已与此一致。
 - **全局调度**（`K:p148/AbstractC1912.m3950`）：
 
 | 聊天标志 | 侧栏标志 | 结果 |
@@ -127,12 +127,12 @@
 
   调度在各背景 View 的 `onVisibilityChanged` 和 `onWindowFocusChanged` 里触发。主页、聊天、侧栏各用一个静态共享的播放器（`AbstractC1914.f7839/f7838` 等），播放器只构建一次并缓存，用 `setExoPlayer` 绑定到新的 TextureView。失去窗口焦点时暂停，恢复时如处于 IDLE 或 ENDED 就重新 prepare【核实】。
 - **视频来源**：安装主题时，把 Realm 分片拼成 MP4，写到主题目录 `anime/` 下的 `h_a_b`（主页）、`c_a_b`（聊天）、`s_a_b`（侧栏）、`o_a_b`（其他页）。运行时只读这些文件（`K:p144` 目录下 `C1858.java`）。
-- Kmeer 的已知问题：`onSurfaceTextureDestroyed` 只返回 false，不能保证释放资源。Velum 应按 ENGINE 第 4 节由 RenderGovernor 释放，超过 30 秒不可见就释放解码器。
+- Kmeer 的已知问题：`onSurfaceTextureDestroyed` 只返回 false，不能保证释放资源。Kmeext 应按 ENGINE 第 4 节由 RenderGovernor 释放，超过 30 秒不可见就释放解码器。
 
 ### 2.4 位图模糊【核实】
 
 `AbstractC1901.m3932` 的模糊开关来自用户偏好 `blur_bg_home`、`blur_bg_side`、`blur_bg_chat`、`blur_bg_other`，主题里没有这个设置。模糊变换 `K:p133/C1770` 把宽高各降采样到 1/8，用半径 25 的 RenderScript 模糊，失败时改用逐像素模糊。
-→ Velum：image 背景的 `blur` 字段。等效参数约为“1/8 降采样 + 半径 25”，即原图尺度上约 200px【推断】。
+→ Kmeext：image 背景的 `blur` 字段。等效参数约为“1/8 降采样 + 半径 25”，即原图尺度上约 200px【推断】。
 
 ### 2.5 漂浮精灵【核实，`K:p161/C1995`、`code/java/p003/HandlerC0308.java`】
 
@@ -148,7 +148,7 @@
 | 帧循环 | `onDraw` 末尾向 `calculate_thread`（HandlerThread）发消息，计算完后 `postInvalidate`。这是持续满帧的循环，没有帧率上限 |
 | 生命周期 | 主页和聊天调用方设置 `f8130=true`，于是 `onDetachedFromWindow` 只移除消息，**不注销传感器、也不退出线程**（泄漏）。侧栏没有设置该标志 |
 
-→ Velum `effects.particles` 的 `preset: "float"` 照此取默认值，但要加 fps 上限（≤ 30），并在不可见时停止。陀螺仪偏移按时间而不是按帧计算。
+→ Kmeext `effects.particles` 的 `preset: "float"` 照此取默认值，但要加 fps 上限（≤ 30），并在不可见时停止。陀螺仪偏移按时间而不是按帧计算。
 
 ### 2.6 NinePatch 气泡与文字状态颜色【核实】
 
@@ -165,15 +165,15 @@
    - 先看 AobaString `bubble`/`bubble_my` 是否为颜色值。是颜色就生成 30×30dp 圆角矩形（半径 20dp），外加 7dp 透明边，中心 10px 作为拉伸区。
    - 否则读 AobaImage 同名资源，交给 `Bytes9PatchTo`：图片自带编译过的 NinePatch chunk（PNG `npTc` 块）就直接构建 NinePatchDrawable。`auto_9_patch` 开启时忽略自带 chunk，按黑边解析，且在 HD/FHD 屏上先缩放 0.5/0.75。解析失败但图片有效时整图拉伸。
    - 都没有时用默认圆角矩形，填充 `#E6FFEBEB`；部分模块分支把自己的气泡改为 `#EFFFFFFF`。
-5. **内缩**：`C1917` 按 `bubble_margin_left/top/right/bottom` 内缩绘制（单位 dp，范围 −5..5，缺省 3），另有固定修正：左 −0.5dp、上 +1.6dp、右 +0.5dp、下 −1.6dp。它不改控件 padding 或大小。这正是 Velum 的“Drawable 内缩”。
+5. **内缩**：`C1917` 按 `bubble_margin_left/top/right/bottom` 内缩绘制（单位 dp，范围 −5..5，缺省 3），另有固定修正：左 −0.5dp、上 +1.6dp、右 +0.5dp、下 −1.6dp。它不改控件 padding 或大小。这正是 Kmeext 的“Drawable 内缩”。
 6. **文字状态色**：`ColorStateList` 有四个状态，依次是 pressed+enabled、enabled+focused、enabled、缺省。默认值形如按压色 `#E6xxxxxx`、其余 `#FFxxxxxx`。主题的 `bubble_text_color`/`bubble_text_color_my` 四态取同一色。链接色为 `ex_nick_text_color`（缺省 `#FFF57882`），昵称色为 `nick_text_color`。
 7. `bubble_press`/`bubble_my_press` 在代码里没有读取证据（`docs/RUNTIME_MAPPING.md` §8）。
 
-→ Velum：在 C6/C7 的数据层直接替换，不在 `getItemOffsets` 里遍历（Kmeer 的做法在热路径上递归扫描，开销大）。
+→ Kmeext：在 C6/C7 的数据层直接替换，不在 `getItemOffsets` 里遍历（Kmeer 的做法在热路径上递归扫描，开销大）。
 
 ### 2.7 聊天图层显隐【核实】
 
-`ChatBG.m1047`：显示时先设 alpha 0 + VISIBLE，再用 800 ms 动画到 1。隐藏时从 1 用 200 ms 动画到 0，结束回调里设 GONE。与 Velum `visibility: {show: 800, hide: 200}` 一致。
+`ChatBG.m1047`：显示时先设 alpha 0 + VISIBLE，再用 800 ms 动画到 1。隐藏时从 1 用 200 ms 动画到 0，结束回调里设 GONE。与 Kmeext `visibility: {show: 800, hide: 200}` 一致。
 
 ### 2.8 彩蛋背景 `chat_sp_bg_key` 的触发方式【核实】
 
@@ -187,7 +187,7 @@
 - 同一个 TextWatcher 还识别四条输入指令：输入完整文本 `显示背景`/`隐藏背景` 时写入 `cb_show` 并切换总容器（800/200 ms），`显示相机`/`隐藏相机` 切换自绘输入栏的相机按钮。
 - 样本：花翼主题 `chat_sp_bg_key = miku`。
 
-→ Velum：`surfaces.chat.special[]` 增加 `scope: "input"`（读输入框文本，不读消息）。`match: "contains"`，Kmeer 区分大小写，Velum 文档要求不区分，导入时说明这一差异即可。`duration: 0` 表示随输入状态实时切换。
+→ Kmeext：`surfaces.chat.special[]` 增加 `scope: "input"`（读输入框文本，不读消息）。`match: "contains"`，Kmeer 区分大小写，Kmeext 文档要求不区分，导入时说明这一差异即可。`duration: 0` 表示随输入状态实时切换。
 
 ### 2.9 布局参数的实际作用【核实】
 
@@ -207,11 +207,11 @@
 
 - 会话行与联系人行固定 80dp（XML 和 `addMessageListItem`）。
 
-→ Velum：前三项对应 `layout.main.headerHeight`、`layout.chat.headerHeight`、`layout.main.listInset`/`listOffset`，用列表 padding 实现，不改行高。`fad_*` 建议新增 `layout.<page>.fadeEdge: [top, bottom]`。
+→ Kmeext：前三项对应 `layout.main.headerHeight`、`layout.chat.headerHeight`、`layout.main.listInset`/`listOffset`，用列表 padding 实现，不改行高。`fad_*` 建议新增 `layout.<page>.fadeEdge: [top, bottom]`。
 
 #### 第二阶段的转换依据
 
-- `HomeMarginTop.m1090` 与 `AbstractC1913.m3953–m3957` 将主题给出的高度乘模块百分比后截断，再交给 `AbstractC1901.m3910` 转成设备像素。Velum 保留 dp。聊天的原生状态栏内缩由宿主计入，`ChatMarginTop` 里的模块附加高度为 usagi 70、hana 70、amai 0、ocha 60、scarlet 53、breeze 61、rrine 0 dp。
+- `HomeMarginTop.m1090` 与 `AbstractC1913.m3953–m3957` 将主题给出的高度乘模块百分比后截断，再交给 `AbstractC1901.m3910` 转成设备像素。Kmeext 保留 dp。聊天的原生状态栏内缩由宿主计入，`ChatMarginTop` 里的模块附加高度为 usagi 70、hana 70、amai 0、ocha 60、scarlet 53、breeze 61、rrine 0 dp。
 - `C1967` 和聊天绑定将 `fad_*` 直接传入 `FadingEdgeLayout.m1131`，着色器坐标也直接使用该值。转换提供顶部、底部和 `fadeUnit: "px"`。 `NTHomeCutListView` 构造器的 `cut_size` 控制折叠列表高度（`5 + 80 × 行数` dp），由 `collapsedListHeight` 表达。独立的 `headerClipTop` 只接受明确给出的头部裁切。
 - `NTHomeBG.m1116`、`ChatBG.m1048`、`C2006.m4158` 给出七模块的默认静态 mode。芙兰的 `NTHomeBG.m1112` 在版式 0 使用 119 dp 加页面宽度的八分之一，版式 1 使用 110 dp。 `ChatFG` 给出茉莉、铃音的 66 dp 前景顶距及茶会的 17 dp 横向和 60 dp 底部边距。
 - `NTDiyBubble.Bubble` 与 `BubbleTextColor` 给出缺省气泡颜色和按压文字状态，`AbstractC1901.m3915` 给出档位挑选及 QHD → FHD → HD 回退，`C1945` 的头像容器分支区分自己和对方的显隐。 `AbstractC1913` 提供空关键词时的内置词表。
@@ -223,18 +223,18 @@
 
 **说明**：
 
-- 每行写出 QQ 方法、Kmeer 的改动和 Velum 的落地方式。凡是 Kmeer 隐藏或重排的地方，Velum 一律改成“背景替换、透明化或着色”。
+- 每行写出 QQ 方法、Kmeer 的改动和 Kmeext 的落地方式。凡是 Kmeer 隐藏或重排的地方，Kmeext 一律改成“背景替换、透明化或着色”。
 - “定位”一栏：**明文** 表示类名和方法名都可直接写；**类明** 表示类名明文、方法名混淆；**全混** 表示类名和方法名都混淆。后两种给出 DexKit 特征。
 - 所有 after-hook 都包在 `SafeHook` 里，列表复用时要恢复原状。
 
 ### 3.1 主页：顶栏、会话列表、会话行、二楼、抽屉（21 项，全部为视觉相关）
 
-| # | QQ 方法（dex） | Kmeer 改动 | Velum 落地 | 定位 |
+| # | QQ 方法（dex） | Kmeer 改动 | Kmeext 落地 | 定位 |
 |---|---|---|---|---|
 | H1 | `mobileqq.activity.home.Conversation.clearStatusBarBg()V`（classes） | 删除 `mTitleArea.setBackgroundDrawable(null)` `M:3a040501c3c07e45` | after：给 `mTitleArea` 重新套上 titleBar 背景；`components.titleBar` | 明文；字段名明文 |
 | H2 | `Conversation.handleSuperThemeBg()V` | 删除 3 处 `mListViewBackground.setBackground(…)`（取 `MainResourceConfig.g(ctx)` 或 null）`M:6dbc51821314f974` | after：清空 `mListViewBackground` 背景并上背景锁；`surfaces.main.transparent` | 明文 |
 | H3 | `Conversation.lambda$handleSuperThemeBg$3()V` | 同上，异步分支 `M:7764dcaccd811cee` | 不单独 hook，靠 H2 的背景锁兜底（lambda 序号会变） | 明文，名称不稳 |
-| H4 | `Conversation.initDynamicTheme()V` | 动态主题分支里删除对某个 FrameLayout（ConversationContainer 下 findViewById 所得）的 `setBackground(null)` `M:b99ad6cef43f1837` | 无需对标：该分支只在“特效主题”下执行，Kmeer 已固定默认主题。Velum 检测 `QQTheme.isNowEffectTheme()` 后在管理器提示冲突 | 明文 |
+| H4 | `Conversation.initDynamicTheme()V` | 动态主题分支里删除对某个 FrameLayout（ConversationContainer 下 findViewById 所得）的 `setBackground(null)` `M:b99ad6cef43f1837` | 无需对标：该分支只在“特效主题”下执行，Kmeer 已固定默认主题。Kmeext 检测 `QQTheme.isNowEffectTheme()` 后在管理器提示冲突 | 明文 |
 | H5 | `Conversation.onPostThemeChanged()V` | 删除 `mStatusTitleDivider.setBackgroundColor(资源色)` `M:820b5a1558209908` | after：分割线改用 `tokens.color.divider`（可透明） | 明文 |
 | H6 | `Conversation.setStatusInfoGuideBg()V` | 删除 `mStatusInfoGuide`（顶栏状态引导文字）两种背景资源 `M:fbf8c18e0ac3b3dc` | after：换成 card 小背景或透明 | 明文 |
 | H7 | `mobileqq.main.api.impl.MainUIHelperApiImpl.updateTitleBar(Frame, RelativeLayout, MainResourceConfig, Z, Z)V`（classes4） | 把 topBarHeight 当作 0，**主页顶栏 titleArea 高度被置 0**，由 Kmeer 自绘头部取代 `M:d5bffcfba9c73355` | **不隐藏**。after：给参数 2（titleArea）换 titleBar 背景（玻璃或透明），系统栏只改颜色 | 明文 |
@@ -255,26 +255,26 @@
 
 ### 3.2 聊天页：根、模板、气泡、语音、输入、通知、未读导航（13 个方法 + 1 个 XML 驱动项，全部为视觉相关）
 
-| # | QQ 方法（dex） | Kmeer 改动 | Velum 落地 | 定位 |
+| # | QQ 方法（dex） | Kmeer 改动 | Kmeext 落地 | 定位 |
 |---|---|---|---|---|
 | C1 | `mobileqq.aio.reserve1.b.onCreateView(mvi.api.help.a)View`（classes5） | 跳过 x2j 分支（`com.tx.x2j.AioReserve1LayoutBinding`），改走 `inflate(0x7f0d0215 = 9p)`，以便用到插了 `NTEditChatView` 的 XML `M:73c98e0841e93b06` | 不需要。可 after 拿返回根（ConstraintLayout，id `mko`），作为 chat 页根交给 PageTracker | 全混；DexKit：引用类型 `AioReserve1LayoutBinding` 的 `onCreateView` |
-| C2 | `mobileqq.aio.msglist.holder.template.g.d(Context, ViewGroup, Z)View`（classes5） | 跳过 x2j `AioMsgBubbleTemplateLayoutBinding`，改 inflate `0x7f0d01f0`（93，对方模板，tag `You` + 探针）`M:eb6896c20dbc84cb` | after：给返回的 TemplateLayout 打 Velum 私有 tag（peer），**不改 contentDescription**；气泡在 C6 处理 | 全混；DexKit：包 `aio.msglist.holder.template`，签名 (Context, ViewGroup, boolean)View，引用上述 Binding 类型 |
+| C2 | `mobileqq.aio.msglist.holder.template.g.d(Context, ViewGroup, Z)View`（classes5） | 跳过 x2j `AioMsgBubbleTemplateLayoutBinding`，改 inflate `0x7f0d01f0`（93，对方模板，tag `You` + 探针）`M:eb6896c20dbc84cb` | after：给返回的 TemplateLayout 打 Kmeext 私有 tag（peer），**不改 contentDescription**；气泡在 C6 处理 | 全混；DexKit：包 `aio.msglist.holder.template`，签名 (Context, ViewGroup, boolean)View，引用上述 Binding 类型 |
 | C3 | `template.l.d(Context, ViewGroup, Z)View` | 同上：`AioSenderBubbleTemplateBinding` → `0x7f0d021c`（9v，自己 `My`）`M:652cb7a277544c38` | 同 C2（self） | 同上 |
 | C4 | `template.n.d(Context, ViewGroup, Z)View`（classes4） | 同上：`AioViewMsgListGrayTipsTempleteBinding` → `0x7f0d0241`（ax0，提示 `Tips`，左右 margin 20dp）`M:54ec0e5e0c9dcb7f` | after：灰条提示的文字色和底色用 `chatTips` | 同上 |
 | C5 | `mobileqq.aio.notification.newlist.AIONotificationNewVB.handleUIState(MviUIState)V`（classes3） | 跳过 x2j `AioNotificationNewContainerBinding`，改 inflate `0x7f0d0201`（9e，插了 `ChatQunTodo`）`M:b1f149fe734d909b` | AIO 顶部群待办/通知列表：after 把 View `gm7` 的背景（drawable `lr1`）清空；BlurView 见 C13；容器加入 chat 透明化清单 | 明文 |
-| C6 | `mobileqq.aio.utils.q.g(Context, AIOMsgItem)AIOBubbleSkinInfo`（classes6） | **默认气泡核心点**：资源气泡 Drawable 换成哨兵（自己 23333、对方 66666）；`AIOBubbleSkinInfo$c` 的文字色 setter（g/h/j/i，原值取自 `Resources.getColor/getColorStateList`）换成 `NTDiyBubble.BubbleTextColor(isSelf)` `M:efdb0f39ba93c71b` | **首选气泡入口**。after：结果是默认气泡（非增值）时，把 `$b.c(Drawable)` 写入的背景替换成 Velum BubbleDrawable（可直接改结果对象，或在 hook 期间用线程标志拦截 `$b.c`），把 `$c.h/j` 的 ColorStateList 换成 `bubble.*.textColor`。数据层替换，列表复用天然正确 | 全混；DexKit：返回 `AIOBubbleSkinInfo`、参数 (Context, `AIOMsgItem`)、方法内含字符串 `"MsgElementFilePathExtUtil"`、调用 `AIOBubbleSkinInfo$b.c(Drawable)` |
+| C6 | `mobileqq.aio.utils.q.g(Context, AIOMsgItem)AIOBubbleSkinInfo`（classes6） | **默认气泡核心点**：资源气泡 Drawable 换成哨兵（自己 23333、对方 66666）；`AIOBubbleSkinInfo$c` 的文字色 setter（g/h/j/i，原值取自 `Resources.getColor/getColorStateList`）换成 `NTDiyBubble.BubbleTextColor(isSelf)` `M:efdb0f39ba93c71b` | **首选气泡入口**。after：结果是默认气泡（非增值）时，把 `$b.c(Drawable)` 写入的背景替换成 Kmeext BubbleDrawable（可直接改结果对象，或在 hook 期间用线程标志拦截 `$b.c`），把 `$c.h/j` 的 ColorStateList 换成 `bubble.*.textColor`。数据层替换，列表复用天然正确 | 全混；DexKit：返回 `AIOBubbleSkinInfo`、参数 (Context, `AIOMsgItem`)、方法内含字符串 `"MsgElementFilePathExtUtil"`、调用 `AIOBubbleSkinInfo$b.c(Drawable)` |
 | C7 | `mobileqq.aio.msglist.holder.component.ptt.AIOPttContentComponent.q3(AIOBubbleSkinInfo)V`（classes4） | 语音气泡：插入 `setDiyVBubble(isSelf)`（哨兵 33333/88888，设在父 View 上）和 `BubbleTextColor` `M:4ceb668118837d3d` | after：语音内容容器（`uo1.m.d` 的父）设 bubble Drawable，时长文字和声纹着色 | 类明；DexKit：该类中参数为 `AIOBubbleSkinInfo` 的 void 方法，含字符串 `"updateSkinBubbleInfo voicePrintDrawable:"` |
 | C8 | `AIOPttContentComponent.g3(Z)V` | 删除语音转文字区域（`SelectableLinearLayout`，`uo1.n.b`）的 `setBackground` `M:a334efeb5b7c8811` | after：转文字区背景与气泡一致或透明 | 类明；DexKit：含字符串 `"call translatePtt2Text msgId:"` 的 (Z)V |
 | C9 | `aio.part.root.panel.mvx.widget.PanelContainer.onMeasure(I, I)V`（classes6，注意包名是 `com.tencent.aio`） | 每次 measure 开头调用 `AddEditChatHistory`：仅当 Context 是 `MultiForwardActivity`（合并转发记录页）时，在父容器 index 0 插入白底 + `QzsBG` 二级页背景（检查 index 0 去重）`M:68e33859f23fd19c` | 不 hook onMeasure（热路径）。用 Activity 生命周期识别 `MultiForwardActivity`，由 WindowDecorator 铺 `surfaces.secondary` 背景 | 明文 |
 | C10 | `qqnt.aio.at.a.l(Context, String, String, String, String, EditText, I, Z, Z)SpannableString`（classes6） | 输入框 @ 提及：取 `EditText.getPaint()` 后插入 `AddInputBarTokenResUtil(paint)`，按 HSV 调整画笔色：V>0.8 时 S+0.25、V+0.06；V<0.2 时 S+0.15、V+0.15；其余 S+0.1、V+0.2；alpha<200 时 +40。主题设了 `chat_edit_at_text_color` 则直接用该色 `M:057c64fb05b68718` | after：改返回 span 的颜色。建议新增 `inputField.mentionColor`（缺省按同样的 HSV 规则从主色派生） | 全混；DexKit：包 `qqnt.aio.at`，静态，返回 `SpannableString`，参数含 EditText 和两个 boolean，字符串 `"##"` |
 | C11 | `mobileqq.aio.reserve1.navigation.view.AioNavAnimView.L(AIONavCorrelation, String, Object)V`（classes9） | 方法开头插入 `ChatMsgItemTips.getUnMsgTipsString(view, text)`：把 QQ 的未读跳转气泡设为 alpha 0，文字写进 contentDescription，供自绘 `ChatBottomTipsView` 使用 `M:512de97ec114fa16` | **不隐藏**。after：给 `AioNavAnimView` 设 `chatTips.unread/newMessage` 背景、文字色和 `icons chatTips.*` | 类明；按签名在明文类内定位 |
 | C12 | `AioNavAnimView.x(String)V` | 同上 `M:a7f749a9a362edfe` | 同 C11 | 类明 |
-| C13 | `mobileqq.aio.notification.background.AIONotificationBlurView.onDraw(Canvas)V`（classes8） | **置空**：不再画宿主模糊（XML 9e 里该 View 另设 alpha 0）`M:e2c88ee00c193d85` | 符合 ENGINE §4.1“停用宿主自带模糊”：Velum 玻璃启用时 before 跳过（返回 null），关闭时放行 | 明文 |
-| C14 | （XML 驱动，无 QQ 方法）`NTEditChatView` 探针 | 首帧沿父链找 `com.tencent.aio.part.fitwindow.vb.FitSystemWindowVB$onCreateView$1`，在其父容器 index 1 插入 `ChatBG`。把原内容重新挂到“`ChatMarginTop` + RelativeLayout”下；隐藏原标题栏和输入栏，换成自绘的 `C1942`/`C1950`（**把 `AIOEditText` 和发送按钮挪进自绘栏**）；`AIORefreshLayout` 外包 `FadingEdgeLayout`。按 `chat_bar_font_color`（"1" 与其他值）切换系统栏图标深浅 `K:View/Chat/NTEditChatView` | Velum：chat 背景层插在 `FitSystemWindowVB$onCreateView$1` 的父容器最底层；透明化与着色清单见第 5.2 节；**不挪动输入框** | 类名为明文的 Kotlin 匿名类，`$1` 序号可能变，配合 `getClass().getName().startsWith("…FitSystemWindowVB")` |
+| C13 | `mobileqq.aio.notification.background.AIONotificationBlurView.onDraw(Canvas)V`（classes8） | **置空**：不再画宿主模糊（XML 9e 里该 View 另设 alpha 0）`M:e2c88ee00c193d85` | 符合 ENGINE §4.1“停用宿主自带模糊”：Kmeext 玻璃启用时 before 跳过（返回 null），关闭时放行 | 明文 |
+| C14 | （XML 驱动，无 QQ 方法）`NTEditChatView` 探针 | 首帧沿父链找 `com.tencent.aio.part.fitwindow.vb.FitSystemWindowVB$onCreateView$1`，在其父容器 index 1 插入 `ChatBG`。把原内容重新挂到“`ChatMarginTop` + RelativeLayout”下；隐藏原标题栏和输入栏，换成自绘的 `C1942`/`C1950`（**把 `AIOEditText` 和发送按钮挪进自绘栏**）；`AIORefreshLayout` 外包 `FadingEdgeLayout`。按 `chat_bar_font_color`（"1" 与其他值）切换系统栏图标深浅 `K:View/Chat/NTEditChatView` | Kmeext：chat 背景层插在 `FitSystemWindowVB$onCreateView$1` 的父容器最底层；透明化与着色清单见第 5.2 节；**不挪动输入框** | 类名为明文的 Kotlin 匿名类，`$1` 序号可能变，配合 `getClass().getName().startsWith("…FitSystemWindowVB")` |
 
 ### 3.3 联系人（11 项，全部为视觉相关）
 
-| # | QQ 方法（dex） | Kmeer 改动 | Velum 落地 | 定位 |
+| # | QQ 方法（dex） | Kmeer 改动 | Kmeext 落地 | 定位 |
 |---|---|---|---|---|
 | L1 | `mobileqq.activity.contacts.troop.ContactsTroopAdapter.configHeaderView(View, I)V`（classes24） | 删除分组头背景 `M:b2201791dbe0f452` | after：设 `contacts` 分组头背景或透明 | 明文 |
 | L2 | `ContactsTroopAdapter.d(ContactsTroopAdapter, I)V`（synthetic） | 删除 `setBackgroundResource(QUITokenResUtil.getDrawableId(…))` `M:2c978cf1deee02ba` | 不单独 hook（synthetic 名不稳），由 L4 覆盖 | 类明 |
@@ -294,7 +294,7 @@
 
 ### 3.5 启动页（1 项，视觉相关）
 
-| # | QQ 方法（dex） | Kmeer 改动 | Velum 落地 | 定位 |
+| # | QQ 方法（dex） | Kmeer 改动 | Kmeext 落地 | 定位 |
 |---|---|---|---|---|
 | S1 | `mobileqq.splashad.SplashWidget.a()ImageView`（classes3） | `mLogoImage` 已初始化时，返回前把 `SplashBG`（白底 + 启动图 `splash_main_bg`，同时按屏宽设定资源档位，见 6.5）`addView` 到 SplashWidget 自身。**每次调用都会再加一层，没有去重**【推断：可能重复叠加】`M:d0c2ef6bbf074ba2` | `surfaces.splash`：由 PageTracker 识别闪屏和登录 Fragment，WindowDecorator 插一次背景；如要挂在 SplashWidget 上，需做幂等检查 | 类明；DexKit：SplashWidget 中返回 ImageView、含字符串 `"mLogoImage"` 的方法 |
 
@@ -304,19 +304,19 @@
 |---|---|---|---|
 | N1 | `mobileqq.app.FontSettingManager.getFontLevelFromProperties(Context)F` | 去掉字号上下限钳制 `M:a95194657ae4a8a5` | 改宿主字号逻辑，与主题无关 |
 | N2 | `FontSettingManager.isScaleValueRight(F)Z` | 恒 true `M:b086490a514ed4ee` | 同上 |
-| N3 | `mobileqq.simpleui.SimpleUIUtil.isNowElderMode()Z` | 恒 false `M:cffb6e2c252cd169` | 全局改写模式判定；Velum 应识别并适配，不应伪装 |
+| N3 | `mobileqq.simpleui.SimpleUIUtil.isNowElderMode()Z` | 恒 false `M:cffb6e2c252cd169` | 全局改写模式判定；Kmeext 应识别并适配，不应伪装 |
 | N4 | `SimpleUIUtil.isNowSimpleMode()Z` | 恒 false `M:cf7cdd87563361dd` | 同上（qq.md：简洁模式作为适配器变体处理） |
 | N5 | `SimpleUIUtil.isSimpleWhiteUi()Z` | 恒 false `M:759541723eb5e79b` | 同上 |
-| N6 | `mobileqq.vas.theme.api.ThemeLocator.getThemeId()String` | 恒 `"1000"`（默认主题）`M:7492576c94e44216` | 伪造主题 ID 会改变 QQ 全局行为；Velum 以真实主题 ID 判定深浅色并提示冲突 |
+| N6 | `mobileqq.vas.theme.api.ThemeLocator.getThemeId()String` | 恒 `"1000"`（默认主题）`M:7492576c94e44216` | 伪造主题 ID 会改变 QQ 全局行为；Kmeext 以真实主题 ID 判定深浅色并提示冲突 |
 | N7 | `mobileqq.channel.ChannelReport.eventReport(ArrayList)V` | 删除上报发送 `M:135bc70b1c6af84d` | 上报屏蔽，非视觉 |
 | N8 | `mobileqq.statistics.QQBeaconReport.setBeaconPrivacyInfo()V` | 置空 `M:9a30e061f5463721` | 隐私与上报，非视觉 |
 | N9 | `qqnt.aio.helper.AddFriendNtHelper.p(AddFriendNtHelper)V` | 置空（陌生人 AIO 的加好友/屏蔽条）`M:8c1aa63303e56736` | 功能裁剪 |
-| N10 | `mobileqq.api.impl.DrawerApiImpl.needUsedSettingMeTab()Z` | 恒 false，强制用侧滑抽屉而不是“设置我”Tab `M:dbeb24f843b46d3f` | 改宿主结构；Velum 两种形态都要识别 |
+| N10 | `mobileqq.api.impl.DrawerApiImpl.needUsedSettingMeTab()Z` | 恒 false，强制用侧滑抽屉而不是“设置我”Tab `M:dbeb24f843b46d3f` | 改宿主结构；Kmeext 两种形态都要识别 |
 | N11 | `mobileqq.springhb.interactive.ui.InteractivePopPagView$show$1.invoke(PAGView)V` | 置空（春节红包 PAG 弹层）`M:01f826490b29b2cd` | 功能裁剪 |
 | N12 | `mobileqq.ai.avatar.api.impl.AIAvatarSwitchApiImpl.isQQShowEnableForAIO(J, I, J)Z` | 恒 false（AIO 内 QQ 秀） `M:01f0da2853b14db6` | 功能裁剪 |
-| N13 | `mobileqq.aio.notification.base.AIONotificationVBFactory.create()` | 恒返回新版 `AIONotificationNewVB` `M:c0b49da361e0bdfc` | 只为让 C5 生效的结构改写；Velum 两版都处理 |
-| N14 | `mobileqq.leba.business.plugins.LebaPluginQzone.s()RedTypeInfo` | 插入 `QZoneMsg.getQZoneUnMsg(n)`，把空间未读数转给自绘底栏 `M:2c8cb831da16f0b7` | Velum 保留 QQ 原底栏，不需要 |
-| N15 | `mobileqq.util.al.c()Z` | 恒 true（新版 Tab 布局开关，含字符串 `tab_layout_9065_116522266`）`M:b4135720ba0ddd0f` | 改宿主结构；**Velum 要同时适配新旧两版主框架**（第 4 节） |
+| N13 | `mobileqq.aio.notification.base.AIONotificationVBFactory.create()` | 恒返回新版 `AIONotificationNewVB` `M:c0b49da361e0bdfc` | 只为让 C5 生效的结构改写；Kmeext 两版都处理 |
+| N14 | `mobileqq.leba.business.plugins.LebaPluginQzone.s()RedTypeInfo` | 插入 `QZoneMsg.getQZoneUnMsg(n)`，把空间未读数转给自绘底栏 `M:2c8cb831da16f0b7` | Kmeext 保留 QQ 原底栏，不需要 |
+| N15 | `mobileqq.util.al.c()Z` | 恒 true（新版 Tab 布局开关，含字符串 `tab_layout_9065_116522266`）`M:b4135720ba0ddd0f` | 改宿主结构；**Kmeext 要同时适配新旧两版主框架**（第 4 节） |
 | N16 | `qqnt.aio.flashpic.FlashPicActivity.initView()V` | 倒计时常量改为 −4500 `M:a3073f12b5959690` | 闪照隐私 |
 | N17 | `FlashPicActivity.initWindow()V` | 去掉 FULLSCREEN 和 `FLAG_SECURE`（允许截屏）`M:7b73dd305e8831bb` | 闪照隐私 |
 | N18 | `FlashPicActivity.setHasRead()V` | 置空（不标记已读）`M:2ab8fdeef7f7a717` | 闪照隐私 |
@@ -329,10 +329,10 @@
 | N25 | `mobileqq.aio.input.fullscreen.entry.FullScreenBtnVBDelegate$mFullScreenBtnBinding$2.invoke()` | 返回 null（去掉全屏输入按钮） `M:e669710b36df14bf` | 功能裁剪 |
 | N26 | `mobileqq.aio.zhitu.d.handleUIState(MviUIState)V` | 置空（输入框右侧推荐按钮） `M:0752f3a982894a43` | 功能裁剪 |
 | N27 | `qqnt.aio.shortcutbar.c.<init>()` | 面板图标里 `AIO_PANEL_FILTER_VIDEO` 换成 `AIO_PANEL_HONGBAO` `M:868a7cd897776364` | 改功能入口顺序 |
-| N28 | `tinker.loader.app.TinkerApplication.getTinkerFlags()I` | 恒 0（关热补丁） `M:e2f368bbd321b32f` | 加载器层；Velum 反而必须兼容热补丁 |
+| N28 | `tinker.loader.app.TinkerApplication.getTinkerFlags()I` | 恒 0（关热补丁） `M:e2f368bbd321b32f` | 加载器层；Kmeext 反而必须兼容热补丁 |
 | N29 | `mobileqq.aio.msglist.BaseMsgRepo.f0(…)V` | 插入 `AntiRevoke.appendLiveBlockedTips` `M:d4593f446c4b9c43` | 防撤回 |
 | N30 | `mobileqq.aio.msglist.holder.component.graptips.revoke.i.b(…)SpannableStringBuilder` | 插入 `AntiRevoke.decorateRevokeText` `M:e3a98d78138a6a27` | 防撤回 |
-| N31 | `mobileqq.vas.ap.a(AIOMsgItem)V`（`VasAIODataProcessor`） | 一处把简洁模式判定强制为真，跳过增值装扮数据（彩色昵称、铭牌、挂件等） `M:df398fc670bb6eb5` | 改增值数据处理，影响他人装扮显示；Velum 在 Styler 层覆盖颜色即可 |
+| N31 | `mobileqq.vas.ap.a(AIOMsgItem)V`（`VasAIODataProcessor`） | 一处把简洁模式判定强制为真，跳过增值装扮数据（彩色昵称、铭牌、挂件等） `M:df398fc670bb6eb5` | 改增值数据处理，影响他人装扮显示；Kmeext 在 Styler 层覆盖颜色即可 |
 | N32 | `mobileqq.activity.aio.helper.TroopAppShortcutBarHelper.k()V` | 置空（群应用快捷栏） `M:299677f2198729cc` | 功能裁剪 |
 | N33 | `mobileqq.troop.shortcut.aio.TroopShortcutVB.z()Z` | 恒 false（群快捷栏不显示） `M:717a9bdc3a538ff3` | 功能裁剪，改可见性 |
 | N34 | `biz.qui.noticebar.QUINoticeBarManager.f(View)Z` | 恒 false `M:d0afc56021ab86bc` | 隐藏提示条，可能遮蔽网络异常等重要提示 |
@@ -342,11 +342,11 @@
 
 ### 3.7 21 份资源 XML（20 个布局 + 1 个颜色）与 Manifest
 
-“锚点”列写 QQ 原布局里的容器（资源 id 名 / 类名）；“Velum 做法”一律不改布局。
+“锚点”列写 QQ 原布局里的容器（资源 id 名 / 类名）；“Kmeext 做法”一律不改布局。
 
-| 布局（资源 ID，根类） | 区域 | Kmeer 改动 | 锚点 | Velum 做法 |
+| 布局（资源 ID，根类） | 区域 | Kmeer 改动 | 锚点 | Kmeext 做法 |
 |---|---|---|---|---|
-| `ej4`（0x7f0d0f3e，`mobileqq.tab.TabFrameLayout` `33u`） | 主框架（新版 Tab） | 在 `DragFrameLayout`（`b9o`）最底层插入 `NTHomeBG`；`ViewPager2`（`34n`）外包竖向 LinearLayout，上方放 `HomeMarginTop`；`QQBlurViewWrapper`（`kmr`）改为 0 宽、0.1dp 高、alpha 0；`QQTabLayout`（`33s`）改为 0px；`include ati`（`e3u`，头像区）改为 0 宽、alpha 0；顶层追加 `NTHomeView`（全屏控制器：按类名找 QQTabLayout、ViewPager2、ClipSkinnableRecycleView、TitleAreaHeadLayout，按 Tab 文字“消息/频道/联系人”找 Tab 项，主题轮换）、`HomeBottomView`（自绘底栏和弹出菜单）、`getViewLists`（隐藏的“导出布局树”调试按钮，把 View 树写进外部存储的 `LayoutLog.txt`） `X:ej4` | `DragFrameLayout`、`ViewPager2`、`QQBlurViewWrapper`、`QQTabLayout`（背景 `skin_bottom_bar_background_theme_version2`） | 背景层插在 `DragFrameLayout` 的 index 0（或内容根最底层）。`headerHeight` 改成会话 RecyclerView 的顶部 padding + `clipToPadding=false`。`QQBlurViewWrapper` 不改尺寸，停用模糊绘制。`QQTabLayout` 背景换成 `tabBar` 材质。“导出布局树”可放进 Velum 管理器的诊断功能 |
+| `ej4`（0x7f0d0f3e，`mobileqq.tab.TabFrameLayout` `33u`） | 主框架（新版 Tab） | 在 `DragFrameLayout`（`b9o`）最底层插入 `NTHomeBG`；`ViewPager2`（`34n`）外包竖向 LinearLayout，上方放 `HomeMarginTop`；`QQBlurViewWrapper`（`kmr`）改为 0 宽、0.1dp 高、alpha 0；`QQTabLayout`（`33s`）改为 0px；`include ati`（`e3u`，头像区）改为 0 宽、alpha 0；顶层追加 `NTHomeView`（全屏控制器：按类名找 QQTabLayout、ViewPager2、ClipSkinnableRecycleView、TitleAreaHeadLayout，按 Tab 文字“消息/频道/联系人”找 Tab 项，主题轮换）、`HomeBottomView`（自绘底栏和弹出菜单）、`getViewLists`（隐藏的“导出布局树”调试按钮，把 View 树写进外部存储的 `LayoutLog.txt`） `X:ej4` | `DragFrameLayout`、`ViewPager2`、`QQBlurViewWrapper`、`QQTabLayout`（背景 `skin_bottom_bar_background_theme_version2`） | 背景层插在 `DragFrameLayout` 的 index 0（或内容根最底层）。`headerHeight` 改成会话 RecyclerView 的顶部 padding + `clipToPadding=false`。`QQBlurViewWrapper` 不改尺寸，停用模糊绘制。`QQTabLayout` 背景换成 `tabBar` 材质。“导出布局树”可放进 Kmeext 管理器的诊断功能 |
 | `ej8`（0x7f0d0f42，ConstraintLayout） | 平板/折叠屏分栏主框架 | 外包一层 ConstraintLayout，追加 `getViewLists` `X:ej8` | 左 `FragmentContainerView`（`r3f`，权重 0.3），右 `FragmentContainerView`（`r3e`、`r3c`，0.7），右侧占位 FrameLayout `r3d`（背景 `qui_common_bg_splash`，中间是 200×96dp 的 `qui_splash_bg`） | PageRules 单列分栏态；右侧占位背景透明化 |
 | `ati`（0x7f0d1849，`mobileqq.activity.home.view.TitleAreaHeadLayout`） | 主页左上头像 | 根与 `QQProAvatarView`（`conversation_head`）alpha 0 `X:ati` | 同左 | 不隐藏；`AvatarStyler` + `icons titleBar.avatarFrame` |
 | `cne`（0x7f0d044e，FrameLayout `19j`） | 会话列表容器 | `HongBaoSmartRefreshLayout`（`17o`）+ `ClipSkinnableRecycleView`（`oaz`）外面依次套 `NTHomeCutListView`（可折叠，高 = cut_size×80dp+5dp）、`FadingEdgeLayout`、RelativeLayout `X:cne` | `ClipSkinnableRecycleView` | 不包裹。渐隐用 OverlayLayer 画蒙版，或用 RecyclerView 自带的 fading edge；`listInset` 用 RecyclerView 的 padding 实现 |
@@ -369,7 +369,7 @@
 
 ### 3.8 Kmeer 运行时按类名识别的 QQ 控件（9.3.70 明文）【核实】
 
-这些名字可直接用于 Velum 的 PageRules、TransparencySpec 和 `rules.json`。
+这些名字可直接用于 Kmeext 的 PageRules、TransparencySpec 和 `rules.json`。
 
 - **主页**：
   - `mobileqq.tab.TabFrameLayout`、`mobileqq.activity.recent.cur.DragFrameLayout`、`androidx.viewpager2.widget.ViewPager2`、`mobileqq.widget.QQTabLayout`、`mobileqq.widget.QQTabHost`
@@ -404,8 +404,8 @@
 | 输入栏 | `InputBarTokenResUtil`（类名） | Kmeer 的 `AddInputBarTokenResUtil` 只是方法名，实际 hook 的是 `qqnt.aio.at.a.l`（@ 提及颜色，C10）；输入栏整体被自绘取代 | 输入栏着色仍按 qq.md 走 token；@ 色新增 C10 |
 | 侧栏 | `QQSettingMeView`；“V9 版为 `mobileqq.ab`” | 9.3.70 中 `mobileqq.ab` 只是一个合成的点击监听类（日志标签 `QQSettingMeViewV3`），不是侧栏 View；侧栏根是布局 `fzc`（含 `QQSettingMeFloatingViewV3`） | **qq.md 这一条至少在 9.3.70 不成立，需复核**：改用 `QQSettingMeFloatingViewV3` 和 `fzc` 根容器定位 |
 | 宿主模糊 | 要停用 `QQBlurViewWrapper` | Kmeer 停用了主页底栏（`kmr`）、AIO 内的 `QQBlurViewWrapper` 和 `AIONotificationBlurView`（C13） | 一致，补充一个停用点 |
-| 皮肤引擎 | 走 SkinEngine/QUI token 出口 | Kmeer 完全不碰 SkinEngine，靠删除 `setBackground*` 加自绘 | Velum 走颜色出口更通用；本表的删背景点作为“需要上背景锁的位置” |
-| 夜间与简洁 | 按主题 ID 判断；简洁模式作为变体 | Kmeer 把两者都伪装成默认值（N3–N6） | Velum 不伪装，按 qq.md 处理 |
+| 皮肤引擎 | 走 SkinEngine/QUI token 出口 | Kmeer 完全不碰 SkinEngine，靠删除 `setBackground*` 加自绘 | Kmeext 走颜色出口更通用；本表的删背景点作为“需要上背景锁的位置” |
+| 夜间与简洁 | 按主题 ID 判断；简洁模式作为变体 | Kmeer 把两者都伪装成默认值（N3–N6） | Kmeext 不伪装，按 qq.md 处理 |
 
 **版本差异提示**：
 
@@ -444,7 +444,7 @@ finder 规则沿用 ENGINE §5：结构特征优先，未命中和多重命中�
 | `qq.badge` | `QUIBadge.setRedNum/setGrayNum` | 明文 | 允许失败 |
 | `qq.contacts.*` | L1–L11 | 明文或类明，加上第 3.3 节的字符串 | 每项都允许失败 |
 | `qq.drawer.scale` | `DrawerFrame.d(II)` | (II)V，调用 `setScaleX` | 允许失败（可选效果） |
-| `qq.splash.widget` | `SplashWidget.a()` | 返回 ImageView，字符串 `"mLogoImage"` | 允许失败（Velum 优先走 Activity 层） |
+| `qq.splash.widget` | `SplashWidget.a()` | 返回 ImageView，字符串 `"mLogoImage"` | 允许失败（Kmeext 优先走 Activity 层） |
 | `qq.tabLayoutSwitch` | `util.al.c()` | 字符串 `"tab_layout_9065_116522266"` | **只读不改**：用来判断当前是新版还是旧版主框架 |
 
 ### 5.2 透明化容器清单（TransparencySpec 草案）
@@ -465,15 +465,15 @@ finder 规则沿用 ENGINE §5：结构特征优先，未命中和多重命中�
 
 ### 5.3 需要真机验证的风险
 
-1. **x2j 回退的影响**：Velum 不修改 x2j，模板 View 由 Binding 直接 new 出来。需确认 C2–C4 返回的 View 树结构与 XML 一致，即 `BubbleLayoutCompatPress`、头像容器、id 的位置不变。
+1. **x2j 回退的影响**：Kmeext 不修改 x2j，模板 View 由 Binding 直接 new 出来。需确认 C2–C4 返回的 View 树结构与 XML 一致，即 `BubbleLayoutCompatPress`、头像容器、id 的位置不变。
 2. **C6 的覆盖范围**：`q.g` 只覆盖默认气泡；增值气泡、超级气泡、语音、文件、卡片消息各走哪个分支，需要逐类截图确认。
 3. **新旧主框架**：在 `util.al.c()` 为 false 的账号或灰度环境下，主页是否回到 `QQTabHost` 结构；`fzc` 侧栏与“设置我”Tab 模式（N10）的切换条件。
-4. **热补丁**：Velum 不能像 Kmeer 那样关掉 Tinker。需确认 9.3.70 上补丁加载后 `aio.utils.q`、`background.a` 等类会不会被替换成别的混淆名，即 ENGINE §5 的 `patchFingerprint` 路径能否正确重查。
-5. **背景锁与 QQ 主题切换**：Kmeer 删掉的 `setBackground*` 正好是 QQ 主题变化时会重新调用的位置（`onPostThemeChanged` 系列）。Velum 用背景锁替代删除时，要验证切换夜间模式后不闪回宿主背景。
+4. **热补丁**：Kmeext 不能像 Kmeer 那样关掉 Tinker。需确认 9.3.70 上补丁加载后 `aio.utils.q`、`background.a` 等类会不会被替换成别的混淆名，即 ENGINE §5 的 `patchFingerprint` 路径能否正确重查。
+5. **背景锁与 QQ 主题切换**：Kmeer 删掉的 `setBackground*` 正好是 QQ 主题变化时会重新调用的位置（`onPostThemeChanged` 系列）。Kmeext 用背景锁替代删除时，要验证切换夜间模式后不闪回宿主背景。
 6. **彩蛋输入触发**：TextWatcher 挂在 `AIOEditText` 上，切换会话时 EditText 可能被复用。验证监听不重复挂、退出后不残留，且不读取或保存输入内容（只做子串匹配）。
-7. **漂浮精灵与视频的功耗**：Kmeer 的精灵满帧运行且不注销传感器，Velum 要实测帧率上限和后台停止。视频 INSIDE 系 mode（4–6）在横竖极端比例下按标准几何实现后，与 Kmeer 的显示会有差异，导入后要提示。
+7. **漂浮精灵与视频的功耗**：Kmeer 的精灵满帧运行且不注销传感器，Kmeext 要实测帧率上限和后台停止。视频 INSIDE 系 mode（4–6）在横竖极端比例下按标准几何实现后，与 Kmeer 的显示会有差异，导入后要提示。
 8. **分栏与平板**：`ej8` 分栏态下主页和 AIO 同屏，页面识别与背景层是否需要分区。
-9. **无障碍**：Kmeer 改写 contentDescription（角标数、模板标记、未读提示），Velum 不能复用这种做法，也要确认 QQ 自身不依赖这些值。
+9. **无障碍**：Kmeer 改写 contentDescription（角标数、模板标记、未读提示），Kmeext 不能复用这种做法，也要确认 QQ 自身不依赖这些值。
 
 ---
 
@@ -555,11 +555,11 @@ finder 规则沿用 ENGINE §5：结构特征优先，未命中和多重命中�
    - Kmeer 的首选档按屏幕宽度（像素）决定：720–800 为 HD；1080–1200 为 FHD；1440–2157 和 2160–2400 为 QHD；其余为 FHD。启动页运行前默认 QHD（`K:View/Splash/SplashBG`）。
    - 主题 `auto_9_patch` 非空且不等于 `"0"` 时强制 QHD。
    - 首选档不可用时按 QHD → FHD → HD 回退。先查完三个二进制字段，都不可用才按同样顺序查字符串字段。
-   - **导入时不做选择**：三档都存在就导出成 Velum 的 `{hd, fhd, qhd}` 对象，只有一档就导出成单个字符串，由 Velum 引擎按自己的规则（短边 ≤720 / ≤1080 / 其余）选择。样本只有 `qhd`。
+   - **导入时不做选择**：三档都存在就导出成 Kmeext 的 `{hd, fhd, qhd}` 对象，只有一档就导出成单个字符串，由 Kmeext 引擎按自己的规则（短边 ≤720 / ≤1080 / 其余）选择。样本只有 `qhd`。
 4. **媒体识别（按魔数）**：
    - PNG `89 50 4E 47 0D 0A 1A 0A`；JPEG `FF D8 FF`；GIF `GIF87a`/`GIF89a`；WebP `RIFF????WEBP`；MP4 偏移 4 处为 `ftyp`；WebM `1A 45 DF A3`；ZIP `50 4B 03 04`。
    - 其余能按 UTF-8 解码的当作文本。
-5. **NinePatch**：主题里的 `.9` 素材是 aapt 编译过的 PNG（带 `npTc` 块；样本花翼 11 个、芙兰 15 个）。原字节保留写入 Velum 包，Velum `NinePatchFactory` 识别编译 chunk 即可，**不要重新编码**（会丢掉 npTc）。`auto_9_patch` 模式下的素材是带 1px 黑边的未编译 `.9`，Velum 也支持。
+5. **NinePatch**：主题里的 `.9` 素材是 aapt 编译过的 PNG（带 `npTc` 块；样本花翼 11 个、芙兰 15 个）。原字节保留写入 Kmeext 包，Kmeext `NinePatchFactory` 识别编译 chunk 即可，**不要重新编码**（会丢掉 npTc）。`auto_9_patch` 模式下的素材是带 1px 黑边的未编译 `.9`，Kmeext 也支持。
 6. **视频分片**：
    - AobaImage 中，档位字符串字段内容匹配 `^[1-9][0-9]{0,3}$` 的行是主行，值 N 为分片数。Kmeer 读 N 时按档位选择，空值按 QHD→FHD→HD 回退，这里只判断 null。
    - 分片行 id 为 `X.0 … X.(N−1)`。每片按第 1 步**单独解码**，再按序号把**字节**拼接。不能先拼 Base64 文本再解码。
@@ -567,7 +567,7 @@ finder 规则沿用 ENGINE §5：结构特征优先，未命中和多重命中�
    - 样本：解码后每个非末片 5,200,000 字节；视频为 H.264、1440×3360、30000/1001 fps，无音轨。
    - 视频 ID 有 `home_anim_bg`、`chat_anim_bg`、`side_anim_bg`、`other_anim_bg`。Kmeer 安装时把它们分别写成主题目录 `anime/` 下的 `h_a_b`、`c_a_b`、`s_a_b`、`o_a_b`（无扩展名）。
 7. **元数据**：`style_info` 解码后是 UTF-8 的主题信息.ini 文本（6.6）；`style_cover` 解码后是 PNG，与段 A 相同。
-8. **设置值为文件名的情况**（例如 `side_bottom_ico_set = 侧滑设置.png`）：这是 Kmeer 打包工具留下的占位，记录该槽位的源文件名，**本身不携带数据**。素材只看同 id 的 AobaImage 行，没有就算缺失（Kmeer 此时回退到内置库，Velum 回退到底包）。样本里多数图标设置都属于这种情况。
+8. **设置值为文件名的情况**（例如 `side_bottom_ico_set = 侧滑设置.png`）：这是 Kmeer 打包工具留下的占位，记录该槽位的源文件名，**本身不携带数据**。素材只看同 id 的 AobaImage 行，没有就算缺失（Kmeer 此时回退到内置库，Kmeext 回退到底包）。样本里多数图标设置都属于这种情况。
 
 ### 6.6 主题信息.ini
 
@@ -581,8 +581,8 @@ finder 规则沿用 ENGINE §5：结构特征优先，未命中和多重命中�
 | `作者` | 署名 | — |
 | `资源简介` | 说明文字，其中 `<换行>` 表示换行 | — |
 
-- 宿主值决定导入后套用哪套 Velum 预设：各页面头部高度默认值（第 2.9 节）、装饰层的排布、气泡缺省色等。建议在 Velum 底包里内置七套与宿主对应的 `layout`/`decorations` 预设，导入时按宿主（含分区覆盖）选用，再叠加主题自带的值。
-- Kmeer 安装目录供参考，Velum 不必复现：外部文件目录 `cmoera_theme/<宿主模块>/<时间戳>/`，内含 `主题信息.ini`、`封面.png`、`MD5.ini`、`anime/` 和 Realm（`data`）。SharedPreferences 里以 32 位十六进制键登记主题路径。
+- 宿主值决定导入后套用哪套 Kmeext 预设：各页面头部高度默认值（第 2.9 节）、装饰层的排布、气泡缺省色等。建议在 Kmeext 底包里内置七套与宿主对应的 `layout`/`decorations` 预设，导入时按宿主（含分区覆盖）选用，再叠加主题自带的值。
+- Kmeer 安装目录供参考，Kmeext 不必复现：外部文件目录 `cmoera_theme/<宿主模块>/<时间戳>/`，内含 `主题信息.ini`、`封面.png`、`MD5.ini`、`anime/` 和 Realm（`data`）。SharedPreferences 里以 32 位十六进制键登记主题路径。
 
 ### 6.7 默认资源库（适配包 payload）
 
@@ -597,18 +597,18 @@ finder 规则沿用 ENGINE §5：结构特征优先，未命中和多重命中�
   2. **模块值**：只保留 `a–z`，例如 `hana`。
   3. **校验数**：只保留 `0–9`，拼成整数。
   4. 查询顺序：先查当前主题的 AobaImage（按 id），再查内置库的 AobaImage（按 id + `kmmod`=模块值）。**校验数为偶数的资源还要通过一次与账户授权绑定的查询**（涉及 `k2` 等字段），不通过时返回随机字节，主题里有同名资源也一样。可见内置库属于付费授权内容。
-- **Velum 的立场**：`themes/kmeer.compat.*` 的素材来自 Kmeer 适配 3.14.4 默认资源库，经 Kmeer 作者许可随 Velum 分发，著作权归原作者，不适用本仓库的 GPL-3.0。Velum 实现了 Kmeer 主题格式与效果的兼容。七个底包保全已知模块的具名素材，转换时按全局和分区宿主应用对应底包。生成时只访问 `AobaImage`，读取媒体列前跳过带账户关联值的行和 `tao_zi` 缓存，素材资格与查找校验数的奇偶无关。位于 `AobaData.k0` 和 `AobaString.k1` 的账户数据保持未经读取。许可细节见 [NOTICE](../../NOTICE.md)。
+- **Kmeext 的立场**：`themes/kmeer.compat.*` 的素材来自 Kmeer 适配 3.14.4 默认资源库，经 Kmeer 作者许可随 Kmeext 分发，著作权归原作者，不适用本仓库的 GPL-3.0。Kmeext 实现了 Kmeer 主题格式与效果的兼容。七个底包保全已知模块的具名素材，转换时按全局和分区宿主应用对应底包。生成时只访问 `AobaImage`，读取媒体列前跳过带账户关联值的行和 `tao_zi` 缓存，素材资格与查找校验数的奇偶无关。位于 `AobaData.k0` 和 `AobaString.k1` 的账户数据保持未经读取。许可细节见 [NOTICE](../../NOTICE.md)。
 
-### 6.8 设置项语义与到 Velum 的映射
+### 6.8 设置项语义与到 Kmeext 的映射
 
 **通用规则**：
 
-- 设置值都是字符串。导入器保留原值，同时生成 Velum 字段。
+- 设置值都是字符串。导入器保留原值，同时生成 Kmeext 字段。
 - 颜色接受 `#AARRGGBB` 和 `#RRGGBB`，非法值（样本中有 `nick_text_color = #`）视为未设置。
-- 数字类设置 Kmeer 只接受 1–4 个“数字或负号”字符。Velum 按严格整数解析，超出范围就截断并记告警。
+- 数字类设置 Kmeer 只接受 1–4 个“数字或负号”字符。Kmeext 按严格整数解析，超出范围就截断并记告警。
 - id 以 `#` 开头的是注释或分隔行（打包工具把 `#…=…` 按第一个 `=` 拆开所致，例如 id `#1`，值 `开，2=关（默认关闭）`），一律忽略。
 
-**资源与设置映射**（`→` 后为 Velum 路径；“新增”表示建议扩展 `docs/THEME_FORMAT.md`）：
+**资源与设置映射**（`→` 后为 Kmeext 路径；“新增”表示建议扩展 `docs/THEME_FORMAT.md`）：
 
 - **背景**
   - `home_main_bg_1`/`chat_main_bg_1`/`side_main_bg_1`/`other_main_bg_1`/`splash_main_bg` → `surfaces.main`/`chat`/`drawer`/`secondary`（同时作为 `other`）/`splash` 的 image 背景。各自的 `*.mode` 按第 2.2 节表换算为 `scale`/`anchor`。
@@ -667,8 +667,8 @@ finder 规则沿用 ENGINE §5：结构特征优先，未命中和多重命中�
 4. 解码 `style_info`，解析主题信息.ini 得到宿主（含分区覆盖）、名称、作者和简介。封面用段 A。
 5. 遍历 AobaImage：识别视频主行并拼接分片（6.5 第 6 步）；其余行按 6.5 解码，用魔数判定类型，记录尺寸和是否含 npTc，按 SHA-256 去重写入 `assets/kmeer/<id>.<ext>`。
 6. 遍历 AobaString：跳过 `#` 行、元数据行和文件名占位值；按 6.8 生成 `theme.json` 字段。宿主预设作为 `extends` 的父主题，或作为合并时的底层。
-7. 生成 Velum `manifest.json`：`id` 用 `kmeer.<宿主>.<封面 SHA-256 前 12 位>`；`kind: "sub"`；`targets: ["qq"]`；`license` 写“作者授权（见须知）”；作者和简介来自 ini。
-8. 产出导入报告：已映射的槽位、忽略的键、依赖 Kmeer 内置库而缺失的资源、Kmeer 与 Velum 行为不同之处（INSIDE 几何、关键词大小写、无连续音量）。
+7. 生成 Kmeext `manifest.json`：`id` 用 `kmeer.<宿主>.<封面 SHA-256 前 12 位>`；`kind: "sub"`；`targets: ["qq"]`；`license` 写“作者授权（见须知）”；作者和简介来自 ini。
+8. 产出导入报告：已映射的槽位、忽略的键、依赖 Kmeer 内置库而缺失的资源、Kmeer 与 Kmeext 行为不同之处（INSIDE 几何、关键词大小写、无连续音量）。
 9. 全程只读输入文件、限制内存（视频分片流式拼接到临时文件），不执行主题里的任何内容。
 
 ## 7. 风控与反检测对比（核实 + 推断）
@@ -684,11 +684,11 @@ Kmeer 是**二次打包（重打包 + 重签名）的 QQ**，不是 Xposed 模�
 
 **没有找到**：设备指纹伪造、登录环境检测绕过、行为检测对抗、代理/VPN 检测、root 隐藏等针对服务端风控的手段。主题包作者说明里的"三防·防冻结"指的就是上面这套"让改过的 QQ 能跑且不被还原"，不是对抗封号。
 
-### 对 Velum 的结论
+### 对 Kmeext 的结论
 
-Velum 是 Xposed 模块，**不碰 QQ 的 APK**：不重打包、不重签名、不改 DEX，QQ 保持官方签名、Tinker 正常。因此：
+Kmeext 是 Xposed 模块，**不碰 QQ 的 APK**：不重打包、不重签名、不改 DEX，QQ 保持官方签名、Tinker 正常。因此：
 
-1. Velum **不实现**签名绕过、SignatureKiller、关热补丁。从本地完整性校验维度，Xposed 方案天生比二次打包干净。
-2. Velum 的暴露面是 Xposed 框架本身可被检测（框架存在、方法被 Hook、ClassLoader 异常）。这不在本资料包范围内。应对交给**框架层**（LSPosed/Vector 的作用域隔离与隐藏），而非在 Velum 里做对抗。
-3. Velum 坚持"只加视觉层、不改任何行为逻辑"（上表的 36 项不采纳即体现此原则），这本身就是最低风控暴露面。
-4. Velum **不做**任何主动对抗腾讯风控的代码：既有封号风险，也超出美化范畴。账号安全建议用户依赖框架隐藏功能，并自行评估第三方框架的风险。
+1. Kmeext **不实现**签名绕过、SignatureKiller、关热补丁。从本地完整性校验维度，Xposed 方案天生比二次打包干净。
+2. Kmeext 的暴露面是 Xposed 框架本身可被检测（框架存在、方法被 Hook、ClassLoader 异常）。这不在本资料包范围内。应对交给**框架层**（LSPosed/Vector 的作用域隔离与隐藏），而非在 Kmeext 里做对抗。
+3. Kmeext 坚持"只加视觉层、不改任何行为逻辑"（上表的 36 项不采纳即体现此原则），这本身就是最低风控暴露面。
+4. Kmeext **不做**任何主动对抗腾讯风控的代码：既有封号风险，也超出美化范畴。账号安全建议用户依赖框架隐藏功能，并自行评估第三方框架的风险。

@@ -11,13 +11,12 @@
 
 9.3.90 取自腾讯 QQ 下载站移动端配置的 Android 64 位下载地址。扫描样本都留在工作树外。[腾讯 QQ 下载配置](https://qq-web.cdn-go.cn/im.qq.com_new/latest/rainbow/mobileConfig.json)
 
-本次用 DexKit 2.3.1 的桌面 JNI（源码版本 `57701b7`）。在 Linux 上可用同版源码运行以下命令。将 `qq_apk` 设为 9.3.70 样本的绝对路径。
+本次用 DexKit 2.3.1 的桌面 JNI（源码版本 `57701b7`）。在 Linux 上可用同版源码运行以下命令。使用 JDK 21，将 `DEXKIT_SOURCE` 设为 DexKit 源码目录，将 `qq_apk` 设为 9.3.70 样本的绝对路径。
 
 ```bash
-source ~/work/velum-env.sh
-cmake -S ~/work/velum-refs/DexKit/dexkit/src/main/cpp -B /tmp/velum-qq-dexkit-make -DCMAKE_BUILD_TYPE=Release
-cmake --build /tmp/velum-qq-dexkit-make -j 4
-./gradlew :tools:finder-verify:verifyQq --args="/tmp/velum-qq-dexkit-make/libdexkit.so \"$qq_apk\" /tmp/velum-qq-16410.json adapters/qq/src/test/resources/finder-snapshots/16410.json"
+cmake -S "$DEXKIT_SOURCE/dexkit/src/main/cpp" -B /tmp/kmeext-qq-dexkit-make -DCMAKE_BUILD_TYPE=Release
+cmake --build /tmp/kmeext-qq-dexkit-make -j 4
+./gradlew :tools:finder-verify:verifyQq --args="/tmp/kmeext-qq-dexkit-make/libdexkit.so \"$qq_apk\" /tmp/kmeext-qq-16410.json adapters/qq/src/test/resources/finder-snapshots/16410.json"
 ```
 
 验证器逐个输出候选数和描述符。零个候选为 `missing`，多个为 `ambiguous`。9.3.70 的 JSON 快照只包含 key 与唯一描述符。可传入较新 APK 并省略最后一个参数，单独生成候选快照。

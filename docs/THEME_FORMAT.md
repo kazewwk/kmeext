@@ -1,10 +1,10 @@
-# Velum 主题包格式（format 1）
+# Kmeext 主题包格式（format 1）
 
 本文是主题包的规范来源。`core/theme` 的解析、继承、混搭、校验和打包都以本文为准；改格式先改本文。
 
 ## 1. 文件结构
 
-主题包是 ZIP 文件，扩展名 `.vtheme`。根目录：
+主题包是 ZIP 文件，扩展名 `.kxtheme`。导入时也接受旧的 `.vtheme`，并将主题 ID 与 `extends.id` 中的 `velum.` 前缀映射为 `kmeext.`。根目录：
 
 ```
 manifest.json        必需，元数据
@@ -31,7 +31,7 @@ preview/*.webp       可选，预览截图
   "version": "1.2.0",
   "versionCode": 12,
   "kind": "sub",
-  "extends": { "id": "velum.base.glass", "version": ">=1.0.0" },
+  "extends": { "id": "kmeext.base.glass", "version": ">=1.0.0" },
   "targets": ["qq", "wechat"],
   "author": { "name": "author", "url": "https://example.com" },
   "license": "CC-BY-4.0",
@@ -45,7 +45,7 @@ preview/*.webp       可选，预览截图
 | 字段 | 必需 | 说明 |
 | --- | --- | --- |
 | `format` | 是 | 固定为 1。读取器遇到更大的值拒收并提示升级 |
-| `id` | 是 | `^[a-z0-9]+([._-][a-z0-9]+)*$`，3–96 字符；`velum.` 前缀保留给内置主题 |
+| `id` | 是 | `^[a-z0-9]+([._-][a-z0-9]+)*$`，3–96 字符；`kmeext.` 前缀保留给内置主题 |
 | `name` | 是 | 字符串或多语言对象；多语言对象按 当前语言 → `en` → 第一个键 回退 |
 | `version` | 是 | 语义化版本 |
 | `versionCode` | 否 | 正整数，用于同 id 升级判断，缺省按 `version` 比较 |
@@ -185,7 +185,7 @@ Kmeer 深色表面优先延用主题有色强调或标题的色相，再回落�
 
 - `global` 是所有页面的默认值；具体页面的字段合并在 `global` 之上。
 - `liveWallpaper: false` 在当前页面关闭主题的视差壁纸层。
-- `transparent: true` 让宿主页面的不透明容器变透明，露出 Velum 背景层；为 false 时只换宿主自身背景。
+- `transparent: true` 让宿主页面的不透明容器变透明，露出 Kmeext 背景层；为 false 时只换宿主自身背景。
 - `perConversation: true` 允许用户在聊天页给单个会话单独设背景（存在用户覆盖层，不写入主题包）。
 - 页面键由适配器识别。两款应用共有：`main`、`chat`、`contacts`、`settings`、`profile`、`splash`（启动页）、`secondary`（二级列表页，如群助手、服务号列表）、`other`（其余可识别但未单列的页面）；QQ 独有 `drawer`（侧栏）；微信独有 `moments`、`discover`。未识别的页面使用 `global`，`other` 未设置时也回退到 `global`。
 - 每个页面可带 `statusBar`：`{ "color": "#…", "icons": "light|dark|auto" }`，只改系统栏颜色与图标深浅。
@@ -458,7 +458,7 @@ Kmeer 深色表面优先延用主题有色强调或标题的色相，再回落�
 {
   "format": 1,
   "name": "我的混搭",
-  "base": "velum.base.glass",
+  "base": "kmeext.base.glass",
   "layers": [
     { "theme": "io.github.a.sakura",  "include": ["surfaces.*", "effects.particles"] },
     { "theme": "io.github.b.bubbles", "include": ["components.bubble", "tokens.color.textOnBubbleSelf"] },
@@ -511,11 +511,11 @@ Kmeer 深色表面优先延用主题有色强调或标题的色相，再回落�
 管理器把“当前方案”（底包 + 子主题 + 混搭 + 用户覆盖）解析成单一的运行时 bundle 交给宿主进程，宿主不做继承解析：
 
 ```
-active.vbundle (ZIP，素材条目使用 STORED 不压缩，便于按偏移直接读取和播放视频)
+active.kxbundle (ZIP，素材条目使用 STORED 不压缩，便于按偏移直接读取和播放视频)
   resolved.json      合并后的完整样式，所有引用已展开，素材引用已改写为 bundle 内路径
   rules.json         合并后的规则
   index.json         素材表：路径、大小、SHA-256、媒体类型、宽高
   a/<sha256>.<ext>   去重后的素材
 ```
 
-`resolved.json` 带 `bundleVersion`、`generatedAt`、来源主题列表（id@version），宿主据此判断是否需要重载。由管理器导入的 MP4/WebM 视频可作为单个不超过 200 MiB 的 STORED bundle 条目；导出为 `.vtheme` 时按第 1 节的 64 MiB 单条目上限校验。
+`resolved.json` 带 `bundleVersion`、`generatedAt`、来源主题列表（id@version），宿主据此判断是否需要重载。由管理器导入的 MP4/WebM 视频可作为单个不超过 200 MiB 的 STORED bundle 条目；导出为 `.kxtheme` 时按第 1 节的 64 MiB 单条目上限校验。

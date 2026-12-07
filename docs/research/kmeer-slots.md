@@ -1,12 +1,12 @@
-# Kmeer 主题槽位与 Velum 路径对照
+# Kmeer 主题槽位与 Kmeext 路径对照
 
-依据 Kmeer 兼容资料包（适配 3.14.4 / QQ 9.3.70）中两套样本主题六个变体出现的全部 189 个标识（186 个功能项 + 3 个说明项）整理。用途：确认 Velum 主题格式（`docs/THEME_FORMAT.md`）覆盖 Kmeer 的全部可调项，并给想迁移自己作品的主题作者一张对照表。本表只列名称与语义，不含任何素材。
+依据 Kmeer 兼容资料包（适配 3.14.4 / QQ 9.3.70）中两套样本主题六个变体出现的全部 189 个标识（186 个功能项 + 3 个说明项）整理。用途：确认 Kmeext 主题格式（`docs/THEME_FORMAT.md`）覆盖 Kmeer 的全部可调项，并给想迁移自己作品的主题作者一张对照表。本表只列名称与语义，不含任何素材。
 
-记号：✅ 已有对应路径；➕ 本次为对标新增的路径；⛔ 有意不支持（附原因）。Velum 路径省略 `theme.json` 顶层，`icons.*` 指第 3.7 节图标键。
+记号：✅ 已有对应路径；➕ 本次为对标新增的路径；⛔ 有意不支持（附原因）。Kmeext 路径省略 `theme.json` 顶层，`icons.*` 指第 3.7 节图标键。
 
 ## 背景与动态背景
 
-| Kmeer 标识 | 语义 | Velum 路径 | 状态 |
+| Kmeer 标识 | 语义 | Kmeext 路径 | 状态 |
 | --- | --- | --- | --- |
 | `home_main_bg_1` / `.mode` | 主页静态背景与显示方式 | `surfaces.main.background`（image，`scale`/`anchor`） | ✅ ➕`scroll` |
 | `chat_main_bg_1` / `.mode` | 聊天静态背景 | `surfaces.chat.background` | ✅ |
@@ -24,7 +24,7 @@
 
 ## 主页与会话列表
 
-| Kmeer 标识 | 语义 | Velum 路径 | 状态 |
+| Kmeer 标识 | 语义 | Kmeext 路径 | 状态 |
 | --- | --- | --- | --- |
 | `home_top_height` | 主页顶部区域高度 | `layout.main.headerHeight` | ➕ |
 | `home_lr_margin` | 列表左右边距 | `layout.main.listInset` | ➕ |
@@ -48,7 +48,7 @@
 
 ## 聊天页
 
-| Kmeer 标识 | 语义 | Velum 路径 | 状态 |
+| Kmeer 标识 | 语义 | Kmeext 路径 | 状态 |
 | --- | --- | --- | --- |
 | `chat_top_height` | 聊天顶部区域高度 | `layout.chat.headerHeight` | ➕ |
 | `chat_titlebar_bg` / `chat_title_bg` | 聊天顶栏底图 / 底色 | `components.titleBar.background`（聊天页可用 `apps.qq` 或页面级覆盖） | ✅ |
@@ -72,7 +72,7 @@
 
 ## 侧栏
 
-| Kmeer 标识 | 语义 | Velum 路径 | 状态 |
+| Kmeer 标识 | 语义 | Kmeext 路径 | 状态 |
 | --- | --- | --- | --- |
 | `side_layout_mode` | 侧栏版式变体 | 底包 `layout.drawer` + `decorations.drawer` | ✅（以数据表达） |
 | `side_top_bg_card` / `side_menu_bg_top` | 顶部卡片、昵称卡片 | `decorations.drawer[]`、`components.drawerPanel.profileCard` | ➕ |
@@ -82,11 +82,11 @@
 | `side_top_ico_headbg` / `side_bottom_ico_headbg` | 头像框 | `icons.drawer.avatarFrame` | ➕ |
 | `side_top_ico_back` / `_lab` / `_clockin` / `_clockun` | 返回、实验室、已打卡、未打卡 | `icons.drawer.back` / （实验室为 Kmeer 自有入口⛔）/ `drawer.checkedIn` / `drawer.checkIn` | ➕ |
 | `side_bottom_ico_set/help/qun/qb/wj/sc/scan` | 设置、帮助、群聊、钱包、文件、收藏、扫码 | `icons.drawer.settings/help/groups/wallet/files/favorites/scan` | ➕ |
-| `side_bottom_ico_mod` | Kmeer 模块管理入口 | — | ⛔ Kmeer 自有入口；Velum 管理器是独立应用 |
+| `side_bottom_ico_mod` | Kmeer 模块管理入口 | — | ⛔ Kmeer 自有入口；Kmeext 管理器是独立应用 |
 
 ## 联系人、二级页、设置页、对话框
 
-| Kmeer 标识 | 语义 | Velum 路径 | 状态 |
+| Kmeer 标识 | 语义 | Kmeext 路径 | 状态 |
 | --- | --- | --- | --- |
 | `lxr_item_textcolor` | 联系人条目文字 | `components.contacts.itemTextColor` | ➕ |
 | `lxr_top_bg_item` / `lxr_top_item_textcolor` | 联系人顶部卡片与文字 | `components.contacts.topCard` | ➕ |
@@ -101,7 +101,7 @@
 
 ## 其他
 
-| Kmeer 标识 | 语义 | Velum 路径 | 状态 |
+| Kmeer 标识 | 语义 | Kmeext 路径 | 状态 |
 | --- | --- | --- | --- |
 | `ring_1` / `ring_10000` / `ring_10001` / `ring_10002` | 来电铃声媒体 | `effects.audio`，实验性，宿主播放待接 | 格式可表示，发行文件缺媒体时记录缺失 |
 | `#`、`#1`、以 `#` 开头的说明 | 作者注释 | JSON 注释（`//`） | ✅ |
@@ -138,6 +138,6 @@ QQ 底包还将 `home_top_card_bg` 与 `home_head_fg` 接入主页装饰，`home
 
 `scan_*` 的来源是 Kmeer 的 `ImportActivity`、`InstallActivity` 和主题扫描卡片，属于 Kmeer 管理页。QQ 加号菜单的扫一扫仍用独立的 `home_popmenu_ico_scan`。默认库的 `help_*`、`mod_*`、`theme_*`、`toast_*` 和实验室资源同样按管理界面归类并保全原字节。
 
-## Velum 额外提供、Kmeer 没有的能力
+## Kmeext 额外提供、Kmeer 没有的能力
 
 毛玻璃与液态玻璃材质（四档降级）、渐变与动画渐变背景、幻灯片与侧滑换图、多层背景、视差动态壁纸、八种粒子预设与触摸迸发、页面过渡、头像形状与描边、字体替换、按会话背景、深色模式子对象、同一主题同时驱动 QQ 与微信、底包继承与按部位混搭、规则选择器、可视化编辑与实时预览。

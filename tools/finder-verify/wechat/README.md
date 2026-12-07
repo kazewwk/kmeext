@@ -8,21 +8,20 @@
 
 ## 复现
 
-从 Velum 仓库根目录运行。需要 JDK、CMake、支持 C++20 的编译器和 zlib 开发库。DexKit 源码和 Maven AAR 都使用 2.3.1。
+从 Kmeext 仓库根目录运行。需要 JDK 21、CMake、支持 C++20 的编译器和 zlib 开发库。DexKit 源码和 Maven AAR 都使用 2.3.1。将 `DEXKIT_SOURCE` 设为 DexKit 源码目录。
 
 ```sh
-source ~/work/velum-env.sh
-mkdir -p ~/work/velum-wechat-verify
+mkdir -p ~/work/kmeext-wechat-verify
 curl -fL \
   https://dldir1.qq.com/weixin/android/weixin8078android3180_0x28004e32_arm64.apk \
-  -o ~/work/velum-wechat-verify/wechat-3180.apk
-sha256sum ~/work/velum-wechat-verify/wechat-3180.apk
-cmake -S ~/work/velum-refs/DexKit/dexkit/src/main/cpp \
-  -B ~/work/velum-wechat-verify/native -DCMAKE_BUILD_TYPE=Release
-cmake --build ~/work/velum-wechat-verify/native --parallel 4
+  -o ~/work/kmeext-wechat-verify/wechat-3180.apk
+sha256sum ~/work/kmeext-wechat-verify/wechat-3180.apk
+cmake -S "$DEXKIT_SOURCE/dexkit/src/main/cpp" \
+  -B ~/work/kmeext-wechat-verify/native -DCMAKE_BUILD_TYPE=Release
+cmake --build ~/work/kmeext-wechat-verify/native --parallel 4
 ./gradlew :tools:finder-verify:verifyWechat \
-  -PwechatApk="$HOME/work/velum-wechat-verify/wechat-3180.apk" \
-  -PwechatDexKit="$HOME/work/velum-wechat-verify/native" \
+  -PwechatApk="$HOME/work/kmeext-wechat-verify/wechat-3180.apk" \
+  -PwechatDexKit="$HOME/work/kmeext-wechat-verify/native" \
   -PwechatSnapshot=adapters/wechat/src/test/resources/finder-snapshots/3180.json
 ```
 
@@ -74,6 +73,6 @@ Gradle 从 AAR 提取 `classes.jar`，JVM 用本机 JNI 库运行与适配器、
 
 ## 适配依据
 
-Hook 锚点与容器范围来自 [微信研究](../../../docs/research/wechat.md)。聊天和会话绑定定位参考 GPL-3.0 WeKit 的 `WeChatMessageViewApi.kt` 和 `WeConversationListViewApi.kt`。底栏重复模糊的行为参考 GPL-3.0 wcx 的 `ReplaceNavigationBar.kt`。页面规则和视图操作为 Velum 实现。透明化依据研究文档的容器清单实现。
+Hook 锚点与容器范围来自 [微信研究](../../../docs/research/wechat.md)。聊天和会话绑定定位参考 GPL-3.0 WeKit 的 `WeChatMessageViewApi.kt` 和 `WeConversationListViewApi.kt`。底栏重复模糊的行为参考 GPL-3.0 wcx 的 `ReplaceNavigationBar.kt`。页面规则和视图操作为 Kmeext 实现。透明化依据研究文档的容器清单实现。
 
 8.0.78 的离线结果确认了 Dex 描述符。进入聊天、应用 Tinker 补丁、列表复用和玻璃绘制的行为需要在 Android 宿主中验证。

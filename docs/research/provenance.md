@@ -1,6 +1,6 @@
 # 渲染代码来源
 
-下列 Velum 路径相对于 `android/render/src/main/java/io/github/kazewwk/velum/render/`。WeChat-LiquidGlass 的上游路径位于 `src/io/github/liuran001/mmliquidglass/`，使用研究报告所列版本 `f2d40f4`。
+下列 Kmeext（原名 Velum）路径相对于 `android/render/src/main/java/io/github/kazewwk/kmeext/render/`。WeChat-LiquidGlass 的上游路径位于 `src/io/github/liuran001/mmliquidglass/`，使用研究报告所列版本 `f2d40f4`。
 
 - `bitmap/StackBlur.kt` ← WeChat-LiquidGlass/`StackBlur.java`，MIT。复用工作缓冲区。
 - `Backdrop.java` ← WeChat-LiquidGlass/`Backdrop.java`，MIT。沿目标父链重放兄弟节点的显示列表。
