@@ -1,0 +1,190 @@
+package io.github.kazewwk.kmeext.visuallint
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Rect
+import android.graphics.drawable.Drawable
+import android.text.Layout
+import android.view.View
+import android.widget.TextView
+import kotlin.math.abs
+import kotlin.math.pow
+
+private val linear = DoubleArray(256) {
+    val channel = it / 255.0
+    if (channel <= 0.04045) channel / 12.92 else ((channel + 0.055) / 1.055).pow(2.4)
+}
+
+internal fun luminance(color: Int): Double =
+    .2126 * linear[Color.red(color)] + .7152 * linear[Color.green(color)] + .0722 * linear[Color.blue(color)]
+
+internal fun ratio(a: Int, b: Int): Double {
+    val first = luminance(a)
+    val second = luminance(b)
+    return (maxOf(first, second) + .05) / (minOf(first, second) + .05)
+}
+
+internal fun lightness(color: Int): Double = luminance(color).let {
+    if (it <= 216.0 / 24389) it * (24389.0 / 27) else 116 * Math.cbrt(it) - 16
+}
+
+internal class Mask(val bounds: Rect, private val pixels: IntArray) {
+    fun alpha(x: Int, y: Int): Int = if (bounds.contains(x, y)) {
+        Color.alpha(pixels[(y - bounds.top) * bounds.width() + x - bounds.left])
+    } else 0
+
+    fun ink(box: Rect = bounds): Rect {
+        var left = box.right
+        var top = box.bottom
+        var right = box.left
+        var bottom = box.top
+        for (y in box.top until box.bottom) for (x in box.left until box.right) {
+            if (alpha(x, y) == 0) continue
+            left = minOf(left, x)
+            top = minOf(top, y)
+            right = maxOf(right, x + 1)
+            bottom = maxOf(bottom, y + 1)
+        }
+        return if (left < right && top < bottom) Rect(left, top, right, bottom) else Rect()
+    }
+
+    companion object {
+        fun draw(box: Rect, block: (Canvas) -> Unit): Mask {
+            if (box.isEmpty) return Mask(box, IntArray(0))
+            val bitmap = Bitmap.createBitmap(box.width(), box.height(), Bitmap.Config.ARGB_8888)
+            return try {
+                block(Canvas(bitmap).apply { translate(-box.left.toFloat(), -box.top.toFloat()) })
+                Mask(box, Pixels(bitmap).data)
+            } finally {
+                bitmap.recycle()
+            }
+        }
+    }
+}
+
+internal fun TextView.displayLayout(): Layout? {
+    if (!text.isNullOrEmpty() || hint.isNullOrEmpty()) return layout
+    // TextView has a separate hint layout. It owns line breaks, gravity and ellipsis.
+    return hintLayout.get(this) as? Layout ?: layout
+}
+
+private val hintLayout by lazy {
+    TextView::class.java.getDeclaredField("mHintLayout").apply { isAccessible = true }
+}
+
+internal fun HostText.localLineBox(line: Int): Rect =
+    Rect(kotlin.math.floor(layout.getLineLeft(line)).toInt() + left, layout.getLineTop(line) + top,
+        kotlin.math.ceil(layout.getLineRight(line)).toInt() + left, layout.getLineBottom(line) + top)
+
+internal fun TextView.hostText(layout: Layout): HostText =
+    HostText(this, layout, compoundPaddingLeft - scrollX, layout.textTop(this) - scrollY)
+
+private fun Layout.textTop(view: TextView): Int {
+    val available = view.height - view.extendedPaddingTop - view.extendedPaddingBottom
+    val slack = (available - height).coerceAtLeast(0)
+    return view.extendedPaddingTop + when (view.gravity and android.view.Gravity.VERTICAL_GRAVITY_MASK) {
+        android.view.Gravity.CENTER_VERTICAL -> slack / 2
+        android.view.Gravity.BOTTOM -> slack
+        else -> 0
+    }
+}
+
+internal fun textMask(text: HostText, g: ViewGeometry): Mask {
+    val paint = text.layout.paint
+    val original = paint.color
+    return Mask.draw(g.visible(text.view)) { canvas ->
+        canvas.concat(g.matrix(text.view))
+        canvas.translate(text.left.toFloat(), text.top.toFloat())
+        try {
+            // White supplies alpha/coverage only. No synthetic color enters the contrast calculation.
+            paint.color = Color.WHITE
+            text.layout.draw(canvas)
+        } finally {
+            paint.color = original
+        }
+    }
+}
+
+internal fun drawableMask(view: View, drawable: Drawable, g: ViewGeometry, image: android.widget.ImageView? = null): Mask =
+    Mask.draw(g.visible(view)) { canvas ->
+        canvas.concat(g.matrix(view))
+        if (image != null) {
+            canvas.translate(image.paddingLeft.toFloat(), image.paddingTop.toFloat())
+            canvas.concat(image.imageMatrix)
+        }
+        drawable.draw(canvas)
+    }
+
+internal fun localContrast(pixels: Pixels, mask: Mask, area: Rect, radius: Int = 6): Double? {
+    val strengths = ArrayList<Double>()
+    val ink = mask.ink(area)
+    if (ink.isEmpty) return null
+    for (y in ink.top until ink.bottom) for (x in ink.left until ink.right) {
+        if (mask.alpha(x, y) < 210) continue
+        // Find uninked pixels next to the stroke, including beyond the glyph box.
+        val nearby = ArrayList<Double>(4)
+        for ((dx, dy) in directions) {
+            for (step in 1..radius) {
+                val bx = x + dx * step
+                val by = y + dy * step
+                if (bx !in 0 until pixels.width || by !in 0 until pixels.height) break
+                if (mask.alpha(bx, by) == 0) {
+                    nearby += ratio(pixels[x, y], pixels[bx, by])
+                    break
+                }
+            }
+        }
+        if (nearby.isNotEmpty()) strengths += nearby.sorted()[nearby.size / 2]
+    }
+    if (strengths.isEmpty()) return null
+    strengths.sort()
+    // Ignore isolated antialiasing/noise without allowing one bright pixel to pass an unreadable run.
+    return strengths[strengths.size / 5]
+}
+
+private val directions = listOf(-1 to 0, 1 to 0, 0 to -1, 0 to 1)
+
+internal fun fullWidthStep(pixels: Pixels, y: Int): Double {
+    if (y <= 0 || y >= pixels.height) return 0.0
+    var weakest = Double.POSITIVE_INFINITY
+    val direction = lightness(pixels[0, y]) - lightness(pixels[0, y - 1])
+    for (x in 0 until pixels.width) {
+        val delta = lightness(pixels[x, y]) - lightness(pixels[x, y - 1])
+        if (delta * direction <= 0) return 0.0
+        weakest = minOf(weakest, abs(delta))
+    }
+    return weakest
+}
+
+internal fun lightRegions(pixels: Pixels, images: BooleanArray): List<Pair<Rect, Double>> {
+    val marks = BooleanArray(pixels.data.size) { !images[it] && lightness(pixels.data[it]) > 85 }
+    val work = IntArray(marks.size)
+    val minimum = pixels.data.size * .02
+    return buildList {
+        for (first in marks.indices) {
+            if (!marks[first]) continue
+            var count = 1
+            var head = 0
+            work[0] = first
+            marks[first] = false
+            val box = Rect(first % pixels.width, first / pixels.width, first % pixels.width + 1, first / pixels.width + 1)
+            fun addNeighbor(index: Int) {
+                if (index !in marks.indices || !marks[index]) return
+                marks[index] = false
+                work[count++] = index
+            }
+            while (head < count) {
+                val index = work[head++]
+                val x = index % pixels.width
+                val y = index / pixels.width
+                box.union(x, y, x + 1, y + 1)
+                if (x > 0) addNeighbor(index - 1)
+                if (x + 1 < pixels.width) addNeighbor(index + 1)
+                addNeighbor(index - pixels.width)
+                addNeighbor(index + pixels.width)
+            }
+            if (count >= minimum) add(box to count.toDouble() / marks.size)
+        }
+    }
+}

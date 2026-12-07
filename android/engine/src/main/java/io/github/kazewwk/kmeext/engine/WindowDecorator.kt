@@ -503,6 +503,7 @@ class WindowDecorator internal constructor(
             particleSpecs = nextParticles
             for ((layer, spec) in nextParticles) {
                 val view = ParticleLayerView(activity, spec, renderAssets)
+                view.setTag(0x76656c0a, true) // Theme decoration layer
                 (if (layer == ParticleLayer.FRONT) front else back).addView(view, full())
                 particles += view
             }
@@ -513,7 +514,10 @@ class WindowDecorator internal constructor(
         if (nextBurst != burstSpec) {
             burst?.let { it.release(); front.removeView(it) }
             burstSpec = nextBurst
-            burst = nextBurst?.let { TouchEffectLayer(activity, it, renderAssets).also { layer -> front.addView(layer, full()) } }
+            burst = nextBurst?.let { TouchEffectLayer(activity, it, renderAssets).also { layer ->
+                layer.setTag(0x76656c0a, true) // Theme decoration layer
+                front.addView(layer, full())
+            } }
         }
         touchSpec?.let { spec ->
             touch = TouchEffects(parent, burst, spec, mapper) { direction -> if (page.key == "main") activeScene?.view?.onSwipe(direction) }
@@ -596,6 +600,7 @@ class WindowDecorator internal constructor(
             val view = decorations[layer]?.also { it.setDecorations(specs) }
                 ?: DecorationLayerView(activity, renderAssets).also {
                     it.setDecorations(specs)
+                    it.setTag(0x76656c0a, true) // Theme decoration layer
                     (if (layer == ParticleLayer.FRONT) front else back).addView(it, full())
                     decorations[layer] = it
                 }

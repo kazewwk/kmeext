@@ -122,6 +122,13 @@ final class WechatWindowFixture implements AutoCloseable {
         if (runtime.getCurrent() == null) throw new AssertionError(messages.toString());
     }
 
+    void refresh() { window.update(runtime.getCurrent(), pages.page(activity), true); }
+
+    void rebind(android.view.View row, boolean self) {
+        backend.after(member(ChatRows.class, "recycle", Holder.class), new ChatRows(), new Object[]{new Holder(row)});
+        bind(row, self);
+    }
+
     ThemeView selected() { return window.themeView$engine(); }
     PageTracker.Page page() { return pages.page(activity); }
     List<String> diagnostics() { return List.copyOf(messages); }

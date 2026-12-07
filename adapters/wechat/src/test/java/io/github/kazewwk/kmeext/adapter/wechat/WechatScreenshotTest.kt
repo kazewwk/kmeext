@@ -21,6 +21,13 @@ import io.github.kazewwk.kmeext.theme.HostTarget
 import io.github.kazewwk.kmeext.theme.InMemoryThemeRepository
 import io.github.kazewwk.kmeext.theme.LoadedTheme
 import io.github.kazewwk.kmeext.theme.ThemeResolver
+import io.github.kazewwk.kmeext.visuallint.Frame
+import io.github.kazewwk.kmeext.visuallint.SceneKey
+import io.github.kazewwk.kmeext.visuallint.VisualLint
+import io.github.kazewwk.kmeext.visuallint.VisualNinePatchShadow
+import io.github.kazewwk.kmeext.visuallint.VisualReport
+import io.github.kazewwk.kmeext.visuallint.VisualScene
+import io.github.kazewwk.kmeext.visuallint.withPressureFont
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
@@ -28,6 +35,7 @@ import java.time.Instant
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -49,12 +57,13 @@ internal object TestBundleSettings {
 }
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi", shadows = [VisualNinePatchShadow::class])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class WechatScreenshotTest {
     @get:Rule val temporary = TemporaryFolder()
-    private val project get() = Path.of(System.getProperty("kmeext.root"))
+    internal val project get() = Path.of(System.getProperty("kmeext.root"))
     private val themes get() = project.resolve("themes")
+    private val samples get() = System.getenv("KMEEXT_KMEER_SAMPLES") ?: System.getenv("VELUM_KMEER_SAMPLES")
     private val output get() = Files.createDirectories(project.resolve(".collab/shots/wx"))
     private fun phase(): String {
         ShadowChoreographer.setPaused(true)
@@ -70,7 +79,7 @@ class WechatScreenshotTest {
     @Test fun rrine() = render("rrine", "kmeer.compat.rrine")
     @Test fun miku() {
         phase()
-        val samples = System.getenv("KMEEXT_KMEER_SAMPLES")
+        val samples = samples
         assumeNotNull(samples)
         System.getenv("KMEEXT_WECHAT_MIKU_THEME")?.let { prepared ->
             val path = Path.of(prepared)
@@ -98,7 +107,8 @@ class WechatScreenshotTest {
                 frame(decor)
                 if (!cold) window.publish(floating)
                 val action = if (cold) "floatingcold" else "floatinglive"
-                snapshot(decor, "main-sakura-$action-${mode(dark)}-$phase")
+                val shot = snapshot(decor, "main-sakura-$action-${mode(dark)}-$phase", scene.visualScene(decor))
+                VisualReport(project.toFile()).write(SceneKey("wechat", "main", "sakura", dark, action), shot)
                 if (phase.startsWith("after")) {
                     assertTrue(BarStyler.ownsTabBackground(scene.tabs))
                     val location = IntArray(2)
@@ -136,7 +146,10 @@ class WechatScreenshotTest {
                     // Scroll past the file bubble so the centered glow is visible in the capture.
                     scene.root.findViewById<View>(0x7f0a0fc8).scrollBy(0, scene.dp(120))
                 }
-                snapshot(decor, "$page-$name-${mode(dark)}-$phase")
+                val shot = snapshot(decor, "$page-$name-${mode(dark)}-$phase", scene.visualScene(decor))
+                VisualReport(project.toFile(), directory.parent != themes).write(
+                    SceneKey("wechat", page, name, dark, "bench"), shot,
+                )
                 if (phase.startsWith("after")) {
                     assertEquals(oldTitleTop, windowTop(scene.title))
                     assertEquals(oldTitleHeight, scene.title.height)
@@ -169,7 +182,10 @@ class WechatScreenshotTest {
                 }
                 if (page == "chat" && name == "miku") {
                     scene.root.tree().filterIsInstance<EditText>().first().setText("miku")
-                    snapshot(decor, "chat-miku-egg-${mode(dark)}-$phase")
+                    val egg = snapshot(decor, "chat-miku-egg-${mode(dark)}-$phase", scene.visualScene(decor))
+                    VisualReport(project.toFile(), localSample = true).write(
+                        SceneKey("wechat", page, name, dark, "egg"), egg,
+                    )
                 }
                 if (checkChrome) {
                     val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
@@ -186,12 +202,42 @@ class WechatScreenshotTest {
         }
     }
 
-    private fun bundle(id: String, name: String, directory: Path = themes.resolve(id), floating: Boolean = false): java.io.File {
+    @After fun summarizeVisualLint() {
+        VisualReport(project.toFile()).updateSummary()
+        VisualReport(project.toFile(), localSample = true).updateSummary()
+    }
+
+    @Test fun visualLintBuiltIns() {
+        phase()
+        val installed = Files.list(themes).use { stream -> stream.filter(Files::isDirectory).sorted().toList() }
+        for (path in installed) {
+            val id = path.fileName.toString()
+            matrix(id.substringAfterLast('.'), id, path, local = false)
+        }
+    }
+
+    @Test fun visualLintLocalSamples() {
+        phase()
+        val samples = samples
+        assumeNotNull(samples)
+        for ((archive, family) in listOf("初音未来1.0（花翼）.zip" to "miku", "魔理沙1.0（芙兰）.zip" to "marisa")) {
+            val converted = temporary.root.toPath().resolve(family)
+            val reports = KmeerConverter().convertArchive(Path.of(samples, archive), converted, themes)
+            for ((index, entry) in reports.entries.sortedBy { it.key }.withIndex()) {
+                val id = entry.value.themeId
+                matrix("$family-${index + 1}", id, converted.resolve(id), local = true)
+            }
+        }
+    }
+
+    internal fun bundle(id: String, name: String, directory: Path = themes.resolve(id), floating: Boolean = false,
+                       pressure: Boolean = false): java.io.File {
         val installed = Files.list(themes).use { stream -> stream.filter(Files::isDirectory).map(LoadedTheme::load).toList() }
         val extra = if (directory.parent != themes) LoadedTheme.load(directory) else null
         val sources = installed + listOfNotNull(extra)
         try {
             val repository = InMemoryThemeRepository(sources)
+            if (pressure) repository.add(checkNotNull(repository.find(id)).withPressureFont())
             if (floating) {
                 val selected = repository.find(id)!!
                 val json = selected.theme
@@ -213,13 +259,13 @@ class WechatScreenshotTest {
         }
     }
 
-    private fun scene(page: String, dark: Boolean, block: (Wechat3220Scene, WechatWindowFixture, ViewGroup) -> Unit) {
+    internal fun scene(page: String, dark: Boolean, stress: Boolean = false, pull: String? = null, block: (Wechat3220Scene, WechatWindowFixture, ViewGroup) -> Unit) {
         RuntimeEnvironment.setQualifiers("+${if (dark) "night" else "notnight"}")
         Robolectric.buildActivity(LauncherUI::class.java).setup().use { controller ->
             val activity = controller.get()
             assertEquals(dark, activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
                 Configuration.UI_MODE_NIGHT_YES)
-            val scene = Wechat3220Scene(activity, page, dark)
+            val scene = Wechat3220Scene(activity, page, dark, stress, pull)
             val decor = activity.window.decorView as ViewGroup
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(34))
             frame(decor)
@@ -258,7 +304,8 @@ class WechatScreenshotTest {
         decor.viewTreeObserver.dispatchOnPreDraw()
     }
 
-    private fun snapshot(decor: ViewGroup, name: String) {
+    internal fun snapshot(decor: ViewGroup, name: String?, scene: VisualScene,
+                         native: Map<String, io.github.kazewwk.kmeext.visuallint.NativeControl> = emptyMap()): Frame {
         frame(decor)
         repeat(3) {
             // Image surfaces and particle sprites decode on the renderer's single FIFO worker.
@@ -269,7 +316,8 @@ class WechatScreenshotTest {
         val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
         try {
             decor.draw(Canvas(bitmap))
-            WechatScreenshotPng.write(bitmap, output.resolve("$name.png"))
+            if (name != null) WechatScreenshotPng.write(bitmap, output.resolve("$name.png"))
+            return VisualLint(scene, bitmap, native).inspect()
         } finally {
             bitmap.recycle()
         }

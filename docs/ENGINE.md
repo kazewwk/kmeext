@@ -1,5 +1,6 @@
 # Kmeext 宿主侧引擎设计
 
+自动检查与人工审图见[视觉验收标准](VISUAL_QA.md)。
 本文综合 `docs/research/` 四份报告的结论，规定宿主进程里的引擎（`android/engine`）、渲染（`android/render`）、适配器（`adapters/*`）和模块入口（`app/.../xposed`）怎样分工与衔接。实现以本文为准，改设计先改本文。研究结论的出处见各报告，这里不重复证据。
 
 ## 1. 框架与入口

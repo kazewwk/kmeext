@@ -387,6 +387,7 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
                 addView(mask, maskIndex, LayoutParams(-1, -1))
             }
             particles?.let {
+                it.setTag(0x76656c0a, true) // Theme decoration layer
                 addView(it, LayoutParams(-1, -1))
                 it.applyBudget(budget)
                 it.onHidden()

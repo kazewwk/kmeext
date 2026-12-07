@@ -4,17 +4,35 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
 import android.view.View
+import io.github.kazewwk.kmeext.visuallint.HostText
+import kotlin.math.ceil
 
 class MMNeat7extView(context: Context) : View(context) {
     private var color = Color.WHITE
     var sampleText = "rendered sample"
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 16 * resources.displayMetrics.scaledDensity }
+    var wrap = false
+    private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 16 * resources.displayMetrics.scaledDensity }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        val text = layoutForLint()
+        canvas.save()
+        canvas.translate(text.left.toFloat(), text.top.toFloat())
+        text.layout.draw(canvas)
+        canvas.restore()
+    }
+
+    fun layoutForLint(): HostText {
         paint.color = color
-        canvas.drawText(sampleText, paddingLeft.toFloat(), height / 2f - (paint.ascent() + paint.descent()) / 2, paint)
+        val available = (width - paddingLeft - paddingRight).coerceAtLeast(1)
+        val width = if (wrap) available else maxOf(available, ceil(Layout.getDesiredWidth(sampleText, paint)).toInt())
+        val layout = StaticLayout.Builder.obtain(sampleText, 0, sampleText.length, paint, width)
+            .setIncludePad(false).build()
+        return HostText(this, layout, paddingLeft, if (wrap) paddingTop else (height - layout.height) / 2)
     }
 
     fun getCurrentTextColor() = color

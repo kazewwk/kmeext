@@ -1,0 +1,70 @@
+package io.github.kazewwk.kmeext.adapter.wechat
+
+import io.github.kazewwk.kmeext.visuallint.Finding
+import io.github.kazewwk.kmeext.visuallint.Frame
+import io.github.kazewwk.kmeext.visuallint.SceneKey
+import io.github.kazewwk.kmeext.visuallint.VisualLint
+import io.github.kazewwk.kmeext.visuallint.VisualReport
+import org.robolectric.RuntimeEnvironment
+import java.nio.file.Path
+
+internal fun WechatScreenshotTest.matrix(name: String, id: String, directory: Path, local: Boolean) {
+    val themeFilter = System.getenv("KMEEXT_VISUAL_LINT_THEMES").orEmpty().split(',').filter(String::isNotBlank)
+    if (themeFilter.isNotEmpty() && name !in themeFilter) return
+    val pageFilter = System.getenv("KMEEXT_VISUAL_LINT_PAGES").orEmpty().split(',').filter(String::isNotBlank)
+    val report = VisualReport(project.toFile(), local)
+    val normal = bundle(id, name, directory)
+    val stress = bundle(id, "$name-pressure", directory, pressure = true)
+    val alternate = if (id == "kmeext.sub.sakura") "kmeext.base.glass" else "kmeext.sub.sakura"
+    val other = bundle(alternate, "$name-alternate")
+    val pages = (WechatRules.tabPages + listOf("chat", "pull-start", "pull-half", "pull-open"))
+        .filter { pageFilter.isEmpty() || it in pageFilter }
+    for (page in pages) {
+        val light = mutableMapOf<String, Frame>()
+        for (dark in listOf(false, true)) {
+            val pull = page.takeIf { it.startsWith("pull-") }?.removePrefix("pull-")
+            val hostPage = if (pull == null) page else "main"
+            fun record(state: String, frame: Frame, extra: List<Finding> = emptyList()) {
+                val modes = if (dark) light.remove(state)?.let { VisualLint.compareModes(it, frame) }.orEmpty()
+                    else { light[state] = frame; emptyList() }
+                report.write(SceneKey("wechat", page, name, dark, state), frame, modes + extra)
+            }
+            scene(hostPage, dark, pull = pull) { scene, window, decor ->
+                val native = VisualLint.controlGeometry(scene.visualScene(decor))
+                window.publish(normal)
+                fun capture(night: Boolean = dark) = snapshot(decor, null, scene.visualScene(decor, night), native)
+                record("first", capture())
+                val scroll = checkNotNull(scene.viewport)
+                for (position in listOf(24, 104, 50)) scroll.scrollTo(0, scene.dp(position))
+                val scrolled = capture()
+                scene.messages.forEach { (row, self) -> window.rebind(row, self) }
+                if (page != "chat") {
+                    scene.rebindListRows()
+                    window.refresh()
+                }
+                val rebound = capture()
+                val reuse = VisualLint.compareReuse(scrolled, rebound, "scroll/rebind").toMutableList()
+                if (dark) {
+                    RuntimeEnvironment.setQualifiers("+notnight")
+                    window.refresh()
+                    check(!window.selected().dark)
+                    capture(false)
+                    RuntimeEnvironment.setQualifiers("+night")
+                    window.refresh()
+                    check(window.selected().dark)
+                    reuse += VisualLint.compareReuse(rebound, capture(), "night round trip")
+                    window.publish(other)
+                    capture()
+                    window.publish(normal)
+                    reuse += VisualLint.compareReuse(rebound, capture(), "theme round trip")
+                }
+                record("scrolled", rebound, reuse)
+            }
+            scene(hostPage, dark, stress = true, pull = pull) { scene, window, decor ->
+                val native = VisualLint.controlGeometry(scene.visualScene(decor))
+                window.publish(stress)
+                record("long", snapshot(decor, null, scene.visualScene(decor), native))
+            }
+        }
+    }
+}
