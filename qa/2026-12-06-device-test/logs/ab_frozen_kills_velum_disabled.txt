@@ -1,0 +1,19 @@
+# A/B: Velum DISABLED (not loaded this boot: 0 velum lines in Vector modules log). Buffers since 12-07 15:02.
+12-07 15:04:45.688 I/ActivityManager( 1929): binder error: kill 13226 Sync transaction while frozen
+12-07 15:04:45.688 I/ActivityManager( 1929): Killing 13226:com.tencent.mm:appbrand1/u0a340 (adj 905): Sync transaction while frozen
+12-07 15:08:45.824 I/ActivityManager( 1929): binder error: kill 22432 Sync transaction while frozen
+12-07 15:08:45.824 I/ActivityManager( 1929): Killing 22432:com.tencent.mm:appbrand1/u0a340 (adj 905): Sync transaction while frozen
+12-07 15:12:31.771 I/ActivityManager( 1929): binder error: kill 1282 Sync transaction while frozen
+12-07 15:12:31.774 I/ActivityManager( 1929): Killing 1282:com.tencent.mobileqq/u0a339 (adj 905): Sync transaction while frozen
+12-07 15:17:42.028 I/ActivityManager( 1929): binder error: kill 32578 Sync transaction while frozen
+12-07 15:17:42.028 I/ActivityManager( 1929): Killing 32578:com.tencent.mobileqq/u0a339 (adj 905): Sync transaction while frozen
+12-07 15:21:50.794 I/ActivityManager( 1929): binder error: kill 27363 Sync transaction while frozen
+12-07 15:21:50.795 I/ActivityManager( 1929): Killing 27363:com.tencent.mm:appbrand1/u0a340 (adj 905): Sync transaction while frozen
+12-07 15:27:50.274 I/ActivityManager( 1929): Killing 17435:com.tencent.mobileqq/u0a339 (adj 915): Sync transaction while in frozen state
+12-07 15:27:50.290 I/ActivityManager( 1929): binder error: kill 17435 Sync transaction while frozen
+12-07 15:28:51.002 I/ActivityManager( 1929): binder error: kill 29647 Sync transaction while frozen
+12-07 15:28:51.004 I/ActivityManager( 1929): Killing 29647:com.tencent.mobileqq:MSF/u0a339 (adj 905): Sync transaction while frozen
+12-07 15:17:42.028 I/am_kill ( 1929): [0,32578,com.tencent.mobileqq,905,Sync transaction while frozen,409472]
+12-07 15:21:50.795 I/am_kill ( 1929): [0,27363,com.tencent.mm:appbrand1,905,Sync transaction while frozen,409476]
+12-07 15:27:50.274 I/am_kill ( 1929): [0,17435,com.tencent.mobileqq,915,Sync transaction while in frozen state,332240]
+12-07 15:28:51.004 I/am_kill ( 1929): [0,29647,com.tencent.mobileqq:MSF,905,Sync transaction while frozen,133708]

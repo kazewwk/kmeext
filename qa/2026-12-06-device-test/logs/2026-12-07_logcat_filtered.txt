@@ -1,0 +1,53 @@
+# 2026-12-07 logcat 摘录（logcat -v threadtime -b main,system,crash,events，00:32 重启后录到 12-07 16:28:15.145）
+# 只保留 Velum 标签、FATAL 堆栈与计数，不含聊天内容。
+
+## 计数
+FATAL EXCEPTION 总数: 1（进程：Process: com.android.systemui ）
+QQ/微信/Velum 进程 FATAL: 0；ANR: 0；native tombstone: 0
+Failed to find provider info for io.github.kazewwk.velum.status: 537
+微信 'Velum could not open theme bundle': 82（views.wechat.light 缺失相关日志 59 行，旧包 FileNotFound 相关日志 46 行）
+
+## 微信：Kmeer 转换包缺少微信视图（每 ~10s 一次，首条完整堆栈）
+12-07 16:13:11.865  5492 16232 W Velum   : io.github.kazewwk.velum: Velum could not open theme bundle
+12-07 16:13:11.865  5492 16232 W Velum   : io.github.kazewwk.velum.theme.ThemeFormatException: 缺少应用的样式视图（条目：resolved.json:views.wechat.light）
+12-07 16:13:11.865  5492 16232 W Velum   : 	at io.github.kazewwk.velum.theme.BundleReader.view(BundleReader.kt:57)
+12-07 16:13:11.865  5492 16232 W Velum   : 	at io.github.kazewwk.velum.theme.BundleReader.view$default(BundleReader.kt:54)
+12-07 16:13:11.865  5492 16232 W Velum   : 	at io.github.kazewwk.velum.engine.ThemeRuntime.read(ThemeRuntime.kt:107)
+12-07 16:13:11.865  5492 16232 W Velum   : 	at io.github.kazewwk.velum.engine.ThemeRuntime.load(ThemeRuntime.kt:73)
+12-07 16:13:11.865  5492 16232 W Velum   : 	at io.github.kazewwk.velum.engine.ThemeRuntime.request$lambda$1(ThemeRuntime.kt:62)
+12-07 16:13:11.865  5492 16232 W Velum   : 	at io.github.kazewwk.velum.engine.ThemeRuntime$$ExternalSyntheticLambda2.run(D8$$SyntheticClass:0)
+12-07 16:13:11.865  5492 16232 W Velum   : 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
+12-07 16:13:11.865  5492 16232 W Velum   : 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
+12-07 16:13:11.865  5492 16232 W Velum   : 	at java.lang.Thread.run(Thread.java:1572)
+12-07 16:13:11.882  5492  5558 E ActivityThread: Failed to find provider info for io.github.kazewwk.velum.status
+12-07 16:13:11.899  2047  2303 I vendor.qti.hardware.display.composer-service: Sensor: notify citsensorservice to trigger cwb, misForced = 0
+12-07 16:13:11.900  2047  2614 I SDM     : CWB config passed by cwb_client : tappoint 1  CWB_ROI : (686.000000 -1.000000 837.000000 240.000000) for display-0
+
+## 微信：推送新版本后仍重试已被清理的旧包（首条完整堆栈）
+12-07 16:24:33.850 28024 28104 E ActivityThread: Failed to find provider info for io.github.kazewwk.velum.status
+12-07 16:24:33.852  2910  4485 W VectorInjectedModuleService: Cannot open remote file b-15.vbundle for io.github.kazewwk.velum: open failed: ENOENT (No such file or directory)
+12-07 16:24:33.852 28024 28193 W Velum   : io.github.kazewwk.velum: Velum could not open theme bundle
+12-07 16:24:33.852 28024 28193 W Velum   : java.io.FileNotFoundException: Cannot open remote file: b-15.vbundle
+12-07 16:24:33.852 28024 28193 W Velum   : 	at g2.openRemoteFile(r8-map-id-4e8fef884aca59aee337e225c9e17b9fd6ff1da7e14ff4119d1b2d3bae432287:23)
+12-07 16:24:33.852 28024 28193 W Velum   : 	at oOe.c.xB.pALnWtrJ.q.J.BHTJbkKEInterfaceWrapper.openRemoteFile(r8-map-id-4e8fef884aca59aee337e225c9e17b9fd6ff1da7e14ff4119d1b2d3bae432287:6)
+12-07 16:24:33.852 28024 28193 W Velum   : 	at io.github.kazewwk.velum.xposed.LibxposedBackend.openBundle(LibxposedBackend.kt:51)
+12-07 16:24:33.852 28024 28193 W Velum   : 	at io.github.kazewwk.velum.engine.ThemeRuntime.read(ThemeRuntime.kt:100)
+12-07 16:24:33.852 28024 28193 W Velum   : 	at io.github.kazewwk.velum.engine.ThemeRuntime.load(ThemeRuntime.kt:73)
+12-07 16:24:33.852 28024 28193 W Velum   : 	at io.github.kazewwk.velum.engine.ThemeRuntime.request$lambda$1(ThemeRuntime.kt:62)
+12-07 16:24:33.852 28024 28193 W Velum   : 	at io.github.kazewwk.velum.engine.ThemeRuntime$$ExternalSyntheticLambda2.run(D8$$SyntheticClass:0)
+12-07 16:24:33.852 28024 28193 W Velum   : 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
+12-07 16:24:33.852 28024 28193 W Velum   : 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
+12-07 16:24:33.852 28024 28193 W Velum   : 	at java.lang.Thread.run(Thread.java:1572)
+
+## SystemUI 崩溃（ROM 时钟控件，Velum 未作用于 SystemUI，判定无关）
+12-07 00:42:37.777  4478  4478 E AndroidRuntime: FATAL EXCEPTION: main
+12-07 00:42:37.777  4478  4478 E AndroidRuntime: Process: com.android.systemui, PID: 4478
+12-07 00:42:37.777  4478  4478 E AndroidRuntime: java.lang.IllegalArgumentException: The new layout has different glyph ID at 0
+12-07 00:42:37.777  4478  4478 E AndroidRuntime: 	at kotlin.text.StringsKt__StringsKt$$ExternalSyntheticBUOutline0.m(R8$$SyntheticClass:0)
+12-07 00:42:37.777  4478  4478 E AndroidRuntime: 	at com.android.systemui.animation.TextInterpolator.updatePositionsAndFonts(TextInterpolator.kt:431)
+12-07 00:42:37.777  4478  4478 E AndroidRuntime: 	at com.android.systemui.animation.TextInterpolator.onTargetPaintModified(TextInterpolator.kt:160)
+12-07 00:42:37.777  4478  4478 E AndroidRuntime: 	at com.android.systemui.clocks.numoverlap.view.NumberOverlapClockViewGroup.$r8$lambda$s3h5Fm2DvIhtdK6Z9o8i4A8BtDw(NumberOverlapClockViewGroup.kt:168)
+12-07 00:42:37.777  4478  4478 E AndroidRuntime: 	at com.android.systemui.clocks.numoverlap.view.NumberOverlapClockViewGroup$$ExternalSyntheticLambda7.invoke(R8$$SyntheticClass:0)
+12-07 00:42:37.777  4478  4478 E AndroidRuntime: 	at com.android.systemui.clocks.numoverlap.view.NumberOverlapClockViewGroup.$r8$lambda$iwoalxtKZ-zneEaghzJ4-HvfPNU(NumberOverlapClockViewGroup.kt:142)
+12-07 00:42:37.777  4478  4478 E AndroidRuntime: 	at com.android.systemui.clocks.numoverlap.view.NumberOverlapClockViewGroup$$ExternalSyntheticLambda2.invoke(R8$$SyntheticClass:0)
+12-07 00:42:37.777  4478  4478 E AndroidRuntime: 	at com.android.systemui.clocks.numoverlap.view.NumberOverlapClockViewGroup.updateCuttingAnimator(NumberOverlapClockViewGroup.kt:159)

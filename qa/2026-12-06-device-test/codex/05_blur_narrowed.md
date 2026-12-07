@@ -1,0 +1,8 @@
+**首嫌是输入栏开关显示“关”，但运行时仍继承了玻璃材质。**
+
+1. **输入栏玻璃可能盖到列表。** 底包的 `inputBar.background` 是 `@material/glass`，预览会把它展开成 `type: liquid`，而工作室只识别 `type: material` 或尚未展开的引用，因此会显示为关。`QqChrome` 从输入框和快捷栏找共同祖先，可能选中范围过大的容器。该材质会按目标 View 的尺寸挂 overlay，并采样先绘制的宿主分支。如果目标覆盖列表，且列表在采样分支里，就能画出模糊的消息像素。实际命中的 View 和范围仍待确认。`themes/velum.base.glass/theme.json:456` · `ThemeResolver.kt:41` · `Panels.kt:283` · `QqChrome.kt:152` · `Stylers.kt:75` · `VisualStyles.kt:197` · `Backdrop.java:122`
+2. **次嫌是 QQ 原生模糊被整页抑制后的副作用。** 即使顶栏和输入栏都显式设成纯色，`useVelumBlur()` 仍会因背景非空或聊天透明化而返回 `true`。玻璃总开关开启时，它会把 `QQBlurViewWrapper.setEnableBlur(true)` 改成 `false`，并跳过 `AIONotificationBlurView.onDraw()`。关总开关会放行 hook 并恢复 wrapper 的请求值。这条路径确实绕过部位开关。Velum 在这里仅改启停和绘制放行，整列表模糊是否为 QQ 侧副作用仍待验证。`QqColors.kt:132–185` · `QqFinders.kt:199` · `QqFinders.kt:254`
+
+- **其余路径。** `SharedBlur` 只录制壁纸，由玻璃 drawable 裁在目标轮廓内。透明化只清背景。樱花的自己气泡优先用九宫格图，QQ 聊天里的提示卡片也用图片。AIO 列表绑定用于容器和滚动定位，未发现 Velum 给 `EdgeTransparentView` 设置模糊。`BackgroundLayerView.kt:161–215` · `GlassDrawable.kt:305–315` · `TransparencyController.kt:25–39` · `themes/velum.sub.sakura/theme.json:76–95` · `SpecMapper.kt:80–88` · `themes/velum.base.glass/theme.json:691–710` · `QqViews.kt:134–166`
+- **管理器对照。** 保持玻璃总开关开启、顶栏纯色。把输入栏开关先打开，等界面显示开，再关掉并推送。这次会实际写入 `@color/surface`。同一会话若变清晰，支持第 1 条。若仍模糊、关总开关才清晰，优先查第 2 条，因为纯色背景仍满足原生抑制条件。`Panels.kt:283–294` · `QqColors.kt:175–185`
+- **修复。** 工作室按解析后的材质类型显示开关。QQ 输入栏绑定限定到实际输入区，拒绝覆盖消息列表的候选容器。原生模糊抑制按具体 View 和已成功安装的替代样式决定，通知条单独判断。`BackgroundParser.kt:29–31` · `Panels.kt:286–291` · `QqChrome.kt:152–156` · `QqColors.kt:132–158`
