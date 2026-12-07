@@ -50,7 +50,12 @@
     <string name="host_not_in_scope">未勾选作用域</string>
     <string name="host_safe_disabled">安全模式 · 已停用</string>
     <string name="host_safe_reduced">安全模式 · 已降级</string>
-    <string name="host_never_seen">尚未运行</string>
+    <string name="host_never_seen">未收到宿主回报</string>
+    <string name="host_no_report">%1$s 可能未运行，或 Velum 被隐藏应用列表类模块隔离；主题推送不受影响。</string>
+    <string name="host_no_report_legacy">%1$s 可能未运行，或 Velum 被隐藏应用列表类模块隔离。</string>
+    <string name="framework_scope_cleared">框架里的 Velum 作用域或配置已被清空</string>
+    <string name="framework_restore">一键恢复</string>
+    <string name="framework_restore_failed">恢复框架配置失败</string>
     <string name="host_working">运行正常</string>
     <string name="host_readapt">重新适配</string>
     <string name="host_readapt_done">适配完成</string>
@@ -287,6 +292,15 @@
     <string name="settings_override_imported">修正文件已导入</string>
     <string name="settings_failed">操作失败</string>
     <string name="settings_diagnostics">诊断</string>
+    <string name="settings_safe_mode_reset_sent">已请求解除安全模式，宿主读取设置后生效</string>
+    <string name="settings_host_cleanup">清理宿主残留</string>
+    <string name="settings_host_cleanup_summary">停用 Velum 前执行一次，QQ/微信运行时会自行删除 Velum 的缓存。</string>
+    <string name="settings_host_cleanup_confirm">停用 Velum 前执行一次，QQ/微信运行时会自行删除 Velum 的缓存。当前主题会撤下，实时同步会关闭。重新推送主题后可继续使用。</string>
+    <string name="settings_host_cleanup_action">清理</string>
+    <string name="settings_host_cleanup_sent">已请求清理，QQ/微信运行并读取设置后生效</string>
+    <string name="settings_host_query">主动查询宿主状态（试验）</string>
+    <string name="settings_host_query_summary">打开首页或日志时查询 QQ/微信的主题、适配和日志。默认关闭，供真机验收。</string>
+    <string name="settings_legacy_hma">Legacy 通过状态 Provider 接收配置和主题包。隐藏应用列表类模块隔离 Velum 时，宿主无法读取配置和主题包。</string>
     <string name="settings_logs">日志</string>
     <string name="settings_logs_summary">宿主进程写回的加载与适配记录</string>
     <string name="settings_verbose">详细日志</string>
@@ -296,7 +310,7 @@
     <string name="settings_licenses">开源许可</string>
     <string name="settings_licenses_summary">GPL-3.0 · 第三方致谢</string>
     <string name="logs_empty_title">暂无日志</string>
-    <string name="logs_empty_body">宿主运行过 Velum 后，这里会显示加载与适配记录。</string>
+    <string name="logs_empty_body">宿主可能未运行、已被冻结，或 Velum 被隐藏应用列表类模块隔离。收到宿主回报后，这里会显示加载与适配记录。</string>
     <string name="logs_exported">日志已导出</string>
 
     <!-- Studio: Kmeer parity panels -->

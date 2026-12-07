@@ -24,12 +24,15 @@ import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Gavel
+import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,6 +48,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.kazewwk.velum.R
 import io.github.kazewwk.velum.manager.api.Feature
@@ -97,6 +102,9 @@ fun SettingsScreen(onOpenLogs: () -> Unit) {
     val msgCleared = stringResource(R.string.settings_cache_cleared)
     val msgImported = stringResource(R.string.settings_override_imported)
     val msgFailed = stringResource(R.string.settings_failed)
+    val msgCleanup = stringResource(R.string.settings_host_cleanup_sent)
+    val msgReset = stringResource(R.string.settings_safe_mode_reset_sent)
+    var confirmCleanup by remember { mutableStateOf(false) }
 
     val overridePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
         if (u != null) scope.launch {
@@ -174,6 +182,26 @@ fun SettingsScreen(onOpenLogs: () -> Unit) {
         item {
             ControlGroup(stringResource(R.string.settings_diagnostics), Modifier.widthIn(max = 640.dp)) {
                 ListRow(
+                    stringResource(R.string.host_reset_safe_mode),
+                    icon = Icons.Outlined.HealthAndSafety,
+                    onClick = {
+                        scope.launch {
+                            val result = manager.settings.resetSafeMode()
+                            snackbar.showSnackbar(if (result.isSuccess) msgReset else msgFailed)
+                        }
+                    },
+                    contentPadding = PaddingValues(vertical = Space.xs),
+                )
+                Divider(inset = 48.dp)
+                ListRow(
+                    stringResource(R.string.settings_host_cleanup),
+                    summary = stringResource(R.string.settings_host_cleanup_summary),
+                    icon = Icons.Outlined.CleaningServices,
+                    onClick = { confirmCleanup = true },
+                    contentPadding = PaddingValues(vertical = Space.xs),
+                )
+                Divider(inset = 48.dp)
+                ListRow(
                     stringResource(R.string.settings_logs),
                     summary = stringResource(R.string.settings_logs_summary),
                     icon = Icons.AutoMirrored.Outlined.ReceiptLong,
@@ -187,6 +215,20 @@ fun SettingsScreen(onOpenLogs: () -> Unit) {
                     settings.verboseLog,
                     { v -> scope.launch { manager.settings.update { it.copy(verboseLog = v) } } },
                 )
+                Divider(inset = 48.dp)
+                SwitchRow(
+                    stringResource(R.string.settings_host_query),
+                    settings.hostQueryEnabled,
+                    { v -> scope.launch { manager.settings.update { it.copy(hostQueryEnabled = v) } } },
+                    summary = stringResource(R.string.settings_host_query_summary),
+                )
+                if (manager.legacy) {
+                    Text(
+                        stringResource(R.string.settings_legacy_hma),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(Space.s),
+                    )
+                }
             }
         }
         item {
@@ -211,6 +253,25 @@ fun SettingsScreen(onOpenLogs: () -> Unit) {
             }
         }
     }
+    if (confirmCleanup) {
+        AlertDialog(
+            onDismissRequest = { confirmCleanup = false },
+            title = { Text(stringResource(R.string.settings_host_cleanup)) },
+            text = { Text(stringResource(R.string.settings_host_cleanup_confirm)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmCleanup = false
+                    scope.launch {
+                        val result = manager.cleanupHosts()
+                        snackbar.showSnackbar(if (result.isSuccess) msgCleanup else msgFailed)
+                    }
+                }) { Text(stringResource(R.string.settings_host_cleanup_action), color = Velum.colors.danger) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmCleanup = false }) { Text(stringResource(R.string.action_cancel)) }
+            },
+        )
+    }
 }
 
 
@@ -222,7 +283,14 @@ fun LogsScreen(onBack: () -> Unit) {
     var filter by remember { mutableStateOf<HostApp?>(null) }
     var entries by remember { mutableStateOf<List<LogEntry>?>(null) }
     val msgExported = stringResource(R.string.logs_exported)
-    LaunchedEffect(filter) { entries = manager.logs.recent(filter) }
+    var refreshed by remember { mutableStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        scope.launch {
+            manager.hosts.queryStatus()
+            refreshed++
+        }
+    }
+    LaunchedEffect(filter, refreshed) { entries = manager.logs.recent(filter) }
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { u ->
         if (u != null) scope.launch { if (manager.logs.export(u).isSuccess) snackbar.showSnackbar(msgExported) }
     }
