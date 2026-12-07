@@ -98,6 +98,16 @@ class KmeerSamplesTest {
             LoadedTheme.load(target).source.use { source ->
                 val resolved = ThemeResolver(repo).resolve(LoadedTheme.load(source))
                 for (app in HostTarget.entries) {
+                    val light = resolved.view(app)
+                    val darkView = resolved.view(app, true)
+                    val lightChat = light.model.surface("chat")
+                    val darkChat = darkView.model.surface("chat")
+                    assertEquals(lightChat.background, darkChat.background)
+                    assertTrue((darkChat.dim ?: 0f) in .30f..0.55f)
+                    assertEquals(true, lightChat.transparent)
+                    assertTrue(light.json != darkView.json)
+                    assertNull(darkView.model.components.listItem?.pinnedBackground)
+                    assertNull(darkView.model.components.listItem?.messageBoxBackground)
                     for (dark in listOf(false, true)) {
                         val rendered = resolved.view(app, dark).model
                         assertNotNull(rendered.surface("chat").background)
@@ -127,6 +137,8 @@ class KmeerSamplesTest {
             assertEquals(JsonPrimitive("input"), special["scope"])
             assertEquals(JsonPrimitive(true), special["caseSensitive"])
             assertEquals(JsonPrimitive(0), special["duration"])
+            assertEquals(ConversionStatus.BASE, report.entries.single { it.id == "dialog_bg" }.status)
+            assertEquals(ConversionStatus.IGNORED, report.entries.single { it.id == "home_top_ico_user" }.status)
             assertTrue(report.entries.count {
                 it.source == "setting" && it.status == ConversionStatus.MAPPED && it.reason.startsWith("Imported loose ZIP")
             } >= 29)

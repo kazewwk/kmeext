@@ -169,6 +169,7 @@ data class BubbleStyle(
     val maxWidthRatio: Float? = null,
     val autoNinePatch: Boolean = false,
     val drawableInset: Insets? = null,
+    val imageDim: Float = 0f,
 ) {
     fun imageFor(state: VisualState): AssetRef? =
         if (state == VisualState.PRESSED) pressedImage ?: image?.get(state) else image?.get(state)

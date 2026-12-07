@@ -17,6 +17,7 @@ import io.github.kazewwk.velum.manager.api.HostApp
 import io.github.kazewwk.velum.theme.AssetRefs
 import io.github.kazewwk.velum.theme.JsonMerge
 import io.github.kazewwk.velum.manager.api.UserAssetKind
+import io.github.kazewwk.velum.theme.DarkMode
 import io.github.kazewwk.velum.ui.components.Divider
 import io.github.kazewwk.velum.ui.preview.color
 import io.github.kazewwk.velum.ui.preview.obj
@@ -94,6 +95,21 @@ private val ColorTokens = listOf(
 
 @Composable
 fun ColorsPanel(ctx: PanelContext) = PanelColumn {
+    val modePath = path("darkMode")
+    val selected = DarkMode.fromKey(ctx.state.overrides.at(modePath).asString() ?: ctx.string("darkMode"))
+        ?: DarkMode.AUTOMATIC
+    SegmentedRow(
+        "深色模式",
+        listOf(
+            Choice(DarkMode.AUTOMATIC, "自动暗化"),
+            Choice(DarkMode.SAME_AS_LIGHT, "与浅色相同"),
+            Choice(DarkMode.BACKGROUND_ONLY, "只用背景图"),
+        ),
+        selected,
+        onSelect = { ctx.state.set(modePath, json(it.key)) },
+        overridden = ctx.state.isOverridden(modePath),
+        onReset = { ctx.state.reset(modePath) },
+    )
     ControlGroup(stringResource(R.string.studio_group_tokens)) {
         ColorTokens.forEachIndexed { i, (key, label) ->
             if (i > 0) Divider(inset = 0.dp)

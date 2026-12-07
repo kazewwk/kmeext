@@ -1,8 +1,11 @@
 package io.github.kazewwk.velum.engine
 
 import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.LightingColorFilter
 import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.view.View
@@ -59,6 +62,10 @@ internal class VisualStyles(
     private val failed: (Throwable) -> Unit,
 ) {
     private val changes = WeakHashMap<View, MutableMap<String, (View) -> Unit>>()
+    private val contrast = TextContrast(wallpaper)
+    private val textUpdates = WeakHashMap<View, MutableMap<String, (View) -> Unit>>()
+    private var pictureListener: AutoCloseable? = null
+    private val pendingGlass = WeakHashMap<View, GlassDrawable>()
     private val glasses = linkedMapOf<GlassDrawable, GlassTier>()
     private val bubbles = mutableListOf<BubbleDrawableFactory.Result>()
     private val factory = BubbleDrawableFactory(assets)
@@ -76,40 +83,81 @@ internal class VisualStyles(
     }
 
     fun restore(view: View) {
+        textUpdates.remove(view)
         changes.remove(view)?.values?.toList()?.asReversed()?.forEach { it(view) }
     }
 
-    fun restoreAll() = changes.keys.toList().forEach(::restore)
+    fun restoreAll() {
+        changes.keys.toList().forEach(::restore)
+        pictureListener?.close()
+        pictureListener = null
+    }
 
-    fun text(view: TextView?, color: StateValue<ThemeColor>?) {
+    fun surfaceColor(color: ThemeColor?) {
+        contrast.themeSurface = color
+    }
+
+    fun readableColor(view: View, color: Int, original: Int): Int =
+        contrast.color(view, color, original, pendingGlass::get)
+
+    fun text(view: TextView?, color: StateValue<ThemeColor>?, tintedBackground: Int? = null) {
         if (view == null || color == null) return
-        val original = view.textColors
-        val next = color.colorList(original) ?: return
-        remember(view, "textColor") { (it as TextView).setTextColor(original) }
-        view.setTextColor(next)
+        applyText(view, color, view.textColors, "textColor", tintedBackground) { host, next ->
+            if (next != null) (host as TextView).setTextColor(next)
+        }
+    }
+
+    fun customText(view: View, color: StateValue<ThemeColor>?, original: ColorStateList, setter: (View, ColorStateList) -> Unit) {
+        applyText(view, color, original, "textColor") { host, next -> if (next != null) setter(host, next) }
     }
 
     fun link(view: TextView?, color: StateValue<ThemeColor>?) {
         if (view == null || color == null) return
-        val original = view.linkTextColors
-        val next = color.colorList(original) ?: return
-        remember(view, "linkColor") { (it as TextView).setLinkTextColor(original) }
-        view.setLinkTextColor(next)
+        applyText(view, color, view.linkTextColors, "linkColor") { host, next -> (host as TextView).setLinkTextColor(next) }
     }
 
     fun hint(view: TextView?, color: StateValue<ThemeColor>?, text: CharSequence? = null) {
         if (view == null) return
-        if (color != null) {
-            val original = view.hintTextColors
-            color.colorList(original)?.let { next ->
-                remember(view, "hintColor") { (it as TextView).setHintTextColor(original) }
-                view.setHintTextColor(next)
-            }
-        }
         if (text != null) {
             val original = view.hint
             remember(view, "hint") { (it as TextView).hint = original }
             view.hint = text
+        }
+        applyText(view, color, view.hintTextColors, "hintColor") { host, next -> (host as TextView).setHintTextColor(next) }
+    }
+
+    private fun applyText(
+        view: View, color: StateValue<ThemeColor>?, original: ColorStateList?, key: String,
+        tintedBackground: Int? = null, setter: (View, ColorStateList?) -> Unit,
+    ) {
+        color ?: return
+        val changesForView = changes.getOrPut(view, ::linkedMapOf)
+        changesForView.remove("$key.layout")?.invoke(view)
+        val tint = tintedBackground?.let(::ColorDrawable)
+        fun resolve(host: View) = contrast.colors(host, color, original, key == "hintColor") {
+            if (it === host && tint != null) tint else pendingGlass[it]
+        } ?: original
+        remember(view, key) { setter(it, original) }
+        setter(view, resolve(view))
+        wallpaper()?.let { scene ->
+            textUpdates.getOrPut(view, ::linkedMapOf)[key] = { host -> setter(host, resolve(host)) }
+            if (pictureListener == null) pictureListener = scene.onPictureReady {
+                textUpdates.entries.toList().forEach { (host, updates) ->
+                    if (host.isAttachedToWindow) updates.values.toList().forEach { it(host) }
+                }
+            }
+        }
+        if (!view.isLaidOut) {
+            val listener = object : View.OnLayoutChangeListener {
+                override fun onLayoutChange(host: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
+                    if (r <= l || b <= t) return
+                    host.removeOnLayoutChangeListener(this)
+                    changes[host]?.remove("$key.layout")
+                    setter(host, resolve(host))
+                }
+            }
+            remember(view, "$key.layout") { it.removeOnLayoutChangeListener(listener) }
+            view.addOnLayoutChangeListener(listener)
         }
     }
 
@@ -162,9 +210,10 @@ internal class VisualStyles(
             is BackgroundSpec.Gradient -> factory.create(view, BubbleSpec(BubbleFill.Gradient(spec), radius))?.drawable
             is BackgroundSpec.Image -> {
                 val path = assets.path(spec.asset)
-                if (path?.endsWith(".9.png", true) == true) {
+                val image = if (path?.endsWith(".9.png", true) == true) {
                     factory.create(view, BubbleSpec(BubbleFill.Patch(spec.asset), radius))?.drawable
                 } else assets.bitmap(spec.asset)?.let { BitmapDrawable(view.resources, it) }
+                image?.apply { dimImage(spec.dim) }
             }
             BackgroundSpec.None -> if (value.forState(state) == Background.None) GradientDrawable().apply { setColor(0) } else null
             is BackgroundSpec.Video -> spec.poster?.let { assets.bitmap(it) }?.let { BitmapDrawable(view.resources, it) }
@@ -205,11 +254,12 @@ internal class VisualStyles(
         applyBackground(view, drawable, replacesNative)
     }
 
-    fun bubble(view: View, spec: BubbleSpec) {
+    fun bubble(view: View, spec: BubbleSpec, imageDim: Float = 0f) {
         val current = budget ?: return
         val result = factory.create(view, spec, wallpaper(), current.glassTier) ?: return
         bubbles += result
         result.applyBudget(current)
+        if (spec.fill is BubbleFill.Patch) result.drawable.dimImage(imageDim)
         val physicalPadding = Rect(view.paddingLeft, view.paddingTop, view.paddingRight, view.paddingBottom)
         val relativePadding = if (view.isPaddingRelative) view.paddingStart to view.paddingEnd else null
         setDrawable(view, result.drawable) { bubbles.remove(result); result.close() }
@@ -232,6 +282,7 @@ internal class VisualStyles(
             glass.setBounds(0, 0, changed.width, changed.height)
         }
         fun detach(target: View) {
+            pendingGlass.remove(target)
             target.overlay.remove(glass)
             target.removeOnLayoutChangeListener(sizing)
         }
@@ -260,10 +311,18 @@ internal class VisualStyles(
             glass.setBounds(0, 0, view.width, view.height)
             view.addOnLayoutChangeListener(sizing)
             view.overlay.add(glass)
+            pendingGlass[view] = glass
             glass.startHandshake(::install) { restoreBackground(view) }
         } catch (error: Exception) {
             restoreBackground(view)
             failed(error)
         }
     }
+}
+
+/** Multiply the rendered image while retaining original transparency and NinePatch bytes. */
+internal fun Drawable.dimImage(dim: Float) {
+    if (dim <= 0f) return
+    val channel = ((1f - dim) * 255).roundToInt().coerceIn(0, 255)
+    colorFilter = LightingColorFilter(Color.rgb(channel, channel, channel), 0)
 }

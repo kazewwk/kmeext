@@ -9,6 +9,8 @@ import io.github.kazewwk.velum.kmeer.KmeerConverter
 import io.github.kazewwk.velum.kmeer.KmeerFormatException
 import io.github.kazewwk.velum.kmeer.KmeerLibraryImporter
 import io.github.kazewwk.velum.kmeer.KmeerPngReader
+import io.github.kazewwk.velum.kmeer.classifyLegacyKmeerFallbacks
+import io.github.kazewwk.velum.kmeer.sampleKmeerLuminance
 import io.github.kazewwk.velum.manager.api.ConversionReport
 import io.github.kazewwk.velum.manager.api.ImageRef
 import io.github.kazewwk.velum.manager.api.ImportResult
@@ -49,14 +51,31 @@ internal const val DEFAULT_THEME = "velum.base.glass"
 private const val BUILT_IN_ASSETS = "velum-themes"
 private const val ARCHIVE_MAX = 270L * 1024 * 1024
 
-private val androidKmeerPngReader = KmeerPngReader { bytes, inspect ->
-    val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
-    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-        ?: throw KmeerFormatException("Invalid NinePatch source PNG")
-    try {
-        inspect(bitmap::getPixel)
-    } finally {
-        bitmap.recycle()
+private val androidKmeerPngReader = object : KmeerPngReader {
+    override fun read(bytes: ByteArray, inspect: ((Int, Int) -> Int) -> Boolean): Boolean {
+        val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            ?: throw KmeerFormatException("Invalid source PNG")
+        return try {
+            inspect(bitmap::getPixel)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    override fun luminance(bytes: ByteArray): Double? {
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        if (options.outWidth <= 0 || options.outHeight <= 0) return null
+        options.inJustDecodeBounds = false
+        options.inPreferredConfig = Bitmap.Config.ARGB_8888
+        options.inSampleSize = Integer.highestOneBit((maxOf(options.outWidth, options.outHeight) / 48).coerceAtLeast(1))
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
+        return try {
+            sampleKmeerLuminance(bitmap.width, bitmap.height, bitmap::getPixel)
+        } finally {
+            bitmap.recycle()
+        }
     }
 }
 
@@ -199,7 +218,15 @@ internal class DefaultThemeLibrary(
             initialize()
             val installed = records[id] ?: return@synchronized null
             val manifest = installed.loaded.manifest
-            val conversion = installed.conversion
+            val conversion = installed.conversion?.let { summary ->
+                val source = installed.loaded.source
+                if (!source.exists(KMEER_REPORT)) summary
+                else runCatching {
+                    val raw = ThemeJson.parseObject(source.read(KMEER_REPORT), KMEER_REPORT)
+                    val report = manifest.extends?.id?.let { classifyLegacyKmeerFallbacks(raw, repository(), it) } ?: raw
+                    report.toKmeerReport()
+                }.getOrDefault(summary)
+            }
             val details = if (installed.origin == ThemeOrigin.KMEER && manifest.extends?.id == DEFAULT_THEME) {
                 (conversion ?: ConversionReport(0, 0, 0, emptyList())).let {
                     it.copy(notes = it.notes + KMEER_REIMPORT)
@@ -221,7 +248,7 @@ internal class DefaultThemeLibrary(
         importUri(source, ARCHIVE_MAX, onProgress) { archive ->
             val converter = KmeerConverter(androidKmeerPngReader)
             withConversionDirectory { output ->
-                val reports = converter.convertImport(archive.toPath(), output.toPath())?.values
+                val reports = converter.convertImport(archive.toPath(), output.toPath(), repository())?.values
                 if (reports == null) installThemes(listOf(InstallInput(archive)), onProgress)
                 else {
                     val inputs = reports.map { report ->
@@ -406,7 +433,10 @@ internal class DefaultThemeLibrary(
             if (paths != installed.list()) return@use false
             paths.all { path ->
                 if (path.endsWith(".json")) {
-                    ThemeJson.parse(source.read(path), path) == ThemeJson.parse(installed.read(path), path)
+                    val next = ThemeJson.parse(source.read(path), path)
+                    val previous = ThemeJson.parse(installed.read(path), path)
+                    next == previous || path == LoadedTheme.THEME &&
+                        next.withoutSampledKmeerMasks() == previous.withoutSampledKmeerMasks()
                 } else {
                     source.size(path) == installed.size(path) && source.open(path).use { left ->
                         installed.open(path).use { right -> left.sameBytes(right) }

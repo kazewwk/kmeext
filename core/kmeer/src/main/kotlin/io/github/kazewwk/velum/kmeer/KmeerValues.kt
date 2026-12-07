@@ -5,7 +5,7 @@ import io.github.kazewwk.velum.theme.model.ThemeColor
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import kotlin.math.pow
+import io.github.kazewwk.velum.theme.model.ColorContrast
 
 internal object KmeerValues {
     fun color(raw: String): String? {
@@ -22,13 +22,7 @@ internal object KmeerValues {
         return (if (blackContrast >= whiteContrast) ThemeColor.BLACK else ThemeColor.WHITE).toHex()
     }
 
-    fun luminance(color: ThemeColor): Double {
-        fun linear(channel: Int): Double {
-            val value = channel / 255.0
-            return if (value <= 0.04045) value / 12.92 else ((value + 0.055) / 1.055).pow(2.4)
-        }
-        return 0.2126 * linear(color.red) + 0.7152 * linear(color.green) + 0.0722 * linear(color.blue)
-    }
+    fun luminance(color: ThemeColor): Double = ColorContrast.luminance(color)
 
     fun staticMode(mode: Int?): JsonObject = buildJsonObject {
         when (mode) {

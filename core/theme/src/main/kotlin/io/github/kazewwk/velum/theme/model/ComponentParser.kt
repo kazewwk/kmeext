@@ -128,6 +128,7 @@ private fun bubble(n: ModelNode): BubbleStyle {
         padding = n["padding"].insets(),
         maxWidthRatio = n["maxWidthRatio"].bounded(0f..1f),
         autoNinePatch = autoNinePatch,
+        imageDim = n["imageDim"].bounded(0f..1f) ?: 0f,
         drawableInset = n["drawableInset"].insets(),
     )
 }

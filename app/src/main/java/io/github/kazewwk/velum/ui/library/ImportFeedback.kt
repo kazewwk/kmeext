@@ -144,7 +144,11 @@ internal fun countMissingLooseMedia(report: JsonObject, singleFile: Boolean): In
         val row = entry as? JsonObject ?: return@mapIndexedNotNull null
         val status = (row["status"] as? JsonPrimitive)?.contentOrNull
         val reason = (row["reason"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-        if (status != "unmapped" || !reason.startsWith(reasonPrefix)) return@mapIndexedNotNull null
+        if (status !in setOf("unmapped", "base")) return@mapIndexedNotNull null
+        if (reason.startsWith("发行样本缺少所引用的素材文件 ")) {
+            return@mapIndexedNotNull reason.removePrefix("发行样本缺少所引用的素材文件 ").substringBefore("，")
+        }
+        if (!reason.startsWith(reasonPrefix)) return@mapIndexedNotNull null
         reason.removePrefix(reasonPrefix).substringBefore("; inherits").trim()
             .takeIf { it.startsWith("for ") && it != "for" }?.removePrefix("for ")?.lowercase() ?: index
     }.distinct().size

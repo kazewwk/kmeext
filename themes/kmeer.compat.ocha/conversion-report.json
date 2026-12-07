@@ -3,8 +3,9 @@
   "authorizationSkipped": 0,
   "hostModule": "ocha",
   "counts": {
-    "mapped": 89,
-    "ignored": 7,
+    "mapped": 86,
+    "base": 0,
+    "ignored": 10,
     "unmapped": 21
   },
   "entries": [
@@ -265,15 +266,15 @@
       "source": "resource",
       "status": "mapped",
       "reason": "Wrote embedded media",
-      "target": "icons.titleBar.avatarFrame"
+      "target": "components.avatar.frame"
     },
     {
       "id": "home_item_bg_top",
       "source": "resource",
-      "status": "mapped",
-      "reason": "Wrote embedded media",
-      "reasonCode": "kmeer_new_host_slot",
-      "target": "components.listItem.pinnedBackground"
+      "status": "ignored",
+      "reason": "列表复用同一行底，置顶与消息盒状态使用标记; original retained in kmeer-resources.json",
+      "reasonCode": "shared_row_background",
+      "target": "components.listItem.card.background"
     },
     {
       "id": "home_item_bg_untop",
@@ -565,9 +566,10 @@
     {
       "id": "setting_top_ico_headbg",
       "source": "resource",
-      "status": "mapped",
-      "reason": "Wrote embedded media",
-      "target": "icons.settings.avatarFrame"
+      "status": "ignored",
+      "reason": "同一槽位已有更高优先级的 Kmeer 素材或设置; original retained in kmeer-resources.json",
+      "reasonCode": "slot_priority",
+      "target": "components.avatar.frame"
     },
     {
       "id": "setting_top_ico_left",
@@ -720,9 +722,10 @@
     {
       "id": "side_top_ico_headbg",
       "source": "resource",
-      "status": "mapped",
-      "reason": "Wrote embedded media",
-      "target": "icons.drawer.avatarFrame"
+      "status": "ignored",
+      "reason": "同一槽位已有更高优先级的 Kmeer 素材或设置; original retained in kmeer-resources.json",
+      "reasonCode": "slot_priority",
+      "target": "components.avatar.frame"
     },
     {
       "id": "side_top_ico_lab",

@@ -3,8 +3,9 @@
   "authorizationSkipped": 0,
   "hostModule": "scarlet",
   "counts": {
-    "mapped": 68,
-    "ignored": 10,
+    "mapped": 65,
+    "base": 0,
+    "ignored": 13,
     "unmapped": 0
   },
   "entries": [
@@ -228,9 +229,10 @@
     {
       "id": "home_head_ico_frame",
       "source": "resource",
-      "status": "mapped",
-      "reason": "Wrote embedded media",
-      "target": "icons.titleBar.avatarFrame"
+      "status": "ignored",
+      "reason": "中心区域有不透明像素或缺少有效外圈，避免遮盖宿主头像; original retained in kmeer-resources.json",
+      "reasonCode": "unsafe_avatar_frame",
+      "target": "components.avatar.frame"
     },
     {
       "id": "home_item_ico_top",
@@ -445,9 +447,10 @@
     {
       "id": "setting_top_ico_headbg",
       "source": "resource",
-      "status": "mapped",
-      "reason": "Wrote embedded media",
-      "target": "icons.settings.avatarFrame"
+      "status": "ignored",
+      "reason": "中心区域有不透明像素或缺少有效外圈，避免遮盖宿主头像; original retained in kmeer-resources.json",
+      "reasonCode": "unsafe_avatar_frame",
+      "target": "components.avatar.frame"
     },
     {
       "id": "setting_top_ico_left",
@@ -557,9 +560,10 @@
     {
       "id": "side_top_ico_headbg",
       "source": "resource",
-      "status": "mapped",
-      "reason": "Wrote embedded media",
-      "target": "icons.drawer.avatarFrame"
+      "status": "ignored",
+      "reason": "中心区域有不透明像素或缺少有效外圈，避免遮盖宿主头像; original retained in kmeer-resources.json",
+      "reasonCode": "unsafe_avatar_frame",
+      "target": "components.avatar.frame"
     }
   ]
 }

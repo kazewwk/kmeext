@@ -88,21 +88,24 @@ class VisualStylesTest {
 
     @Test fun textLinkAndHintApplyFocusStatesOverTheirOwnNativeDefaults() {
         val view = TextView(app).apply {
+            setBackgroundColor(Color.WHITE)
             setTextColor(Color.BLACK)
             setLinkTextColor(Color.BLUE)
             setHintTextColor(Color.GRAY)
         }
         val original = listOf(view.textColors, view.linkTextColors, view.hintTextColors)
-        val colors = StateValue(focused = ThemeColor(Color.CYAN), windowFocused = ThemeColor(Color.RED),
-            enabledFocused = ThemeColor(Color.GREEN))
+        val darkGreen = Color.rgb(0, 90, 0)
+        val darkRed = Color.rgb(140, 0, 0)
+        val colors = StateValue(focused = ThemeColor(Color.BLUE), windowFocused = ThemeColor(darkRed),
+            enabledFocused = ThemeColor(darkGreen))
         styles.text(view, colors)
         styles.link(view, colors)
         styles.hint(view, colors)
         for ((styled, native) in listOf(view.textColors, view.linkTextColors, view.hintTextColors).zip(original)) {
             assertEquals(native.defaultColor, styled.defaultColor)
-            assertEquals(Color.GREEN, styled.getColorForState(intArrayOf(android.R.attr.state_enabled, android.R.attr.state_focused), 0))
-            assertEquals(Color.CYAN, styled.getColorForState(intArrayOf(android.R.attr.state_focused), 0))
-            assertEquals(Color.RED, styled.getColorForState(intArrayOf(android.R.attr.state_window_focused), 0))
+            assertEquals(darkGreen, styled.getColorForState(intArrayOf(android.R.attr.state_enabled, android.R.attr.state_focused), 0))
+            assertEquals(Color.BLUE, styled.getColorForState(intArrayOf(android.R.attr.state_focused), 0))
+            assertEquals(darkRed, styled.getColorForState(intArrayOf(android.R.attr.state_window_focused), 0))
         }
         styles.restore(view)
         assertEquals(original, listOf(view.textColors, view.linkTextColors, view.hintTextColors))

@@ -25,7 +25,21 @@
         "icon": "#F5C2D9",
         "iconSelected": "#F8AACD",
         "background": "#412D52",
-        "gradientEnd": "#6F517E"
+        "gradientEnd": "#6F517E",
+        "badge": "#A93669",
+        "textOnBubbleSelf": "#FFEDF7",
+        "textOnBubblePeer": "#FFF1F6",
+        "divider": "#60E6BFD2",
+        "link": "#FFACD2",
+        "mist": "#604F2F52"
+      },
+      "material": {
+        "glass": {
+          "tint": "#B43E2944"
+        },
+        "frost": {
+          "tint": "#D4452B46"
+        }
       }
     }
   },
@@ -46,6 +60,9 @@
             1
           ]
         ]
+      },
+      "dark": {
+        "dim": 0.12
       }
     },
     "chat": {
@@ -56,19 +73,11 @@
         "scale": "inside",
         "align": "center",
         "dark": {
-          "$replace": true,
-          "type": "gradient",
-          "angle": 145,
-          "stops": [
-            [
-              "@color/background",
-              0
-            ],
-            [
-              "@color/gradientEnd",
-              1
-            ]
-          ]
+          "type": "image",
+          "src": "assets/bg/bloom.png",
+          "scale": "inside",
+          "align": "center",
+          "dim": 0.52
         }
       }
     },
@@ -87,22 +96,42 @@
         "image": {
           "$replace": true,
           "normal": "assets/bubbles/self-normal.9.png",
-          "pressed": "assets/bubbles/self-pressed.9.png"
+          "pressed": "assets/bubbles/self-pressed.9.png",
+          "dark": {
+            "normal": "assets/bubbles/self-normal.9.png",
+            "pressed": "assets/bubbles/self-pressed.9.png"
+          }
         },
         "pressedImage": "assets/bubbles/self-pressed.9.png",
         "dark": {
-          "pressedImage": "assets/bubbles/self-pressed.9.png"
+          "pressedImage": "assets/bubbles/self-pressed.9.png",
+          "textColor": {
+            "normal": "@color/textOnBubbleSelf",
+            "pressed": "@color/textOnBubbleSelf"
+          },
+          "linkColor": "@color/link",
+          "imageDim": 0.62
         }
       },
       "peer": {
         "image": {
           "$replace": true,
           "normal": "assets/bubbles/peer-normal.9.png",
-          "pressed": "assets/bubbles/peer-pressed.9.png"
+          "pressed": "assets/bubbles/peer-pressed.9.png",
+          "dark": {
+            "normal": "assets/bubbles/peer-normal.9.png",
+            "pressed": "assets/bubbles/peer-pressed.9.png"
+          }
         },
         "pressedImage": "assets/bubbles/peer-pressed.9.png",
         "dark": {
-          "pressedImage": "assets/bubbles/peer-pressed.9.png"
+          "pressedImage": "assets/bubbles/peer-pressed.9.png",
+          "textColor": {
+            "normal": "@color/textOnBubblePeer",
+            "pressed": "@color/textOnBubblePeer"
+          },
+          "linkColor": "@color/link",
+          "imageDim": 0.62
         },
         "textColor": {
           "normal": "#48263A",
@@ -166,6 +195,13 @@
       "frame": "assets/icons/light/titleBar.avatarFrame.png",
       "dark": {
         "frame": "assets/icons/dark/titleBar.avatarFrame.png"
+      }
+    },
+    "listItem": {
+      "card": {
+        "dark": {
+          "background": "#D63F2C45"
+        }
       }
     }
   },

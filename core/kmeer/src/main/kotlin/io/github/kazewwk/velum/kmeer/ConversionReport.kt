@@ -6,7 +6,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-enum class ConversionStatus(val key: String) { MAPPED("mapped"), IGNORED("ignored"), UNMAPPED("unmapped") }
+enum class ConversionStatus(val key: String) { MAPPED("mapped"), BASE("base"), IGNORED("ignored"), UNMAPPED("unmapped") }
 
 data class ConversionEntry(
     val id: String,

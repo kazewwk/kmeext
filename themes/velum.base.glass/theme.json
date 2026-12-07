@@ -53,11 +53,11 @@
         "surfaceVariant": "#A23D517B",
         "textPrimary": "#EEF4FF",
         "textSecondary": "#BCCCE7",
-        "textOnBubbleSelf": "#FFFFFF",
+        "textOnBubbleSelf": "#FFF0FA",
         "textOnBubblePeer": "#EEF4FF",
-        "link": "@color/primary",
+        "link": "#C2D5FF",
         "divider": "#60BCCCE7",
-        "badge": "#E275A1",
+        "badge": "#9F315C",
         "icon": "#D0E7FF",
         "iconSelected": "#CCC1FF",
         "background": "#182642",
@@ -74,6 +74,11 @@
         "clear": {
           "tint": "#00000000"
         }
+      },
+      "radius": {
+        "card": 16,
+        "bubble": 18,
+        "bar": 24
       }
     }
   },
@@ -105,7 +110,10 @@
         }
       },
       "transparent": true,
-      "dim": 0
+      "dim": 0,
+      "dark": {
+        "dim": 0.1
+      }
     },
     "main": {
       "background": {
@@ -162,6 +170,9 @@
         "dark": {
           "icons": "light"
         }
+      },
+      "dark": {
+        "dim": 0.1
       }
     },
     "chat": {
@@ -215,7 +226,10 @@
             ]
           }
         }
-      ]
+      ],
+      "dark": {
+        "dim": 0.1
+      }
     },
     "contacts": {
       "background": "@color/background",
@@ -480,7 +494,12 @@
         "radius": "@radius/bubble",
         "maxWidthRatio": 0.72,
         "dark": {
-          "pressedImage": "assets/panels/dark-action.9.png"
+          "pressedImage": "assets/panels/dark-action.9.png",
+          "textColor": {
+            "normal": "@color/textOnBubbleSelf",
+            "pressed": "@color/textPrimary"
+          },
+          "linkColor": "@color/link"
         }
       },
       "peer": {
@@ -508,7 +527,12 @@
         "radius": "@radius/bubble",
         "maxWidthRatio": 0.72,
         "dark": {
-          "pressedImage": "assets/panels/dark-action.9.png"
+          "pressedImage": "assets/panels/dark-action.9.png",
+          "textColor": {
+            "normal": "@color/textOnBubblePeer",
+            "pressed": "@color/textPrimary"
+          },
+          "linkColor": "@color/link"
         }
       },
       "applyTo": [

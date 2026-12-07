@@ -302,6 +302,10 @@ class GlassDrawable(
         corners[index + 1] = radius
     }
 
+    /** Approximate the flat tint without triggering a glass handshake or a backdrop capture. */
+    fun contrastTint(): Int = (material.tint and 0x00ffffff) or
+        ((((material.tint ushr 24) * globalAlpha / 255f).roundToInt()) shl 24)
+
     override fun draw(canvas: Canvas) {
         if (closed || dest.isEmpty || globalAlpha == 0) return
         val save = canvas.save()

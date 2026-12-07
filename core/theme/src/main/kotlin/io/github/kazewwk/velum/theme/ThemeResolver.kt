@@ -42,10 +42,17 @@ class ResolvedTheme internal constructor(
     internal fun buildView(app: HostTarget, dark: Boolean, strictLimits: Boolean = false): ThemeView {
         val style = styles[app] ?: throw ThemeResolveException("主题不支持应用 ${app.key}")
         val diagnostics = IssueCollector()
-        val darkStyle = JsonMerge.applyDark(style, dark)
+        val configured = style["darkMode"]?.asString
+        val mode = DarkMode.fromKey(configured)
+        if ("darkMode" in style && mode == null) diagnostics.error("theme.json:darkMode", "未知的深色模式")
+        val effectiveDark = dark && mode != DarkMode.SAME_AS_LIGHT
+        val darkStyle = JsonMerge.applyDark(style, effectiveDark)
         val normalized = (JsonMerge.stripMarkers(darkStyle) as JsonObject).withoutUnusedDecorationOrigins()
-        val expanded = ReferenceExpander.expand(normalized, diagnostics)
-        val rules = ThemeRules.resolve(ruleInputs, app, dark, darkStyle["tokens"]?.asObject ?: EMPTY_JSON, diagnostics, strictLimits)
+        val backgroundOnly = dark && mode == DarkMode.BACKGROUND_ONLY
+        val expanded = ReferenceExpander.expand(normalized, diagnostics).let { if (backgroundOnly) it.backgroundOnly() else it }
+        val rules = if (backgroundOnly) emptyList() else ThemeRules.resolve(
+            ruleInputs, app, effectiveDark, darkStyle["tokens"]?.asObject ?: EMPTY_JSON, diagnostics, strictLimits,
+        )
         val model = if (strictLimits) ModelParser(diagnostics, "theme.json", true).model(expanded)
         else ThemeModel.parse(expanded, diagnostics)
         return ThemeView(app, dark, expanded, model, rules, diagnostics.issues)
