@@ -63,7 +63,7 @@ internal class DefaultHostRepository(
 
     override suspend fun queryStatus() = withContext(Dispatchers.IO) {
         queryLock.withLock {
-            status.queries.value = if (delivery.preferences().flag(HOST_QUERY_ENABLED) == true) coroutineScope {
+            val responses = if (delivery.preferences().flag(HOST_QUERY_ENABLED) != false) coroutineScope {
                 val pending = HostApp.entries.associateWith { app -> async { queryClient.query(app) } }
                 val previous = status.queries.value
                 pending.mapValues { (app, query) ->
@@ -71,6 +71,7 @@ internal class DefaultHostRepository(
                     if (result.report != null) result else result.copy(logs = previous[app]?.logs.orEmpty())
                 }
             } else emptyMap()
+            status.queries.value = if (delivery.preferences().flag(HOST_QUERY_ENABLED) != false) responses else emptyMap()
         }
     }
 

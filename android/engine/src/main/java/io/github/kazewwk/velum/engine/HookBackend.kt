@@ -59,6 +59,7 @@ data class EngineSettings(
     val verbose: Boolean = false,
     val reloadSeq: Long = 0,
     val cleanupSeq: Long = 0,
+    val hostQueryEnabled: Boolean = true,
 ) {
     companion object {
         fun from(values: Map<String, *>, pkg: String): EngineSettings {
@@ -79,6 +80,7 @@ data class EngineSettings(
                 adaptation = remoteName(values["adapt.$pkg"]),
                 verbose = flag("verbose", false),
                 cleanupSeq = number("cleanupSeq") ?: 0,
+                hostQueryEnabled = flag("hostQueryEnabled", true),
                 reloadSeq = number("reloadSeq.$pkg") ?: number("reloadSeq") ?: 0,
             )
         }

@@ -8,6 +8,8 @@ import io.github.kazewwk.velum.manager.api.Feature
 import io.github.kazewwk.velum.manager.api.Quality
 import io.github.kazewwk.velum.theme.BundleReader
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -38,15 +40,60 @@ class DeliveryTest : ManagerTest() {
     @Test fun remoteRetainsCurrentAndPreviousBundleOnly() = runTest {
         val f = fixture(backgroundScope, legacy = false)
         f.service.files["unrelated.json"] = byteArrayOf(1)
-        repeat(3) { f.scheme.publishNow().getOrThrow() }
+        repeat(3) { i ->
+            f.scheme.update { it.copy(overrides = json("""{"tokens":{"color":{"primary":"#12345$i"}}}""")) }.getOrThrow()
+            f.scheme.publishNow().getOrThrow()
+        }
         assertEquals(setOf("b-2.vbundle", "b-3.vbundle", "unrelated.json"), f.service.files.keys)
         assertEquals("b-3.vbundle", f.service.prefs["bundle"])
         assertEquals(3L, f.service.prefs["bundleVersion"])
     }
 
+    @Test fun liveSyncRestartSkipsSameContentAndPrunesRemoteOrphans() = runTest {
+        val f = fixture(backgroundScope, legacy = false)
+        f.library.initialize()
+        f.scheme.setLiveSync(true)
+        f.scheme.publishNow().getOrThrow()
+        f.scheme.update { it.copy(overrides = json("""{"tokens":{"color":{"primary":"#123456"}}}""")) }.getOrThrow()
+        f.scheme.publishNow().getOrThrow()
+        val current = f.service.files.getValue("b-2.vbundle").clone()
+        f.service.files["b-99.vbundle"] = byteArrayOf(1)
+        f.service.events.clear()
+
+        val reopened = Delivery(f.root, { f.service }, legacy = false)
+        val scheme = DefaultSchemeRepository(context, f.root, f.library, f.userAssets, reopened, backgroundScope,
+            io = StandardTestDispatcher(testScheduler))
+        runCurrent()
+        advanceTimeBy(401)
+        runCurrent()
+        assertTrue(scheme.publish.value is io.github.kazewwk.velum.manager.api.PublishState.Published)
+        assertEquals(listOf("delete:b-99.vbundle"), f.service.events)
+        assertEquals(setOf("b-1.vbundle", "b-2.vbundle"), f.service.files.keys)
+        assertArrayEquals(current, f.service.files.getValue("b-2.vbundle"))
+        assertEquals(2L, f.service.prefs["bundleVersion"])
+    }
+
+    @Test fun cleanupRemovesAllBundleFilesButLeavesAdaptationAndUnrelatedFiles() = runTest {
+        val f = fixture(backgroundScope, legacy = false)
+        f.scheme.publishNow().getOrThrow()
+        f.service.files["b-98.vbundle"] = byteArrayOf(1)
+        f.service.files["b-99.vbundle"] = byteArrayOf(2)
+        f.service.files["other"] = byteArrayOf(3)
+        f.storage.delivery.publishAdaptation(cacheFor())
+        val adaptation = f.service.prefs["adapt.com.tencent.mobileqq"]
+        f.service.events.clear()
+
+        f.scheme.cleanupHosts().getOrThrow()
+        assertEquals(setOf("other", adaptation), f.service.files.keys)
+        assertTrue(f.service.events.first().startsWith("commit:bundle"))
+        assertNull(f.storage.delivery.currentFile("bundle"))
+        assertNull(f.service.prefs["bundle"])
+    }
+
     @Test fun failedWriteLeavesCurrentPointerAndCanRetry() = runTest {
         val f = fixture(backgroundScope, legacy = false)
         f.scheme.publishNow().getOrThrow()
+        f.scheme.update { it.copy(overrides = json("""{"tokens":{"color":{"primary":"#123456"}}}""")) }.getOrThrow()
         f.service.failWrite = true
         assertTrue(f.scheme.publishNow().isFailure)
         assertEquals("b-1.vbundle", f.service.prefs["bundle"])
@@ -59,6 +106,7 @@ class DeliveryTest : ManagerTest() {
     @Test fun uncertainPreferenceCommitStillPreservesPreviousAcknowledgedBundle() = runTest {
         val f = fixture(backgroundScope, legacy = false)
         f.scheme.publishNow().getOrThrow()
+        f.scheme.update { it.copy(overrides = json("""{"tokens":{"color":{"primary":"#123456"}}}""")) }.getOrThrow()
         f.service.failCommit = true
         f.service.failAfterLocalPreferenceUpdate = true
         assertTrue(f.scheme.publishNow().isFailure)
@@ -134,17 +182,22 @@ class DeliveryTest : ManagerTest() {
         val reopened = Delivery(f.root, { null }, legacy = false)
         assertEquals(f.settings.settings.value, decodeSettings(reopened.preferences()))
         assertEquals(mapOf("quality" to "LOW", "fpsCap" to 30, "pauseOnPowerSave" to false,
-            "features" to "glass", "verbose" to true), f.service.prefs)
+            "features" to "glass", "verbose" to true, HOST_QUERY_ENABLED to true), f.service.prefs)
     }
 
     @Test fun settingsEditedOfflineSyncOnceFrameworkConnects() = runTest {
         val f = fixture(backgroundScope, legacy = false)
         f.storage.framework = { f.framework.remote.value }
-        f.settings.update { it.copy(fpsCap = 30) }
+        assertTrue(f.settings.settings.value.hostQueryEnabled)
+        f.settings.update { it.copy(fpsCap = 30, hostQueryEnabled = false) }
         assertTrue(f.service.prefs.isEmpty())
         f.framework.connect(f.service)
         runCurrent()
         assertEquals(30, f.service.prefs["fpsCap"])
+        assertEquals(false, f.service.prefs[HOST_QUERY_ENABLED])
+        assertFalse(decodeSettings(f.storage.delivery.preferences()).hostQueryEnabled)
+        f.settings.update { it.copy(hostQueryEnabled = true) }
+        assertEquals(true, f.service.prefs[HOST_QUERY_ENABLED])
     }
 
     @Test fun validAdaptationOverridePublishesAfterSchemaCheck() = runTest {

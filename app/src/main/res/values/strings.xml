@@ -327,8 +327,8 @@
     <string name="settings_host_cleanup_confirm">停用 Velum 前执行一次，QQ/微信运行时会自行删除 Velum 的缓存。当前主题会撤下，实时同步会关闭。重新推送主题后可继续使用。</string>
     <string name="settings_host_cleanup_action">清理</string>
     <string name="settings_host_cleanup_sent">已请求清理，QQ/微信运行并读取设置后生效</string>
-    <string name="settings_host_query">主动查询宿主状态（试验）</string>
-    <string name="settings_host_query_summary">打开首页或日志时查询 QQ/微信的主题、适配和日志。默认关闭，供真机验收。</string>
+    <string name="settings_host_query">主动查询宿主状态</string>
+    <string name="settings_host_query_summary">开启后 QQ/微信进程内会注册一个受签名权限保护的接收器，用于把状态回报给 Velum。</string>
     <string name="settings_legacy_hma">Legacy 通过状态 Provider 接收配置和主题包。隐藏应用列表类模块隔离 Velum 时，宿主无法读取配置和主题包。</string>
     <string name="settings_logs">日志</string>
     <string name="settings_logs_summary">宿主进程写回的加载与适配记录</string>
@@ -340,6 +340,19 @@
     <string name="settings_licenses_summary">GPL-3.0 · 第三方致谢</string>
     <string name="logs_empty_title">暂无日志</string>
     <string name="logs_empty_body">宿主可能未运行、已被冻结，或 Velum 被隐藏应用列表类模块隔离。收到宿主回报后，这里会显示加载与适配记录。</string>
+    <string name="logs_current_page">当前页面诊断</string>
+    <string name="logs_last_foreground">宿主在后台 · 最近一次前台页面</string>
+    <string name="logs_page_details">%1$s · %2$s · %3$s</string>
+    <string name="logs_no_snapshot">无主题快照</string>
+    <string name="logs_layer_overlay">叠层容器</string>
+    <string name="logs_layer_background">背景</string>
+    <string name="logs_layer_wallpaper">视差壁纸</string>
+    <string name="logs_layer_particles">粒子</string>
+    <string name="logs_layer_decorations">装饰</string>
+    <string name="logs_layer_touch">触摸特效</string>
+    <string name="logs_layer_dimensions">%1$d × %2$d px</string>
+    <string name="logs_layer_unmounted">未挂载</string>
+    <string name="logs_skipped_styles">最近跳过的样式</string>
     <string name="logs_exported">日志已导出</string>
 
     <!-- Studio: Kmeer parity panels -->

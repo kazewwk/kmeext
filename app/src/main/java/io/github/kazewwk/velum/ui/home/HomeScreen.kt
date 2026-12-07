@@ -63,6 +63,7 @@ import io.github.kazewwk.velum.ui.components.ListRow
 import io.github.kazewwk.velum.ui.components.Pill
 import io.github.kazewwk.velum.ui.components.ProgressRing
 import io.github.kazewwk.velum.ui.components.SectionHeader
+import io.github.kazewwk.velum.ui.components.TextAction
 import io.github.kazewwk.velum.ui.components.Tone
 import io.github.kazewwk.velum.ui.components.VelumButton
 import io.github.kazewwk.velum.ui.preview.MiniPreview
@@ -80,6 +81,7 @@ fun HomeScreen(onOpenStudio: () -> Unit, onOpenLibrary: () -> Unit, onOpenLogs: 
     val scopeCleared by manager.frameworkScopeCleared.collectAsStateWithLifecycle()
     val framework by manager.framework.state.collectAsStateWithLifecycle()
     val hosts by manager.hosts.hosts.collectAsStateWithLifecycle()
+    val settings by manager.settings.settings.collectAsStateWithLifecycle()
     val scheme by manager.scheme.active.collectAsStateWithLifecycle()
     val publish by manager.scheme.publish.collectAsStateWithLifecycle()
     val themes by manager.themes.themes.collectAsStateWithLifecycle()
@@ -111,7 +113,12 @@ fun HomeScreen(onOpenStudio: () -> Unit, onOpenLibrary: () -> Unit, onOpenLogs: 
         }
         item {
             Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
-                SectionHeader(stringResource(R.string.home_hosts))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SectionHeader(stringResource(R.string.home_hosts), Modifier.weight(1f))
+                    if (settings.hostQueryEnabled) {
+                        TextAction(stringResource(R.string.home_view_logs), onOpenLogs, tone = Tone.Neutral)
+                    }
+                }
                 if (hosts.any { it.installed && it.inScope && it.lastSeenMillis == null }) {
                     Text(
                         stringResource(R.string.host_no_report),
@@ -128,7 +135,7 @@ fun HomeScreen(onOpenStudio: () -> Unit, onOpenLibrary: () -> Unit, onOpenLogs: 
                 SectionHeader(
                     stringResource(R.string.home_alerts),
                     Modifier.widthIn(max = 640.dp),
-                    action = stringResource(R.string.home_view_logs),
+                    action = if (!settings.hostQueryEnabled) stringResource(R.string.home_view_logs) else null,
                     onAction = onOpenLogs,
                 )
             }

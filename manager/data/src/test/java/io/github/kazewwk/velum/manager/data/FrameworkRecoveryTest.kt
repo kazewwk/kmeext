@@ -55,7 +55,9 @@ class FrameworkRecoveryTest : ManagerTest() {
         f.service.scopes += HostApp.QQ.packageName
         f.framework.connect(f.service)
         runCurrent()
-        repeat(2) { f.scheme.publishNow().getOrThrow() }
+        f.scheme.publishNow().getOrThrow()
+        f.scheme.update { it.copy(overrides = json("""{"tokens":{"color":{"primary":"#123456"}}}""")) }.getOrThrow()
+        f.scheme.publishNow().getOrThrow()
         val recovery = FrameworkRecovery(false, f.framework, f.storage.delivery, f.scheme::publishNow)
         f.service.prefs["bundleVersion"] = 1L
         f.service.prefs["bundle"] = "b-1.vbundle"
@@ -110,7 +112,7 @@ class FrameworkRecoveryTest : ManagerTest() {
         f.service.prefs["cleanupSeq"] = 6L
         f.service.events.clear()
         f.scheme.cleanupHosts().getOrThrow()
-        assertEquals(listOf("commit:bundle,bundleVersion,bundleSha256,cleanupSeq"), f.service.events)
+        assertEquals(listOf("commit:bundle,bundleVersion,bundleSha256,cleanupSeq", "delete:b-1.vbundle"), f.service.events)
         assertEquals(7L, f.service.prefs["cleanupSeq"])
         assertEquals(7L, f.storage.delivery.preferences().number("cleanupSeq"))
         assertNull(f.storage.delivery.currentFile("bundle"))

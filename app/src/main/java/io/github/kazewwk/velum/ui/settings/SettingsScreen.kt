@@ -55,6 +55,7 @@ import io.github.kazewwk.velum.R
 import io.github.kazewwk.velum.manager.api.Feature
 import io.github.kazewwk.velum.manager.api.HostApp
 import io.github.kazewwk.velum.manager.api.LogEntry
+import io.github.kazewwk.velum.manager.api.PageDiagnostic
 import io.github.kazewwk.velum.manager.api.Quality
 import io.github.kazewwk.velum.ui.LocalManager
 import io.github.kazewwk.velum.ui.LocalSnackbar
@@ -282,6 +283,7 @@ fun LogsScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var filter by remember { mutableStateOf<HostApp?>(null) }
     var entries by remember { mutableStateOf<List<LogEntry>?>(null) }
+    val diagnostics by manager.logs.diagnostics.collectAsStateWithLifecycle(initialValue = emptyMap())
     val msgExported = stringResource(R.string.logs_exported)
     var refreshed by remember { mutableStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -316,14 +318,24 @@ fun LogsScreen(onBack: () -> Unit) {
             Modifier.padding(horizontal = Space.m),
         )
         val list = entries
-        if (list != null && list.isEmpty()) {
-            EmptyState(Icons.AutoMirrored.Outlined.ReceiptLong, stringResource(R.string.logs_empty_title), stringResource(R.string.logs_empty_body))
-        }
+        val pages = diagnostics.filterKeys { filter == null || it == filter }
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = PaddingValues(Space.m),
             verticalArrangement = Arrangement.spacedBy(Space.xs),
         ) {
+            if (pages.isNotEmpty()) {
+                item { Text(stringResource(R.string.logs_current_page), style = MaterialTheme.typography.titleMedium) }
+                for ((app, page) in pages) {
+                    item(key = app.packageName) { PageDiagnosticCard(app, page) }
+                }
+            }
+            if (list != null && list.isEmpty()) {
+                item {
+                    EmptyState(Icons.AutoMirrored.Outlined.ReceiptLong, stringResource(R.string.logs_empty_title),
+                        stringResource(R.string.logs_empty_body))
+                }
+            }
             items(list.orEmpty()) { e ->
                 Column(Modifier.fillMaxWidth().glass(Velum.colors, androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).padding(Space.s), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
@@ -339,6 +351,49 @@ fun LogsScreen(onBack: () -> Unit) {
                     }
                     Text(e.message, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, color = Velum.colors.textPrimary))
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PageDiagnosticCard(host: HostApp, diagnostic: PageDiagnostic) {
+    val colors = Velum.colors
+    val hostName = stringResource(if (host == HostApp.QQ) R.string.host_qq else R.string.host_wechat)
+    val mode = diagnostic.snapshotView?.name?.lowercase(Locale.ROOT) ?: stringResource(R.string.logs_no_snapshot)
+    Column(
+        Modifier.fillMaxWidth().glass(colors, androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).padding(Space.s),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(stringResource(R.string.logs_page_details, hostName, diagnostic.page, mode),
+            style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+        if (!diagnostic.foreground) {
+            Text(stringResource(R.string.logs_last_foreground), style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary)
+        }
+        for (pair in diagnostic.layers.chunked(2)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                for (layer in pair) {
+                    val name = when (layer.key) {
+                        "overlay" -> stringResource(R.string.logs_layer_overlay)
+                        "background" -> stringResource(R.string.logs_layer_background)
+                        "wallpaper" -> stringResource(R.string.logs_layer_wallpaper)
+                        "particles" -> stringResource(R.string.logs_layer_particles)
+                        "decorations" -> stringResource(R.string.logs_layer_decorations)
+                        "touch" -> stringResource(R.string.logs_layer_touch)
+                        else -> layer.key
+                    }
+                    val state = if (layer.mounted) stringResource(R.string.logs_layer_dimensions, layer.width, layer.height)
+                        else stringResource(R.string.logs_layer_unmounted)
+                    Text("$name · $state", Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                }
+            }
+        }
+        if (diagnostic.skippedStyles.isNotEmpty()) {
+            Text(stringResource(R.string.logs_skipped_styles), style = MaterialTheme.typography.labelMedium, color = colors.textPrimary)
+            for (reason in diagnostic.skippedStyles) {
+                Text(reason, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
             }
         }
     }

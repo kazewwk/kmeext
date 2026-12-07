@@ -3,15 +3,20 @@ package io.github.kazewwk.velum.manager.data
 import android.util.Log
 import android.os.ParcelFileDescriptor
 import io.github.kazewwk.velum.manager.api.HostApp
+import io.github.kazewwk.velum.theme.ThemeJson
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.io.File
 import java.io.RandomAccessFile
+import java.security.MessageDigest
+import java.util.zip.ZipFile
 
 internal class Delivery(
     root: File,
     private val remote: () -> FrameworkService?,
-    private val legacy: Boolean,
+    val legacy: Boolean,
 ) {
     private val lock = Any()
     private val bundleLock = Any()
@@ -50,14 +55,32 @@ internal class Delivery(
         val pending = File.createTempFile(".bundle-", ".tmp", directory)
         try {
             build(version, pending)
-            val bytes = pending.length()
-            val values = mapOf("bundle" to name, "bundleVersion" to version, "bundleSha256" to pending.sha256())
+            val contentHash = pending.bundleContentHash()
             synchronized(lock) {
                 if (service != null) check(service === remote()) { "发布期间框架连接已变更，请重试" }
-                val remoteCurrent = service?.preferences()?.get("bundle") as? String
-                deliver(service, "bundle", name, pending, values, BUNDLE_NAME, remoteCurrent)
+                val prefs = service?.preferences()
+                val remoteFiles = service?.listFiles().orEmpty()
+                val current = currentFile("bundle")
+                val currentVersion = local.number("bundleVersion")
+                val remoteCurrent = prefs?.get("bundle") as? String
+                val at = System.currentTimeMillis()
+                val present = service == null || (remoteCurrent == current?.name && remoteCurrent in remoteFiles &&
+                    (prefs?.get("bundleVersion") as? Number)?.toLong() == currentVersion &&
+                    prefs?.get("bundleSha256") == local.text("bundleSha256"))
+                if (current != null && currentVersion != null && present &&
+                    contentHash != null && current.bundleContentHash() == contentHash
+                ) {
+                    val previous = local.text("previousBundle") ?: remoteFiles
+                        .filter { (bundleGeneration(it) ?: Long.MAX_VALUE) < currentVersion }.maxByOrNull(::bundleGenerationOrZero)
+                    pruneRemote(service, BUNDLE_NAME, setOfNotNull(current.name, previous))
+                    return@synchronized PublishedBundle(currentVersion, local.number("bundlePublishedAt") ?: current.lastModified(), current.length())
+                }
+                val previous = local.text("bundle")?.takeIf { it in remoteFiles } ?: remoteCurrent
+                val values = mapOf("bundle" to name, "bundleVersion" to version, "bundleSha256" to pending.sha256())
+                deliver(service, "bundle", name, pending, values, BUNDLE_NAME, remoteCurrent,
+                    mapOf("previousBundle" to previous, "bundlePublishedAt" to at))
+                PublishedBundle(version, at, File(directory, name).length())
             }
-            PublishedBundle(version, System.currentTimeMillis(), bytes)
         } finally {
             pending.delete()
         }
@@ -84,6 +107,7 @@ internal class Delivery(
     private fun deliver(
         service: FrameworkService?, key: String, name: String, pending: File,
         values: Map<String, Any?>, pattern: Regex, remoteCurrent: String?,
+        localMetadata: Map<String, Any?> = emptyMap(),
     ) {
         val previous = local.text(key)
         val target = File(directory, name)
@@ -92,7 +116,7 @@ internal class Delivery(
         target.replaceWith(pending)
         service?.writeFile(name, target)
         service?.commit(values)
-        updateLocal(values)
+        updateLocal(values + localMetadata)
         pruneLocal(pattern, setOfNotNull(name, previous))
         // After a failed binder commit the client's preferences may contain speculative values.
         // Prefer the last locally acknowledged pointer if that remote file still exists.
@@ -112,8 +136,8 @@ internal class Delivery(
         }
     }
 
-    fun settings(values: Map<String, Any?>, localOnly: Map<String, Any?> = emptyMap()) = synchronized(lock) {
-        updateLocal(values + localOnly)
+    fun settings(values: Map<String, Any?>) = synchronized(lock) {
+        updateLocal(values)
         if (!legacy) remote()?.let { service ->
             resultOf { service.commit(values) }.onFailure {
                 Log.w("VelumDelivery", "本地设置已保存，框架连接恢复后将重试同步", it)
@@ -132,11 +156,15 @@ internal class Delivery(
         updateLocal(values)
     }
 
-    fun cleanupHosts() = synchronized(lock) {
-        val service = if (legacy) null else requireModern()
-        val values = BUNDLE_KEYS.associateWith { null } + ("cleanupSeq" to nextSequence("cleanupSeq", service))
-        service?.commit(values)
-        updateLocal(values)
+    fun cleanupHosts() = synchronized(bundleLock) {
+        synchronized(lock) {
+            val service = if (legacy) null else requireModern()
+            val values = BUNDLE_KEYS.associateWith { null } + ("cleanupSeq" to nextSequence("cleanupSeq", service))
+            service?.commit(values)
+            updateLocal(values + mapOf("previousBundle" to null, "bundlePublishedAt" to null))
+            pruneLocal(BUNDLE_NAME, emptySet())
+            deleteRemoteFiles(service, BUNDLE_NAME, emptySet())
+        }
     }
 
     private fun nextSequence(key: String, service: FrameworkService?): Long {
@@ -226,15 +254,25 @@ internal class Delivery(
         service: FrameworkService?, pattern: Regex, keep: Set<String>,
         acknowledged: String? = null, remoteCurrent: String? = null,
     ) {
-        if (service == null) return
         resultOf {
-            val files = service.listFiles()
-            val previous = acknowledged?.takeIf { it in files } ?: remoteCurrent
-            for (name in files.filter { pattern.matches(it) && it !in keep && it != previous }) {
-                service.deleteFile(name)
-            }
+            val previous = acknowledged?.takeIf { it in service?.listFiles().orEmpty() } ?: remoteCurrent
+            deleteRemoteFiles(service, pattern, keep + setOfNotNull(previous))
         }.onFailure { Log.w("VelumDelivery", "远程文件清理将在下次发布重试", it) }
     }
+
+    private fun deleteRemoteFiles(service: FrameworkService?, pattern: Regex, keep: Set<String>) {
+        if (service == null) return
+        var failure: Throwable? = null
+        for (name in service.listFiles().filter { pattern.matches(it) && it !in keep }) {
+            resultOf { service.deleteFile(name) }.onFailure { failure = it }
+        }
+        failure?.let { throw it }
+    }
+
+    private fun bundleGeneration(name: String): Long? =
+        BUNDLE_NAME.matchEntire(name)?.groupValues?.get(1)?.toLongOrNull()
+
+    private fun bundleGenerationOrZero(name: String) = bundleGeneration(name) ?: 0L
 
     companion object {
         private val BUNDLE_KEYS = listOf("bundle", "bundleVersion", "bundleSha256")
@@ -246,3 +284,22 @@ internal class Delivery(
 }
 
 internal data class PublishedBundle(val version: Long, val atMillis: Long, val bytes: Long)
+
+/** The three manifests contain the views, rules and SHA-256 of every referenced asset. */
+private fun File.bundleContentHash(): String? = resultOf {
+    ZipFile(this).use { zip ->
+        val parts = listOf("resolved.json", "rules.json", "index.json").map { name ->
+            val entry = zip.getEntry(name) ?: error("Bundle is missing $name")
+            val json = zip.getInputStream(entry).use { ThemeJson.parseObject(it.readBytes(), name) }
+            canonicalJson(if (name == "resolved.json") JsonObject(json - "bundleVersion" - "generatedAt") else json)
+        }
+        val bytes = JsonArray(parts).toString().encodeToByteArray()
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+    }
+}.getOrNull()
+
+private fun canonicalJson(value: JsonElement): JsonElement = when (value) {
+    is JsonObject -> JsonObject(value.toSortedMap().mapValues { canonicalJson(it.value) })
+    is JsonArray -> JsonArray(value.map(::canonicalJson))
+    else -> value
+}

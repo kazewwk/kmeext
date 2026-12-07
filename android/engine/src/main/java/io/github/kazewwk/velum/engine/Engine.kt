@@ -13,9 +13,15 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.AtomicFile
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import android.widget.Toast
+import io.github.kazewwk.velum.render.BackgroundLayerView
+import io.github.kazewwk.velum.render.DecorationLayerView
+import io.github.kazewwk.velum.render.ParallaxWallpaperView
+import io.github.kazewwk.velum.render.ParticleLayerView
+import io.github.kazewwk.velum.render.TouchEffectLayer
 import io.github.kazewwk.velum.render.RenderAssets
 import io.github.kazewwk.velum.render.RenderLog
 import io.github.kazewwk.velum.theme.ThemeView
@@ -104,7 +110,10 @@ object Engine {
     }
 }
 
-private class HostEngine(private val adapter: HostAdapter, private val backend: HookBackend) {
+private class HostEngine(private val adapter: HostAdapter, private val framework: HookBackend) {
+    private val backend = object : HookBackend by framework {
+        override fun log(message: String, error: Throwable?) = reportLog(message, error)
+    }
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "Velum theme").apply { isDaemon = true } }
     private val background = Executors.newSingleThreadExecutor { Thread(it, "Velum adaptation").apply { isDaemon = true } }
@@ -122,8 +131,10 @@ private class HostEngine(private val adapter: HostAdapter, private val backend: 
     private val windows = WeakHashMap<Activity, WindowDecorator>()
     private val attached = AtomicBoolean()
     private var foreground = WeakReference<Activity>(null)
+    private var lastForegroundLayers = emptyList<StatusReporter.Layer>()
     private var fontAssets: RenderAssets? = null
     private var listening: AutoCloseable? = null
+    private var queryRegistration: AutoCloseable? = null
     private var hostContext: EngineContext? = null
     private var hostHooks = emptyList<AutoCloseable>()
     private var adaptationAttempted = false
@@ -235,14 +246,13 @@ private class HostEngine(private val adapter: HostAdapter, private val backend: 
         backend.config.attach(app, provider)
         status = StatusReporter(provider, app.packageName, reporting)
         RenderLog.sink = RenderLog.Sink { level, tag, message, error ->
-            backend.log("$tag: $message", error)
             val severity = when (level) {
                 RenderLog.DEBUG -> "debug"
                 RenderLog.INFO -> "info"
                 RenderLog.ERROR -> "error"
                 else -> "warn"
             }
-            status.log(message, severity, tag)
+            reportLog(message, error, severity, tag)
         }
         versionCode = runCatching {
             val info = app.packageManager.getPackageInfo(app.packageName, 0)
@@ -278,13 +288,14 @@ private class HostEngine(private val adapter: HostAdapter, private val backend: 
         fonts.install(safe)
         runtime = ThemeRuntime(backend.config, NoopAdapter.targets.getValue(adapter.packageName), worker,
             Executor { main.post(it) }, ::log)
-        runtime.trace = { if (gate.settings.verbose) log(it) }
+        runtime.trace = { if (gate.settings.verbose) reportLog(it, level = "debug", tag = "Bundle") }
         runtime.subscribe { snapshot ->
             fontAssets = snapshot?.let { RenderAssets(app, it.assets) }
             updateFonts()
             if (snapshot == null) {
                 stopDecorating()
             } else {
+                reportLog("Velum loaded theme bundle #${snapshot.version}", level = "info", tag = "Bundle")
                 refreshWindows(force = false)
                 hostContext?.let { context -> safe.run(Feature.ADAPTATION) { adapter.onThemeChanged(context) } }
                 if (appCreated && !adaptationAttempted) stageB(app)
@@ -294,7 +305,7 @@ private class HostEngine(private val adapter: HostAdapter, private val backend: 
         pages.subscribe { activity, _ -> safe.isolate("window") { decorate(activity) } }
         app.registerActivityLifecycleCallbacks(lifecycle)
         status.heartbeat(versionCode, null, gate.mode)
-        safe.isolate("host-query") { HostQuery.register(app, status::snapshot) }
+        updateHostQuery(fetched?.hostQueryEnabled == true)
         reportSafeMode()
         if (appliedCleanupSeq != null && gate.mode != SafeMode.Level.DISABLED) runtime.loadInitial(settings)
         startListening()
@@ -354,7 +365,10 @@ private class HostEngine(private val adapter: HostAdapter, private val backend: 
             else -> runCatching { safeMode.refresh(next.safeModeResetSeq) }.getOrDefault(before)
         }
         if (fetched != null) reportedConfigFailure = false
-        if (listening == null && fetched != null) startListening()
+        if (fetched != null) {
+            if (listening == null) startListening()
+            updateHostQuery(fetched.hostQueryEnabled)
+        }
         RenderLog.verbose = next.verbose
         governor.updateSettings(next.render)
         governor.setSafeMode(gate.mode == SafeMode.Level.DISABLED)
@@ -424,6 +438,7 @@ private class HostEngine(private val adapter: HostAdapter, private val backend: 
 
     private fun installHost(context: EngineContext, results: FinderResults) {
         safe.run(Feature.ADAPTATION) {
+            reportLog("Velum ${adapter.packageName} located ${results.keys.size} hook targets", level = "info", tag = "Adapter")
             if (results.requiredFailures.isNotEmpty()) log("Velum required finders unavailable: ${results.requiredFailures.joinToString()}")
             val next = context.install(adapter, results)
             hostHooks.asReversed().forEach { runCatching(it::close) }
@@ -443,8 +458,19 @@ private class HostEngine(private val adapter: HostAdapter, private val backend: 
     private fun decorate(activity: Activity, force: Boolean = false) {
         if (!::runtime.isInitialized || activity.packageName != adapter.packageName || activity.isDestroyed) return
         val snapshot = runtime.current
-        if (snapshot == null && activity !in windows) return
         val page = pages.page(activity)
+        if (foreground.get() === activity) {
+            val diagnostic = diagnosticPage(activity, page)
+            if (status.setPage(diagnostic) && snapshot != null && diagnostic.dark != null) {
+                snapshot.view(diagnostic.dark).issues.takeLast(12).forEach { status.skip("${it.location} ${it.message}") }
+            }
+            when {
+                gate.mode == SafeMode.Level.DISABLED -> status.skip("Theme: safe mode disabled styling")
+                snapshot == null -> status.skip("Theme: no loaded snapshot")
+                page.excluded || page.key in adapter.transparency.excluded -> status.skip("Theme: page excluded")
+            }
+        }
+        if (snapshot == null && activity !in windows) return
         val eligible = snapshot != null && gate.mode != SafeMode.Level.DISABLED && activity in started && page.visible &&
             !page.excluded && page.key !in adapter.transparency.excluded &&
             activity.window.decorView.findViewById<ViewGroup>(android.R.id.content) != null
@@ -469,6 +495,10 @@ private class HostEngine(private val adapter: HostAdapter, private val backend: 
         safe.isolate("boot-marker") { safeMode.stopDecorating() }
         main.removeCallbacks(stable)
         status.clearAdaptation()
+        if (foreground.get() == null) {
+            status.setPage(null)
+            lastForegroundLayers = emptyList()
+        }
         scheduleMedia()
     }
 
@@ -505,9 +535,72 @@ private class HostEngine(private val adapter: HostAdapter, private val backend: 
         next?.let { main.postDelayed(releaseMedia, it) }
     }
 
-    private fun log(message: String, error: Throwable? = null) {
-        runCatching { backend.log(message, error) }
-        if (::status.isInitialized) status.log(message)
+    private fun updateHostQuery(enabled: Boolean) = safe.isolate("host-query") {
+        if (enabled && queryRegistration == null) {
+            queryRegistration = HostQuery.register(app, ::querySnapshot)
+        } else if (!enabled) {
+            queryRegistration?.close()
+            queryRegistration = null
+        }
+    }
+
+    private fun diagnosticPage(activity: Activity, page: PageTracker.Page = pages.page(activity)): StatusReporter.DiagnosticPage {
+        val snapshot = runtime.current
+        val selected = snapshot?.takeIf {
+            !page.excluded && page.key !in adapter.transparency.excluded && gate.mode != SafeMode.Level.DISABLED
+        }?.view(adapter.isDark(activity))
+        return StatusReporter.DiagnosticPage(page.key, selected?.dark, snapshot?.version)
+    }
+
+    private fun querySnapshot(): Bundle {
+        val activity = foreground.get()?.takeIf { it in started && !it.isDestroyed }
+        if (activity != null) status.setPage(diagnosticPage(activity))
+        val layers = activity?.window?.peekDecorView()?.let(::diagnosticLayers) ?: lastForegroundLayers
+        return status.snapshot(layers, foreground = activity != null)
+    }
+
+    private fun diagnosticLayers(root: View): List<StatusReporter.Layer> {
+        val layers = linkedMapOf(
+            "overlay" to mutableListOf<View>(),
+            "background" to mutableListOf(),
+            "wallpaper" to mutableListOf(),
+            "particles" to mutableListOf(),
+            "decorations" to mutableListOf(),
+            "touch" to mutableListOf(),
+        )
+        val stack = ArrayDeque<View>()
+        stack.add(root)
+        while (stack.isNotEmpty()) {
+            val view = stack.removeLast()
+            val key = when (view) {
+                is OverlayLayer -> "overlay"
+                is BackgroundLayerView -> "background"
+                is ParallaxWallpaperView -> "wallpaper"
+                is ParticleLayerView -> "particles"
+                is DecorationLayerView -> "decorations"
+                is TouchEffectLayer -> "touch"
+                else -> null
+            }
+            if (key != null) layers.getValue(key).add(view)
+            if (view is ViewGroup) for (index in 0 until view.childCount) stack.add(view.getChildAt(index))
+        }
+        return layers.flatMap { (key, views) ->
+            if (views.isEmpty()) listOf(StatusReporter.Layer(key, false, 0, 0))
+            else views.take(4).map { StatusReporter.Layer(key, it.isAttachedToWindow, it.width, it.height) }
+        }
+    }
+
+    private fun log(message: String, error: Throwable? = null) = backend.log(message, error)
+
+    private fun reportLog(
+        message: String,
+        error: Throwable? = null,
+        level: String = if (error == null) "warn" else "error",
+        tag: String = "Velum",
+    ) {
+        runCatching { framework.log(if (tag == "Velum") message else "$tag: $message", error) }
+        if (!::status.isInitialized) return
+        status.log(message, level, tag)
     }
 
     private val started = WeakHashMap<Activity, Boolean>()
@@ -537,11 +630,19 @@ private class HostEngine(private val adapter: HostAdapter, private val backend: 
             updateFonts()
         }
 
-        override fun onActivityPaused(activity: Activity) {}
+        override fun onActivityPaused(activity: Activity) {
+            if (foreground.get() === activity) {
+                lastForegroundLayers = activity.window.peekDecorView()?.let(::diagnosticLayers).orEmpty()
+            }
+        }
         override fun onActivityStopped(activity: Activity) = safe.isolate("window") {
             started.remove(activity)
+            if (foreground.get() === activity) {
+                val next = started.keys.firstOrNull()
+                foreground = WeakReference(next)
+                if (next != null) status.setPage(diagnosticPage(next))
+            }
             pages.visible(activity, false)
-            if (foreground.get() === activity) foreground = WeakReference(started.keys.firstOrNull())
             governor.setForeground(started.isNotEmpty())
             media.setForeground(started.isNotEmpty())
             safe.isolate("boot-marker") { scheduleStability() }

@@ -16,6 +16,26 @@ class StatusReporter(
     private var safeModeSince = 0L
     private var adaptation = Bundle()
     private val logs = ArrayDeque<Bundle>()
+    private val skips = ArrayDeque<String>()
+    private var diagnosticPage: DiagnosticPage? = null
+
+    internal data class DiagnosticPage(val key: String, val dark: Boolean?, val version: Long?)
+    internal data class Layer(val key: String, val mounted: Boolean, val width: Int, val height: Int)
+
+    internal fun setPage(page: DiagnosticPage?) = synchronized(lock) {
+        val changed = page != diagnosticPage
+        if (changed) skips.clear()
+        diagnosticPage = page
+        changed
+    }
+
+    internal fun skip(reason: String) = synchronized(lock) {
+        if (diagnosticPage == null) return@synchronized
+        val skip = reason.take(256)
+        skips.remove(skip)
+        if (skips.size == SKIP_LIMIT) skips.removeFirst()
+        skips.addLast(skip)
+    }
 
     fun heartbeat(versionCode: Long, bundleVersion: Long?, mode: SafeMode.Level) {
         synchronized(lock) {
@@ -40,6 +60,7 @@ class StatusReporter(
         synchronized(lock) {
             if (logs.size == LOG_LIMIT) logs.removeFirst()
             logs.addLast(entry)
+            if (SKIPPED_STYLE.containsMatchIn(message)) skip(message)
         }
         report("log", entry)
     }
@@ -91,7 +112,7 @@ class StatusReporter(
     }
 
     @Suppress("DEPRECATION")
-    internal fun snapshot(): Bundle = synchronized(lock) {
+    internal fun snapshot(layers: List<Layer> = emptyList(), foreground: Boolean = true): Bundle = synchronized(lock) {
         Bundle().apply {
             putLong("versionCode", version)
             putString("velumVersion", Engine.VELUM_VERSION)
@@ -100,8 +121,24 @@ class StatusReporter(
             putLong("sinceMillis", safeModeSince)
             putAll(adaptation)
             val missing = adaptation.getParcelableArrayList<Bundle>("missing").orEmpty()
-            putParcelableArrayList("missing", bounded(missing.asSequence(), 40_000))
-            putParcelableArrayList("logs", bounded(logs.asReversed().asSequence(), 52_000))
+            putParcelableArrayList("missing", bounded(missing.asSequence(), 34_000))
+            putParcelableArrayList("logs", bounded(logs.asReversed().asSequence(), 50_000))
+            diagnosticPage?.let { page ->
+                putBundle("diagnostic", Bundle().apply {
+                    putString("page", page.key.take(128))
+                    putBoolean("foreground", foreground)
+                    page.dark?.let { putString("view", if (it) "dark" else "light") }
+                    putParcelableArrayList("layers", ArrayList(layers.map { layer ->
+                        Bundle().apply {
+                            putString("key", layer.key)
+                            putBoolean("mounted", layer.mounted)
+                            putInt("width", layer.width)
+                            putInt("height", layer.height)
+                        }
+                    }))
+                    putStringArrayList("skips", ArrayList(skips.asReversed()))
+                })
+            }
         }
     }
 
@@ -133,5 +170,10 @@ class StatusReporter(
 
     private companion object {
         const val LOG_LIMIT = 64
+        const val SKIP_LIMIT = 12
+        val SKIPPED_STYLE = Regex(
+            """\b(skip(?:ped|ping)?|unavailable|excluded|rejected|unsupported|disabled)\b|could not|no active|no installed snapshot|跳过|缺少必需字段""",
+            RegexOption.IGNORE_CASE,
+        )
     }
 }

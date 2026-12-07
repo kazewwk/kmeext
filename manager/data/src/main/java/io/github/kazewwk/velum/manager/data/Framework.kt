@@ -88,7 +88,7 @@ internal class XposedFrameworkService(private val service: XposedService) : Fram
     }
 
     override fun deleteFile(name: String) {
-        service.deleteRemoteFile(name)
+        check(service.deleteRemoteFile(name) || name !in listFiles()) { "无法删除框架文件 $name" }
     }
 }
 
