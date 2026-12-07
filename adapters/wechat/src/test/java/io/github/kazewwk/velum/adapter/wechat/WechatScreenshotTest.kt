@@ -132,6 +132,10 @@ class WechatScreenshotTest {
                 val checkChrome = phase == "after-r3" &&
                     (name == "miku" && (page == "main" || page == "chat" && dark) ||
                         name == "rrine" && page == "main" && dark)
+                if (page == "chat" && name == "sakura") {
+                    // Scroll past the file bubble so the centered glow is visible in the capture.
+                    scene.root.findViewById<View>(0x7f0a0fc8).scrollBy(0, scene.dp(120))
+                }
                 snapshot(decor, "$page-$name-${mode(dark)}-$phase")
                 if (phase.startsWith("after")) {
                     assertEquals(oldTitleTop, windowTop(scene.title))
