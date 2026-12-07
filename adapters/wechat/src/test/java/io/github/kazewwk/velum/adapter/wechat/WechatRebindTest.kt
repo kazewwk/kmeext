@@ -43,7 +43,10 @@ class WechatRebindTest {
         fun attachHostChildren() {
             root.addView(frosted)
             root.addView(list, FrameLayout.LayoutParams(-1, -1))
-            list.addView(FrameLayout(activity).apply { addView(time) })
+            list.addView(FrameLayout(activity).apply {
+                setBackgroundColor(Color.WHITE)
+                addView(time)
+            })
             root.addView(bar, FrameLayout.LayoutParams(-1, 100, Gravity.BOTTOM))
             repeat(4) { index ->
                 bar.addView(FrameLayout(activity).apply {
@@ -64,12 +67,24 @@ class WechatRebindTest {
             return ThemeView(HostTarget.WECHAT, false, json, ThemeModel.parse(json), emptyList(), emptyList())
         }
 
+        fun assertReadableTimestamp(themeColor: Int) {
+            assertNull(time.background)
+            val foreground = time.currentTextColor
+            val contrast = io.github.kazewwk.velum.theme.model.ColorContrast.ratio(
+                io.github.kazewwk.velum.theme.model.ThemeColor(foreground),
+                io.github.kazewwk.velum.theme.model.ThemeColor(Color.WHITE),
+            )
+            assertTrue("Timestamp contrast was $contrast:1", contrast >= 4.5)
+            val expectedHue = FloatArray(3).also { Color.colorToHSV(themeColor, it) }[0]
+            val actualHue = FloatArray(3).also { Color.colorToHSV(foreground, it) }[0]
+            assertEquals("Timestamp hue after RGB rounding", expectedHue, actualHue, 1f)
+        }
+
         attachHostChildren()
         WechatWindowFixture(activity, temporary.root).use { window ->
             window.update(1, theme("#AA0055", 6, "docked"))
             root.viewTreeObserver.dispatchOnPreDraw()
-            assertEquals(0xffaa0055.toInt(), time.currentTextColor)
-            assertNull(time.background)
+            assertReadableTimestamp(0xffaa0055.toInt())
             assertTrue(list.paddingLeft > 0)
             assertTrue(window.usesThemedIconTint(icon))
             assertEquals(100, window.nativeFrostedHeight(frosted))
@@ -86,8 +101,7 @@ class WechatRebindTest {
             assertFalse(window.usesThemedIconTint(icon))
             root.viewTreeObserver.dispatchOnPreDraw()
 
-            assertNull(time.background)
-            assertEquals(0xffff4488.toInt(), time.currentTextColor)
+            assertReadableTimestamp(0xffff4488.toInt())
             assertTrue(list.paddingLeft > 0)
             assertTrue(BarStyler.ownsTabBackground(bar))
             assertTrue(window.usesThemedIconTint(icon))

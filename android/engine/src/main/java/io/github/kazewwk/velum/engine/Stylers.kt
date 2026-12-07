@@ -268,11 +268,10 @@ class BarStyler internal constructor(
         if (wechatSurface == null) {
             styles.text(field, spec.textColor)
             styles.hint(field, spec.hintColor)
-            styles.text(send, spec.sendButton?.textColor)
         }
         tint(icon, spec.iconTint)
         styles.background(send, spec.sendButton?.background)
-        styles.text(send, spec.sendButton?.textColor)
+        if (wechatSurface == null) styles.text(send, spec.sendButton?.textColor)
     }
 
     fun titleItems(labels: List<TextView>, icons: List<View>) {
@@ -430,6 +429,10 @@ data class ConversationViews(
 }
 
 class ComponentStyler internal constructor(private val styles: VisualStyles, private val theme: ThemeModel) {
+    init { styles.surfaceColor(theme.tokens.colors["surface"]?.normal) }
+
+    fun readableColor(view: View, color: Int, original: Int): Int = styles.readableColor(view, color, original)
+
     fun conversation(views: ConversationViews, muted: Boolean, pinned: Boolean, nativeSurface: (() -> Unit)? = null) {
         restore(*views.all().toTypedArray())
         nativeSurface?.invoke()
