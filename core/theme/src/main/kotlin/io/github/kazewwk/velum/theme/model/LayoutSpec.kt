@@ -18,6 +18,14 @@ data class LayoutSpec(
     val peerAvatarVisible: Boolean? = null,
     val menuAtRight: Boolean? = null,
     val kmeerModule: String? = null,
+    /** Fold-control strip height already included in collapsedListHeight. */
+    val foldControlHeight: Float? = null,
+    val foldedByDefault: Boolean? = null,
+    val contactRowHeight: Float? = null,
+    val contactCardInset: Float? = null,
+    val contactGroupInset: Float? = null,
+    val floatingTabButton: FloatingTabButtonSpec? = null,
+    val floatingTabBar: FloatingTabBarSpec? = null,
 ) {
     companion object {
         val HEADER_HEIGHT = 0f..320f
@@ -32,6 +40,17 @@ data class LayoutSpec(
         }
     }
 }
+
+/** A floating expand button above the navigation safe area. Null [end] means centered. */
+data class FloatingTabButtonSpec(val size: Float, val bottom: Float, val end: Float? = null)
+
+data class FloatingTabBarSpec(
+    val height: Float,
+    val bottom: Float,
+    val side: Float,
+    /** With a fixed width the strip is anchored to the right. */
+    val width: Float? = null,
+)
 
 enum class FadeUnit(val key: String) { DP("dp"), PX("px") }
 

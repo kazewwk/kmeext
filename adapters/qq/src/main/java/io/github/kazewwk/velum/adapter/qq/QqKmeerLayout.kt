@@ -40,6 +40,14 @@ internal fun ThemeView.qqLayoutPreset(page: String): Int? {
     return read(page) ?: read("main").takeIf { page == "contacts" }
 }
 
+/** The standalone compatibility bases omit transparency flags. Respect explicit page or global values. */
+internal fun ThemeView.qqDefaultTransparency(page: String, surface: SurfaceStyle): SurfaceStyle {
+    if (surface.transparent != null || surface.background == null || surface.background == Background.None) return surface
+    val kmeer = model.layout[page]?.kmeerModule != null ||
+        page in setOf("contacts", "secondary", "splash") && model.layout["main"]?.kmeerModule != null
+    return if (kmeer) surface.copy(transparent = true) else surface
+}
+
 internal fun ThemeView.qqContactsSurface(): SurfaceStyle {
     val contacts = model.surface("contacts")
     if (qqLayoutPreset("contacts") == null) return contacts
@@ -97,11 +105,13 @@ internal data class QqKmeerLayoutSpec(
 /** Existing host lists keep their children, scrolling, refresh listeners and accessibility. */
 internal class QqKmeerLayout(private val runtime: QqRuntime) {
     private val layouts = WeakHashMap<View, QqViewGeometry>()
+    private val controls = QqHomeControls(runtime)
     private val fades = WeakHashMap<View, QqListFade>()
 
     fun install() {
-        for (key in listOf("list.draw", "contacts.listDraw")) {
-            runtime.hook(key, Feature.LAYOUT, HookCallbacks(replace = { call, next ->
+        val drawers = android.widget.ScrollView::class.java.getMethod("draw", Canvas::class.java)
+        for (member in listOfNotNull(runtime.method("list.draw"), runtime.method("contacts.listDraw"), drawers)) {
+            runtime.hook(member, Feature.LAYOUT, HookCallbacks(replace = { call, next ->
                 val view = call.receiver as? View
                 val canvas = call.args.firstOrNull() as? Canvas
                 val fade = fades[view]
@@ -114,35 +124,33 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
     fun apply(activity: Activity, page: String, signals: QqViewSignals, theme: ThemeView?) {
         val density = activity.resources.displayMetrics.density
         val layout = QqKmeerLayoutSpec.from(theme?.layoutFields(page), page, density)
+        val typed = theme?.model?.layout?.get(page)
         val enabled = theme != null && runtime.ctx.features.allows(Feature.LAYOUT)
+        controls.tab(activity, page, signals, theme.takeIf { enabled })
+        val collapsedHeight = if (enabled && page == "main") {
+            val height = typed?.let(::foldedHeightDp)?.let { (it * density).roundToInt() } ?: layout.collapsedHeightPx
+            controls.foldedHeight(activity, signals, theme, height)
+        } else {
+            controls.removeFold(activity)
+            null
+        }
         val list = if (enabled) when (page) {
             "main" -> signals.homeList
             "contacts" -> signals.contactsPager ?: signals.contactsList
             "chat" -> signals.chatList
+            "drawer" -> signals.drawerList
             "secondary" -> signals.secondaryList
             else -> null
         } else null
-        val header = if (enabled && layout.clipTop > 0f) {
-            when (page) {
-                "main" -> signals.homeTitle
-                "chat" -> signals.chatTitle
-                else -> null
-            }
-        } else null
         val notification = signals.notificationContainer.takeIf { enabled && page == "chat" && layout.notificationInsets != null }
-        val avatar = signals.homeAvatar.takeIf { enabled && page == "main" && layout.hideAvatar }
         val preset = theme?.qqLayoutPreset(page).takeIf { enabled }
         val spacer = if (preset != null && page == "contacts") signals.contactsHeader ?: list else list
-        val kept = listOfNotNull(list, spacer, header, notification, avatar).toSet()
+        val kept = listOfNotNull(list, spacer, notification).toSet()
         layouts.keys.toList().filter { it.context.activity() === activity && it !in kept }.forEach(::restore)
         fades.keys.toList().filter { it.context.activity() === activity && it !== list }.forEach { view ->
             fades.remove(view)
             view.invalidate()
         }
-        if (header != null) {
-            layouts.getOrPut(header) { QqViewGeometry(header) }.clipTop(header, layout.clipTop.roundToInt())
-        }
-        if (avatar != null) layouts.getOrPut(avatar) { QqViewGeometry(avatar) }.hide(avatar)
         if (notification != null) {
             val padding = checkNotNull(layout.notificationInsets).map { (it * density).roundToInt() }
             layouts.getOrPut(notification) { QqViewGeometry(notification) }.padding(notification,
@@ -157,7 +165,10 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
                 // The old importer encoded the two presets as these approximate header heights.
                 page == "main" && it == if (preset == 0) 119f else 110f
             }
-            val top = (explicit?.times(density) ?: kmeerHeaderSpace(preset, page, width, density)) + offset * density
+            val module = theme?.model?.layout?.get("main")?.kmeerModule
+            val space = if (page == "contacts") qqContactHeaderSpace(module, preset, width, density)
+                else kmeerHeaderSpace(preset, page, width, density)
+            val top = (explicit?.times(density) ?: space) + offset * density
             val root = signals.content
             val topInRoot = if (root != null) {
                 val origin = IntArray(2)
@@ -171,10 +182,10 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
             )
         }
         val hideScrollBar = page == "secondary" && signals.isGroupAssistant
-        if (layout.collapsedHeightPx != null || hideScrollBar || spacer === list && preset != null) {
+        if (collapsedHeight != null || layouts[list] != null || hideScrollBar || spacer === list && preset != null) {
             val binding = layouts.getOrPut(list) { QqViewGeometry(list) }
             if (preset == null) binding.restorePadding(list)
-            binding.collapse(list, layout.collapsedHeightPx)
+            binding.collapse(list, collapsedHeight)
             binding.scrollBar(list, hide = hideScrollBar)
         } else restore(list)
         val hasFade = layout.topFade > 0f || layout.bottomFade > 0f
@@ -188,7 +199,11 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
         }
     }
 
-    fun restore(activity: Activity) {
+    fun restore(activity: Activity, releaseControls: Boolean = false) {
+        if (releaseControls) {
+            controls.removeFold(activity)
+            controls.removeTab(activity)
+        }
         layouts.keys.toList().filter { it.context.activity() === activity }.forEach(::restore)
         fades.keys.toList().filter { it.context.activity() === activity }.forEach {
             fades.remove(it)
@@ -211,6 +226,15 @@ internal fun kmeerHeaderSpace(preset: Int, page: String, width: Int, density: Fl
         if (preset == 0) 80f * density + width / 2.5f else 168f * density
     } else {
         if (preset == 0) 50f * density + width / 2.5f else 185f * density
+    }
+
+internal fun qqContactHeaderSpace(module: String?, preset: Int, width: Int, density: Float): Float =
+    when (module) {
+        "hana" -> 90f * density
+        "amai" -> 105f * density
+        "rrine" -> 120f * density
+        "usagi", "ocha", "breeze" -> 80f * density
+        else -> kmeerHeaderSpace(preset, "contacts", width, density)
     }
 
 internal class QqViewGeometry(view: View) {

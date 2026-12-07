@@ -15,6 +15,7 @@ object QqFinders {
     const val MSG = "$AIO.msg.AIOMsgItem"
     const val CONVERSATION = "$MOBILE.activity.home.Conversation"
     const val TWO_LEVEL_HEADER = "$NT.chats.view.QQChatListTwoLevelHeader"
+    const val SEARCH_BAR = "$MOBILE.widget.search.QUISearchBar"
     const val CONTACTS_PAGER = "$MOBILE.activity.contacts.base.tabs.ContactsViewPager"
     const val LIST_BG = "$MOBILE.activity.home.view.ListViewBackgroundView"
     const val ROW_HOLDER = "$NT.chats.core.adapter.holder.RecentContactItemHolder"

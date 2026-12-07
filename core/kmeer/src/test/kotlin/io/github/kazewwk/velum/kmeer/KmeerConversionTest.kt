@@ -271,4 +271,17 @@ class KmeerConversionTest {
 
     private fun JsonObject.at(vararg path: String): kotlinx.serialization.json.JsonElement =
         path.fold(this as kotlinx.serialization.json.JsonElement) { value, key -> value.jsonObject.getValue(key) }
+    @Test
+    fun teaFoldHeightIncludesTheControlStripExactlyOnce() {
+        val theme = KmeerTheme(4, KmeerThemeInfo("Tea fold", hostModule = "tea"), emptyMap(),
+            mapOf("cut_size" to "5", "h_fold" to "false"))
+        val directory = temporary.resolve("tea-fold")
+        KmeerConverter().convert(theme, directory)
+        val qq = ThemeJson.parseObject(Files.readAllBytes(directory.resolve("theme.json")), "theme.json")
+            .at("apps", "qq").jsonObject
+        assertEquals(JsonPrimitive(445), qq.at("layout", "main", "collapsedListHeight"))
+        assertEquals(JsonPrimitive(40), qq.at("layout", "main", "foldControlHeight"))
+        assertEquals(JsonPrimitive(false), qq.at("layout", "main", "foldedByDefault"))
+    }
+
 }

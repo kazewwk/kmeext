@@ -13,6 +13,8 @@ import android.widget.TextView
 import io.github.kazewwk.velum.engine.ConversationViews
 import io.github.kazewwk.velum.engine.Feature
 import io.github.kazewwk.velum.engine.HookCallbacks
+import io.github.kazewwk.velum.render.StateDrawableFactory
+import io.github.kazewwk.velum.render.VisualStates
 import io.github.kazewwk.velum.theme.model.Background
 import io.github.kazewwk.velum.theme.model.IconSpec
 import io.github.kazewwk.velum.theme.model.ThemeModel
@@ -22,15 +24,19 @@ import io.github.kazewwk.velum.theme.model.ThemeColor
 import java.util.WeakHashMap
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.roundToInt
 
 internal class QqRows(private val runtime: QqRuntime) {
     private val ctx get() = runtime.ctx
     private val pinned = WeakHashMap<View, Boolean>()
+    private val activeBadges = WeakHashMap<View, Boolean>()
+    private val slots = QqSlotOverlays()
     private val muted = WeakHashMap<View, Boolean>()
     private val installed = WeakHashMap<View, Boolean>()
     private val native = QqRowColors()
     private val drawingTime = ThreadLocal<View?>()
     private val timeBacks = WeakHashMap<View, Drawable>()
+    private val timeDividers = WeakHashMap<View, Drawable>()
     private val pinOverlays = WeakHashMap<View, PinOverlay>()
 
     fun install() {
@@ -81,7 +87,10 @@ internal class QqRows(private val runtime: QqRuntime) {
                 val view = call.receiver as? View ?: return@after
                 if (view.isType("${QqFinders.NT}.chats.view.RollingTextView") || rowOf(view) != null) {
                     muted[view] = quiet
+                    val active = !quiet && ((call.args.firstOrNull() as? Int) ?: 0) > 0
+                    val changed = activeBadges.put(view, active) != active
                     view.invalidate()
+                    if (changed) rowOf(view)?.takeIf { row -> row.tree().any(View::isQqMessageBox) }?.let(::apply)
                 }
             }
         }
@@ -111,6 +120,9 @@ internal class QqRows(private val runtime: QqRuntime) {
         val children = row.tree().toList()
         val texts = children.filterIsInstance<TextView>()
         val card = children.firstOrNull { it.idName() == "aua" } ?: row
+        val messageBox = children.any(View::isQqMessageBox)
+        val activeDot = messageBox && children.any { activeBadges[it] == true }
+        val item = model.components.listItem
         val summary = texts.firstOrNull { it.inQqSummary() && !extra(it) }
         val highlight = texts.firstOrNull { it.inQqSummary() && extra(it) }
         val time = texts.firstOrNull { it.idName()?.contains("time") == true }
@@ -128,19 +140,33 @@ internal class QqRows(private val runtime: QqRuntime) {
         val isPinned = pinned[row] == true || tag != null
         removePin(card)
         val hostPinIcon = children.filterIsInstance<ImageView>().any { it.label() in setOf("置顶", "Pinned") }
+        val pinKey = if (isPinned) "list.pinned" else "list.unpinned"
         val pinIcon = if (!hostPinIcon && ctx.features.allows(Feature.ICONS)) {
-            (model.icons["list.pinned"]?.forState(VisualState.NORMAL) as? IconSpec.Image)?.src?.let { runtime.image(card, it) }
+            (model.icons[pinKey]?.forState(VisualState.NORMAL) as? IconSpec.Image)?.src?.let { runtime.image(card, it) }
         } else null
         ctx.style(activity, Feature.COMPONENTS) { styler ->
             styler.components.conversation(rowViews, badge != null && muted[badge] == true, isPinned)
+            val replacement = when {
+                messageBox && item?.messageBoxBackground != null -> item.messageBoxBackground
+                isPinned -> item?.pinnedBackground
+                else -> null
+            }
+            if (replacement != null) {
+                val fill = item?.pressedColor?.normal?.let { pressed ->
+                    Background.Stateful(StateValue(replacement.forState(VisualState.NORMAL), Background.Color(pressed),
+                        replacement.forState(VisualState.SELECTED), replacement.forState(VisualState.DISABLED)))
+                } ?: replacement
+                styler.background(card, fill, model.tokens.radius["card"] ?: 0f, item?.card?.inset)
+            }
             if (time != null && !themedTimeBackground) {
                 styler.components.restore(time)
                 styler.components.customText(time, model.components.listItem?.timeColor, time.textColors) { label, colors ->
                     (label as TextView).setTextColor(colors)
                 }
             }
-            if (isPinned && tag == null) {
-                val spec = model.components.listItem?.tag
+            if (time != null) slots.bind(styler, time, "time-divider", styler.drawable(time, item?.timeDivider), QqSlotEdge.TEXT_START)
+            if (tag == null && (isPinned || pinIcon != null)) {
+                val spec = item?.tag.takeIf { isPinned }
                 val label = spec?.text?.get() ?: if (spec != null) {
                     if (card.resources.configuration.locales[0].language == "zh") "置顶" else "Pinned"
                 } else ""
@@ -159,6 +185,8 @@ internal class QqRows(private val runtime: QqRuntime) {
                 for (index in 0..1) applyTime(single, index)
                 val bg = if (themedTimeBackground) styler.components.timeBackgroundDrawable(single) else null
                 if (bg == null) timeBacks.remove(single) else timeBacks[single] = bg
+                val divider = styler.drawable(single, item?.timeDivider)
+                if (divider == null) timeDividers.remove(single) else timeDividers[single] = divider
             }
         }
         ctx.style(activity, Feature.AVATAR) { styler -> avatars.forEach(styler.avatar::apply) }
@@ -166,7 +194,8 @@ internal class QqRows(private val runtime: QqRuntime) {
             for (image in children.filterIsInstance<ImageView>()) {
                 val key = when (image.label()) {
                     "置顶", "Pinned" -> "list.pinned"
-                    "未读", "消息盒子", "Unread" -> "list.unreadDot"
+                    "未读", "消息盒子", "Unread", "Message box" ->
+                        if (activeDot && "list.unreadDotActive" in model.icons) "list.unreadDotActive" else "list.unreadDot"
                     "免打扰", "Muted" -> "list.muted"
                     else -> null
                 }
@@ -180,6 +209,8 @@ internal class QqRows(private val runtime: QqRuntime) {
         row.tree().forEach { view ->
             native.restore(view)
             timeBacks.remove(view)
+            timeDividers.remove(view)
+            activeBadges.remove(view)
             removePin(view)
             if (host != null) ctx.style(host, Feature.COMPONENTS) {
                 it.components.restore(view)
@@ -192,6 +223,7 @@ internal class QqRows(private val runtime: QqRuntime) {
     fun restoreCustom(activity: Activity) {
         native.restore(activity)
         timeBacks.keys.toList().filter { it.context.activity() === activity }.forEach(timeBacks::remove)
+        timeDividers.keys.toList().filter { it.context.activity() === activity }.forEach(timeDividers::remove)
         pinOverlays.keys.toList().filter { it.context.activity() === activity }.forEach(::removePin)
     }
 
@@ -286,7 +318,7 @@ internal class QqRows(private val runtime: QqRuntime) {
     private fun installTimeDraw() {
         runtime.hook(runtime.named(QqFinders.SINGLE_LINE, "drawText", Canvas::class.java), Feature.COMPONENTS,
             HookCallbacks(replace = { call, next ->
-                val view = (call.receiver as? View)?.takeIf { it in timeBacks }
+                val view = (call.receiver as? View)?.takeIf { it in timeBacks || it in timeDividers }
                 val previous = drawingTime.get()
                 drawingTime.set(view)
                 try { next() } finally { if (previous == null) drawingTime.remove() else drawingTime.set(previous) }
@@ -307,22 +339,33 @@ internal class QqRows(private val runtime: QqRuntime) {
                 val y = call.args[3] as Float
                 val pad = view.resources.displayMetrics.density * 2f
                 val metrics = paint.fontMetrics
-                val bg = timeBacks[view] ?: return@HookCallbacks
-                bg.setBounds(floor(x - pad).toInt(), floor(y + metrics.ascent).toInt(),
-                    ceil(x + paint.measureText(text) + pad).toInt(), ceil(y + metrics.descent).toInt())
-                bg.state = view.drawableState
-                bg.draw(call.args[0] as Canvas)
+                val start = floor(x - pad).toInt()
+                val top = floor(y + metrics.ascent).toInt()
+                val bottom = ceil(y + metrics.descent).toInt()
+                val canvas = call.args[0] as Canvas
+                timeBacks[view]?.let { bg ->
+                    bg.setBounds(start, top, ceil(x + paint.measureText(text) + pad).toInt(), bottom)
+                    bg.state = view.drawableState
+                    bg.draw(canvas)
+                }
+                timeDividers[view]?.let { divider ->
+                    val width = pad.roundToInt().coerceAtLeast(1)
+                    divider.setBounds(start - width * 2, top, start - width, bottom)
+                    divider.state = view.drawableState
+                    divider.draw(canvas)
+                }
             }))
         }
     }
 }
 
 internal fun StateValue<ThemeColor>.stateColors(fallback: Int? = null): ColorStateList? {
-    val base = normal?.argb ?: fallback ?: pressed?.argb ?: selected?.argb ?: disabled?.argb ?: return null
-    return ColorStateList(
-        arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf(android.R.attr.state_pressed),
-            intArrayOf(android.R.attr.state_selected), intArrayOf()),
-        intArrayOf(disabled?.argb ?: base, pressed?.argb ?: base, selected?.argb ?: base, base),
+    val base = normal?.argb ?: fallback ?: pressed?.argb ?: selected?.argb ?: disabled?.argb
+        ?: focused?.argb ?: windowFocused?.argb ?: enabledFocused?.argb ?: return null
+    return StateDrawableFactory.textColors(
+        VisualStates(normal?.argb, pressed?.argb, selected?.argb, disabled?.argb,
+            focused?.argb, windowFocused?.argb, enabledFocused?.argb),
+        ColorStateList.valueOf(base),
     )
 }
 
@@ -395,3 +438,9 @@ internal fun View.inQqSummary(): Boolean = parents().any {
     it.isType("${QqFinders.NT}.chats.view.widget.SummaryLayout") ||
         it.isType("${QqFinders.NT}.chats.view.widget.GuildSummaryLayout")
 }
+
+
+internal fun View.isQqMessageBox(): Boolean =
+    idName() in setOf("message_box", "msg_box") || javaClass.simpleName.endsWith("MessageBoxLayout") ||
+        label() in setOf("消息盒子", "Message box") ||
+        isType(QqFinders.SINGLE_LINE) && QqReflect.call(this, "getText")?.toString() == "消息盒子"
