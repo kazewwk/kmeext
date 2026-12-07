@@ -143,8 +143,17 @@ data class ConversionReport(
     val mapped: Int,
     val ignored: Int,
     val unmapped: Int,
-    /** Chinese, user-facing notes for ignored or unmapped items, most relevant first. */
     val notes: List<String>,
+    val baseFallback: Int = 0,
+    val entries: List<ConversionReportEntry> = emptyList(),
+)
+
+enum class ConversionCategory { MAPPED, BASE, IGNORED, UNMAPPED }
+
+data class ConversionReportEntry(
+    val id: String,
+    val category: ConversionCategory,
+    val reason: String,
 )
 
 /** A reference to an image the UI can display through [ThemeLibrary.openImage]. */

@@ -131,6 +131,7 @@ class ThemeValidator(
                         }
                     }
                 }
+                key == "darkMode" -> if (DarkMode.fromKey(value.asString) == null) issues.error(path, "未知的深色模式")
                 key !in SECTIONS -> issues.warn(path, "未知顶层键 $key")
             }
         }

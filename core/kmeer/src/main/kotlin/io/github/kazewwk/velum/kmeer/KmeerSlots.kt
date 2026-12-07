@@ -64,6 +64,9 @@ internal object KmeerSlots {
         "side_bottom_ico_qbr", "side_bottom_ico_qunr", "side_bottom_ico_scr", "side_bottom_ico_wjr", "side_bottom_ico_helpr",
     )
 
+    val avatarFrameIds = listOf("home_head_ico_frame", "home_top_ico_user", "side_top_ico_headbg",
+        "side_bottom_ico_headbg", "setting_top_ico_headbg")
+
     val rules = buildMap {
         fun add(kind: Kind, vararg slots: Pair<String, String>) {
             for ((id, path) in slots) check(put(id, Rule(kind, path)) == null) { "Duplicate Kmeer slot $id" }
@@ -156,9 +159,9 @@ internal object KmeerSlots {
             "dialog_bg" to "components.dialog.background", "dialog_line" to "components.dialog.divider",
             "home_tab_bg" to "components.tabBar.background",
             "home_item_bg_untop" to "components.listItem.card.background",
-            "home_item_bg_top" to "components.listItem.pinnedBackground",
+            "home_item_bg_top" to "components.listItem.card.background",
             "home_item_time_cutline" to "components.listItem.timeDivider",
-            "home_msgbox_bg" to "components.listItem.messageBoxBackground",
+            "home_msgbox_bg" to "components.listItem.card.background",
             "home_search_bg_left" to "components.searchBar.left",
             "home_search_bg_center" to "components.searchBar.center",
             "home_search_bg_right" to "components.searchBar.right",
@@ -194,7 +197,7 @@ internal object KmeerSlots {
             "side_bar_card_$i" to "components.drawerPanel.menuBackgrounds.${i - 1}")
         for (i in 1..4) add(Kind.FILL, "dialog_button_$i" to "components.dialog.buttons.${i - 1}")
 
-        icons("home_top_ico_", "titleBar", "logo" to "logo", "user" to "avatarFrame", "search" to "search")
+        icons("home_top_ico_", "titleBar", "logo" to "logo", "search" to "search")
         icons("home_tab_ico_", "tab", "xx" to "message", "lxr" to "contacts", "kj" to "discover")
         icons("home_popmenu_ico_", "popup", "scan" to "scan")
         icons("home_", "list", "msgbox_ico" to "unreadDot", "msgbox_ico_unmsg" to "unreadDotActive", "item_ico_top" to "pinned",
@@ -210,16 +213,17 @@ internal object KmeerSlots {
         icons("chat_panel_ico_", "panel", "yy" to "voiceCall", "sp" to "videoCall", "wj" to "file", "sc" to "favorites",
             "ty" to "graffiti", "pm" to "shareScreen", "sq" to "request", "kt" to "doodle",
             "zz" to "transfer", "wz" to "location")
-        icons("side_top_ico_", "drawer", "headbg" to "avatarFrame", "back" to "back",
+        icons("side_top_ico_", "drawer", "back" to "back",
             "clockin" to "checkedIn", "clockun" to "checkIn")
-        icons("side_bottom_ico_", "drawer", "headbg" to "avatarFrame", "set" to "settings", "help" to "help",
+        icons("side_bottom_ico_", "drawer", "set" to "settings", "help" to "help",
             "qun" to "groups", "qb" to "wallet", "wj" to "files", "sc" to "favorites", "scan" to "scan")
         icons("lxr_top_ico_", "contacts", "newfriend" to "newFriend", "hidelxr" to "groupNotice", "right" to "arrow")
         icons("qzs_top_ico_", "secondary", "left" to "left", "right" to "right")
-        icons("setting_top_ico_", "settings", "left" to "arrow", "headbg" to "avatarFrame")
+        icons("setting_top_ico_", "settings", "left" to "arrow")
         icons("setting_item_ico_", "settings.item", "right" to "arrow", "set" to "settings", "help" to "help",
             "lab" to "lab", "qrcode" to "qrCode")
-        add(Kind.ICON, "home_head_ico_frame" to "titleBar.avatarFrame", "dialog_close" to "dialog.close",
+        for (id in avatarFrameIds) add(Kind.IMAGE, id to "components.avatar.frame")
+        add(Kind.ICON, "dialog_close" to "dialog.close",
             "home_menubtn_ico" to "titleBar.add", "home_tab_ico_search" to "titleBar.search",
             "side_top_ico_set" to "drawer.settings", "side_top_ico_scan" to "drawer.scan",
             "side_top_re_ico" to "drawer.refresh", "side_slide_control_ico" to "drawer.expand")

@@ -3,7 +3,7 @@
   "id": "kmeer.compat.scarlet",
   "name": "Kmeer scarlet",
   "version": "3.14.4",
-  "versionCode": 3,
+  "versionCode": 4,
   "kind": "base",
   "targets": [
     "qq",

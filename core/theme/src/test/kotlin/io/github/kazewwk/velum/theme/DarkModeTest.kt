@@ -1,0 +1,72 @@
+package io.github.kazewwk.velum.theme
+
+import io.github.kazewwk.velum.theme.model.Background
+import io.github.kazewwk.velum.theme.model.ColorContrast
+import io.github.kazewwk.velum.theme.model.ThemeColor
+import kotlinx.serialization.json.JsonObject
+import org.junit.jupiter.api.Test
+import java.nio.file.Path
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class DarkModeTest {
+    @Test fun studioPolicyAppliesToResolvedViewsAndLeavesLightUntouched() {
+        val base = theme(style = """
+            {
+              "tokens":{"color":{"surface":"#FFF0F4","dark":{"surface":"#251927"}}},
+              "surfaces":{"chat":{"transparent":true,"background":{"type":"layers","layers":[
+                {"type":"image","src":"assets/sample.png","z":0},
+                {"type":"color","color":"#40FFEEFF","z":1}
+              ]},"dark":{"dim":0.40}}},
+              "components":{"titleBar":{"textColor":"#402630","dark":{"textColor":"#FFF0F4"}}}
+            }
+        """.trimIndent(), assets = mapOf("assets/sample.png" to byteArrayOf(0)))
+        val resolver = ThemeResolver(InMemoryThemeRepository(listOf(base)))
+        fun resolved(policy: String) = resolver.resolve(MixProfile("Dark mode", base.id, overrides = json("""{"darkMode":"$policy"}""")))
+        val auto = resolved("automatic")
+        val same = resolved("sameAsLight")
+        val background = resolved("backgroundOnly")
+        for (host in HostTarget.entries) {
+            assertEquals(auto.view(host).model.components.titleBar, same.view(host, true).model.components.titleBar)
+            assertNotEquals(auto.view(host).model.components.titleBar, auto.view(host, true).model.components.titleBar)
+            assertEquals(auto.view(host).model.components.titleBar, background.view(host).model.components.titleBar)
+            val dark = background.view(host, true)
+            assertNull(dark.model.components.titleBar)
+            val chat = dark.model.surface("chat")
+            assertEquals(.4f, chat.dim)
+            assertEquals(true, chat.transparent)
+            assertTrue((chat.background as Background.Layers).layers.single() is Background.Image)
+        }
+    }
+
+    @Test fun sampleThemeDarkViewsCoverTheirLightFields() {
+        val root = Path.of("../../themes")
+        val glass = LoadedTheme.load(root.resolve("velum.base.glass"))
+        val sakura = LoadedTheme.load(root.resolve("velum.sub.sakura"))
+        try {
+            val resolver = ThemeResolver(InMemoryThemeRepository(listOf(glass, sakura)))
+            for (theme in listOf(glass, sakura)) for (host in HostTarget.entries) {
+                val resolved = resolver.resolve(theme)
+                val light = resolved.view(host)
+                val dark = resolved.view(host, true)
+                for (section in listOf("tokens", "components", "surfaces", "icons", "layout")) {
+                    val lightFields = light.json[section] as? JsonObject ?: continue
+                    val darkFields = assertNotNull(dark.json[section] as? JsonObject)
+                    assertTrue(darkFields.keys.containsAll(lightFields.keys), "${theme.id} ${host.key}: $section")
+                }
+                val text = assertNotNull(dark.model.color("textPrimary"))
+                val surface = assertNotNull(dark.model.color("surface"))
+                assertTrue(ColorContrast.ratio(text, ColorContrast.composite(surface, ThemeColor.BLACK)) >= 4.5)
+                assertFalse(light.model.color("surface") == dark.model.color("surface"))
+                assertNotNull(dark.model.components.bubble?.peer?.image)
+            }
+        } finally {
+            glass.source.close()
+            sakura.source.close()
+        }
+    }
+}

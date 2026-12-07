@@ -1,5 +1,6 @@
 package io.github.kazewwk.velum.kmeer
 
+import io.github.kazewwk.velum.theme.model.ColorContrast
 import io.github.kazewwk.velum.theme.model.ThemeColor
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
@@ -83,6 +84,31 @@ internal class KmeerAssets(private val root: Path, private val pngReader: KmeerP
         checkFormat(it.end == bytes.size) { "Unexpected data after asset PNG IEND" }
     }
 
+    fun luminance(bytes: ByteArray): Double? = pngReader.luminance(bytes)
+
+    fun isAvatarFrame(bytes: ByteArray): Boolean {
+        if (Media.detect(bytes) != Media.PNG) return false
+        val png = inspectPng(bytes)
+        val w = png.width
+        val h = png.height
+        if (w < 8 || h < 8 || w.toLong() * h > 16L * MIB || maxOf(w, h) > minOf(w, h) * 1.5) return false
+        return pngReader.read(bytes) { pixel ->
+            // The middle 40% of the actual avatar must remain completely uncovered.
+            val transparentCenter = (h * 3 / 10 until h * 7 / 10).all { y ->
+                (w * 3 / 10 until w * 7 / 10).all { x -> pixel(x, y) ushr 24 == 0 }
+            }
+            fun painted(xs: IntRange, ys: IntRange) = ys.any { y -> xs.any { x -> pixel(x, y) ushr 24 > 32 } }
+            val left = w * 3 / 10
+            val right = w * 7 / 10
+            val top = h * 3 / 10
+            val bottom = h * 7 / 10
+            transparentCenter && listOf(
+                painted(left until right, 0 until top), painted(left until right, bottom until h),
+                painted(0 until left, top until bottom), painted(right until w, top until bottom),
+            ).count { it } >= 3
+        }
+    }
+
     fun titleBackgroundColor(bytes: ByteArray): String? {
         if (Media.detect(bytes) != Media.PNG) return null
         val png = inspectPng(bytes)
@@ -163,4 +189,16 @@ internal class KmeerAssets(private val root: Path, private val pngReader: KmeerP
     companion object {
         fun hash(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
     }
+}
+
+/** Luminance of opaque image content, weighted by alpha for partially transparent pixels. */
+fun sampleKmeerLuminance(width: Int, height: Int, pixel: (Int, Int) -> Int): Double? {
+    var total = 0.0
+    var weight = 0L
+    for (y in 0 until height) for (x in 0 until width) {
+        val color = ThemeColor(pixel(x, y))
+        total += ColorContrast.luminance(color) * color.alpha
+        weight += color.alpha
+    }
+    return total.takeIf { weight > 0 }?.div(weight)
 }

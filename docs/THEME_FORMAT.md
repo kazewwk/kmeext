@@ -86,6 +86,20 @@ preview/*.webp       可选，预览截图
 - 深色模式：任何对象都可带 `"dark": { … }` 子对象，宿主处于深色模式时合并到该对象之上；`tokens.dark` 同理。
 - 状态：图片或颜色可写成状态对象 `{ "normal": …, "pressed": …, "selected": …, "disabled": … }`，缺省状态回退到 `normal`。
 
+工作室「配色」的深色模式写入 `theme.json` 顶层的 `darkMode`，混搭方案可以在
+`mix.json.overrides.darkMode` 中覆盖。可选值如下。
+
+| 值 | 工作室 | 深色宿主上的效果 |
+|---|---|---|
+| `automatic` | 自动暗化（默认） | 合并主题的 `dark` 定义。Kmeer 转换器会生成深色配色和页面遮罩。 |
+| `sameAsLight` | 与浅色相同 | 使用浅色视图和浅色规则。应用主题字色时仍根据宿主背景校正对比度。 |
+| `backgroundOnly` | 只用背景图 | 只应用页面静态图、动图、视频或轮播及其几何和暗化遮罩，文字、控件和导航沿用宿主。 |
+
+`surfaces.<page>.dim` 为 0–1，应用于页面背景叠层顶部。Kmeer 自动暗化默认使用
+0.40 黑色遮罩，可取到图片样本时按平均亮度在 0.30–0.55 调整。素材原字节不变。
+气泡九宫格可用 `components.bubble.self/peer.imageDim` 调暗像素，范围同为 0–1，
+保留图片的 alpha 通道及九宫格拉伸信息。
+
 ### 3.2 tokens
 
 ```json
@@ -390,6 +404,9 @@ preview/*.webp       可选，预览截图
 - `effects.audio`（实验性）是事件到音频素材的对象，键为 `ring.1`、`ring.10000`、`ring.10001`、`ring.10002`，值为素材路径或档位对象。可用扩展名为 `mp3`、`ogg`、`wav`、`m4a`、`aac`、`flac` 和带音轨的 `mp4`。当前解析并保存这些资源，供后续宿主音频接入。
 
 ### 3.13 Kmeer 宿主兼容槽位
+
+- Kmeer 会话行统一使用 `components.listItem.card.background`。优先按普通行背景、首页卡片、置顶行背景、消息盒背景的顺序择一。置顶状态沿用标签和图标。头像框每个可用密度档位的中心必须全透明，默认头像与带实心中心的装饰不参与映射。
+- `conversion-report.json` 为每项记录 `mapped`（已映射）、`base`（使用底包）、`ignored`（忽略）或 `unmapped`（真正未映射），并保留原因和可确定的目标槽位。只有实际底包提供对应内容时才记录为 `base`。
 
 - `surfaces.<page>.backgroundVisible` 为 false 时隐藏页面主背景。Kmeer 子主题的层数组在继承时按 `z` 覆盖同层，保留父包的其他层，`"$replace": true` 可替换整个背景。这条例外仅用于 `kmeer.sub.*` 的继承。转换器可写没有 `type` 与 `src` 的同层参数增量，父包有该层时才生效。`specialImagePatch`、`specialTrigger` 分别覆盖继承彩蛋的图片参数、分组触发词，`specialReverse` 对调主背景和彩蛋。解析产物使用普通的 `background` 和 `special` 字段。
 - `layout.<page>.kmeerModule` 记录底包的模块 ID。`layout.main.collapsedListHeight` 是折叠列表高度（dp），`layout.main.menuAtRight` 是首页菜单按钮的方向。`decorations.<page>[].topInsetWidthRatio` 以页面宽度乘此比例并加到装饰的上内缩。
