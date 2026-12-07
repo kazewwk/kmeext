@@ -575,6 +575,7 @@ class WindowDecorator internal constructor(
             }
         val next = if (gate.allows(Feature.DECORATIONS)) {
             model.decorationsFor(page.key)
+                .filter { signals.showDecoration?.invoke(it) != false }
                 .groupBy({ decoration ->
                     if (wechat && page.key == "chat" && decoration.width == null && decoration.height == null &&
                         decoration.scale == io.github.kazewwk.velum.theme.model.ScaleMode.STRETCH

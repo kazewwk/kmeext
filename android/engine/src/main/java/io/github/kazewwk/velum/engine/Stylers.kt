@@ -39,7 +39,7 @@ class BubbleStyler internal constructor(private val styles: VisualStyles, privat
             styles.background(view, bubble.background, bubble.radius ?: 18f)
         } else {
             styles.mapper.bubble(bubble, budget)?.let {
-                styles.bubble(view, it, preserveHostPadding = preserveHostPadding)
+                styles.bubble(view, it, imageDim = bubble.imageDim, preserveHostPadding = preserveHostPadding)
             }
         }
         val targets = set.applyTo ?: BubbleSetStyle.APPLY_TARGETS
