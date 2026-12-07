@@ -16,6 +16,7 @@ import io.github.kazewwk.velum.theme.ThemeView
 import io.github.kazewwk.velum.theme.model.Background
 import io.github.kazewwk.velum.theme.model.BarStyle
 import io.github.kazewwk.velum.theme.model.BurstTrigger
+import io.github.kazewwk.velum.theme.model.LayoutSpec
 import io.github.kazewwk.velum.theme.model.MessageScope
 import io.github.kazewwk.velum.theme.model.ParticleLayer
 import io.github.kazewwk.velum.theme.model.SurfaceStyle
@@ -25,6 +26,19 @@ class OverlayLayer(context: android.content.Context) : FrameLayout(context), Eng
         isClickable = false
         isFocusable = false
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+    }
+
+    override fun onViewAdded(child: View) {
+        super.onViewAdded(child)
+        val params = child.layoutParams as LayoutParams
+        if (width > 0 && height > 0 && params.width == LayoutParams.MATCH_PARENT &&
+            params.height == LayoutParams.MATCH_PARENT
+        ) {
+            // Layers mounted after traversal can draw immediately. The next normal traversal still sizes them.
+            child.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
+            child.layout(0, 0, width, height)
+        }
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean = false
@@ -74,8 +88,12 @@ class WindowDecorator internal constructor(
     private var touch: TouchEffects? = null
     private var burst: TouchEffectLayer? = null
     private var wallpaper: ParallaxWallpaperView? = null
+    private var particleSpecs = emptyList<Pair<ParticleLayer, ParticleSpec>>()
     private val particles = mutableListOf<ParticleLayerView>()
-    private val decorations = mutableListOf<DecorationLayerView>()
+    private var decorationSpecs = emptyMap<ParticleLayer, List<DecorationSpec>>()
+    private val decorations = linkedMapOf<ParticleLayer, DecorationLayerView>()
+    private var wallpaperSpec: WallpaperSpec? = null
+    private var burstSpec: TouchBurstSpec? = null
     private val scenes = linkedMapOf<String, Scene>()
     private var activeScene: Scene? = null
     private var specialScene: Scene? = null
@@ -87,7 +105,10 @@ class WindowDecorator internal constructor(
     private val fontViews = java.util.Collections.newSetFromMap(java.util.WeakHashMap<TextView, Boolean>())
     private var lastFontScan = -120L
     private val layoutListener = ViewTreeObserver.OnGlobalLayoutListener {
-        safe.isolate("window") { updateVisibility(prioritize = true) }
+        safe.isolate("window") {
+            refreshDecorations()
+            updateVisibility(prioritize = true)
+        }
         scanFonts()
     }
     private var lastModeWarning: HostMode? = null
@@ -96,8 +117,29 @@ class WindowDecorator internal constructor(
         private set
 
     private var mountedParent: ViewGroup? = null
+    private var forcePending = false
+    private val forcedUpdate = Runnable {
+        forcePending = false
+        safe.isolate("window") { updatePage(generation, page, force = true) }
+    }
 
     fun update(snapshot: ThemeRuntime.Snapshot?, tracked: PageTracker.Page, force: Boolean = false) {
+        val decor = activity.window.decorView
+        val selected = snapshot?.view(adapter.isDark(activity))
+        if (force && stylers != null && snapshot === generation && selected === theme &&
+            tracked.copy(visible = page.visible) == page && root === decor.findViewById<ViewGroup>(android.R.id.content)
+        ) {
+            page = tracked
+            if (!forcePending) {
+                forcePending = true
+                decor.postOnAnimation(forcedUpdate)
+            }
+            return
+        }
+        updatePage(snapshot, tracked, force)
+    }
+
+    private fun updatePage(snapshot: ThemeRuntime.Snapshot?, tracked: PageTracker.Page, force: Boolean) {
         val content = activity.window.decorView.findViewById<ViewGroup>(android.R.id.content)
         if (content !== root) {
             clearContent()
@@ -108,12 +150,14 @@ class WindowDecorator internal constructor(
         val appearanceChanged = force || next !== theme || tracked.copy(visible = page.visible) != page
         page = tracked
         val mounted = mountedParent
-        val detached = mounted == null || !mounted.isAttachedToWindow || back.parent !== mounted || front.parent !== mounted
-        if (appearanceChanged || next != null && (stylers == null || detached)) {
-            if (next !== theme || snapshot !== generation || force) {
+        val detached = mounted == null || back.parent !== mounted || front.parent !== mounted
+        if (appearanceChanged || snapshot !== generation || next != null && (stylers == null || detached)) {
+            cancelForcedUpdate()
+            if (snapshot !== generation) {
                 clearScenes()
+                clearLayers()
                 generation = snapshot
-                assets = if (next != null && snapshot != null) RenderAssets(activity, snapshot.assets) else null
+                assets = snapshot?.let { RenderAssets(activity, it.assets) }
                 mapper = assets?.let { SpecMapper(AssetResolver.forContext(activity, it.source)) } ?: SpecMapper()
             }
             theme = next
@@ -124,7 +168,7 @@ class WindowDecorator internal constructor(
 
     private fun buildPage() {
         clearStyling()
-        val model = theme?.model ?: run { clearScenes(); unmount(); return }
+        val model = theme?.model ?: run { clearScenes(); clearLayers(); unmount(); return }
         val content = root ?: return
         val renderAssets = assets ?: return
         val surface = adapter.surface(activity, page.key, theme!!, page.conversation)
@@ -140,7 +184,8 @@ class WindowDecorator internal constructor(
         signals = adapter.pageBindings(activity, page.key)
         val parent = signals.backgroundContainer ?: content
         mount(parent)
-        if (gate.allows(Feature.LAYOUT)) model.layout[page.key]?.let { layout.apply(signals, it) }
+        val layoutSpec = model.layout[page.key]?.takeIf { gate.allows(Feature.LAYOUT) }
+        layoutSpec?.let { layout.apply(signals, it) }
 
         if (background != null && background != Background.None) {
             if (mode == TransparencyController.Mode.BACKGROUND) {
@@ -158,11 +203,16 @@ class WindowDecorator internal constructor(
             it.alpha = if (specialScene == null) 1f else 0f
         }
         val live = model.effects.liveWallpaper
-        if (live != null && gate.allows(Feature.BACKGROUND) && mode != TransparencyController.Mode.OFF) {
-            wallpaper = ParallaxWallpaperView(activity, renderAssets).also {
-                it.setWallpaper(mapper.wallpaper(live))
-                val target = if (overlay) overlayBackground else back
-                target.addView(it, full())
+            ?.takeIf { gate.allows(Feature.BACKGROUND) && mode != TransparencyController.Mode.OFF }
+            ?.let(mapper::wallpaper)
+        if (live != wallpaperSpec || wallpaper?.parent?.let { it !== if (overlay) overlayBackground else back } == true) {
+            wallpaper?.let { it.release(); (it.parent as? ViewGroup)?.removeView(it) }
+            wallpaperSpec = live
+            wallpaper = live?.let { spec ->
+                ParallaxWallpaperView(activity, renderAssets).also {
+                    it.setWallpaper(spec)
+                    (if (overlay) overlayBackground else back).addView(it, full())
+                }
             }
         }
 
@@ -173,15 +223,7 @@ class WindowDecorator internal constructor(
             model.components.avatar, mapper), BarStyler(visual, model), ComponentStyler(visual, model), IconStyler(renderAssets))
         stylers?.let { safe.run(Feature.ADAPTATION) { adapter.stylePage(activity, page.key, it, gate) } }
         if (gate.allows(Feature.ICONS)) {
-            val icons = model.components.tabBar?.icons.orEmpty().mapKeys { "tab.${it.key.key}" }
-                .mapValues { (_, states) ->
-                    io.github.kazewwk.velum.theme.model.IconSpec.States(io.github.kazewwk.velum.theme.model.StateValue(
-                        states.normal?.let { io.github.kazewwk.velum.theme.model.IconSpec.Image(it) },
-                        states.pressed?.let { io.github.kazewwk.velum.theme.model.IconSpec.Image(it) },
-                        states.selected?.let { io.github.kazewwk.velum.theme.model.IconSpec.Image(it) },
-                        states.disabled?.let { io.github.kazewwk.velum.theme.model.IconSpec.Image(it) },
-                    ))
-                } + model.icons
+            val icons = IconStyler.mapping(model)
             signals.icons.forEach { target ->
                 safe.run(Feature.ICONS) {
                     if (!stylers!!.icons.apply(target, icons) && icons[target.key] != null &&
@@ -198,27 +240,37 @@ class WindowDecorator internal constructor(
                 it.bind(activity.window.decorView, page.key, theme!!.rules, model)
             }
         }
-        if (gate.allows(Feature.PARTICLES)) for (effect in model.effects.particles) {
-            if (effect.surfaces.isNotEmpty() && page.key !in effect.surfaces) continue
-            val layer = ParticleLayerView(activity, mapper.particles(effect, budget), renderAssets)
-            (if (effect.layer == ParticleLayer.FRONT) front else back).addView(layer, full())
-            particles += layer
-        }
-        if (gate.allows(Feature.DECORATIONS)) {
-            val specs = (model.decorations["global"].orEmpty() + model.decorations[page.key.takeUnless { it == "global" }].orEmpty())
-                .groupBy { it.layer }
-            for ((layer, items) in specs) {
-                val view = DecorationLayerView(activity, renderAssets)
-                view.setDecorations(items.mapNotNull(mapper::decoration))
+        val nextParticles = model.effects.particles.filter {
+            gate.allows(Feature.PARTICLES) && (it.surfaces.isEmpty() || page.key in it.surfaces)
+        }.map { it.layer to mapper.particles(it, budget) }
+        if (particleSpecs != nextParticles) {
+            clearParticles()
+            particleSpecs = nextParticles
+            for ((layer, spec) in nextParticles) {
+                val view = ParticleLayerView(activity, spec, renderAssets)
                 (if (layer == ParticleLayer.FRONT) front else back).addView(view, full())
-                decorations += view
+                particles += view
             }
         }
-        if (gate.allows(Feature.TOUCH)) model.effects.touch?.let { spec ->
-            spec.burst?.takeIf { it.surfaces.isEmpty() || page.key in it.surfaces }?.let {
-                burst = TouchEffectLayer(activity, mapper.burst(it, budget), renderAssets).also { layer -> front.addView(layer, full()) }
-            }
+        refreshDecorations()
+        val touchSpec = model.effects.touch?.takeIf { gate.allows(Feature.TOUCH) }
+        val nextBurst = touchSpec?.burst?.takeIf { it.surfaces.isEmpty() || page.key in it.surfaces }?.let { mapper.burst(it, budget) }
+        if (nextBurst != burstSpec) {
+            burst?.let { it.release(); front.removeView(it) }
+            burstSpec = nextBurst
+            burst = nextBurst?.let { TouchEffectLayer(activity, it, renderAssets).also { layer -> front.addView(layer, full()) } }
+        }
+        touchSpec?.let { spec ->
             touch = TouchEffects(parent, burst, spec, mapper) { direction -> if (page.key == "main") activeScene?.view?.onSwipe(direction) }
+        }
+        if (layoutSpec != null) {
+            val installed = stylers
+            parent.doOnFirstFrame {
+                if (stylers === installed) safe.run(Feature.LAYOUT) {
+                    val current = adapter.pageBindings(activity, page.key)
+                    layout.apply(current, layoutSpec)
+                }
+            }
         }
         if (gate.allows(Feature.BAR)) applySystemBars(activity.window, surface, model)
         if (page.key == "chat" && gate.allows(Feature.BACKGROUND)) {
@@ -234,7 +286,7 @@ class WindowDecorator internal constructor(
                 activeScene?.view?.setScrollProgress(progress)
                 specialScene?.view?.setScrollProgress(progress)
                 wallpaper?.setScrollProgress(progress)
-                decorations.forEach { it.setScrollProgress(progress) }
+                decorations.values.forEach { it.setScrollProgress(progress) }
             }
         }
         applyBudget()
@@ -245,6 +297,38 @@ class WindowDecorator internal constructor(
                 if (theme?.model === model) transition = EnterTransitions.play(view, mapper.transition(spec))
             }
         }
+    }
+
+    private fun refreshDecorations() {
+        val parent = mountedParent ?: return
+        val model = theme?.model ?: return
+        val renderAssets = assets ?: return
+        val header = model.layout[page.key]?.takeIf { gate.allows(Feature.LAYOUT) }?.headerHeight
+            ?.coerceIn(LayoutSpec.HEADER_HEIGHT)
+        val next = if (gate.allows(Feature.DECORATIONS)) {
+            (model.decorations["global"].orEmpty() + model.decorations[page.key.takeUnless { it == "global" }].orEmpty())
+                .groupBy({ it.layer }, { mapper.decoration(it) })
+                .mapValues { (_, specs) -> specs.filterNotNull().mapNotNull { layout.headerDecoration(parent, header, it) } }
+                .filterValues { it.isNotEmpty() }
+        } else emptyMap()
+        if (next == decorationSpecs) return
+        (decorations.keys - next.keys).forEach { key -> decorations.remove(key)?.let(::removeDecoration) }
+        for ((layer, specs) in next) {
+            if (specs == decorationSpecs[layer]) continue
+            val view = decorations[layer]?.also { it.setDecorations(specs) }
+                ?: DecorationLayerView(activity, renderAssets).also {
+                    it.setDecorations(specs)
+                    (if (layer == ParticleLayer.FRONT) front else back).addView(it, full())
+                    decorations[layer] = it
+                }
+            view.setScrollProgress(progress)
+        }
+        decorationSpecs = next
+    }
+
+    private fun removeDecoration(view: DecorationLayerView) {
+        view.release()
+        (view.parent as? ViewGroup)?.removeView(view)
     }
 
     private fun scanFonts() {
@@ -310,13 +394,14 @@ class WindowDecorator internal constructor(
     }
 
     private fun mount(parent: ViewGroup) {
-        if (mountedParent !== parent) unmount()
-        mountedParent = parent
+        if (mountedParent !== parent) {
+            unmount()
+            mountedParent = parent
+            parent.viewTreeObserver.addOnGlobalLayoutListener(layoutListener)
+        }
         if (back.parent !== parent) parent.addView(back, 0, full())
         if (front.parent !== parent) parent.addView(front, full())
         if (overlayBackground.parent !== front) front.addView(overlayBackground, 0, full())
-        parent.viewTreeObserver.removeOnGlobalLayoutListener(layoutListener)
-        parent.viewTreeObserver.addOnGlobalLayoutListener(layoutListener)
     }
 
     private fun unmount() {
@@ -344,7 +429,7 @@ class WindowDecorator internal constructor(
         return new
     }
 
-    private inner class Scene(val spec: BackgroundLayer, val overlay: Boolean) : MediaScheduler.Layer {
+    private inner class Scene(val spec: BackgroundLayer, val overlay: Boolean, index: Int = 0) : MediaScheduler.Layer {
         val view = BackgroundLayerView(activity, checkNotNull(assets))
         private var visible = false
         private var playback = MediaScheduler.State.PAUSED
@@ -356,7 +441,7 @@ class WindowDecorator internal constructor(
             view.setBackgroundSpec(spec.spec, spec.timing)
             view.setScrollProgress(progress)
             val host = if (overlay) overlayBackground else back
-            host.addView(view, 0, full())
+            host.addView(view, index.coerceAtMost(host.childCount), full())
             if (moving) media.register(this, spec.spec.volume())
             updateBudget()
         }
@@ -423,12 +508,7 @@ class WindowDecorator internal constructor(
         specialScene = value?.let {
             val layer = mapper.background(it)
             val fade = LayerTiming(enter = LayerEnter.FADE, enterDurationMs = 800, showMs = 800, hideMs = 200)
-            Scene(layer.copy(timing = fade), mode == TransparencyController.Mode.OVERLAY)
-                .also { scene ->
-                    val host = scene.view.parent as ViewGroup
-                    host.removeView(scene.view)
-                    host.addView(scene.view, if (activeScene == null) 0 else 1.coerceAtMost(host.childCount), full())
-                }
+            Scene(layer.copy(timing = fade), mode == TransparencyController.Mode.OVERLAY, if (activeScene == null) 0 else 1)
         }
         if (old != null) {
             old.visibility(false, 0)
@@ -451,10 +531,13 @@ class WindowDecorator internal constructor(
 
     private fun updateVisibility(prioritize: Boolean = false) {
         val parent = mountedParent ?: return
-        if (prioritize && front.parent === parent && parent.indexOfChild(front) != parent.childCount - 1) front.bringToFront()
-        if (prioritize && back.parent === parent && parent.indexOfChild(back) != 0) {
-            parent.removeView(back)
-            parent.addView(back, 0, full())
+        if (prioritize) {
+            if (back.parent === parent && parent.indexOfChild(back) != 0) {
+                // Keep the visual subtree attached when the host inserts a new child before it.
+                (0 until parent.childCount).map(parent::getChildAt).filter { it !== back && it !== front }
+                    .forEach(View::bringToFront)
+            }
+            if (front.parent === parent && parent.indexOfChild(front) != parent.childCount - 1) front.bringToFront()
         }
         val screenOn = activity.getSystemService(android.os.PowerManager::class.java)?.isInteractive != false
         val show = page.visible && parent.windowVisibility == View.VISIBLE && theme != null &&
@@ -481,11 +564,11 @@ class WindowDecorator internal constructor(
         if (show) {
             wallpaper?.onVisible()
             particles.forEach { it.onVisible() }
-            decorations.forEach { it.onVisible() }
+            decorations.values.forEach { it.onVisible() }
         } else {
             wallpaper?.onHidden()
             particles.forEach { it.onHidden() }
-            decorations.forEach { it.onHidden() }
+            decorations.values.forEach { it.onHidden() }
             burst?.clear()
         }
         scheduleMedia()
@@ -521,8 +604,6 @@ class WindowDecorator internal constructor(
         progress = 0f
         touch?.close()
         touch = null
-        burst?.let { it.release(); front.removeView(it) }
-        burst = null
         rules?.clear()
         rules = null
         stylers?.avatar?.restoreAll()
@@ -536,12 +617,31 @@ class WindowDecorator internal constructor(
         restoreSurface = null
         restoreBars?.invoke()
         restoreBars = null
-        wallpaper?.let { it.release(); (it.parent as? ViewGroup)?.removeView(it) }
-        wallpaper = null
+    }
+
+    private fun clearParticles() {
         particles.forEach { it.release(); (it.parent as? ViewGroup)?.removeView(it) }
         particles.clear()
-        decorations.forEach { it.release(); (it.parent as? ViewGroup)?.removeView(it) }
+        particleSpecs = emptyList()
+    }
+
+    private fun clearLayers() {
+        wallpaper?.let { it.release(); (it.parent as? ViewGroup)?.removeView(it) }
+        wallpaper = null
+        wallpaperSpec = null
+        clearParticles()
+        decorations.values.forEach(::removeDecoration)
         decorations.clear()
+        decorationSpecs = emptyMap()
+        burst?.let { it.release(); front.removeView(it) }
+        burst = null
+        burstSpec = null
+    }
+
+    private fun cancelForcedUpdate() {
+        if (!forcePending) return
+        activity.window.decorView.removeCallbacks(forcedUpdate)
+        forcePending = false
     }
 
     private fun dispose(scene: Scene) { scene.close(); scheduleMedia() }
@@ -557,7 +657,7 @@ class WindowDecorator internal constructor(
         activeScene = null
     }
 
-    private fun clearContent() { clearStyling(); clearScenes(); unmount() }
+    private fun clearContent() { cancelForcedUpdate(); clearStyling(); clearScenes(); clearLayers(); unmount() }
 
     override fun close() {
         budgetHandle.close()
@@ -601,7 +701,7 @@ private fun View.doOnFirstFrame(action: () -> Unit) {
     val observer = viewTreeObserver
     observer.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
         override fun onPreDraw(): Boolean {
-            if (observer.isAlive) observer.removeOnPreDrawListener(this)
+            viewTreeObserver.removeOnPreDrawListener(this)
             action()
             return true
         }

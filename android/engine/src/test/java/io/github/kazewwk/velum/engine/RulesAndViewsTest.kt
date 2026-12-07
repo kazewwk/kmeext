@@ -186,7 +186,7 @@ class RulesAndViewsTest {
         parent.addView(list)
         val tuner = LayoutTuner()
         tuner.apply(PageBindings(listContainer = list), LayoutSpec(20f, 4f, -6f))
-        assertTrue(list.paddingTop > 2)
+        assertEquals(0, list.paddingTop)
         assertTrue(list.paddingLeft > 1)
         assertFalse(list.clipToPadding)
         assertEquals(2, parent.paddingTop)

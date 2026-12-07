@@ -1,6 +1,10 @@
 package io.github.kazewwk.velum.engine
 
+import android.os.Build
+import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
+import io.github.kazewwk.velum.render.DecorationSpec
 import io.github.kazewwk.velum.theme.model.LayoutSpec
 import java.util.WeakHashMap
 import kotlin.math.roundToInt
@@ -11,11 +15,30 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
 
     fun apply(bindings: PageBindings, spec: LayoutSpec) {
         val value = clamp(spec, warn)
-        val list = bindings.listContainer
-        val header = bindings.headerContainer
-        if (list != null) set(list, value.listInset ?: 0f,
-            (value.listOffset ?: 0f) + if (header == null || header === list) value.headerHeight ?: 0f else 0f)
-        if (header != null && header !== list) set(header, 0f, value.headerHeight ?: 0f)
+        val list = bindings.listContainer?.takeUnless { it === bindings.headerContainer }
+        applied.keys.toList().filter { it !== list }.forEach(::restore)
+        list?.let { set(it, value.listInset ?: 0f, value.listOffset ?: 0f) }
+    }
+
+    internal fun headerDecoration(view: View, heightDp: Float?, decoration: DecorationSpec): DecorationSpec? {
+        if (heightDp == null || decoration.anchor.y != 0f) return decoration
+        val density = view.resources.displayMetrics.density
+        val location = IntArray(2)
+        view.getLocationInWindow(location)
+        val status = view.rootWindowInsets?.let {
+            if (Build.VERSION.SDK_INT >= 30) it.getInsets(WindowInsets.Type.statusBars()).top
+            else {
+                @Suppress("DEPRECATION")
+                minOf(it.systemWindowInsetTop, it.stableInsetTop)
+            }
+        } ?: 0
+        val top = (status - location[1]).coerceAtLeast(0) / density
+        val height = (heightDp - decoration.insetDp.top - decoration.insetDp.bottom).coerceAtLeast(0f)
+        if (height == 0f) return null
+        return decoration.copy(
+            heightDp = minOf(height, decoration.heightDp ?: height),
+            insetDp = decoration.insetDp.copy(top = decoration.insetDp.top + top),
+        )
     }
 
     private fun set(view: ViewGroup, inset: Float, offset: Float) {
@@ -26,7 +49,9 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
         val density = view.resources.displayMetrics.density
         val side = (inset * density).roundToInt()
         val top = ((offset * density).roundToInt() + original.top).coerceAtLeast(0)
-        view.setPadding(original.left + side, top, original.right + side, original.bottom)
+        if (view.paddingLeft != original.left + side || view.paddingTop != top ||
+            view.paddingRight != original.right + side || view.paddingBottom != original.bottom
+        ) view.setPadding(original.left + side, top, original.right + side, original.bottom)
         view.clipToPadding = false
     }
 

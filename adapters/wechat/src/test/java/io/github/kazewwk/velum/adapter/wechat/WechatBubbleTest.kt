@@ -77,5 +77,86 @@ class WechatBubbleTest {
         assertSame(original, bubble.background)
     }
 
+    @Test fun rowBackgroundCanBeTheBubbleWhenTheRowIsTheNamedContainer() {
+        val adapter = WechatBubbles(BubbleFixture.found(mapOf(
+            "chat.direction" to Message::class.java.getDeclaredField("sender"),
+        )))
+        val row = FrameLayout(context).apply {
+            background = ColorDrawable(Color.GREEN)
+            addView(MMNeat7extView(context))
+            tag = RowTag(this)
+        }
+        val json = Json.parseToJsonElement("""{"components":{"bubble":{"self":{"background":"#000000"}}}}""").jsonObject
+        val model = ThemeModel.parse(json)
+        val theme = ThemeView(HostTarget.WECHAT, false, json, model, emptyList(), emptyList())
+        val styler = BubbleFixture.styler(context, temporary.root, model)
+        val original = row.background
+        assertEquals(true, adapter.bind(row, Message(1)))
+        adapter.apply(row, styler, theme)
+        assertNotSame(original, row.background)
+    }
+
+    @Test fun wrapped3220MessageStylesNamedNeatTextAndRepairsOneHostOverwrite() {
+        val stages = mutableListOf<String>()
+        val adapter = WechatBubbles(BubbleFixture.found(mapOf(
+            "chat.message.wrapper" to Item::class.java.getDeclaredField("envelope"),
+            "chat.message" to Envelope::class.java.getDeclaredField("message"),
+            "chat.direction" to Message::class.java.getDeclaredField("sender"),
+        ))) { stages += it }
+        val row = FrameLayout(context)
+        val sibling = MMNeat7extView(context).apply { background = ColorDrawable(Color.RED) }
+        val body = MMNeat7extView(context).apply { background = ColorDrawable(Color.GREEN) }
+        row.addView(sibling)
+        row.addView(body)
+        row.tag = RowTag(body)
+        val themeDirectory = generateSequence(java.io.File(".").canonicalFile) { it.parentFile }
+            .map { it.resolve("themes/velum.sub.sakura") }.first(java.io.File::isDirectory)
+        val json = Json.parseToJsonElement("""{
+            "components":{"bubble":{"self":{"image":"assets/bubbles/self-normal.9.png"}}}
+        }""").jsonObject
+        val model = ThemeModel.parse(json)
+        val theme = ThemeView(HostTarget.WECHAT, false, json, model, emptyList(), emptyList())
+        val styler = BubbleFixture.styler(context, themeDirectory, model)
+
+        assertEquals(true, adapter.bind(row, Item(Envelope(Message(1)))))
+        val token = adapter.bindingToken(row)!!
+        adapter.verifyAfterLayout(row, token, styler, theme)
+        assertFalse(body.background is ColorDrawable)
+        assertEquals(Color.RED, (sibling.background as ColorDrawable).color)
+        assertTrue(stages.isEmpty())
+
+        val hostReplacement = ColorDrawable(Color.GRAY)
+        body.background = hostReplacement
+        adapter.verifyAfterLayout(row, token, styler, theme)
+        assertNotSame(hostReplacement, body.background)
+        assertEquals(listOf("host replaced themed bubble before draw"), stages)
+        adapter.restore(row, styler)
+        assertSame(hostReplacement, body.background)
+        adapter.verifyAfterLayout(row, token, styler, theme)
+        assertSame(hostReplacement, body.background)
+    }
+
+    @Test fun logsOnlyWhenVerboseAndLimitsEachStageIndependently() {
+        var enabled = false
+        var now = 0L
+        val logs = mutableListOf<String>()
+        val diagnostics = BubbleDiagnostics({ enabled }, { logs += it }, { now })
+        diagnostics.report("holder")
+        enabled = true
+        diagnostics.report("holder")
+        diagnostics.report("holder")
+        diagnostics.report("NinePatch")
+        now = 10_000L
+        diagnostics.report("holder")
+        assertEquals(listOf("holder", "NinePatch", "holder"), logs.map { it.substringAfterLast(": ") })
+    }
+
+    private class Item(@JvmField val envelope: Envelope)
+    private class Envelope(@JvmField val message: Message)
+
+    class RowTag(private val container: android.view.View) {
+        fun getMainContainerView() = container
+    }
+
     private class Message(@JvmField val sender: Int)
 }
