@@ -378,15 +378,24 @@ preview/*.webp       可选，预览截图
 
 ### 3.11 素材选择、气泡和文字
 
-- 档位对象可加 `"preferred": "hd"`、`"fhd"` 或 `"qhd"`。依次尝试首选档、QHD、FHD、HD 并去掉重复路径。该选项可用于 Kmeer 的指定首选档。渲染器的图片、视频及九宫格在首选媒体读取或解码失败后继续回退。
+- 档位对象可加 `"preferred": "auto"`、`"hd"`、`"fhd"` 或 `"qhd"`。`auto` 由宿主按目标屏幕密度选择。依次尝试首选档、QHD、FHD、HD 并去掉重复路径。该选项可用于 Kmeer 的指定首选档。渲染器的图片、视频及九宫格在首选媒体读取或解码失败后继续回退。
 - `components.bubble.self/peer.autoNinePatch: true` 对普通 PNG 路径也尝试九宫格解析，强制首选 QHD，并用于 `image` 的各状态及 `pressedImage`。优先用有效的 compiled chunk，其次用黑色引导边，最后用显式 `insets`。原始图片像素决定边距和引导坐标。按压图和普通图共用普通图的布局边距。`components.bubble.applyTo` 可包含 `voice`。
 - 文字状态另支持 `focused`、`windowFocused` 和 `enabledFocused`。Android 按 `disabled`、`pressed`、`selected`、`enabledFocused`、`focused`、`windowFocused`、`normal` 顺序匹配已定义的状态。气泡的 `textColor` / `linkColor`、标题的 `textColor` / `linkColor`、聊天标题的 `textColor` / `nickname` / `nicknameExtra` / `linkColor` 可分别配置。无效颜色视为未设置。读取主题时会从组件文字色覆盖项中去掉无效字符串，保留底包的有效颜色。运行时缺少正常色时沿用该 View 的原色。
 
 ### 3.12 彩蛋、列表布局与实验性音频
 
 - `surfaces.<page>.specialEnabled` 为布尔值，缺省为 true。关闭时清理彩蛋和计时器。规则的 `keywords` 为主题默认词，宿主可按规则传入自定义词，使用追加或覆盖。空的覆盖列表停用该规则。主题默认词和自定义词各最多 8 个，按规则的大小写设置去重。`display: "swap"` 将主背景换为彩蛋背景，退出后恢复。`"overlay"` 显示在主背景上。缺省 `swap`，保持原有页面行为。默认以 800ms 显示、200ms 隐藏。
-- `layout.<page>.preset` 保留导入的布局模式整数，供宿主选择视图排列。`listTopFade` 是列表顶部的透明过渡高度（dp），`headerClipTop` 是头部顶部裁切量（dp），`avatarVisible` 可控制该页面头像显隐。均可省略。裁切量与渐隐高度范围为 0–320dp。宿主需提供列表、头部和头像绑定。
-- `effects.audio`（实验性）是事件到音频素材的对象，键为 `ring.1`、`ring.10000`、`ring.10001`、`ring.10002`，值为素材路径或档位对象。可用扩展名为 `mp3`、`ogg`、`wav`、`m4a`、`aac`、`flac`。当前解析并保存这些资源，供后续宿主音频接入。
+- `layout.<page>.preset` 保留导入的布局模式整数，供宿主选择视图排列。`listTopFade`、`listBottomFade` 是列表首尾各自的透明过渡长度。`fadeUnit` 缺省为 `dp`，也接受 `px`，宿主绘制时按原单位换算。`headerClipTop` 是头部顶部裁切量（dp）。`avatarVisible` 可控制该页面头像显隐，聊天可用 `selfAvatarVisible`、`peerAvatarVisible` 分别覆盖。均可省略。裁切量与渐隐高度范围为 0–320dp。宿主需提供列表、头部和头像绑定。
+- `effects.audio`（实验性）是事件到音频素材的对象，键为 `ring.1`、`ring.10000`、`ring.10001`、`ring.10002`，值为素材路径或档位对象。可用扩展名为 `mp3`、`ogg`、`wav`、`m4a`、`aac`、`flac` 和带音轨的 `mp4`。当前解析并保存这些资源，供后续宿主音频接入。
+
+### 3.13 Kmeer 宿主兼容槽位
+
+- `surfaces.<page>.backgroundVisible` 为 false 时隐藏页面主背景。Kmeer 子主题的层数组在继承时按 `z` 覆盖同层，保留父包的其他层，`"$replace": true` 可替换整个背景。这条例外仅用于 `kmeer.sub.*` 的继承。转换器可写没有 `type` 与 `src` 的同层参数增量，父包有该层时才生效。`specialImagePatch`、`specialTrigger` 分别覆盖继承彩蛋的图片参数、分组触发词，`specialReverse` 对调主背景和彩蛋。解析产物使用普通的 `background` 和 `special` 字段。
+- `layout.<page>.kmeerModule` 记录底包的模块 ID。`layout.main.collapsedListHeight` 是折叠列表高度（dp），`layout.main.menuAtRight` 是首页菜单按钮的方向。`decorations.<page>[].topInsetWidthRatio` 以页面宽度乘此比例并加到装饰的上内缩。
+- `components.bubble.self/peer.drawableInset` 为四边有符号 dp 偏移，作用在气泡 Drawable。Kmeer 宿主按 `C1917.draw` 分别取整配置值和固定修正，四边向内修正依次为 −0.5、+1.6、−0.5、+1.6 dp。气泡图片的 `insets` 依然是源图像素，文字 padding 独立设置。
+- `components.searchBar.left/center/right` 是搜索条三段背景。`components.listItem.pinnedBackground`、`timeDivider`、`messageBoxBackground` 分别用于置顶会话项、时间前分隔线和消息盒子容器。`components.inputBar.buttonsBackground` 用于输入栏快捷按钮区。
+- `components.drawerPanel.foregroundStart/foregroundEnd` 是抽屉左右前景，`profileCardTop/profileCardBottom` 是资料区域的上下卡片，`menuDivider` 是分组分隔线。`actions` 按动作名（`checkIn`、`scan`、`settings`、`help`、`wallet`、`groups`、`favorites`、`files`）接受 `VisualStyle`。
+- 增补的图标键有 `tab.expand`、`list.unpinned/expand/collapse/expandBottom/unreadDotActive`、`drawer.expand/refresh/helpArrow/walletArrow/groupsArrow/favoritesArrow/filesArrow`。宿主按其有对应界面的控件读取。接线清单见 [Kmeer 槽位](research/kmeer-slots.md#待接绑定)。
 
 ## 4. 合并语义
 

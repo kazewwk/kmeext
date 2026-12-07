@@ -3,9 +3,9 @@
   "authorizationSkipped": 0,
   "hostModule": "breeze",
   "counts": {
-    "mapped": 67,
-    "ignored": 4,
-    "unmapped": 21
+    "mapped": 85,
+    "ignored": 5,
+    "unmapped": 2
   },
   "entries": [
     {
@@ -111,14 +111,13 @@
       "source": "resource",
       "status": "mapped",
       "reason": "Wrote embedded media",
-      "target": "surfaces.chat.background"
+      "target": "surfaces.chat.background.layers[0]"
     },
     {
       "id": "chat_main_bg_sp",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "An explicit trigger keyword is required for the Velum Easter egg; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
       "target": "surfaces.chat.special"
     },
     {
@@ -236,9 +235,10 @@
     {
       "id": "home_item_bg_top",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "Needs a QQ pinned-conversation row background distinct from normal rows; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "components.listItem.pinnedBackground"
     },
     {
       "id": "home_item_bg_untop",
@@ -259,7 +259,7 @@
       "source": "resource",
       "status": "mapped",
       "reason": "Wrote embedded media",
-      "target": "surfaces.main.background"
+      "target": "surfaces.main.background.layers[0]"
     },
     {
       "id": "home_msgbox_ico",
@@ -271,10 +271,10 @@
     {
       "id": "home_msgbox_ico_unmsg",
       "source": "resource",
-      "status": "ignored",
-      "reason": "A higher-priority Kmeer slot already supplies this destination; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved",
-      "target": "icons.list.unreadDot"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "icons.list.unreadDotActive"
     },
     {
       "id": "home_tab_bg_ccon",
@@ -322,15 +322,15 @@
       "id": "lab_top_bg_edit",
       "source": "resource",
       "status": "ignored",
-      "reason": "Kmeer-only entry or page; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "Kmeer 管理器实验室入口或页面; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "lab_top_ico_logo",
       "source": "resource",
       "status": "ignored",
-      "reason": "Kmeer-only entry or page; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "Kmeer 管理器实验室入口或页面; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "lxr_top_bg_item",
@@ -365,7 +365,7 @@
       "source": "resource",
       "status": "mapped",
       "reason": "Wrote embedded media",
-      "target": "surfaces.other.background"
+      "target": "surfaces.other.background.layers[0]"
     },
     {
       "id": "qzs_item_bg",
@@ -405,9 +405,9 @@
     {
       "id": "setting_item_ico_lab",
       "source": "resource",
-      "status": "mapped",
-      "reason": "Wrote embedded media",
-      "target": "icons.settings.item.lab"
+      "status": "ignored",
+      "reason": "Kmeer 管理器实验室入口或页面; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "setting_item_ico_right",
@@ -440,37 +440,42 @@
     {
       "id": "side_bottom_bg_help",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "Needs a more specific QQ drawer layer or action slot; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "components.drawerPanel.actions.help.background"
     },
     {
       "id": "side_bottom_bg_qb",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "Needs a more specific QQ drawer layer or action slot; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "components.drawerPanel.actions.wallet.background"
     },
     {
       "id": "side_bottom_bg_qun",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "Needs a more specific QQ drawer layer or action slot; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "components.drawerPanel.actions.groups.background"
     },
     {
       "id": "side_bottom_bg_sc",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "Needs a more specific QQ drawer layer or action slot; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "components.drawerPanel.actions.favorites.background"
     },
     {
       "id": "side_bottom_bg_wj",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "Needs a more specific QQ drawer layer or action slot; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "components.drawerPanel.actions.files.background"
     },
     {
       "id": "side_bottom_ico_help",
@@ -482,9 +487,10 @@
     {
       "id": "side_bottom_ico_helpr",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "Needs a more specific QQ drawer layer or action slot; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "icons.drawer.helpArrow"
     },
     {
       "id": "side_bottom_ico_qb",
@@ -496,9 +502,10 @@
     {
       "id": "side_bottom_ico_qbr",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "Needs a more specific QQ drawer layer or action slot; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "icons.drawer.walletArrow"
     },
     {
       "id": "side_bottom_ico_qun",
@@ -510,9 +517,10 @@
     {
       "id": "side_bottom_ico_qunr",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "Needs a more specific QQ drawer layer or action slot; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "icons.drawer.groupsArrow"
     },
     {
       "id": "side_bottom_ico_sc",
@@ -524,9 +532,10 @@
     {
       "id": "side_bottom_ico_scr",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "Needs a more specific QQ drawer layer or action slot; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "icons.drawer.favoritesArrow"
     },
     {
       "id": "side_bottom_ico_wj",
@@ -538,65 +547,71 @@
     {
       "id": "side_bottom_ico_wjr",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "Needs a more specific QQ drawer layer or action slot; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "icons.drawer.filesArrow"
     },
     {
       "id": "side_main_bg_1",
       "source": "resource",
       "status": "mapped",
       "reason": "Wrote embedded media",
-      "target": "surfaces.drawer.background"
+      "target": "surfaces.drawer.background.layers[0]"
     },
     {
       "id": "side_top_bg_clock",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "Needs a more specific QQ drawer layer or action slot; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "components.drawerPanel.actions.checkIn.background"
     },
     {
       "id": "side_top_bg_lab",
       "source": "resource",
       "status": "unmapped",
-      "reason": "Needs a more specific QQ drawer layer or action slot; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "Kmeer 管理器实验室入口或页面; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "side_top_bg_mod",
       "source": "resource",
       "status": "unmapped",
-      "reason": "Needs a more specific QQ drawer layer or action slot; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "Kmeer 管理器模块选择入口; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "side_top_bg_scan",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "Needs a more specific QQ drawer layer or action slot; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "components.drawerPanel.actions.scan.background"
     },
     {
       "id": "side_top_bg_set",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "Needs a more specific QQ drawer layer or action slot; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "components.drawerPanel.actions.settings.background"
     },
     {
       "id": "side_top_card_bg1",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "Needs a more specific QQ drawer layer or action slot; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "components.drawerPanel.profileCardTop"
     },
     {
       "id": "side_top_card_bg2",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "Needs a more specific QQ drawer layer or action slot; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "components.drawerPanel.profileCardBottom"
     },
     {
       "id": "side_top_ico_clockin",
@@ -623,15 +638,15 @@
       "id": "side_top_ico_lab",
       "source": "resource",
       "status": "ignored",
-      "reason": "Kmeer-only entry or page; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "Kmeer 管理器实验室入口或页面; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "side_top_ico_mod",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "Needs a more specific QQ drawer layer or action slot; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "status": "ignored",
+      "reason": "Kmeer 管理器模块选择入口; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "side_top_ico_scan",
@@ -650,9 +665,10 @@
     {
       "id": "side_top_re_ico",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "Needs a more specific QQ drawer layer or action slot; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "icons.drawer.refresh"
     }
   ]
 }

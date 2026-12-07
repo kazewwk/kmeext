@@ -1,3 +1,4 @@
+// Ported from Kmeer (red.lolita.aoba) with the author's permission.
 package io.github.kazewwk.velum.kmeer
 
 import io.github.kazewwk.velum.theme.InMemoryThemeRepository
@@ -27,6 +28,9 @@ class KmeerConverter(private val pngReader: KmeerPngReader) {
     constructor() : this(DesktopKmeerPngReader)
 
     companion object {
+        // The origin version stays the adaptation version; this orders revisions of the conversion.
+        const val CONVERSION_REVISION = 2L
+
         fun compatibilityBase(host: String): String? =
             KmeerSlots.module(host)?.let { "kmeer.compat.$it" }
     }
@@ -135,6 +139,7 @@ class KmeerConverter(private val pngReader: KmeerPngReader) {
             put("id", id)
             put("name", theme.info.name)
             put("version", source?.version ?: "1.0.0")
+            put("versionCode", CONVERSION_REVISION)
             put("kind", if (base == null) "base" else "sub")
             if (base != null) put("extends", buildJsonObject { put("id", base); put("version", "*") })
             put("targets", JsonArray(listOf(JsonPrimitive("qq"), JsonPrimitive("wechat"))))
@@ -196,7 +201,11 @@ class KmeerConverter(private val pngReader: KmeerPngReader) {
 private fun wechatStyle(qq: JsonObject): JsonObject = buildJsonObject {
     val surfaces = (qq["surfaces"] as? JsonObject).orEmpty()
     val backgrounds = surfaces.filterKeys { it == "main" || it == "chat" }.mapNotNull { (name, style) ->
-        (style as? JsonObject)?.get("background")?.let { name to JsonObject(mapOf("background" to it)) }
+        val common = (style as? JsonObject).orEmpty().filterKeys {
+            it in setOf("background", "backgroundVisible", "special", "specialEnabled", "specialImagePatch",
+                "specialTrigger", "specialReverse")
+        }
+        if (common.isEmpty()) null else name to JsonObject(common)
     }.toMap()
     if (backgrounds.isNotEmpty()) put("surfaces", JsonObject(backgrounds))
 
@@ -209,10 +218,18 @@ private fun wechatStyle(qq: JsonObject): JsonObject = buildJsonObject {
     if (common.isNotEmpty()) put("components", JsonObject(common))
     qq["tokens"]?.let { put("tokens", it) }
 
-    val particles = ((qq["effects"] as? JsonObject)?.get("particles") as? JsonArray).orEmpty().filter { effect ->
-        ((effect as JsonObject)["surfaces"] as JsonArray).any { it == JsonPrimitive("main") || it == JsonPrimitive("chat") }
-    }
-    if (particles.isNotEmpty()) put("effects", buildJsonObject { put("particles", JsonArray(particles)) })
+    val chatDecorations = (qq["decorations"] as? JsonObject)?.get("chat")
+    if (chatDecorations != null) put("decorations", JsonObject(mapOf("chat" to chatDecorations)))
+    val touch = (qq["effects"] as? JsonObject)?.get("touch")
+    if (touch != null) put("effects", buildJsonObject { put("touch", touch) })
+    val layout = (qq["layout"] as? JsonObject).orEmpty().filterKeys { it in setOf("main", "chat") }
+        .mapValues { (_, page) ->
+            JsonObject((page as JsonObject).filterKeys {
+                it in setOf("listTopFade", "listBottomFade", "fadeUnit", "avatarVisible",
+                    "selfAvatarVisible", "peerAvatarVisible")
+            })
+        }.filterValues { it.isNotEmpty() }
+    if (layout.isNotEmpty()) put("layout", JsonObject(layout))
 }
 
 internal fun writeJson(path: Path, value: JsonObject, comments: List<String> = emptyList()) {
@@ -255,18 +272,40 @@ private class StyleConversion(
     private val design = linkedMapOf<String, JsonElement>()
     val comments = mutableListOf<String>()
     private var missingLooseMedia = false
+    private val forceQhd = raw("auto_9_patch")?.trim()?.let { it.isNotEmpty() && it != "0" } == true
+    private fun defaults(surface: String) = KmeerDisplayDefaults.forHost(
+        theme.info.hostOverrides[surface] ?: theme.info.hostModule,
+    )
 
-    private fun detail(id: String, source: String, status: ConversionStatus, reason: String, path: String? = null) {
+    private fun detail(
+        id: String, source: String, status: ConversionStatus, reason: String, path: String?, code: String?,
+    ) {
         val key = source to id
         if (id in (if (source == "setting") theme.settings else theme.resources)) {
-            entries.putIfAbsent(key, ConversionEntry(id, source, status, reason, path))
+            val category = code ?: "kmeer_new_host_slot".takeIf { status == MAPPED && id in KmeerSlots.newSlotIds }
+            entries.putIfAbsent(key, ConversionEntry(id, source, status, reason, path, category))
         }
     }
-    private fun setting(id: String, status: ConversionStatus, reason: String, path: String? = null) =
-        detail(id, "setting", status, reason, path)
 
-    private fun resource(id: String, status: ConversionStatus, reason: String, path: String? = null) =
-        detail(id, "resource", status, reason, path)
+    private fun setting(id: String, status: ConversionStatus, reason: String, path: String? = null, code: String? = null) =
+        detail(id, "setting", status, reason, path, code)
+
+    private fun resource(id: String, status: ConversionStatus, reason: String, path: String? = null, code: String? = null) =
+        detail(id, "resource", status, reason, path, code)
+
+    private fun covered(id: String, path: String) {
+        val reason = "同一槽位已有更高优先级的 Kmeer 素材或设置"
+        resource(id, IGNORED, reason, path, "slot_priority")
+        setting(id, IGNORED, reason, path, "slot_priority")
+    }
+
+    private fun missing(id: String, path: String?, value: String? = raw(id)) {
+        val file = value?.trim()?.takeIf(KmeerThemeArchive::isMediaFilename)
+        if (file != null) missingLooseMedia = true
+        val reason = if (file == null) "发行样本缺少 $id 对应的素材文件，底包有对应槽位时沿用底包"
+            else "发行样本缺少所引用的素材文件 $file，底包有对应槽位时沿用底包"
+        setting(id, UNMAPPED, reason, path, "missing_sample_media")
+    }
 
     private fun raw(id: String): String? = theme.settings[id]
 
@@ -279,7 +318,7 @@ private class StyleConversion(
         val items = entries.values.map { entry ->
             if (entry.source == "resource" && entry.id in originals && entry.status != MAPPED) {
                 entry.copy(reason = "${entry.reason}; original retained in kmeer-resources.json",
-                    reasonCode = "kmeer_preserved")
+                    reasonCode = entry.reasonCode ?: "kmeer_preserved")
             } else entry
         }
         val recorded = entries.keys.filter { it.first == "resource" }.mapTo(hashSetOf()) { it.second }
@@ -298,16 +337,7 @@ private class StyleConversion(
         convertEasterEgg()
         convertLayout()
         convertDrawerMenu()
-        val particles = KmeerSlots.backgrounds.filterKeys { it != "other" }.mapNotNull { (prefix, surface) ->
-            val sprite = media("${prefix}_float_img", "effects.particles") ?: return@mapNotNull null
-            buildJsonObject {
-                put("preset", "float")
-                put("sensor", "gyro")
-                put("surfaces", JsonArray(listOf(JsonPrimitive(surface))))
-                put("sprites", JsonArray(listOf(sprite.json)))
-            }
-        }
-        if (particles.isNotEmpty()) put("effects.particles", JsonArray(particles))
+        convertAudioAndBurst()
 
         val order = (listOf("home_item_bg_untop") + KmeerSlots.rules.keys + theme.resources.keys + theme.settings.keys).distinct()
         for (id in order) {
@@ -316,13 +346,14 @@ private class StyleConversion(
             when (rule.kind) {
                 CUSTOM -> Unit
                 OMIT -> {
-                    resource(id, IGNORED, rule.reason, path.takeIf(String::isNotEmpty))
-                    setting(id, IGNORED, rule.reason, path.takeIf(String::isNotEmpty))
+                    val exclusion = KmeerSlots.unmappedResource(id)
+                    resource(id, IGNORED, exclusion.reason, path.takeIf(String::isNotEmpty), exclusion.code)
+                    setting(id, IGNORED, exclusion.reason, path.takeIf(String::isNotEmpty), exclusion.code)
                 }
                 DP -> raw(id)?.let { text ->
                     val range = when (id) {
                         "home_lr_margin" -> 0.0..24.0
-                        "flan_home_list_h_fix" -> -48.0..48.0
+                        "flan_home_list_h_fix", "ccon_home_list_h_fix" -> -48.0..48.0
                         else -> 0.0..320.0
                     }
                     val number = text.toDoubleOrNull()?.takeIf(Double::isFinite)
@@ -331,13 +362,21 @@ private class StyleConversion(
                         if (number == bounded) "Converted to dp" else "Clamped to the safe Velum dp range")
                 }
                 COLOR -> if (id != "nick_text_color") raw(id)?.let {
-                    scalar(id, path, KmeerValues.color(it)?.let(::JsonPrimitive), "Normalized ARGB color")
+                    val color = KmeerValues.color(it)
+                    val stateful = path.startsWith("components.bubble.") || path.startsWith("components.chatTitle.")
+                    scalar(id, path, color?.let { rgb ->
+                        if (stateful) KmeerValues.stateColor(rgb) else JsonPrimitive(rgb)
+                    }, "Converted ARGB color and Kmeer focus states")
                 } else Unit
                 TEXT -> raw(id)?.let { scalar(id, path, JsonPrimitive(it), "Preserved text") }
                 IMAGE, FILL, ICON -> direct(id, rule)
             }
         }
         completeCommonStyles()
+        KmeerValues.switch(raw("cx_show"))?.let {
+            if (!it) put(listOf("icons", "input.camera"), JsonPrimitive("none"))
+            setting("cx_show", MAPPED, "Converted camera button visibility", "icons.input.camera")
+        }
         val status = raw("other_bar_font_color")
         if (status != null) {
             scalar("other_bar_font_color", "surfaces.other.statusBar.icons", when (status.trim()) {
@@ -352,22 +391,19 @@ private class StyleConversion(
                 comments += comment
                 setting(id, MAPPED, comment, "theme.json comments")
             } else {
+                if (("setting" to id) in entries) continue
                 val rule = KmeerSlots.rule(id)
-                val reason = when {
-                    rule == null -> KmeerSlots.unmappedResource(id)
-                    KmeerThemeArchive.isMediaFilename(value) -> {
-                        if (("setting" to id) !in entries) {
-                            missingLooseMedia = true
-                        }
-                        "No matching embedded or uniquely named loose media for ${value.trim()}; inherits the base slot if available"
-                    }
-                    else -> "No embedded asset or supported value for this setting"
+                if (rule != null && KmeerThemeArchive.isMediaFilename(value)) {
+                    missing(id, rule.path, value)
+                } else {
+                    val exclusion = KmeerSlots.unmappedResource(id)
+                    setting(id, UNMAPPED, exclusion.reason, rule?.path, exclusion.code)
                 }
-                setting(id, UNMAPPED, reason, rule?.path)
             }
         }
         for (id in theme.resources.keys) {
-            resource(id, UNMAPPED, KmeerSlots.unmappedResource(id), KmeerSlots.rule(id)?.path)
+            val exclusion = KmeerSlots.unmappedResource(id)
+            resource(id, UNMAPPED, exclusion.reason, KmeerSlots.rule(id)?.path, exclusion.code)
         }
         return JsonObject(design)
     }
@@ -385,15 +421,48 @@ private class StyleConversion(
         val readable = (artColor ?: titleColor)?.let(KmeerValues::contrastingText)
             ?: "#FF202124".takeIf { defaultLibrary }
         when {
-            explicit != null -> scalar(id, path, JsonPrimitive(explicit), "Normalized ARGB color")
+            explicit != null -> scalar(id, path, KmeerValues.stateColor(explicit), "Converted Kmeer nickname states")
             readable != null -> {
-                put(path, JsonPrimitive(readable))
+                put(path, KmeerValues.stateColor(readable))
                 if (get(listOf("components", "chatTitle", "textColor")) == null) {
-                    put("components.chatTitle.textColor", JsonPrimitive(readable))
+                    put("components.chatTitle.textColor", KmeerValues.stateColor(readable))
                 }
                 setting(id, MAPPED, "Unset nickname color; chose WCAG contrast against the title background", path)
             }
-            else -> setting(id, IGNORED, "Unset nickname color; inherited the compatibility base default", path)
+            else -> setting(id, IGNORED, "昵称色为空或无效，沿用兼容底包的字色", path, "slot_priority")
+        }
+
+        val link = raw("ex_nick_text_color")?.let(KmeerValues::color) ?: "#FFF57882".takeIf { defaultLibrary }
+        if (link != null) put("components.chatTitle.linkColor", KmeerValues.stateColor(link))
+        val bubbleDefaults = defaults("chat")
+        for ((side, id) in listOf("peer" to "bubble", "self" to "bubble_my")) {
+            val target = "components.bubble.$side"
+            val color = raw(id)?.let(KmeerValues::color)
+            if (color != null) {
+                put("$target.image", JsonNull)
+                if (get("$target.pressedImage".split('.')) == null) put("$target.pressedImage", JsonNull)
+            }
+            if (color != null || defaultLibrary) {
+                put("$target.background", JsonPrimitive(color ?: bubbleDefaults.bubbleColor))
+                put("$target.radius", JsonPrimitive(20))
+            }
+            if (defaultLibrary && get("$target.textColor".split('.')) == null) {
+                put("$target.textColor", KmeerValues.stateColor(bubbleDefaults.bubbleText, bubbleDefaults.bubblePressedText))
+            }
+            if (link != null) put("$target.linkColor", KmeerValues.stateColor(link))
+            if (raw("auto_9_patch") != null) put("$target.autoNinePatch", JsonPrimitive(forceQhd))
+            val margins = listOf("left", "top", "right", "bottom").map { edge ->
+                raw("bubble_margin_$edge")?.trim()?.toIntOrNull()?.takeIf { it in -5..5 }
+            }
+            if (defaultLibrary || margins.any { it != null }) {
+                put("$target.drawableInset", JsonArray(margins.map { JsonPrimitive(it ?: 3) }))
+            }
+        }
+        if (raw("auto_9_patch") != null) setting("auto_9_patch", MAPPED, "Converted Kmeer NinePatch mode and density preference",
+            "components.bubble")
+        for (edge in listOf("left", "top", "right", "bottom")) {
+            if (raw("bubble_margin_$edge") != null) setting("bubble_margin_$edge", MAPPED,
+                "Converted the drawable-only inset in dp with Kmeer’s 3 dp default", "components.bubble.*.drawableInset")
         }
 
         (get(listOf("icons", "titleBar.avatarFrame")) ?: get(listOf("icons", "drawer.avatarFrame")))
@@ -419,16 +488,23 @@ private class StyleConversion(
         val existing = get(parts)
         val combinedTitleBar = id == "chat_title_bg" && existing != null
         if (existing != null && !combinedTitleBar) {
-            resource(id, IGNORED, "A higher-priority Kmeer slot already supplies this destination", path)
-            setting(id, IGNORED, "A higher-priority Kmeer slot already supplies this destination", path)
+            covered(id, path)
+            return
+        }
+        val bubbleColor = path.startsWith("components.bubble.") && path.endsWith(".image") &&
+            raw(id)?.let(KmeerValues::color) != null
+        if (bubbleColor) {
+            val target = path.removeSuffix(".image") + ".background"
+            setting(id, MAPPED, "Kmeer solid bubble color takes precedence over image media", target)
+            resource(id, IGNORED, "Kmeer solid bubble color takes precedence over image media", target, "slot_priority")
             return
         }
         val image = media(id, path)
         if (image != null) {
             put(parts, image.json)
-            if (image.plainImage && path.startsWith("components.bubble.") &&
+            if (!forceQhd && image.plainImage && path.startsWith("components.bubble.") &&
                 (path.endsWith(".image") || path.endsWith(".pressedImage"))) {
-                put(path.substringBeforeLast('.') + ".insets", JsonArray(List(4) { JsonPrimitive(1) }))
+                put(path.substringBeforeLast('.') + ".insets", JsonArray(List(4) { JsonPrimitive(0) }))
             }
         } else if (rule.kind == FILL && raw(id) != null) {
             val color = raw(id)?.let(KmeerValues::color)?.let(::JsonPrimitive)
@@ -439,14 +515,14 @@ private class StyleConversion(
         }
     }
 
-    private fun media(id: String, path: String, video: Boolean = false): KmeerAssets.Reference? {
+    private fun media(id: String, path: String, kind: MediaKind = MediaKind.IMAGE): KmeerAssets.Reference? {
         val loose = theme.looseMedia[id].takeUnless { id in theme.resources }
         val input = theme.resources[id] ?: loose?.let { KmeerResource(mapOf(KmeerDensity.QHD to it.bytes)) } ?: return null
-        val converted = atStage(KmeerImportStage.MEDIA, loose?.ordinal, loose?.member) { assets.write(input, video) }
+        val converted = atStage(KmeerImportStage.MEDIA, loose?.ordinal, loose?.member) { assets.write(input, kind, forceQhd) }
         if (loose != null) {
-            if (converted == null) setting(id, UNMAPPED, "Unsupported loose media at this destination", path)
+            if (converted == null) missing(id, path)
             else setting(id, MAPPED, "Imported loose ZIP media: ${loose.member}", path)
-        } else if (converted == null) resource(id, UNMAPPED, "Unsupported media at this destination", path)
+        } else if (converted == null) resource(id, UNMAPPED, "样本缺少该槽位所需格式的 $id 素材", path, "missing_sample_media")
         else {
             val reason = when {
                 id == "home_card_bg" && path == "components.listItem.card.background" ->
@@ -462,8 +538,8 @@ private class StyleConversion(
     }
 
     private fun scalar(id: String, path: String, value: JsonElement?, reason: String) {
-        if (value == null) setting(id, UNMAPPED, "Invalid or unsupported value", path)
-        else if (get(path.split('.')) != null) setting(id, IGNORED, "A higher-priority Kmeer slot supplies this destination", path)
+        if (value == null) setting(id, IGNORED, "该值无效，沿用底包值", path, "slot_priority")
+        else if (get(path.split('.')) != null) covered(id, path)
         else {
             put(path, value)
             setting(id, MAPPED, reason, path)
@@ -475,117 +551,258 @@ private class StyleConversion(
             val path = "surfaces.$surface.background"
             val static = "${prefix}_main_bg_1"
             val animated = "${prefix}_anim_bg"
-            val video = if (prefix == "other") null else media(animated, path, video = true)
-            val image = media(static, if (video != null) "$path.poster" else path)
-            when {
-                video != null -> {
-                    val mode = raw("$animated.mode")?.trim()?.toIntOrNull()
-                    val volume = KmeerValues.volume(raw("${animated}_vol"))
-                    put(path, buildJsonObject {
-                        put("\$replace", true)
-                        put("type", "video")
-                        put("src", video.json)
-                        image?.let { put("poster", it.json) }
-                        put("loop", true)
-                        KmeerValues.videoMode(mode).forEach { (key, value) -> put(key, value) }
-                        put("volume", volume ?: 0)
-                    })
-                    if (mode != null && mode in 1..12) setting("$animated.mode", MAPPED, "Converted video scale and alignment", path)
-                    else setting("$animated.mode", UNMAPPED, "Invalid video mode; used center crop", path)
-                    if (volume != null) setting("${animated}_vol", MAPPED, "Converted video audio switch", "$path.volume")
-                    else setting("${animated}_vol", UNMAPPED, "Invalid audio switch; used mute", "$path.volume")
-                    setting("$static.mode", IGNORED, "Velum video posters use the video scaling", "$path.poster")
+            val blur = KmeerValues.switch(raw("blur_bg_$prefix"))
+            val visible = if (prefix == "chat") KmeerValues.switch(raw("cb_show")) ?: true else true
+            val layers = buildList {
+                val staticMedia = media(static, "$path.layers[0]")
+                if (staticMedia != null) {
+                    val preset = defaults(surface)
+                    val defaultMode = when (surface) {
+                        "main" -> preset.defaultHomeMode
+                        "chat" -> preset.defaultChatMode
+                        "drawer" -> preset.defaultDrawerMode
+                        else -> 2
+                    }
+                    add(layer(staticImage(static, staticMedia.json, "$path.layers[0]", defaultMode, blur), 0, visible))
+                } else if (raw("$static.mode") != null || blur != null) {
+                    add(layer(staticPatch(static, "$path.layers[0]", blur), 0, visible))
                 }
-                image != null -> put(path, staticImage(static, image.json, path))
+                if (prefix != "other") {
+                    val videoPath = "$path.layers[10]"
+                    val video = media(animated, videoPath, MediaKind.VIDEO)
+                    val modeText = raw("$animated.mode")
+                    val volumeText = raw("${animated}_vol")
+                    if (video != null || modeText != null || volumeText != null) {
+                        val videoLayer = buildJsonObject {
+                            if (video != null) {
+                                put("type", "video")
+                                put("src", video.json)
+                                put("loop", true)
+                                put("enter", "rise")
+                            }
+                            if (video != null || modeText != null) {
+                                KmeerValues.videoMode(modeText?.trim()?.toIntOrNull()).forEach { (key, value) -> put(key, value) }
+                            }
+                            if (video != null || volumeText != null) put("volumeSwitch", KmeerValues.volume(volumeText))
+                        }
+                        add(layer(videoLayer, 10, visible))
+                        setting("$animated.mode", MAPPED,
+                            "Converted video geometry and alignment for an embedded or inherited video", videoPath)
+                        setting("${animated}_vol", MAPPED,
+                            "Converted the 1/on switch for an embedded or inherited video", "$videoPath.volumeSwitch")
+                    }
+                }
+                for ((index, id) in KmeerSlots.foregrounds[prefix].orEmpty().withIndex()) {
+                    val z = 20 + index
+                    media(id, "$path.layers[$z]")?.let {
+                        add(layer(image(it.json, "stretch"), z, visible))
+                    }
+                }
+                media("${prefix}_float_img", "$path.layers[30]")?.let { sprite ->
+                    add(layer(buildJsonObject {
+                        put("type", "image")
+                        put("src", sprite.json)
+                        put("particles", buildJsonObject { put("mode", "kmeer"); put("spriteScale", 1) })
+                    }, 30, visible))
+                }
             }
-            if (video == null) {
-                setting("$animated.mode", IGNORED, "No embedded video for this page", path)
-                setting("${animated}_vol", IGNORED, "No embedded video for this page", path)
-            }
+            if (layers.isNotEmpty()) put(path, JsonObject(mapOf("type" to JsonPrimitive("layers"), "layers" to JsonArray(layers))))
+            if (blur != null) setting("blur_bg_$prefix", MAPPED, "Converted the static and secret image blur switch", path)
         }
     }
 
-    private fun staticImage(id: String, image: JsonElement, path: String): JsonObject = buildJsonObject {
-        val mode = raw("$id.mode")?.trim()?.toIntOrNull()
-        put("\$replace", true)
+    private fun image(src: JsonElement, scale: String): JsonObject = buildJsonObject {
+        put("type", "image")
+        put("src", src)
+        put("scale", scale)
+    }
+
+    private fun layer(background: JsonObject, z: Int, visible: Boolean) =
+        JsonObject(background + mapOf("z" to JsonPrimitive(z), "visible" to JsonPrimitive(visible)))
+
+    private fun staticImage(
+        id: String, image: JsonElement, path: String, defaultMode: Int, blur: Boolean? = null,
+    ): JsonObject = buildJsonObject {
+        val mode = raw("$id.mode")?.trim()?.toIntOrNull() ?: defaultMode
         put("type", "image")
         put("src", image)
         KmeerValues.staticMode(mode).forEach { (key, value) -> put(key, value) }
-        if (mode != null) setting("$id.mode", MAPPED, "Converted static image mode", path)
-        else setting("$id.mode", UNMAPPED, "Invalid static mode; used center crop", path)
+        if (blur == true) put("blur", buildJsonObject { put("mode", "kmeer") })
+        setting("$id.mode", MAPPED, "Converted Kmeer static image mode and short-image anchor", path)
+    }
+
+    private fun staticPatch(id: String, path: String, blur: Boolean?): JsonObject = buildJsonObject {
+        raw("$id.mode")?.trim()?.toIntOrNull()?.let { mode ->
+            KmeerValues.staticMode(mode).forEach { (key, value) -> put(key, value) }
+            setting("$id.mode", MAPPED, "Converted mode for the inherited Kmeer static image", path)
+        }
+        if (blur != null) {
+            if (blur) put("blur", buildJsonObject { put("mode", "kmeer") })
+            else put("blur", JsonPrimitive(0))
+        }
     }
 
     private fun convertEasterEgg() {
         val id = "chat_main_bg_sp"
         val path = "surfaces.chat.special"
-        val keywords = KmeerValues.keywords(raw("chat_sp_bg_key").orEmpty())
-        if (keywords.isEmpty()) {
-            val reason = "An explicit trigger keyword is required for the Velum Easter egg"
-            resource(id, UNMAPPED, reason, path)
-            if (id in theme.looseMedia) setting(id, UNMAPPED, reason, path)
-            return
+        val backgroundVisible = KmeerValues.switch(raw("cb_show"))
+        if (backgroundVisible != null) put("surfaces.chat.backgroundVisible", JsonPrimitive(backgroundVisible))
+        val enabled = KmeerValues.switch(raw("is_on_spbg_mode"))
+        if (enabled != null || backgroundVisible != null) {
+            put("surfaces.chat.specialEnabled", JsonPrimitive(enabled != false && backgroundVisible != false))
+            setting("cb_show", MAPPED, "Converted the chat background and special-layer visibility", "surfaces.chat.specialEnabled")
+            setting("is_on_spbg_mode", MAPPED, "Converted the input-trigger enable switch", "surfaces.chat.specialEnabled")
         }
-        val image = media(id, path) ?: return
-        val background = staticImage(id, image.json, path)
-        put(path, JsonArray(keywords.take(128).chunked(8).map { group ->
-            buildJsonObject {
-                put("keywords", JsonArray(group.map(::JsonPrimitive)))
-                put("match", "contains")
-                put("scope", "input")
-                put("caseSensitive", true)
-                put("duration", 0)
-                put("background", background)
+        val sourceKeywords = KmeerValues.keywords(raw("chat_sp_bg_key").orEmpty())
+        val customKeywords = KmeerValues.keywords(raw("diy_spbg_str").orEmpty())
+        val keywords = customKeywords.ifEmpty { sourceKeywords }.ifEmpty { KmeerDisplayDefaults.specialKeywords }
+        val groups = keywords.take(128).chunked(8).map { JsonArray(it.map(::JsonPrimitive)) }
+        val blur = KmeerValues.switch(raw("blur_bg_chat"))
+        val media = media(id, path)
+        if (media == null) {
+            val patch = staticPatch(id, path, blur)
+            if (patch.isNotEmpty()) put("surfaces.chat.specialImagePatch", patch)
+            if (sourceKeywords.isNotEmpty() || customKeywords.isNotEmpty()) {
+                put("surfaces.chat.specialTrigger", JsonArray(groups))
             }
-        }))
-        setting("chat_sp_bg_key", MAPPED, if (keywords.size <= 128) "Converted case-sensitive, slash-separated input triggers"
-            else "Converted the first 128 trigger keywords (Velum limit)", path)
+        } else {
+            val image = staticImage(id, media.json, path, defaults("chat").defaultChatMode, blur)
+            put(path, JsonArray(groups.map { group ->
+                buildJsonObject {
+                    put("keywords", group)
+                    put("match", "contains")
+                    put("scope", "input")
+                    put("caseSensitive", true)
+                    put("duration", 0)
+                    put("display", "swap")
+                    put("background", image)
+                }
+            }))
+        }
+        KmeerValues.switch(raw("is_ex_spbg_mode"))?.let {
+            put("surfaces.chat.specialReverse", JsonPrimitive(it))
+            setting("is_ex_spbg_mode", MAPPED, "Converted the Kmeer normal/secret background order", path)
+        }
+        setting("chat_sp_bg_key", MAPPED, "Converted case-sensitive input triggers", path)
+        setting("diy_spbg_str", MAPPED, "Converted user override of secret background keywords", path)
+    }
+
+    private fun convertAudioAndBurst() {
+        val audio = KmeerSlots.audioIds.mapNotNull { id ->
+            val event = "ring.${id.substringAfter('_')}"
+            media(id, "effects.audio.$event", MediaKind.AUDIO)?.let { event to it.json }
+        }.toMap()
+        if (audio.isNotEmpty()) put("effects.audio", JsonObject(audio))
+        val sprites = (1..5).mapNotNull { media("float_heart_$it", "effects.touch.burst.sprites")?.json }
+        if (sprites.isNotEmpty()) put("effects.touch.burst", buildJsonObject {
+            put("sprites", JsonArray(sprites))
+            put("surfaces", JsonArray(listOf(JsonPrimitive("chat"))))
+            put("trigger", "send")
+            put("count", 5)
+        })
     }
 
     private fun convertLayout() {
-        for ((id, surface) in mapOf("home" to "main", "side" to "drawer")) {
-            val mode = raw("${id}_layout_mode")?.trim()?.toIntOrNull()
-            val explicit = raw("${id}_top_height")?.toDoubleOrNull()?.takeIf(Double::isFinite)?.coerceIn(0.0, 320.0)
-            val defaultHeight = when {
-                id == "home" && mode == 0 -> 119
-                id == "home" && mode == 1 -> 110
-                id == "side" && mode in listOf(0, 2) -> 80
-                id == "side" && mode == 1 -> 110
-                else -> null
-            }
-            val height = explicit ?: defaultHeight?.toDouble()
+        val home = defaults("main")
+        val chat = defaults("chat")
+        val drawer = defaults("drawer")
+        val homeMode = raw("home_layout_mode")?.trim()?.toIntOrNull()
+        val drawerMode = raw("side_layout_mode")?.trim()?.toIntOrNull()
+        val simpleDefault = 0
+        if (defaultLibrary) for ((page, preset) in listOf("main" to home, "chat" to chat, "drawer" to drawer)) {
+            put("layout.$page.kmeerModule", JsonPrimitive(preset.module))
+        }
+        if (homeMode != null || defaultLibrary) put("layout.main.preset", JsonPrimitive(homeMode ?: simpleDefault))
+        if (drawerMode != null || defaultLibrary) put("layout.drawer.preset", JsonPrimitive(drawerMode ?: 0))
+        setting("home_layout_mode", MAPPED, "Preserved the Kmeer home preset integer", "layout.main.preset")
+        setting("side_layout_mode", MAPPED, "Preserved the Kmeer drawer preset integer", "layout.drawer.preset")
+
+        fun header(setting: String, surface: String, defaults: KmeerDisplayDefaults, start: Int?, fixed: Int = 0) {
+            val scaleKey = defaults.preferenceSuffix?.let { "top_h_size_$it" }
+            val percent = scaleKey?.let { raw(it)?.trim()?.toIntOrNull() } ?: 100
+            val requested = raw(setting)?.trim()?.toIntOrNull()
             val path = "layout.$surface.headerHeight"
-            when {
-                defaultHeight == null -> setting("${id}_layout_mode", UNMAPPED, "No safe layout approximation for this mode", path)
-                explicit != null -> setting("${id}_layout_mode", IGNORED, "Explicit header height takes precedence over the mode", path)
-                else -> {
-                    put(path, JsonPrimitive(height!!))
-                    setting("${id}_layout_mode", MAPPED, "Approximated the layout with visual header spacing", path)
+            if (requested != null || defaultLibrary || (scaleKey != null && raw(scaleKey) != null)) {
+                val amount = KmeerDisplayDefaults.scaledHeight(requested ?: start ?: 0, percent)
+                put(path, JsonPrimitive((amount.toLong() + fixed).coerceIn(0, 320)))
+                setting(setting, MAPPED, "Converted the Kmeer dp spacer and module offset", path)
+                if (scaleKey != null) setting(scaleKey, MAPPED, "Applied the Kmeer module header percentage", path)
+            }
+        }
+        header("home_top_height", "main", home, home.homeHeight)
+        header("chat_top_height", "chat", chat, chat.chatHeight, chat.chatOffset)
+
+        val fades = listOf(Triple("home", "main", listOf(40, 120)), Triple("chat", "chat", listOf(160, 120)))
+        for ((prefix, surface, lengths) in fades) {
+            for ((index, edge) in listOf("top", "bottom").withIndex()) {
+                val id = "fad_${prefix}_$edge"
+                val value = raw(id)?.trim()?.toIntOrNull() ?: lengths[index].takeIf { defaultLibrary }
+                val slot = if (edge == "top") "listTopFade" else "listBottomFade"
+                if (value != null) {
+                    put("layout.$surface.fadeUnit", JsonPrimitive("px"))
+                    scalar(id, "layout.$surface.$slot", JsonPrimitive(value.coerceIn(0, 320)),
+                        "Kmeer FadingEdgeLayout receives physical pixels")
                 }
             }
+        }
+        val rows = raw("cut_size")?.trim()?.toIntOrNull() ?: 5.takeIf { defaultLibrary && home.collapsedList }
+        if (rows != null) scalar("cut_size", "layout.main.collapsedListHeight",
+            JsonPrimitive(KmeerDisplayDefaults.collapsedHeight(rows.coerceIn(0, 51))), "Kmeer collapsible list height in dp")
+        raw("header_clip_top")?.trim()?.toIntOrNull()?.let {
+            scalar("header_clip_top", "layout.main.headerClipTop", JsonPrimitive(it.coerceIn(0, 320)), "Explicit header clip in dp")
+        }
+        val self = KmeerValues.switch(raw("hide_my_head"))
+        val peer = KmeerValues.switch(raw("hide_you_head"))
+        self?.let { scalar("hide_my_head", "layout.chat.selfAvatarVisible", JsonPrimitive(!it), "Kmeer own-message avatar visibility") }
+        peer?.let { scalar("hide_you_head", "layout.chat.peerAvatarVisible", JsonPrimitive(!it), "Kmeer peer avatar visibility") }
+        if (self != null && self == peer) put("layout.chat.avatarVisible", JsonPrimitive(!self))
+        KmeerValues.switch(raw("home_top_menu_at_right"))?.let {
+            scalar("home_top_menu_at_right", "layout.main.menuAtRight", JsonPrimitive(it), "Kmeer title menu gravity")
+        }
+
+        for ((id, surface) in mapOf("home" to "main", "side" to "drawer")) {
             val decoration = "decorations.$surface"
-            val artId = when {
-                id == "home" && !hasMedia("home_top_bg_card") -> "home_top_card_bg"
-                else -> "${id}_top_bg_card"
-            }
+            val artId = if (id == "home" && !hasMedia("home_top_bg_card")) "home_top_card_bg" else "${id}_top_bg_card"
             val designs = listOf(artId to "back", "${id}_head_fg" to "front").mapNotNull { (resourceId, layer) ->
                 val art = media(resourceId, decoration) ?: return@mapNotNull null
                 buildJsonObject {
                     put("src", art.json)
                     put("anchor", "top")
+                    put("scale", "stretch")
                     put("layer", layer)
-                    height?.let { put("height", it) }
+                    if (surface == "main" && home == KmeerDisplayDefaults.SCARLET) {
+                        val offset = if ((homeMode ?: simpleDefault) == 1) 110 else 119
+                        put("inset", JsonArray(listOf(0, offset, 0, 0).map(::JsonPrimitive)))
+                        if ((homeMode ?: simpleDefault) == 0) put("topInsetWidthRatio", .125)
+                    } else if (surface == "drawer" && drawer == KmeerDisplayDefaults.RRINE) {
+                        put("height", 315)
+                    }
                     put("fadeOnScroll", id == "home")
                 }
             }
             if (designs.isNotEmpty()) put(decoration, JsonArray(designs))
         }
-        val tab = "home_tab_ico_open"
-        if (hasMedia(tab)) {
-            val path = "components.tabBar.style"
-            put(path, JsonPrimitive("floating"))
-            val explanation = "Enabled floating tab bar; its expand glyph has no Velum icon slot"
-            resource(tab, MAPPED, explanation, path)
-            if (tab in theme.looseMedia) setting(tab, MAPPED, explanation, path)
+        val chatForeground = listOf("chat_card_fg", "chat_main_fg_1").mapNotNull { id ->
+            val art = media(id, "decorations.chat") ?: return@mapNotNull null
+            val inset = when (chat) {
+                KmeerDisplayDefaults.AMAI -> listOf(5, 66, 5, 5)
+                KmeerDisplayDefaults.RRINE -> listOf(0, 66, 0, 0)
+                KmeerDisplayDefaults.OCHA -> listOf(17, 0, 17, 60)
+                else -> listOf(0, 0, 0, 0)
+            }
+            buildJsonObject {
+                put("src", art.json)
+                put("anchor", "top")
+                put("scale", if (chat == KmeerDisplayDefaults.OCHA) "crop" else "stretch")
+                put("layer", "front")
+                put("inset", JsonArray(inset.map(::JsonPrimitive)))
+            }
+        }
+        if (chatForeground.isNotEmpty()) put("decorations.chat", JsonArray(chatForeground))
+
+        media("home_tab_ico_open", "icons.tab.expand")?.let {
+            put(listOf("icons", "tab.expand"), it.json)
+            put("components.tabBar.style", JsonPrimitive("floating"))
         }
     }
 
@@ -597,7 +814,11 @@ private class StyleConversion(
             val color = raw(colorId)?.let(KmeerValues::color)?.let(::JsonPrimitive)
             val artIds = listOf(listOf(colorId), listOf("side_center_bg_menu", colorId),
                 listOf("side_bottom_bg_up", colorId))[i] + listOf("side_card_bg_${i + 1}", "side_bar_card_${i + 1}")
-            val image = artIds.firstNotNullOfOrNull { media(it, target) }?.json
+            val selected = artIds.firstNotNullOfOrNull { id -> media(id, target)?.let { id to it.json } }
+            val image = selected?.second
+            if (selected != null) for (extra in artIds.filter { it != selected.first }) {
+                if (hasMedia(extra)) covered(extra, target)
+            }
             if (color != null) setting(colorId, MAPPED, "Normalized drawer group color", target)
             val background = if (color != null && image != null) layers(color, image) else image ?: color
             if (background != null) put(target, background)

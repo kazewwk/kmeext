@@ -103,7 +103,7 @@
 
 | Kmeer 标识 | 语义 | Velum 路径 | 状态 |
 | --- | --- | --- | --- |
-| `ring_1` / `ring_10000` / `ring_10001` / `ring_10002` | 来电铃声媒体 | — | ⛔ 非视觉内容（THEME_FORMAT 3.10） |
+| `ring_1` / `ring_10000` / `ring_10001` / `ring_10002` | 来电铃声媒体 | `effects.audio`，实验性，宿主播放待接 | 格式可表示，发行文件缺媒体时记录缺失 |
 | `#`、`#1`、以 `#` 开头的说明 | 作者注释 | JSON 注释（`//`） | ✅ |
 
 ## 兼容底包与微信视图
@@ -118,6 +118,23 @@
 | 昵称、聊天标题、列表标题、时间和预览文字 | `components.chatTitle`、`components.listItem` 的对应颜色 |
 
 QQ 底包还将 `home_top_card_bg` 与 `home_head_fg` 接入主页装饰，`home_item_bg_untop` 接入普通会话卡片，`home_menubtn_ico` 接入首页加号入口，`side_bar_bg_top` 接入抽屉资料卡，`side_card_bg_1–3` 与 `side_bar_card_1–3` 接入抽屉菜单组。各包的 `conversion-report.json` 逐条记录保全而尚未能显示的 ID。三段式搜索背景需要专属搜索栏背景槽位，置顶行独立背景需要按置顶状态选材，抽屉单个动作背景和前景等需要更细的槽位。
+
+## 待接绑定
+
+下列数据已经由转换器写出并经模型解析。文件是宿主车道应检查的入口，控件按界面角色匹配。
+
+| 文件 | 界面 | 控件与待接字段 |
+| --- | --- | --- |
+| `adapters/qq/.../QqViews.kt`、`QqChrome.kt` | QQ 首页 | 标题区菜单按钮读 `layout.main.menuAtRight`，搜索横条分别绑定 `components.searchBar.left/center/right` 到左端、编辑区、右端 |
+| `adapters/qq/.../QqRows.kt`、`android/engine/.../Stylers.kt` | QQ 会话列表 | 现有 `list.pinned` 判定选 `pinnedBackground`；时间文本左侧读 `timeDivider`；消息盒子容器与红点状态读 `messageBoxBackground`、`list.unreadDotActive`；普通行标签、折叠条读 `list.unpinned/expand/collapse/expandBottom` |
+| `adapters/qq/.../QqChrome.kt`、`QqIcons.kt` | QQ 抽屉 | 左右前景、上下资料卡和菜单分隔线分别读 `drawerPanel` 对应字段。设置、扫一扫、打卡及帮助、钱包、群、收藏、文件行读 `drawerPanel.actions`；尾部提示箭头及抽屉展开、刷新读相应 `icons.drawer` |
+| `adapters/qq/.../QqChrome.kt`、`QqIcons.kt` | QQ 聊天与首页底栏 | `inputIcons` 的快捷按钮容器读 `inputBar.buttonsBackground`；底栏展开按钮读 `icons.tab.expand` |
+| `adapters/qq/.../QqBubbles.kt`、`adapters/wechat/.../WechatBubbles.kt`、`android/engine/.../SpecMapper.kt` | QQ 和微信聊天 | 气泡四边使用 `drawableInset`；头像容器按自己/对方取 `selfAvatarVisible/peerAvatarVisible`；标题、昵称、角色头衔及正文链接使用新状态色 |
+| `adapters/qq/.../QqViews.kt`、`adapters/wechat/.../WechatAdapter.kt`、`android/engine/.../WindowDecorator.kt` | 首页会话列表、QQ 抽屉及聊天列表 | `preset/kmeerModule` 选择布局，折叠容器读 `collapsedListHeight`。渐隐在列表本地绘制，按 `fadeUnit` 处理顶部与底部。画布头图处理 `topInsetWidthRatio`；前景装饰挂在内容上方 |
+| `android/engine/.../WindowDecorator.kt`、`SpecMapper.kt` | QQ 和微信场景 | 将短图锚点、图层粒子、Kmeer 视频几何及模糊参数传入渲染层，在 QQ 发送回调触发 `effects.touch.burst`；彩蛋按 `backgroundVisible/specialEnabled/display` 处理 |
+| `adapters/qq/.../QqFinders.kt` | QQ 来电页面 | 定位合法的响铃事件和生命周期后，由宿主按 `effects.audio` 选择实验性铃声素材 |
+
+`scan_*` 的来源是 Kmeer 的 `ImportActivity`、`InstallActivity` 和主题扫描卡片，属于 Kmeer 管理页。QQ 加号菜单的扫一扫仍用独立的 `home_popmenu_ico_scan`。默认库的 `help_*`、`mod_*`、`theme_*`、`toast_*` 和实验室资源同样按管理界面归类并保全原字节。
 
 ## Velum 额外提供、Kmeer 没有的能力
 

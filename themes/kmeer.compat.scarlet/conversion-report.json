@@ -3,9 +3,9 @@
   "authorizationSkipped": 0,
   "hostModule": "scarlet",
   "counts": {
-    "mapped": 67,
+    "mapped": 68,
     "ignored": 10,
-    "unmapped": 1
+    "unmapped": 0
   },
   "entries": [
     {
@@ -111,14 +111,13 @@
       "source": "resource",
       "status": "mapped",
       "reason": "Wrote embedded media",
-      "target": "surfaces.chat.background"
+      "target": "surfaces.chat.background.layers[0]"
     },
     {
       "id": "chat_main_bg_sp",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "An explicit trigger keyword is required for the Velum Easter egg; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
       "target": "surfaces.chat.special"
     },
     {
@@ -245,7 +244,7 @@
       "source": "resource",
       "status": "mapped",
       "reason": "Wrote embedded media",
-      "target": "surfaces.main.background"
+      "target": "surfaces.main.background.layers[0]"
     },
     {
       "id": "home_msgbox_ico",
@@ -257,41 +256,41 @@
     {
       "id": "home_msgbox_ico_unmsg",
       "source": "resource",
-      "status": "ignored",
-      "reason": "A higher-priority Kmeer slot already supplies this destination; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved",
-      "target": "icons.list.unreadDot"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "icons.list.unreadDotActive"
     },
     {
       "id": "home_popmenu_ico_kj",
       "source": "resource",
       "status": "ignored",
-      "reason": "Kmeer popup action has no equivalent host plus-menu entry; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved",
+      "reason": "官方 QQ 与微信首页没有 Kmeer 自绘弹出菜单的切页与展开按钮; original retained in kmeer-resources.json",
+      "reasonCode": "no_host_surface",
       "target": "icons.popup.*"
     },
     {
       "id": "home_popmenu_ico_lxr",
       "source": "resource",
       "status": "ignored",
-      "reason": "Kmeer popup action has no equivalent host plus-menu entry; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved",
+      "reason": "官方 QQ 与微信首页没有 Kmeer 自绘弹出菜单的切页与展开按钮; original retained in kmeer-resources.json",
+      "reasonCode": "no_host_surface",
       "target": "icons.popup.*"
     },
     {
       "id": "home_popmenu_ico_mod",
       "source": "resource",
       "status": "ignored",
-      "reason": "Kmeer popup action has no equivalent host plus-menu entry; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved",
+      "reason": "Kmeer 管理器模块选择入口; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management",
       "target": "icons.popup.*"
     },
     {
       "id": "home_popmenu_ico_open",
       "source": "resource",
       "status": "ignored",
-      "reason": "Kmeer popup action has no equivalent host plus-menu entry; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved",
+      "reason": "官方 QQ 与微信首页没有 Kmeer 自绘弹出菜单的切页与展开按钮; original retained in kmeer-resources.json",
+      "reasonCode": "no_host_surface",
       "target": "icons.popup.*"
     },
     {
@@ -305,16 +304,16 @@
       "id": "home_popmenu_ico_set",
       "source": "resource",
       "status": "ignored",
-      "reason": "Kmeer popup action has no equivalent host plus-menu entry; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved",
+      "reason": "官方 QQ 与微信首页加号菜单没有 Kmeer 自绘菜单的设置入口; original retained in kmeer-resources.json",
+      "reasonCode": "no_host_surface",
       "target": "icons.popup.*"
     },
     {
       "id": "home_popmenu_ico_xx",
       "source": "resource",
       "status": "ignored",
-      "reason": "Kmeer popup action has no equivalent host plus-menu entry; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved",
+      "reason": "官方 QQ 与微信首页没有 Kmeer 自绘弹出菜单的切页与展开按钮; original retained in kmeer-resources.json",
+      "reasonCode": "no_host_surface",
       "target": "icons.popup.*"
     },
     {
@@ -342,15 +341,15 @@
       "id": "lab_top_bg_edit",
       "source": "resource",
       "status": "ignored",
-      "reason": "Kmeer-only entry or page; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "Kmeer 管理器实验室入口或页面; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "lab_top_ico_logo",
       "source": "resource",
       "status": "ignored",
-      "reason": "Kmeer-only entry or page; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "Kmeer 管理器实验室入口或页面; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "lxr_top_bg_item",
@@ -385,7 +384,7 @@
       "source": "resource",
       "status": "mapped",
       "reason": "Wrote embedded media",
-      "target": "surfaces.other.background"
+      "target": "surfaces.other.background.layers[0]"
     },
     {
       "id": "qzs_item_bg",
@@ -425,9 +424,9 @@
     {
       "id": "setting_item_ico_lab",
       "source": "resource",
-      "status": "mapped",
-      "reason": "Wrote embedded media",
-      "target": "icons.settings.item.lab"
+      "status": "ignored",
+      "reason": "Kmeer 管理器实验室入口或页面; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "setting_item_ico_right",
@@ -475,8 +474,8 @@
       "id": "side_bottom_ico_mod",
       "source": "resource",
       "status": "ignored",
-      "reason": "Kmeer-only entry or page; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "Kmeer 管理器模块选择入口; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "side_bottom_ico_qb",
@@ -532,7 +531,7 @@
       "source": "resource",
       "status": "mapped",
       "reason": "Wrote embedded media",
-      "target": "surfaces.drawer.background"
+      "target": "surfaces.drawer.background.layers[0]"
     },
     {
       "id": "side_top_bg_card",

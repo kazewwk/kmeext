@@ -5,6 +5,7 @@ import io.github.kazewwk.velum.theme.model.ThemeModel
 import io.github.kazewwk.velum.theme.model.SurfaceStyle
 import io.github.kazewwk.velum.theme.source.ThemeSource
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -178,7 +179,8 @@ class ThemeResolver(private val repository: ThemeRepository) {
                 val scoped = rewrite(alternate, "$SECTION_PARENTS:$section", parents, null, assets, issues)
                 json = replaceSection(json, scoped, section)
             }
-            json = JsonMerge.merge(json, item.theme)
+            val patch = if (item.id.startsWith("kmeer.sub.")) inheritKmeerLayers(json, item.theme) else item.theme
+            json = JsonMerge.merge(json, patch)
         }
         val scopedReferences = assets.keys.toSet()
         val rewritten = rewrite(json, "theme.json:", chain, null, assets, issues, scopedReferences)
@@ -193,6 +195,66 @@ class ThemeResolver(private val repository: ThemeRepository) {
             }
         }
         return Prepared((chain.asReversed() + sectionBases).map { it.ref }.distinct(), rewritten, rules, assets, issues.issues)
+    }
+
+    private fun inheritKmeerLayers(base: JsonObject, patch: JsonObject): JsonObject {
+        val oldSurfaces = base["surfaces"]?.asObject.orEmpty()
+        val newSurfaces = patch["surfaces"]?.asObject.orEmpty()
+        val surfaces = newSurfaces.mapValues { (page, node) ->
+            val incoming = node.asObject ?: return@mapValues node
+            inheritKmeerSurface(oldSurfaces[page]?.asObject.orEmpty(), incoming)
+        }
+        val oldApps = base["apps"]?.asObject.orEmpty()
+        val newApps = patch["apps"]?.asObject.orEmpty()
+        val apps = newApps.mapValues { (app, node) ->
+            val overlay = node.asObject ?: return@mapValues node
+            inheritKmeerLayers(oldApps[app]?.asObject ?: EMPTY_JSON, overlay)
+        }
+        var result = patch
+        if (surfaces.isNotEmpty()) result = JsonObject(result + ("surfaces" to JsonObject(surfaces)))
+        if (apps.isNotEmpty()) result = JsonObject(result + ("apps" to JsonObject(apps)))
+        return result
+    }
+
+    private fun inheritKmeerSurface(old: Map<String, JsonElement>, incoming: JsonObject): JsonObject {
+        val changed = incoming.toMutableMap()
+        val previous = old["background"]?.asObject
+        val patch = incoming["background"]?.asObject
+        if (patch?.get("type")?.asString == "layers" && patch[JsonMerge.REPLACE]?.asBoolean != true) {
+            fun z(layer: JsonElement) = layer.asObject?.get("z")?.asLong ?: 0L
+            val layers = previous?.get("layers")?.asArray.orEmpty().associateBy(::z).toMutableMap()
+            for (layer in patch["layers"]?.asArray.orEmpty()) {
+                val current = layer.asObject ?: continue
+                val index = z(current)
+                val earlier = layers[index]?.asObject
+                if (current["type"] != null) layers[index] = current
+                else if (earlier != null) layers[index] = JsonMerge.merge(earlier, current)
+            }
+            changed["background"] = JsonObject(patch + ("layers" to JsonArray(layers.toSortedMap().values.toList())))
+        }
+
+        val specialPatch = changed.remove("specialImagePatch")?.asObject
+        val triggers = changed.remove("specialTrigger")?.asArray
+        val reverse = changed.remove("specialReverse")?.asBoolean == true
+        if (specialPatch == null && triggers == null && !reverse) return JsonObject(changed)
+        val rules = (incoming["special"] ?: old["special"])?.asArray.orEmpty().mapNotNull { it.asObject }
+        val first = rules.firstOrNull() ?: return JsonObject(changed)
+        val primary = changed["background"] ?: old["background"]
+        val reverseBackground = if (reverse && primary != null) {
+            (first["background"]?.asObject)?.let { image -> specialPatch?.let { JsonMerge.merge(image, it) } ?: image }
+        } else null
+        val sourceRules = triggers?.map { group -> JsonObject(first + ("keywords" to group)) } ?: rules
+        changed["special"] = JsonArray(sourceRules.map { rule ->
+            val image = rule["background"]?.asObject
+            val background = if (reverseBackground != null) requireNotNull(primary)
+                else if (image != null && specialPatch != null) JsonMerge.merge(image, specialPatch)
+                else return@map rule
+            JsonObject(rule + ("background" to background))
+        })
+        if (reverseBackground != null) {
+            changed["background"] = JsonObject(reverseBackground + (JsonMerge.REPLACE to JsonPrimitive(true)))
+        }
+        return JsonObject(changed)
     }
 
     private fun replaceSection(style: JsonObject, alternate: JsonObject, section: String): JsonObject {
@@ -302,7 +364,7 @@ class ThemeResolver(private val repository: ThemeRepository) {
         const val MAX_CHAIN = 8
         const val SECTION_PARENTS = "kmeer-parents.json"
         private val SECTION_PATHS = mapOf(
-            "main" to listOf("components.listItem", "components.tabBar", "components.popupMenu",
+            "main" to listOf("components.listItem", "components.tabBar", "components.popupMenu", "components.searchBar",
                 "icons.tab", "icons.list", "icons.popup", "icons.titleBar.logo", "icons.titleBar.search",
                 "icons.titleBar.avatarFrame", "icons.titleBar.add", "components.avatar.frame",
                 "tokens.color.accent", "tokens.color.textPrimary"),

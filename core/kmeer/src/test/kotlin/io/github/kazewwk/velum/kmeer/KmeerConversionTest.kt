@@ -64,7 +64,10 @@ class KmeerConversionTest {
         val mode = KmeerValues.staticMode(input)
         assertEquals(scale, mode["scale"]?.jsonPrimitive?.content)
         assertEquals(alignment.takeUnless { it == "-" }, (mode["anchor"] ?: mode["align"])?.jsonPrimitive?.content)
-        if (scale == "scroll") assertEquals(JsonPrimitive(true), mode["follow"])
+        if (scale == "scroll") {
+            assertEquals(JsonPrimitive(true), mode["follow"])
+            assertEquals(JsonPrimitive(if (input == 4) "bottom" else "top"), mode["shortImageAnchor"])
+        }
     }
 
     @ParameterizedTest
@@ -75,6 +78,7 @@ class KmeerConversionTest {
         val mode = KmeerValues.videoMode(input)
         assertEquals(JsonPrimitive(scale), mode["scale"])
         assertEquals(JsonPrimitive(align), mode["align"])
+        assertEquals(JsonPrimitive("kmeer"), mode["geometry"])
     }
 
     @ParameterizedTest
@@ -89,7 +93,8 @@ class KmeerConversionTest {
         assertEquals(0, KmeerValues.volume(null))
         assertEquals(1, KmeerValues.volume("1"))
         assertEquals(0, KmeerValues.volume("0"))
-        assertNull(KmeerValues.volume("loud"))
+        assertEquals(0, KmeerValues.volume("loud"))
+        assertEquals(0, KmeerValues.volume("2"))
         assertEquals(listOf(" Miku ", "miku", " 花翼 "), KmeerValues.keywords(" Miku /miku// 花翼 /miku/"))
     }
 
@@ -113,7 +118,7 @@ class KmeerConversionTest {
         KmeerConverter().convert(theme, directory)
         val style = ThemeJson.parseObject(Files.readAllBytes(directory.resolve("theme.json")), "theme.json")
         for (app in listOf("qq", "wechat")) {
-            assertEquals(JsonPrimitive(expected), style.at("apps", app, "components", "chatTitle", "nickname"))
+            assertEquals(JsonPrimitive(expected), style.at("apps", app, "components", "chatTitle", "nickname", "normal"))
         }
     }
 
@@ -127,6 +132,9 @@ class KmeerConversionTest {
             "home_anim_bg" to image(mp4),
             "chat_main_bg_sp" to image(simple),
             "side_float_img" to image(simple),
+            "ring_1" to image("RIFF".toByteArray() + ByteArray(4) + "WAVE".toByteArray()),
+            "home_search_bg_left" to image(simple),
+            "home_item_bg_top" to image(simple),
             "bubble" to image(png),
             "dialog_button_4" to image(simple),
             "chat_input_ico_send" to image(simple),
@@ -137,7 +145,10 @@ class KmeerConversionTest {
             KmeerThemeInfo("测试", hostModule = "flower", hostOverrides = mapOf("drawer" to "flan")),
             resources, mapOf("home_anim_bg.mode" to "8", "home_anim_bg_vol" to "1", "home_main_bg_1.mode" to "4",
                 "chat_sp_bg_key" to "a/B", "home_top_height" to "500", "#" to "line one\nline two",
-                "ring_1" to "r.mp4", "chat_edit_bg" to "../../escape.9.png"),
+                "auto_9_patch" to "1", "cb_show" to "0", "blur_bg_home" to "true", "fad_home_top" to "40",
+                "fad_home_bottom" to "120", "hide_my_head" to "1", "cut_size" to "3",
+                "bubble_text_color" to "#eeeeee", "bubble_margin_left" to "4",
+                "ex_nick_text_color" to "#115577", "chat_edit_bg" to "../../escape.9.png"),
             cover = simple)
         val directory = temporary.resolve("theme")
         val report = KmeerConverter().convert(theme, directory)
@@ -147,28 +158,52 @@ class KmeerConversionTest {
         assertEquals(style.at("surfaces", "main", "background"), wechat.at("surfaces", "main", "background"))
         assertEquals(style.at("components", "bubble"), wechat.at("components", "bubble"))
         assertNull((wechat["effects"] as? JsonObject)?.get("particles"))
-        assertNull(wechat["layout"])
-        val video = style.at("surfaces", "main", "background").jsonObject
+        assertEquals(JsonPrimitive(40), wechat.at("layout", "main", "listTopFade"))
+        assertNull(wechat.at("layout", "main").jsonObject["headerHeight"])
+        val layers = style.at("surfaces", "main", "background", "layers").jsonArray.map { it.jsonObject }
+        assertEquals(listOf(JsonPrimitive(0), JsonPrimitive(10)), layers.map { it["z"] })
+        assertEquals(listOf(JsonPrimitive(true), JsonPrimitive(true)), layers.map { it["visible"] })
+        assertEquals(JsonPrimitive("bottom"), layers[0]["shortImageAnchor"])
+        assertEquals(JsonPrimitive("kmeer"), layers[0].at("blur", "mode"))
+        val video = layers[1]
         assertEquals(JsonPrimitive("video"), video["type"])
         assertEquals(JsonPrimitive("bottom"), video["align"])
-        assertEquals(JsonPrimitive(1), video["volume"])
-        assertNotNull(video["poster"])
+        assertEquals(JsonPrimitive(1), video["volumeSwitch"])
+        assertEquals(JsonPrimitive("rise"), video["enter"])
+        assertEquals(JsonPrimitive("kmeer"), video["geometry"])
         val special = style.at("surfaces", "chat", "special").jsonArray.single().jsonObject
         assertEquals(JsonArray(listOf(JsonPrimitive("a"), JsonPrimitive("B"))), special["keywords"])
         assertEquals(JsonPrimitive("input"), special["scope"])
         assertEquals(JsonPrimitive(true), special["caseSensitive"])
         assertEquals(JsonPrimitive(0), special["duration"])
-        assertEquals(JsonPrimitive("float"), style.at("effects", "particles").jsonArray.single().jsonObject["preset"])
-        assertContains(style.at("components", "bubble", "peer", "image").jsonPrimitive.content, ".9.png")
+        assertEquals(JsonPrimitive("swap"), special["display"])
+        assertEquals(JsonPrimitive(false), style.at("surfaces", "chat", "specialEnabled"))
+        val sprite = style.at("surfaces", "drawer", "background", "layers").jsonArray.single().jsonObject
+        assertEquals(JsonPrimitive("kmeer"), sprite.at("particles", "mode"))
+        val bubble = style.at("components", "bubble", "peer").jsonObject
+        assertEquals(JsonPrimitive(true), bubble["autoNinePatch"])
+        assertContains(bubble.at("image", "qhd").jsonPrimitive.content, ".9.png")
+        assertEquals(JsonPrimitive("qhd"), bubble.at("image", "preferred"))
+        assertEquals(JsonPrimitive("#FFEEEEEE"), bubble.at("textColor", "enabledFocused"))
+        assertEquals(JsonPrimitive("#FF115577"), bubble.at("linkColor", "windowFocused"))
+        assertEquals(JsonArray(listOf(4, 3, 3, 3).map(::JsonPrimitive)), bubble["drawableInset"])
+        assertEquals(JsonPrimitive("px"), style.at("layout", "main", "fadeUnit"))
+        assertEquals(JsonPrimitive(40), style.at("layout", "main", "listTopFade"))
+        assertEquals(JsonPrimitive(120), style.at("layout", "main", "listBottomFade"))
+        assertEquals(JsonPrimitive(245), style.at("layout", "main", "collapsedListHeight"))
+        assertEquals(JsonPrimitive(false), style.at("layout", "chat", "selfAvatarVisible"))
+        assertNotNull(style.at("components", "searchBar", "left"))
+        assertNotNull(style.at("components", "listItem", "pinnedBackground"))
+        assertContains(style.at("effects", "audio", "ring.1", "qhd").jsonPrimitive.content, ".wav")
         assertEquals(4, style.at("components", "dialog", "buttons").jsonArray.size)
         assertNotNull(style.at("icons", "input.send", "disabled"))
-        assertEquals(JsonPrimitive(320.0), style.at("layout", "main", "headerHeight"))
+        assertEquals(JsonPrimitive(320), style.at("layout", "main", "headerHeight"))
         assertContains(Files.readString(directory.resolve("theme.json")), "// line two")
         assertContentEquals(simple, Files.readAllBytes(directory.resolve("preview/cover.png")))
 
         assertEquals(resources.size + theme.settings.size, report.entries.size)
         assertEquals(ConversionStatus.UNMAPPED, report.entries.single { it.id == "../../outside" }.status)
-        assertEquals(ConversionStatus.IGNORED, report.entries.single { it.id == "ring_1" }.status)
+        assertEquals(ConversionStatus.MAPPED, report.entries.single { it.id == "ring_1" }.status)
         assertTrue(report.entries.all { it.reason.isNotBlank() })
         assertEquals(report.toJson(), ThemeJson.parse(Files.readString(directory.resolve("conversion-report.json")), "report"))
         val parents = ThemeJson.parse(Files.readString(directory.resolve("kmeer-parents.json")), "parents").jsonObject

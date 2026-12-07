@@ -93,6 +93,9 @@ object IconKeys {
         "drawer.scan", "drawer.checkIn", "drawer.checkedIn", "drawer.avatarFrame", "drawer.back",
         "contacts.newFriend", "contacts.groupNotice", "contacts.arrow",
         "settings.arrow", "settings.avatarFrame", "secondary.left", "secondary.right", "dialog.close",
+        "list.unpinned", "list.expand", "list.collapse", "list.expandBottom", "list.unreadDotActive",
+        "tab.expand", "drawer.expand", "drawer.refresh",
+        "drawer.helpArrow", "drawer.walletArrow", "drawer.groupsArrow", "drawer.favoritesArrow", "drawer.filesArrow",
     )
 
     private val adapterKey = Regex("(?:panel|settings\\.item)\\.[A-Za-z0-9_-]+")

@@ -209,6 +209,14 @@
 
 → Velum：前三项对应 `layout.main.headerHeight`、`layout.chat.headerHeight`、`layout.main.listInset`/`listOffset`，用列表 padding 实现，不改行高。`fad_*` 建议新增 `layout.<page>.fadeEdge: [top, bottom]`。
 
+#### 第二阶段的转换依据
+
+- `HomeMarginTop.m1090` 与 `AbstractC1913.m3953–m3957` 将主题给出的高度乘模块百分比后截断，再交给 `AbstractC1901.m3910` 转成设备像素。Velum 保留 dp。聊天的原生状态栏内缩由宿主计入，`ChatMarginTop` 里的模块附加高度为 usagi 70、hana 70、amai 0、ocha 60、scarlet 53、breeze 61、rrine 0 dp。
+- `C1967` 和聊天绑定将 `fad_*` 直接传入 `FadingEdgeLayout.m1131`，着色器坐标也直接使用该值。转换提供顶部、底部和 `fadeUnit: "px"`。 `NTHomeCutListView` 构造器的 `cut_size` 控制折叠列表高度（`5 + 80 × 行数` dp），由 `collapsedListHeight` 表达。独立的 `headerClipTop` 只接受明确给出的头部裁切。
+- `NTHomeBG.m1116`、`ChatBG.m1048`、`C2006.m4158` 给出七模块的默认静态 mode。芙兰的 `NTHomeBG.m1112` 在版式 0 使用 119 dp 加页面宽度的八分之一，版式 1 使用 110 dp。 `ChatFG` 给出茉莉、铃音的 66 dp 前景顶距及茶会的 17 dp 横向和 60 dp 底部边距。
+- `NTDiyBubble.Bubble` 与 `BubbleTextColor` 给出缺省气泡颜色和按压文字状态，`AbstractC1901.m3915` 给出档位挑选及 QHD → FHD → HD 回退，`C1945` 的头像容器分支区分自己和对方的显隐。 `AbstractC1913` 提供空关键词时的内置词表。
+- 以上 Kmeer 显示参数和部分转换逻辑经作者许可移植。各新增模型槽位的宿主接线位置见 [待接绑定](kmeer-slots.md#待接绑定)。
+
 ---
 
 ## 3. QQ 9.3.70（16410）Hook 点表
@@ -607,13 +615,13 @@ finder 规则沿用 ENGINE §5：结构特征优先，未命中和多重命中�
   - `*_anim_bg`（视频）→ 对应页面背景的 video 层，原静态图作为 `poster`；`*_anim_bg.mode` 按第 2.3 节表换算为 `scale`/`align`；`*_anim_bg_vol`：`"1"` → `volume: 1`，其他 → 0。另设 `enter: "rise"`、`visibility: {show: 800, hide: 200}`。
   - `chat_main_bg_sp`（+`.mode`）+ `chat_sp_bg_key` → `surfaces.chat.special: [{keywords: 按 "/" 切分, match: "contains", scope: "input"（新增）, background, duration: 0}]`。没有 `chat_sp_bg_key` 时不导入 Kmeer 的内置默认词，留空让用户填写。
   - `*_float_img` → `effects.particles: [{preset: "float", surfaces: [对应页面], sprites: [图], count: 16, size 换算为缩放 0.2–1.0, speed: [40, 80], alpha: [0.4, 1.0], sensor: "gyro"}]`（alpha 100–254 约合 0.4–1.0）。
-  - 用户偏好 `blur_bg_*` 不在主题里，导入时不设 `blur`。
+  - 原始发行主题通常缺少用户偏好 `blur_bg_*`。输入包含这些键时，转换器导出相应静态层和继承层的模糊开关。
 - **布局**：
   - `home_top_height` → `layout.main.headerHeight`，`chat_top_height` → `layout.chat.headerHeight`。取值规则：先按宿主取第 2.9 节的默认值和基础偏移，再用主题值替换默认值，换算成 dp 后截断到 0–320。
   - `home_lr_margin` → `layout.main.listInset`（截断到 0–24）。
   - `flan_home_list_h_fix`/`ccon_home_list_h_fix` → `layout.main.listOffset`（加上基准 25 后换算，截断到 ±48）。
-  - `home_layout_mode`/`side_layout_mode`/`home_top_menu_at_right` → 选择宿主预设里的装饰变体（`decorations`）；Velum 没有自绘侧栏，后两项可忽略。
-  - `fad_home_top/bottom`、`fad_chat_top/bottom`（像素）→ 新增 `layout.main/chat.fadeEdge`。
+  - `home_layout_mode`、`side_layout_mode` 进入各页 `layout.preset`，`home_top_menu_at_right` 进入首页 `layout.main.menuAtRight`。装饰几何另写 `decorations`，宿主绑定见槽位文档。
+  - `fad_home_top/bottom`、`fad_chat_top/bottom` 进入 `layout.main/chat.listTopFade/listBottomFade`，并标明 `fadeUnit: "px"`。
 - **会话列表**：
   - `home_item_title_textcolor`/`home_item_time_textcolor`/`home_item_content_textcolor`/`home_item_excontent_textcolor` → `components.listItem.titleColor`/`timeColor`/`contentColor`/`extraColor`；`home_item_time_bg` → `timeBackground`；`home_card_bg` → `listItem.card.background`。
   - `home_item_tipsbg_sl`/`tipstextcolor_sl` → `badge.color/textColor`；`_ql` → `badge.mutedColor/mutedTextColor`。
@@ -636,7 +644,7 @@ finder 规则沿用 ENGINE §5：结构特征优先，未命中和多重命中�
   - `bubble_press`/`bubble_my_press` → `pressedImage`（Kmeer 未使用，导入时保留）。
   - `bubble_text_color(_my)` → `textColor`；`ex_nick_text_color` → `bubble.*.linkColor`（缺省 `#FFF57882`）；`nick_text_color` → 新增 `bubble.nicknameColor`。
   - `bubble_margin_*`（−5..5 dp，缺省 3）→ 新增 `bubble.inset`（Drawable 内缩）。
-  - `auto_9_patch` → 导入时把该主题的 `.9` 当作未编译格式处理。
+  - `auto_9_patch` → 气泡 `autoNinePatch` 和素材 QHD 首选，保留原始图片与 `npTc`。
 - **联系人**：`lxr_top_bg_item` → `contacts.topCard.background`；`lxr_top_item_textcolor` → `topCard.textColor`；`lxr_item_textcolor` → `contacts.itemTextColor`；`lxr_top_ico_newfriend/hidelxr/right` → `icons contacts.newFriend/groupNotice/arrow`。
 - **侧栏**：
   - `side_menu_bg_top` → `drawerPanel.profileCard`；`side_menu_bg_0..2` → `menuBackgrounds`；`side_menu_text_color`/`side_name_text_color` → `menuTextColor`/`nameTextColor`。
@@ -649,7 +657,7 @@ finder 规则沿用 ENGINE §5：结构特征优先，未命中和多重命中�
   - `setting_item_bg` → `settingsPage.itemBackground`；`setting_*_ico_*` → `icons settings.*`。
   - `dialog_bg/close/line/button_1..4/*_textcolor` → `components.dialog.*` 与 `icons dialog.close`。
   - `splash_logo_ico`/`splash_login_ico` → `surfaces.splash.logo`/`loginButton`。
-- **不导入**：`ring_*`（铃声，Velum 格式 §3.10 不支持）、`lab_*`（Kmeer 实验室页）、注释行、文件名占位值本身。
+- `ring_*` 进入实验性 `effects.audio`，缺少对应音频文件时记入报告。 `lab_*` 属于 Kmeer 实验室页。主题说明写入转换报告，有关联媒体的文件名写入报告来源。
 
 ### 6.9 导入流程（实现步骤）
 

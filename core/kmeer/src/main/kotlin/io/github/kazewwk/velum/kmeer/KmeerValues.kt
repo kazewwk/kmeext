@@ -1,3 +1,4 @@
+// Ported from Kmeer (red.lolita.aoba) with the author's permission.
 package io.github.kazewwk.velum.kmeer
 
 import io.github.kazewwk.velum.theme.model.ThemeColor
@@ -34,6 +35,7 @@ internal object KmeerValues {
             0, 1, 4 -> {
                 put("scale", "scroll")
                 put("anchor", if (mode == 1) "top" else "bottom")
+                put("shortImageAnchor", if (mode == 4) "bottom" else "top")
                 put("follow", true)
             }
             3 -> put("scale", "stretch")
@@ -56,13 +58,24 @@ internal object KmeerValues {
         return buildJsonObject {
             put("scale", scale)
             put("align", align)
+            put("geometry", "kmeer")
         }
     }
 
-    fun volume(value: String?): Int? = when (value?.trim()) {
-        null, "0" -> 0
-        "1" -> 1
+    fun volume(value: String?): Int = if (value?.trim()?.toIntOrNull() == 1) 1 else 0
+
+    fun switch(value: String?): Boolean? = when (value?.trim()?.lowercase()) {
+        "1", "true" -> true
+        "0", "false" -> false
         else -> null
+    }
+
+    fun stateColor(normal: String, pressed: String = normal): JsonObject = buildJsonObject {
+        put("normal", normal)
+        put("pressed", pressed)
+        put("focused", normal)
+        put("windowFocused", normal)
+        put("enabledFocused", normal)
     }
 
     fun keywords(value: String): List<String> =

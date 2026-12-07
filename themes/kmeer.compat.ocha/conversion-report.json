@@ -3,9 +3,9 @@
   "authorizationSkipped": 0,
   "hostModule": "ocha",
   "counts": {
-    "mapped": 80,
-    "ignored": 6,
-    "unmapped": 31
+    "mapped": 89,
+    "ignored": 7,
+    "unmapped": 21
   },
   "entries": [
     {
@@ -83,22 +83,21 @@
       "source": "resource",
       "status": "mapped",
       "reason": "Wrote embedded media",
-      "target": "surfaces.chat.background"
+      "target": "surfaces.chat.background.layers[0]"
     },
     {
       "id": "chat_main_bg_sp",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "An explicit trigger keyword is required for the Velum Easter egg; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
       "target": "surfaces.chat.special"
     },
     {
       "id": "chat_main_fg_1",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "No Velum asset slot for this Kmeer identifier; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "decorations.chat"
     },
     {
       "id": "chat_newmsg_bg",
@@ -258,8 +257,8 @@
       "id": "help_item_bg",
       "source": "resource",
       "status": "unmapped",
-      "reason": "Needs a corresponding Kmeer help, module picker or theme-management view; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "Kmeer 管理器帮助与关于页面; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "home_head_ico_frame",
@@ -271,9 +270,10 @@
     {
       "id": "home_item_bg_top",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "Needs a QQ pinned-conversation row background distinct from normal rows; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "components.listItem.pinnedBackground"
     },
     {
       "id": "home_item_bg_untop",
@@ -287,14 +287,14 @@
       "source": "resource",
       "status": "mapped",
       "reason": "Wrote embedded media",
-      "target": "surfaces.main.background"
+      "target": "surfaces.main.background.layers[0]"
     },
     {
       "id": "home_main_bg_2",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "Needs an independent foreground or secondary background layer; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "surfaces.main.background.layers[20]"
     },
     {
       "id": "home_menubtn_ico",
@@ -313,31 +313,34 @@
     {
       "id": "home_msgbox_ico_unmsg",
       "source": "resource",
-      "status": "ignored",
-      "reason": "A higher-priority Kmeer slot already supplies this destination; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved",
-      "target": "icons.list.unreadDot"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "icons.list.unreadDotActive"
     },
     {
       "id": "home_search_bg_center",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "Needs a QQ search-bar background slot with left, center and right pieces; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "components.searchBar.center"
     },
     {
       "id": "home_search_bg_left",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "Needs a QQ search-bar background slot with left, center and right pieces; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "components.searchBar.left"
     },
     {
       "id": "home_search_bg_right",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "Needs a QQ search-bar background slot with left, center and right pieces; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "components.searchBar.right"
     },
     {
       "id": "home_tab_bg",
@@ -364,8 +367,9 @@
       "id": "home_tab_ico_open",
       "source": "resource",
       "status": "mapped",
-      "reason": "Enabled floating tab bar; its expand glyph has no Velum icon slot",
-      "target": "components.tabBar.style"
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "icons.tab.expand"
     },
     {
       "id": "home_tab_ico_xx",
@@ -377,16 +381,18 @@
     {
       "id": "home_top_ico_listclose",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "No Velum asset slot for this Kmeer identifier; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "icons.list.collapse"
     },
     {
       "id": "home_top_ico_listopen",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "No Velum asset slot for this Kmeer identifier; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "icons.list.expand"
     },
     {
       "id": "home_top_ico_logo",
@@ -406,15 +412,15 @@
       "id": "lab_top_bg_edit",
       "source": "resource",
       "status": "ignored",
-      "reason": "Kmeer-only entry or page; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "Kmeer 管理器实验室入口或页面; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "lab_top_ico_logo",
       "source": "resource",
       "status": "ignored",
-      "reason": "Kmeer-only entry or page; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "Kmeer 管理器实验室入口或页面; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "lxr_top_bg_item",
@@ -448,22 +454,22 @@
       "id": "mod_top_ico_headbg",
       "source": "resource",
       "status": "unmapped",
-      "reason": "Needs a corresponding Kmeer help, module picker or theme-management view; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "Kmeer 管理器的适配模块选择页; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "mod_top_ico_left",
       "source": "resource",
       "status": "unmapped",
-      "reason": "Needs a corresponding Kmeer help, module picker or theme-management view; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "Kmeer 管理器的适配模块选择页; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "other_main_bg_1",
       "source": "resource",
       "status": "mapped",
       "reason": "Wrote embedded media",
-      "target": "surfaces.other.background"
+      "target": "surfaces.other.background.layers[0]"
     },
     {
       "id": "qzs_item_bg",
@@ -490,36 +496,36 @@
       "id": "scan_item_bg_card",
       "source": "resource",
       "status": "unmapped",
-      "reason": "Needs a QQ scan-page component slot; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "Kmeer 管理器的主题导入与安装扫描页; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "scan_item_bg_cardfg",
       "source": "resource",
       "status": "unmapped",
-      "reason": "Needs a QQ scan-page component slot; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "Kmeer 管理器的主题导入与安装扫描页; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "scan_top_ico_left",
       "source": "resource",
       "status": "unmapped",
-      "reason": "Needs a QQ scan-page component slot; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "Kmeer 管理器的主题导入与安装扫描页; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "scan_top_ico_right0",
       "source": "resource",
       "status": "unmapped",
-      "reason": "Needs a QQ scan-page component slot; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "Kmeer 管理器的主题导入与安装扫描页; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "scan_top_ico_right1",
       "source": "resource",
       "status": "unmapped",
-      "reason": "Needs a QQ scan-page component slot; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "Kmeer 管理器的主题导入与安装扫描页; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "setting_item_bg",
@@ -538,9 +544,9 @@
     {
       "id": "setting_item_ico_lab",
       "source": "resource",
-      "status": "mapped",
-      "reason": "Wrote embedded media",
-      "target": "icons.settings.item.lab"
+      "status": "ignored",
+      "reason": "Kmeer 管理器实验室入口或页面; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "setting_item_ico_right",
@@ -594,24 +600,24 @@
     {
       "id": "side_bar_card_3",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "Needs a more specific QQ drawer layer or action slot; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved",
+      "status": "ignored",
+      "reason": "同一槽位已有更高优先级的 Kmeer 素材或设置; original retained in kmeer-resources.json",
+      "reasonCode": "slot_priority",
       "target": "components.drawerPanel.menuBackgrounds.2"
     },
     {
       "id": "side_bottom_bg_downleft",
       "source": "resource",
       "status": "unmapped",
-      "reason": "Needs a more specific QQ drawer layer or action slot; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "官方 QQ 抽屉与微信设置列表没有 Kmeer 抽屉底部左右双面板装饰区; original retained in kmeer-resources.json",
+      "reasonCode": "no_host_surface"
     },
     {
       "id": "side_bottom_bg_downright",
       "source": "resource",
       "status": "unmapped",
-      "reason": "Needs a more specific QQ drawer layer or action slot; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "官方 QQ 抽屉与微信设置列表没有 Kmeer 抽屉底部左右双面板装饰区; original retained in kmeer-resources.json",
+      "reasonCode": "no_host_surface"
     },
     {
       "id": "side_bottom_bg_up",
@@ -631,8 +637,8 @@
       "id": "side_bottom_ico_mod",
       "source": "resource",
       "status": "ignored",
-      "reason": "Kmeer-only entry or page; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "Kmeer 管理器模块选择入口; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "side_bottom_ico_qb",
@@ -681,7 +687,7 @@
       "source": "resource",
       "status": "mapped",
       "reason": "Wrote embedded media",
-      "target": "surfaces.drawer.background"
+      "target": "surfaces.drawer.background.layers[0]"
     },
     {
       "id": "side_top_bg_card",
@@ -722,15 +728,15 @@
       "id": "side_top_ico_lab",
       "source": "resource",
       "status": "ignored",
-      "reason": "Kmeer-only entry or page; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "Kmeer 管理器实验室入口或页面; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "side_top_ico_set",
       "source": "resource",
       "status": "ignored",
-      "reason": "A higher-priority Kmeer slot already supplies this destination; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved",
+      "reason": "同一槽位已有更高优先级的 Kmeer 素材或设置; original retained in kmeer-resources.json",
+      "reasonCode": "slot_priority",
       "target": "icons.drawer.settings"
     },
     {
@@ -758,78 +764,78 @@
       "id": "theme_item_bg_card",
       "source": "resource",
       "status": "unmapped",
-      "reason": "Needs a corresponding Kmeer help, module picker or theme-management view; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "Kmeer 管理器的主题列表、编辑或创建页面; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "theme_item_bg_cardfg",
       "source": "resource",
       "status": "unmapped",
-      "reason": "Needs a corresponding Kmeer help, module picker or theme-management view; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "Kmeer 管理器的主题列表、编辑或创建页面; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "theme_item_ico_info0",
       "source": "resource",
       "status": "unmapped",
-      "reason": "Needs a corresponding Kmeer help, module picker or theme-management view; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "Kmeer 管理器的主题列表、编辑或创建页面; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "theme_item_ico_info1",
       "source": "resource",
       "status": "unmapped",
-      "reason": "Needs a corresponding Kmeer help, module picker or theme-management view; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "Kmeer 管理器的主题列表、编辑或创建页面; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "theme_list_bg",
       "source": "resource",
       "status": "unmapped",
-      "reason": "Needs a corresponding Kmeer help, module picker or theme-management view; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "Kmeer 管理器的主题列表、编辑或创建页面; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "toast_error_bg",
       "source": "resource",
       "status": "unmapped",
-      "reason": "Needs Kmeer-style toast backgrounds and icons; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "Kmeer 管理器提示浮窗的图标与插图; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "toast_error_ico",
       "source": "resource",
       "status": "unmapped",
-      "reason": "Needs Kmeer-style toast backgrounds and icons; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "Kmeer 管理器提示浮窗的图标与插图; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "toast_info_bg",
       "source": "resource",
       "status": "unmapped",
-      "reason": "Needs Kmeer-style toast backgrounds and icons; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "Kmeer 管理器提示浮窗的图标与插图; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "toast_info_ico",
       "source": "resource",
       "status": "unmapped",
-      "reason": "Needs Kmeer-style toast backgrounds and icons; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "Kmeer 管理器提示浮窗的图标与插图; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "toast_success_bg",
       "source": "resource",
       "status": "unmapped",
-      "reason": "Needs Kmeer-style toast backgrounds and icons; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "Kmeer 管理器提示浮窗的图标与插图; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     },
     {
       "id": "toast_success_ico",
       "source": "resource",
       "status": "unmapped",
-      "reason": "Needs Kmeer-style toast backgrounds and icons; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_preserved"
+      "reason": "Kmeer 管理器提示浮窗的图标与插图; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
     }
   ]
 }

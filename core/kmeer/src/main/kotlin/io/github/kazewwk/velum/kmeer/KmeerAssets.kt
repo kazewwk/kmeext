@@ -10,10 +10,15 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
 
-internal enum class Media(val extension: String) {
-    PNG("png"), JPEG("jpg"), WEBP("webp"), GIF("gif"), MP4("mp4"), WEBM("webm");
+internal enum class MediaKind { IMAGE, VIDEO, AUDIO }
 
-    val video: Boolean get() = this == MP4 || this == WEBM
+internal enum class Media(val extension: String, val kind: MediaKind = MediaKind.IMAGE) {
+    PNG("png"), JPEG("jpg"), WEBP("webp"), GIF("gif"),
+    MP4("mp4", MediaKind.VIDEO), WEBM("webm", MediaKind.VIDEO),
+    MP3("mp3", MediaKind.AUDIO), OGG("ogg", MediaKind.AUDIO), WAV("wav", MediaKind.AUDIO),
+    M4A("m4a", MediaKind.AUDIO), AAC("aac", MediaKind.AUDIO), FLAC("flac", MediaKind.AUDIO);
+
+    val video: Boolean get() = kind == MediaKind.VIDEO
 
     companion object {
         fun detect(bytes: ByteArray): Media? {
@@ -24,7 +29,15 @@ internal enum class Media(val extension: String) {
                 bytes.size > 3 && bytes[0] == 0xff.toByte() && bytes[1] == 0xd8.toByte() && bytes[2] == 0xff.toByte() -> JPEG
                 code(0, 4) == "RIFF" && code(8, 4) == "WEBP" -> WEBP
                 code(0, 6) in setOf("GIF87a", "GIF89a") -> GIF
+                code(0, 4) == "OggS" -> OGG
+                code(0, 4) == "RIFF" && code(8, 4) == "WAVE" -> WAV
+                code(0, 4) == "fLaC" -> FLAC
+                code(4, 4) == "ftyp" && code(8, 4) in setOf("M4A ", "M4B ") -> M4A
                 code(4, 4) == "ftyp" && bytes.size >= 12 -> MP4
+                bytes.size >= 7 && bytes[0] == 0xff.toByte() &&
+                    bytes[1].toInt() and 0xf6 == 0xf0 -> AAC
+                code(0, 3) == "ID3" || bytes.size >= 4 && bytes[0] == 0xff.toByte() &&
+                    bytes[1].toInt() and 0xe6 in setOf(0xe2, 0xe4, 0xe6) -> MP3
                 bytes.size >= 4 && bytes[0] == 0x1a.toByte() && bytes[1] == 0x45.toByte() &&
                     bytes[2] == 0xdf.toByte() && bytes[3] == 0xa3.toByte() -> WEBM
                 else -> null
@@ -85,16 +98,16 @@ internal class KmeerAssets(private val root: Path, private val pngReader: KmeerP
         return color
     }
 
-    fun write(resource: KmeerResource, video: Boolean): Reference? {
+    fun write(resource: KmeerResource, kind: MediaKind, forceQhd: Boolean): Reference? {
         var plainImage = false
         val paths = buildMap {
             for ((density, bytes) in resource.variants) {
-                val media = Media.detect(bytes)?.takeIf { it.video == video } ?: continue
+                val media = Media.detect(bytes)?.takeIf { it.kind == kind || (kind == MediaKind.AUDIO && it == Media.MP4) } ?: continue
                 val ninePatch = if (media == Media.PNG) {
                     val png = inspectPng(bytes)
                     png.ninePatch || isSourceNinePatch(bytes, png)
                 } else false
-                if (!video && !ninePatch) plainImage = true
+                if (kind == MediaKind.IMAGE && !ninePatch) plainImage = true
                 val extension = if (ninePatch) "9.png" else media.extension
                 val digest = hash(bytes)
                 val path = originalPaths[digest to extension] ?: "assets/$digest.$extension"
@@ -103,8 +116,10 @@ internal class KmeerAssets(private val root: Path, private val pngReader: KmeerP
             }
         }
         if (paths.isEmpty()) return null
-        val unique = paths.values.distinct()
-        return Reference(if (unique.size == 1) unique.single() else JsonObject(paths),
+        val preferred = if (forceQhd || paths.size == 1) {
+            listOf("qhd", "fhd", "hd").first { it in paths }
+        } else "auto"
+        return Reference(JsonObject(paths + ("preferred" to JsonPrimitive(preferred))),
             plainImage, resource.variants.size - paths.size)
     }
 

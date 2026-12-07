@@ -25,18 +25,44 @@ internal object KmeerSlots {
         else -> null
     }
 
-    fun unmappedResource(id: String): String = when {
-        id.startsWith("home_search_bg_") -> "Needs a QQ search-bar background slot with left, center and right pieces"
-        id == "home_item_bg_top" -> "Needs a QQ pinned-conversation row background distinct from normal rows"
-        id.startsWith("toast_") -> "Needs Kmeer-style toast backgrounds and icons"
-        id.startsWith("side_") -> "Needs a more specific QQ drawer layer or action slot"
-        id.startsWith("help_") || id.startsWith("mod_") || id.startsWith("theme_") ->
-            "Needs a corresponding Kmeer help, module picker or theme-management view"
-        id.startsWith("scan_") -> "Needs a QQ scan-page component slot"
-        id.startsWith("float_") -> "Needs a separately configurable Kmeer floating-effect sprite slot"
-        id.endsWith("_fg") || id.endsWith("_bg_2") -> "Needs an independent foreground or secondary background layer"
-        else -> "No Velum asset slot for this Kmeer identifier"
+    data class Unmapped(val reason: String, val code: String)
+
+    fun unmappedResource(id: String): Unmapped = when {
+        id.startsWith("help_") -> Unmapped("Kmeer 管理器帮助与关于页面", "kmeer_management")
+        id.startsWith("mod_") -> Unmapped("Kmeer 管理器的适配模块选择页", "kmeer_management")
+        id.startsWith("theme_") -> Unmapped("Kmeer 管理器的主题列表、编辑或创建页面", "kmeer_management")
+        id.startsWith("scan_") -> Unmapped("Kmeer 管理器的主题导入与安装扫描页", "kmeer_management")
+        id.startsWith("lab_") || id in setOf("side_top_bg_lab", "side_top_ico_lab", "setting_item_ico_lab") ->
+            Unmapped("Kmeer 管理器实验室入口或页面", "kmeer_management")
+        id.startsWith("toast_") -> Unmapped("Kmeer 管理器提示浮窗的图标与插图", "kmeer_management")
+        id in setOf("side_top_bg_mod", "side_top_ico_mod", "side_bottom_ico_mod", "home_popmenu_ico_mod") ->
+            Unmapped("Kmeer 管理器模块选择入口", "kmeer_management")
+        id in setOf("home_popmenu_ico_xx", "home_popmenu_ico_lxr", "home_popmenu_ico_kj", "home_popmenu_ico_open") ->
+            Unmapped("官方 QQ 与微信首页没有 Kmeer 自绘弹出菜单的切页与展开按钮", "no_host_surface")
+        id == "home_popmenu_ico_set" ->
+            Unmapped("官方 QQ 与微信首页加号菜单没有 Kmeer 自绘菜单的设置入口", "no_host_surface")
+        id in setOf("side_bottom_bg_downleft", "side_bottom_bg_downright") ->
+            Unmapped("官方 QQ 抽屉与微信设置列表没有 Kmeer 抽屉底部左右双面板装饰区", "no_host_surface")
+        else -> Unmapped("官方 QQ 与微信页面未发现与 $id 相对应的独立界面元素", "no_host_surface")
     }
+
+    val foregrounds = mapOf(
+        "home" to listOf("home_main_bg_2", "home_card_fg"),
+        "side" to listOf("side_main_bg_2"),
+    )
+
+    val audioIds = listOf("ring_1", "ring_10000", "ring_10001", "ring_10002")
+
+    val newSlotIds = setOf(
+        "home_item_bg_top", "home_item_time_cutline", "home_msgbox_bg", "home_item_ico_untop",
+        "home_msgbox_ico_unmsg", "home_search_bg_left", "home_search_bg_center", "home_search_bg_right",
+        "home_top_ico_listopen", "home_top_ico_listclose", "home_bottom_ico_listopen",
+        "chat_input_ico_menu_bg", "side_bar_fg_left", "side_bar_fg_right", "side_top_card_bg1", "side_top_card_bg2",
+        "side_more_card_line", "side_slide_control_ico", "side_top_re_ico", "home_tab_ico_open",
+        "side_top_bg_clock", "side_top_bg_scan", "side_top_bg_set",
+        "side_bottom_bg_qb", "side_bottom_bg_qun", "side_bottom_bg_sc", "side_bottom_bg_wj", "side_bottom_bg_help",
+        "side_bottom_ico_qbr", "side_bottom_ico_qunr", "side_bottom_ico_scr", "side_bottom_ico_wjr", "side_bottom_ico_helpr",
+    )
 
     val rules = buildMap {
         fun add(kind: Kind, vararg slots: Pair<String, String>) {
@@ -61,12 +87,31 @@ internal object KmeerSlots {
             "side_layout_mode" to "layout.drawer.headerHeight", "other_bar_font_color" to "surfaces.other.statusBar.icons",
             "home_top_bg_card" to "decorations.main", "home_top_card_bg" to "decorations.main",
             "home_head_fg" to "decorations.main", "side_top_bg_card" to "decorations.drawer",
+            "chat_card_fg" to "decorations.chat", "chat_main_fg_1" to "decorations.chat",
             "side_head_fg" to "decorations.drawer",
             "home_tab_ico_open" to "components.tabBar.style",
         )
+        for ((prefix, ids) in foregrounds) for (id in ids) {
+            add(Kind.CUSTOM, id to "surfaces.${backgrounds.getValue(prefix)}.background.layers")
+        }
+        for (prefix in backgrounds.keys) add(Kind.CUSTOM, "blur_bg_$prefix" to "surfaces.${backgrounds.getValue(prefix)}.background")
+        for (id in audioIds) add(Kind.CUSTOM, id to "effects.audio.ring.${id.substringAfter('_')}")
+        for (n in 1..5) add(Kind.CUSTOM, "float_heart_$n" to "effects.touch.burst")
+        for (page in listOf("home", "chat")) for (edge in listOf("top", "bottom")) {
+            val slot = if (edge == "top") "listTopFade" else "listBottomFade"
+            add(Kind.CUSTOM, "fad_${page}_$edge" to "layout.${backgrounds.getValue(page)}.$slot")
+        }
+        add(Kind.CUSTOM, "auto_9_patch" to "components.bubble", "cb_show" to "surfaces.chat.specialEnabled",
+            "is_on_spbg_mode" to "surfaces.chat.specialEnabled", "is_ex_spbg_mode" to "surfaces.chat.special",
+            "cut_size" to "layout.main.collapsedListHeight", "hide_my_head" to "layout.chat.selfAvatarVisible",
+            "hide_you_head" to "layout.chat.peerAvatarVisible", "cx_show" to "icons.input.camera",
+            "header_clip_top" to "layout.main.headerClipTop", "home_top_menu_at_right" to "layout.main.menuAtRight",
+            "home_top_height" to "layout.main.headerHeight", "chat_top_height" to "layout.chat.headerHeight")
+        for (suffix in listOf("f", "s", "l", "fl", "b")) add(Kind.CUSTOM, "top_h_size_$suffix" to "layout")
+        for (edge in listOf("left", "top", "right", "bottom")) add(Kind.CUSTOM, "bubble_margin_$edge" to "components.bubble")
         add(Kind.DP,
-            "home_top_height" to "layout.main.headerHeight", "home_lr_margin" to "layout.main.listInset",
-            "flan_home_list_h_fix" to "layout.main.listOffset", "chat_top_height" to "layout.chat.headerHeight",
+            "home_lr_margin" to "layout.main.listInset",
+            "flan_home_list_h_fix" to "layout.main.listOffset", "ccon_home_list_h_fix" to "layout.main.listOffset",
         )
         add(Kind.IMAGE,
             "splash_logo_ico" to "surfaces.splash.logo", "splash_login_ico" to "surfaces.splash.loginButton",
@@ -110,12 +155,31 @@ internal object KmeerSlots {
             "dialog_bg" to "components.dialog.background", "dialog_line" to "components.dialog.divider",
             "home_tab_bg" to "components.tabBar.background",
             "home_item_bg_untop" to "components.listItem.card.background",
+            "home_item_bg_top" to "components.listItem.pinnedBackground",
+            "home_item_time_cutline" to "components.listItem.timeDivider",
+            "home_msgbox_bg" to "components.listItem.messageBoxBackground",
+            "home_search_bg_left" to "components.searchBar.left",
+            "home_search_bg_center" to "components.searchBar.center",
+            "home_search_bg_right" to "components.searchBar.right",
+            "chat_input_ico_menu_bg" to "components.inputBar.buttonsBackground",
+            "side_bar_fg_left" to "components.drawerPanel.foregroundStart",
+            "side_bar_fg_right" to "components.drawerPanel.foregroundEnd",
+            "side_top_card_bg1" to "components.drawerPanel.profileCardTop",
+            "side_top_card_bg2" to "components.drawerPanel.profileCardBottom",
+            "side_more_card_line" to "components.drawerPanel.menuDivider",
+            "side_top_bg_clock" to "components.drawerPanel.actions.checkIn.background",
+            "side_top_bg_scan" to "components.drawerPanel.actions.scan.background",
+            "side_top_bg_set" to "components.drawerPanel.actions.settings.background",
             "home_tab_bg_ccon" to "components.tabBar.background",
             "home_topmenu_bg_ccon" to "components.popupMenu.background",
             "side_bar_bg_top" to "components.drawerPanel.profileCard",
             "chat_input_card_bg" to "components.inputBar.background",
             "chat_title0_bg" to "components.titleBar.background",
         )
+        for ((suffix, action) in mapOf("qb" to "wallet", "qun" to "groups", "sc" to "favorites", "wj" to "files", "help" to "help")) {
+            add(Kind.FILL, "side_bottom_bg_$suffix" to "components.drawerPanel.actions.$action.background")
+            add(Kind.ICON, "side_bottom_ico_${suffix}r" to "drawer.${action}Arrow")
+        }
         for ((source, action) in mapOf("sc" to "delete", "wd" to "markUnread", "zd" to "pin")) {
             add(Kind.FILL, "home_item_menu${source}_bg" to "components.listItem.swipe.$action.background")
             add(Kind.COLOR, "home_item_menu${source}_textcolor" to "components.listItem.swipe.$action.textColor")
@@ -132,7 +196,9 @@ internal object KmeerSlots {
         icons("home_top_ico_", "titleBar", "logo" to "logo", "user" to "avatarFrame", "search" to "search")
         icons("home_tab_ico_", "tab", "xx" to "message", "lxr" to "contacts", "kj" to "discover")
         icons("home_popmenu_ico_", "popup", "scan" to "scan")
-        icons("home_", "list", "msgbox_ico" to "unreadDot", "msgbox_ico_unmsg" to "unreadDot", "item_ico_top" to "pinned")
+        icons("home_", "list", "msgbox_ico" to "unreadDot", "msgbox_ico_unmsg" to "unreadDotActive", "item_ico_top" to "pinned",
+            "item_ico_untop" to "unpinned", "top_ico_listopen" to "expand", "top_ico_listclose" to "collapse",
+            "bottom_ico_listopen" to "expandBottom")
         icons("chat_titlebar_ico_", "titleBar", "back" to "back", "backun" to "backUnread", "menu" to "menu")
         icons("chat_titlebar_ico_type", "chatStatus", "zx" to "online", "ys" to "away", "tg" to "listening",
             "wr" to "dnd", "qw" to "qme", "sr" to "typing", "qt" to "other")
@@ -154,18 +220,16 @@ internal object KmeerSlots {
             "lab" to "lab", "qrcode" to "qrCode")
         add(Kind.ICON, "home_head_ico_frame" to "titleBar.avatarFrame", "dialog_close" to "dialog.close",
             "home_menubtn_ico" to "titleBar.add", "home_tab_ico_search" to "titleBar.search",
-            "side_top_ico_set" to "drawer.settings", "side_top_ico_scan" to "drawer.scan")
+            "side_top_ico_set" to "drawer.settings", "side_top_ico_scan" to "drawer.scan",
+            "side_top_re_ico" to "drawer.refresh", "side_slide_control_ico" to "drawer.expand")
 
         for (key in listOf("xx", "lxr", "kj", "mod", "set", "open")) {
             put("home_popmenu_ico_$key", Rule(Kind.OMIT, "icons.popup.*", "Kmeer popup action has no equivalent host plus-menu entry"))
         }
-        for (key in listOf("side_top_ico_lab", "side_bottom_ico_mod", "lab_top_bg_edit", "lab_top_ico_logo")) {
+        for (key in listOf("side_top_ico_lab", "side_bottom_ico_mod", "lab_top_bg_edit", "lab_top_ico_logo", "side_top_ico_mod",
+            "setting_item_ico_lab")) {
             put(key, Rule(Kind.OMIT, "", "Kmeer-only entry or page"))
         }
         put("tao_zi", Rule(Kind.OMIT, "", "Kmeer lookup cache, not a theme media asset"))
-        put("home_top_menu_at_right", Rule(Kind.OMIT, "", "Would reposition a host control"))
-        for (key in listOf("ring_1", "ring_10000", "ring_10001", "ring_10002")) {
-            put(key, Rule(Kind.OMIT, "", "Ringtone audio is outside the Velum format"))
-        }
     }
 }

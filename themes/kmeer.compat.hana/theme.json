@@ -4,44 +4,174 @@
       "surfaces": {
         "main": {
           "background": {
-            "$replace": true,
-            "type": "image",
-            "src": "assets/kmeer/home_main_bg_1.qhd.webp",
-            "scale": "crop",
-            "align": "center"
+            "type": "layers",
+            "layers": [
+              {
+                "type": "image",
+                "src": {
+                  "qhd": "assets/kmeer/home_main_bg_1.qhd.webp",
+                  "preferred": "qhd"
+                },
+                "scale": "scroll",
+                "anchor": "top",
+                "shortImageAnchor": "top",
+                "follow": true,
+                "z": 0,
+                "visible": true
+              }
+            ]
           }
         },
         "chat": {
           "background": {
-            "$replace": true,
-            "type": "image",
-            "src": "assets/kmeer/chat_main_bg_1.qhd.webp",
-            "scale": "crop",
-            "align": "center"
-          }
+            "type": "layers",
+            "layers": [
+              {
+                "type": "image",
+                "src": {
+                  "qhd": "assets/kmeer/chat_main_bg_1.qhd.webp",
+                  "preferred": "qhd"
+                },
+                "scale": "scroll",
+                "anchor": "bottom",
+                "shortImageAnchor": "top",
+                "follow": true,
+                "z": 0,
+                "visible": true
+              }
+            ]
+          },
+          "special": [
+            {
+              "keywords": [
+                "GHS",
+                "ghs",
+                "Ghs",
+                "涩涩",
+                "色色",
+                "彩蛋",
+                "SP",
+                "涩图"
+              ],
+              "match": "contains",
+              "scope": "input",
+              "caseSensitive": true,
+              "duration": 0,
+              "display": "swap",
+              "background": {
+                "type": "image",
+                "src": {
+                  "qhd": "assets/kmeer/chat_main_bg_sp.qhd.webp",
+                  "preferred": "qhd"
+                },
+                "scale": "scroll",
+                "anchor": "bottom",
+                "shortImageAnchor": "top",
+                "follow": true
+              }
+            },
+            {
+              "keywords": [
+                "R18",
+                "不可以",
+                "羞羞",
+                "嘿嘿",
+                "开车",
+                "18+",
+                "诱惑",
+                "福利"
+              ],
+              "match": "contains",
+              "scope": "input",
+              "caseSensitive": true,
+              "duration": 0,
+              "display": "swap",
+              "background": {
+                "type": "image",
+                "src": {
+                  "qhd": "assets/kmeer/chat_main_bg_sp.qhd.webp",
+                  "preferred": "qhd"
+                },
+                "scale": "scroll",
+                "anchor": "bottom",
+                "shortImageAnchor": "top",
+                "follow": true
+              }
+            }
+          ]
         },
         "drawer": {
           "background": {
-            "$replace": true,
-            "type": "image",
-            "src": "assets/kmeer/side_main_bg_1.qhd.webp",
-            "scale": "crop",
-            "align": "center"
+            "type": "layers",
+            "layers": [
+              {
+                "type": "image",
+                "src": {
+                  "qhd": "assets/kmeer/side_main_bg_1.qhd.webp",
+                  "preferred": "qhd"
+                },
+                "scale": "scroll",
+                "anchor": "top",
+                "shortImageAnchor": "top",
+                "follow": true,
+                "z": 0,
+                "visible": true
+              }
+            ]
           }
         },
         "other": {
           "background": {
-            "$replace": true,
-            "type": "image",
-            "src": "assets/kmeer/other_main_bg_1.qhd.webp",
-            "scale": "crop",
-            "align": "center"
+            "type": "layers",
+            "layers": [
+              {
+                "type": "image",
+                "src": {
+                  "qhd": "assets/kmeer/other_main_bg_1.qhd.webp",
+                  "preferred": "qhd"
+                },
+                "scale": "crop",
+                "align": "center",
+                "z": 0,
+                "visible": true
+              }
+            ]
           }
         },
         "splash": {
-          "logo": "assets/kmeer/splash_logo_ico.qhd.png",
-          "loginButton": "assets/kmeer/splash_login_ico.qhd.png",
-          "background": "assets/kmeer/splash_main_bg.qhd.png"
+          "logo": {
+            "qhd": "assets/kmeer/splash_logo_ico.qhd.png",
+            "preferred": "qhd"
+          },
+          "loginButton": {
+            "qhd": "assets/kmeer/splash_login_ico.qhd.png",
+            "preferred": "qhd"
+          },
+          "background": {
+            "qhd": "assets/kmeer/splash_main_bg.qhd.png",
+            "preferred": "qhd"
+          }
+        }
+      },
+      "layout": {
+        "main": {
+          "kmeerModule": "hana",
+          "preset": 0,
+          "headerHeight": 160,
+          "fadeUnit": "px",
+          "listTopFade": 40,
+          "listBottomFade": 120
+        },
+        "chat": {
+          "kmeerModule": "hana",
+          "headerHeight": 230,
+          "fadeUnit": "px",
+          "listTopFade": 160,
+          "listBottomFade": 120
+        },
+        "drawer": {
+          "kmeerModule": "hana",
+          "preset": 0
         }
       },
       "decorations": {
@@ -49,20 +179,235 @@
           {
             "src": {
               "hd": "assets/kmeer/side_top_bg_card.hd.9.png",
-              "fhd": "assets/kmeer/side_top_bg_card.fhd.9.png"
+              "fhd": "assets/kmeer/side_top_bg_card.fhd.9.png",
+              "preferred": "auto"
             },
             "anchor": "top",
+            "scale": "stretch",
             "layer": "back",
             "fadeOnScroll": false
           }
         ]
+      },
+      "icons": {
+        "tab.expand": {
+          "qhd": "assets/kmeer/home_tab_ico_open.qhd.png",
+          "preferred": "qhd"
+        },
+        "titleBar.logo": {
+          "qhd": "assets/kmeer/home_top_ico_logo.qhd.png",
+          "preferred": "qhd"
+        },
+        "titleBar.avatarFrame": {
+          "qhd": "assets/kmeer/home_top_ico_user.qhd.png",
+          "preferred": "qhd"
+        },
+        "titleBar.search": {
+          "qhd": "assets/kmeer/home_top_ico_search.qhd.png",
+          "preferred": "qhd"
+        },
+        "tab.message": {
+          "qhd": "assets/kmeer/home_tab_ico_xx.qhd.png",
+          "preferred": "qhd"
+        },
+        "tab.contacts": {
+          "qhd": "assets/kmeer/home_tab_ico_lxr.qhd.png",
+          "preferred": "qhd"
+        },
+        "tab.discover": {
+          "qhd": "assets/kmeer/home_tab_ico_kj.qhd.png",
+          "preferred": "qhd"
+        },
+        "list.unreadDot": {
+          "qhd": "assets/kmeer/home_msgbox_ico.qhd.png",
+          "preferred": "qhd"
+        },
+        "list.unreadDotActive": {
+          "qhd": "assets/kmeer/home_msgbox_ico_unmsg.qhd.png",
+          "preferred": "qhd"
+        },
+        "titleBar.back": {
+          "qhd": "assets/kmeer/chat_titlebar_ico_back.qhd.png",
+          "preferred": "qhd"
+        },
+        "titleBar.backUnread": {
+          "qhd": "assets/kmeer/chat_titlebar_ico_backun.qhd.png",
+          "preferred": "qhd"
+        },
+        "titleBar.menu": {
+          "qhd": "assets/kmeer/chat_titlebar_ico_menu.qhd.png",
+          "preferred": "qhd"
+        },
+        "chatStatus.online": {
+          "qhd": "assets/kmeer/chat_titlebar_ico_typezx.qhd.png",
+          "preferred": "qhd"
+        },
+        "chatStatus.away": {
+          "qhd": "assets/kmeer/chat_titlebar_ico_typeys.qhd.png",
+          "preferred": "qhd"
+        },
+        "chatStatus.listening": {
+          "qhd": "assets/kmeer/chat_titlebar_ico_typetg.qhd.png",
+          "preferred": "qhd"
+        },
+        "chatStatus.dnd": {
+          "qhd": "assets/kmeer/chat_titlebar_ico_typewr.qhd.png",
+          "preferred": "qhd"
+        },
+        "chatStatus.qme": {
+          "qhd": "assets/kmeer/chat_titlebar_ico_typeqw.qhd.png",
+          "preferred": "qhd"
+        },
+        "chatStatus.typing": {
+          "qhd": "assets/kmeer/chat_titlebar_ico_typesr.qhd.png",
+          "preferred": "qhd"
+        },
+        "chatStatus.other": {
+          "qhd": "assets/kmeer/chat_titlebar_ico_typeqt.qhd.png",
+          "preferred": "qhd"
+        },
+        "chatTips.unread": {
+          "qhd": "assets/kmeer/chat_unmsg_ico.qhd.png",
+          "preferred": "qhd"
+        },
+        "chatTips.newMessage": {
+          "qhd": "assets/kmeer/chat_newmsg_ico.qhd.png",
+          "preferred": "qhd"
+        },
+        "input.voice": {
+          "qhd": "assets/kmeer/chat_input_ico_menuyy.qhd.png",
+          "preferred": "qhd"
+        },
+        "input.album": {
+          "qhd": "assets/kmeer/chat_input_ico_menuxc.qhd.png",
+          "preferred": "qhd"
+        },
+        "input.camera": {
+          "qhd": "assets/kmeer/chat_input_ico_menuxj.qhd.png",
+          "preferred": "qhd"
+        },
+        "input.redPacket": {
+          "qhd": "assets/kmeer/chat_input_ico_menuhb.qhd.png",
+          "preferred": "qhd"
+        },
+        "input.emoji": {
+          "qhd": "assets/kmeer/chat_input_ico_menubq.qhd.png",
+          "preferred": "qhd"
+        },
+        "input.more": {
+          "qhd": "assets/kmeer/chat_input_ico_menugd.qhd.png",
+          "preferred": "qhd"
+        },
+        "input.panel": {
+          "qhd": "assets/kmeer/chat_input_ico_menuon.qhd.png",
+          "preferred": "qhd"
+        },
+        "input.send": {
+          "normal": {
+            "qhd": "assets/kmeer/chat_input_ico_send.qhd.png",
+            "preferred": "qhd"
+          },
+          "disabled": {
+            "qhd": "assets/kmeer/chat_input_ico_sendun.qhd.png",
+            "preferred": "qhd"
+          }
+        },
+        "drawer.back": {
+          "qhd": "assets/kmeer/side_top_ico_back.qhd.png",
+          "preferred": "qhd"
+        },
+        "drawer.checkedIn": {
+          "qhd": "assets/kmeer/side_top_ico_clockin.qhd.png",
+          "preferred": "qhd"
+        },
+        "drawer.checkIn": {
+          "qhd": "assets/kmeer/side_top_ico_clockun.qhd.png",
+          "preferred": "qhd"
+        },
+        "drawer.avatarFrame": {
+          "qhd": "assets/kmeer/side_bottom_ico_headbg.qhd.png",
+          "preferred": "qhd"
+        },
+        "drawer.settings": {
+          "qhd": "assets/kmeer/side_bottom_ico_set.qhd.png",
+          "preferred": "qhd"
+        },
+        "drawer.help": {
+          "qhd": "assets/kmeer/side_bottom_ico_help.qhd.png",
+          "preferred": "qhd"
+        },
+        "drawer.groups": {
+          "qhd": "assets/kmeer/side_bottom_ico_qun.qhd.png",
+          "preferred": "qhd"
+        },
+        "drawer.wallet": {
+          "qhd": "assets/kmeer/side_bottom_ico_qb.qhd.png",
+          "preferred": "qhd"
+        },
+        "drawer.files": {
+          "qhd": "assets/kmeer/side_bottom_ico_wj.qhd.png",
+          "preferred": "qhd"
+        },
+        "drawer.favorites": {
+          "qhd": "assets/kmeer/side_bottom_ico_sc.qhd.png",
+          "preferred": "qhd"
+        },
+        "drawer.scan": {
+          "qhd": "assets/kmeer/side_bottom_ico_scan.qhd.png",
+          "preferred": "qhd"
+        },
+        "contacts.newFriend": {
+          "qhd": "assets/kmeer/lxr_top_ico_newfriend.qhd.png",
+          "preferred": "qhd"
+        },
+        "contacts.groupNotice": {
+          "qhd": "assets/kmeer/lxr_top_ico_hidelxr.qhd.png",
+          "preferred": "qhd"
+        },
+        "contacts.arrow": {
+          "qhd": "assets/kmeer/lxr_top_ico_right.qhd.png",
+          "preferred": "qhd"
+        },
+        "secondary.left": {
+          "qhd": "assets/kmeer/qzs_top_ico_left.qhd.png",
+          "preferred": "qhd"
+        },
+        "secondary.right": {
+          "qhd": "assets/kmeer/qzs_top_ico_right.qhd.png",
+          "preferred": "qhd"
+        },
+        "settings.arrow": {
+          "qhd": "assets/kmeer/scan_top_ico_left.qhd.png",
+          "preferred": "qhd"
+        },
+        "settings.avatarFrame": {
+          "qhd": "assets/kmeer/setting_top_ico_headbg.qhd.png",
+          "preferred": "qhd"
+        },
+        "settings.item.arrow": {
+          "qhd": "assets/kmeer/setting_item_ico_right.qhd.png",
+          "preferred": "qhd"
+        },
+        "settings.item.settings": {
+          "qhd": "assets/kmeer/setting_item_ico_set.qhd.png",
+          "preferred": "qhd"
+        },
+        "settings.item.help": {
+          "qhd": "assets/kmeer/setting_item_ico_help.qhd.png",
+          "preferred": "qhd"
+        },
+        "dialog.close": {
+          "qhd": "assets/kmeer/dialog_close.qhd.png",
+          "preferred": "qhd"
+        }
       },
       "components": {
         "tabBar": {
           "style": "floating",
           "background": {
             "hd": "assets/kmeer/home_tab_bg.hd.9.png",
-            "fhd": "assets/kmeer/home_tab_bg.fhd.9.png"
+            "fhd": "assets/kmeer/home_tab_bg.fhd.9.png",
+            "preferred": "auto"
           }
         },
         "drawerPanel": {
@@ -72,7 +417,8 @@
             {
               "hd": "assets/kmeer/chat_card_bg.hd.9.png",
               "fhd": "assets/kmeer/chat_card_bg.fhd.9.png",
-              "qhd": "assets/kmeer/chat_card_bg.qhd.9.png"
+              "qhd": "assets/kmeer/chat_card_bg.qhd.9.png",
+              "preferred": "auto"
             }
           ]
         },
@@ -80,22 +426,30 @@
           "card": {
             "background": {
               "hd": "assets/kmeer/home_item_bg_untop.hd.9.png",
-              "fhd": "assets/kmeer/home_item_bg_untop.fhd.9.png"
+              "fhd": "assets/kmeer/home_item_bg_untop.fhd.9.png",
+              "preferred": "auto"
             }
+          },
+          "pinnedBackground": {
+            "hd": "assets/kmeer/home_item_bg_top.hd.9.png",
+            "fhd": "assets/kmeer/home_item_bg_top.fhd.9.png",
+            "preferred": "auto"
           }
         },
         "card": {
           "background": {
             "hd": "assets/kmeer/chat_card_bg.hd.9.png",
             "fhd": "assets/kmeer/chat_card_bg.fhd.9.png",
-            "qhd": "assets/kmeer/chat_card_bg.qhd.9.png"
+            "qhd": "assets/kmeer/chat_card_bg.qhd.9.png",
+            "preferred": "auto"
           }
         },
         "titleBar": {
           "background": {
             "hd": "assets/kmeer/chat_titlebar_bg.hd.9.png",
             "fhd": "assets/kmeer/chat_titlebar_bg.fhd.9.png",
-            "qhd": "assets/kmeer/chat_titlebar_bg.qhd.9.png"
+            "qhd": "assets/kmeer/chat_titlebar_bg.qhd.9.png",
+            "preferred": "auto"
           }
         },
         "chatTips": {
@@ -103,14 +457,16 @@
             "background": {
               "hd": "assets/kmeer/chat_unmsg_bg.hd.9.png",
               "fhd": "assets/kmeer/chat_unmsg_bg.fhd.9.png",
-              "qhd": "assets/kmeer/chat_unmsg_bg.qhd.9.png"
+              "qhd": "assets/kmeer/chat_unmsg_bg.qhd.9.png",
+              "preferred": "auto"
             }
           },
           "newMessage": {
             "background": {
               "hd": "assets/kmeer/chat_newmsg_bg.hd.9.png",
               "fhd": "assets/kmeer/chat_newmsg_bg.fhd.9.png",
-              "qhd": "assets/kmeer/chat_newmsg_bg.qhd.9.png"
+              "qhd": "assets/kmeer/chat_newmsg_bg.qhd.9.png",
+              "preferred": "auto"
             }
           }
         },
@@ -118,7 +474,8 @@
           "background": {
             "hd": "assets/kmeer/chat_input_bg.hd.9.png",
             "fhd": "assets/kmeer/chat_input_bg.fhd.9.png",
-            "qhd": "assets/kmeer/chat_input_bg.qhd.9.png"
+            "qhd": "assets/kmeer/chat_input_bg.qhd.9.png",
+            "preferred": "auto"
           }
         },
         "contacts": {
@@ -126,7 +483,8 @@
             "background": {
               "hd": "assets/kmeer/help_item_bg.hd.9.png",
               "fhd": "assets/kmeer/help_item_bg.fhd.9.png",
-              "qhd": "assets/kmeer/help_item_bg.qhd.9.png"
+              "qhd": "assets/kmeer/help_item_bg.qhd.9.png",
+              "preferred": "auto"
             }
           }
         },
@@ -134,118 +492,331 @@
           "itemBackground": {
             "hd": "assets/kmeer/home_item_bg_untop.hd.9.png",
             "fhd": "assets/kmeer/home_item_bg_untop.fhd.9.png",
-            "qhd": "assets/kmeer/qzs_item_bg.qhd.9.png"
+            "qhd": "assets/kmeer/qzs_item_bg.qhd.9.png",
+            "preferred": "auto"
           }
         },
         "settingsPage": {
           "itemBackground": {
             "hd": "assets/kmeer/help_item_bg.hd.9.png",
             "fhd": "assets/kmeer/help_item_bg.fhd.9.png",
-            "qhd": "assets/kmeer/help_item_bg.qhd.9.png"
+            "qhd": "assets/kmeer/help_item_bg.qhd.9.png",
+            "preferred": "auto"
           }
         },
         "dialog": {
-          "background": "assets/kmeer/dialog_bg.hd.9.png",
-          "divider": "assets/kmeer/dialog_line.hd.9.png",
+          "background": {
+            "hd": "assets/kmeer/dialog_bg.hd.9.png",
+            "fhd": "assets/kmeer/dialog_bg.hd.9.png",
+            "qhd": "assets/kmeer/dialog_bg.hd.9.png",
+            "preferred": "auto"
+          },
+          "divider": {
+            "hd": "assets/kmeer/dialog_line.hd.9.png",
+            "fhd": "assets/kmeer/dialog_line.hd.9.png",
+            "qhd": "assets/kmeer/dialog_line.hd.9.png",
+            "preferred": "auto"
+          },
           "buttons": [
-            "assets/kmeer/dialog_button_1.hd.9.png",
-            "assets/kmeer/dialog_button_2.hd.9.png",
-            "assets/kmeer/dialog_button_3.hd.9.png",
-            "assets/kmeer/dialog_button_4.hd.9.png"
+            {
+              "hd": "assets/kmeer/dialog_button_1.hd.9.png",
+              "fhd": "assets/kmeer/dialog_button_1.hd.9.png",
+              "qhd": "assets/kmeer/dialog_button_1.hd.9.png",
+              "preferred": "auto"
+            },
+            {
+              "hd": "assets/kmeer/dialog_button_2.hd.9.png",
+              "fhd": "assets/kmeer/dialog_button_2.hd.9.png",
+              "qhd": "assets/kmeer/dialog_button_2.hd.9.png",
+              "preferred": "auto"
+            },
+            {
+              "hd": "assets/kmeer/dialog_button_3.hd.9.png",
+              "fhd": "assets/kmeer/dialog_button_3.hd.9.png",
+              "qhd": "assets/kmeer/dialog_button_3.hd.9.png",
+              "preferred": "auto"
+            },
+            {
+              "hd": "assets/kmeer/dialog_button_4.hd.9.png",
+              "fhd": "assets/kmeer/dialog_button_4.hd.9.png",
+              "qhd": "assets/kmeer/dialog_button_4.hd.9.png",
+              "preferred": "auto"
+            }
           ]
         },
         "chatTitle": {
-          "nickname": "#FF202124",
-          "textColor": "#FF202124"
+          "nickname": {
+            "normal": "#FF202124",
+            "pressed": "#FF202124",
+            "focused": "#FF202124",
+            "windowFocused": "#FF202124",
+            "enabledFocused": "#FF202124"
+          },
+          "textColor": {
+            "normal": "#FF202124",
+            "pressed": "#FF202124",
+            "focused": "#FF202124",
+            "windowFocused": "#FF202124",
+            "enabledFocused": "#FF202124"
+          },
+          "linkColor": {
+            "normal": "#FFF57882",
+            "pressed": "#FFF57882",
+            "focused": "#FFF57882",
+            "windowFocused": "#FFF57882",
+            "enabledFocused": "#FFF57882"
+          }
+        },
+        "bubble": {
+          "peer": {
+            "background": "#E6FFEBEB",
+            "radius": 20,
+            "textColor": {
+              "normal": "#FF666666",
+              "pressed": "#E6666666",
+              "focused": "#FF666666",
+              "windowFocused": "#FF666666",
+              "enabledFocused": "#FF666666"
+            },
+            "linkColor": {
+              "normal": "#FFF57882",
+              "pressed": "#FFF57882",
+              "focused": "#FFF57882",
+              "windowFocused": "#FFF57882",
+              "enabledFocused": "#FFF57882"
+            },
+            "drawableInset": [
+              3,
+              3,
+              3,
+              3
+            ]
+          },
+          "self": {
+            "background": "#E6FFEBEB",
+            "radius": 20,
+            "textColor": {
+              "normal": "#FF666666",
+              "pressed": "#E6666666",
+              "focused": "#FF666666",
+              "windowFocused": "#FF666666",
+              "enabledFocused": "#FF666666"
+            },
+            "linkColor": {
+              "normal": "#FFF57882",
+              "pressed": "#FFF57882",
+              "focused": "#FFF57882",
+              "windowFocused": "#FFF57882",
+              "enabledFocused": "#FFF57882"
+            },
+            "drawableInset": [
+              3,
+              3,
+              3,
+              3
+            ]
+          }
         },
         "avatar": {
-          "frame": "assets/kmeer/home_top_ico_user.qhd.png"
+          "frame": {
+            "qhd": "assets/kmeer/home_top_ico_user.qhd.png",
+            "preferred": "qhd"
+          }
         }
-      },
-      "icons": {
-        "titleBar.logo": "assets/kmeer/home_top_ico_logo.qhd.png",
-        "titleBar.avatarFrame": "assets/kmeer/home_top_ico_user.qhd.png",
-        "titleBar.search": "assets/kmeer/home_top_ico_search.qhd.png",
-        "tab.message": "assets/kmeer/home_tab_ico_xx.qhd.png",
-        "tab.contacts": "assets/kmeer/home_tab_ico_lxr.qhd.png",
-        "tab.discover": "assets/kmeer/home_tab_ico_kj.qhd.png",
-        "list.unreadDot": "assets/kmeer/home_msgbox_ico.qhd.png",
-        "titleBar.back": "assets/kmeer/chat_titlebar_ico_back.qhd.png",
-        "titleBar.backUnread": "assets/kmeer/chat_titlebar_ico_backun.qhd.png",
-        "titleBar.menu": "assets/kmeer/chat_titlebar_ico_menu.qhd.png",
-        "chatStatus.online": "assets/kmeer/chat_titlebar_ico_typezx.qhd.png",
-        "chatStatus.away": "assets/kmeer/chat_titlebar_ico_typeys.qhd.png",
-        "chatStatus.listening": "assets/kmeer/chat_titlebar_ico_typetg.qhd.png",
-        "chatStatus.dnd": "assets/kmeer/chat_titlebar_ico_typewr.qhd.png",
-        "chatStatus.qme": "assets/kmeer/chat_titlebar_ico_typeqw.qhd.png",
-        "chatStatus.typing": "assets/kmeer/chat_titlebar_ico_typesr.qhd.png",
-        "chatStatus.other": "assets/kmeer/chat_titlebar_ico_typeqt.qhd.png",
-        "chatTips.unread": "assets/kmeer/chat_unmsg_ico.qhd.png",
-        "chatTips.newMessage": "assets/kmeer/chat_newmsg_ico.qhd.png",
-        "input.voice": "assets/kmeer/chat_input_ico_menuyy.qhd.png",
-        "input.album": "assets/kmeer/chat_input_ico_menuxc.qhd.png",
-        "input.camera": "assets/kmeer/chat_input_ico_menuxj.qhd.png",
-        "input.redPacket": "assets/kmeer/chat_input_ico_menuhb.qhd.png",
-        "input.emoji": "assets/kmeer/chat_input_ico_menubq.qhd.png",
-        "input.more": "assets/kmeer/chat_input_ico_menugd.qhd.png",
-        "input.panel": "assets/kmeer/chat_input_ico_menuon.qhd.png",
-        "input.send": {
-          "normal": "assets/kmeer/chat_input_ico_send.qhd.png",
-          "disabled": "assets/kmeer/chat_input_ico_sendun.qhd.png"
-        },
-        "drawer.back": "assets/kmeer/side_top_ico_back.qhd.png",
-        "drawer.checkedIn": "assets/kmeer/side_top_ico_clockin.qhd.png",
-        "drawer.checkIn": "assets/kmeer/side_top_ico_clockun.qhd.png",
-        "drawer.avatarFrame": "assets/kmeer/side_bottom_ico_headbg.qhd.png",
-        "drawer.settings": "assets/kmeer/side_bottom_ico_set.qhd.png",
-        "drawer.help": "assets/kmeer/side_bottom_ico_help.qhd.png",
-        "drawer.groups": "assets/kmeer/side_bottom_ico_qun.qhd.png",
-        "drawer.wallet": "assets/kmeer/side_bottom_ico_qb.qhd.png",
-        "drawer.files": "assets/kmeer/side_bottom_ico_wj.qhd.png",
-        "drawer.favorites": "assets/kmeer/side_bottom_ico_sc.qhd.png",
-        "drawer.scan": "assets/kmeer/side_bottom_ico_scan.qhd.png",
-        "contacts.newFriend": "assets/kmeer/lxr_top_ico_newfriend.qhd.png",
-        "contacts.groupNotice": "assets/kmeer/lxr_top_ico_hidelxr.qhd.png",
-        "contacts.arrow": "assets/kmeer/lxr_top_ico_right.qhd.png",
-        "secondary.left": "assets/kmeer/qzs_top_ico_left.qhd.png",
-        "secondary.right": "assets/kmeer/qzs_top_ico_right.qhd.png",
-        "settings.arrow": "assets/kmeer/scan_top_ico_left.qhd.png",
-        "settings.avatarFrame": "assets/kmeer/setting_top_ico_headbg.qhd.png",
-        "settings.item.arrow": "assets/kmeer/setting_item_ico_right.qhd.png",
-        "settings.item.settings": "assets/kmeer/setting_item_ico_set.qhd.png",
-        "settings.item.help": "assets/kmeer/setting_item_ico_help.qhd.png",
-        "settings.item.lab": "assets/kmeer/setting_item_ico_lab.qhd.png",
-        "dialog.close": "assets/kmeer/dialog_close.qhd.png"
       }
     },
     "wechat": {
       "surfaces": {
         "main": {
           "background": {
-            "$replace": true,
-            "type": "image",
-            "src": "assets/kmeer/home_main_bg_1.qhd.webp",
-            "scale": "crop",
-            "align": "center"
+            "type": "layers",
+            "layers": [
+              {
+                "type": "image",
+                "src": {
+                  "qhd": "assets/kmeer/home_main_bg_1.qhd.webp",
+                  "preferred": "qhd"
+                },
+                "scale": "scroll",
+                "anchor": "top",
+                "shortImageAnchor": "top",
+                "follow": true,
+                "z": 0,
+                "visible": true
+              }
+            ]
           }
         },
         "chat": {
           "background": {
-            "$replace": true,
-            "type": "image",
-            "src": "assets/kmeer/chat_main_bg_1.qhd.webp",
-            "scale": "crop",
-            "align": "center"
-          }
+            "type": "layers",
+            "layers": [
+              {
+                "type": "image",
+                "src": {
+                  "qhd": "assets/kmeer/chat_main_bg_1.qhd.webp",
+                  "preferred": "qhd"
+                },
+                "scale": "scroll",
+                "anchor": "bottom",
+                "shortImageAnchor": "top",
+                "follow": true,
+                "z": 0,
+                "visible": true
+              }
+            ]
+          },
+          "special": [
+            {
+              "keywords": [
+                "GHS",
+                "ghs",
+                "Ghs",
+                "涩涩",
+                "色色",
+                "彩蛋",
+                "SP",
+                "涩图"
+              ],
+              "match": "contains",
+              "scope": "input",
+              "caseSensitive": true,
+              "duration": 0,
+              "display": "swap",
+              "background": {
+                "type": "image",
+                "src": {
+                  "qhd": "assets/kmeer/chat_main_bg_sp.qhd.webp",
+                  "preferred": "qhd"
+                },
+                "scale": "scroll",
+                "anchor": "bottom",
+                "shortImageAnchor": "top",
+                "follow": true
+              }
+            },
+            {
+              "keywords": [
+                "R18",
+                "不可以",
+                "羞羞",
+                "嘿嘿",
+                "开车",
+                "18+",
+                "诱惑",
+                "福利"
+              ],
+              "match": "contains",
+              "scope": "input",
+              "caseSensitive": true,
+              "duration": 0,
+              "display": "swap",
+              "background": {
+                "type": "image",
+                "src": {
+                  "qhd": "assets/kmeer/chat_main_bg_sp.qhd.webp",
+                  "preferred": "qhd"
+                },
+                "scale": "scroll",
+                "anchor": "bottom",
+                "shortImageAnchor": "top",
+                "follow": true
+              }
+            }
+          ]
         }
       },
       "components": {
         "chatTitle": {
-          "nickname": "#FF202124",
-          "textColor": "#FF202124"
+          "nickname": {
+            "normal": "#FF202124",
+            "pressed": "#FF202124",
+            "focused": "#FF202124",
+            "windowFocused": "#FF202124",
+            "enabledFocused": "#FF202124"
+          },
+          "textColor": {
+            "normal": "#FF202124",
+            "pressed": "#FF202124",
+            "focused": "#FF202124",
+            "windowFocused": "#FF202124",
+            "enabledFocused": "#FF202124"
+          },
+          "linkColor": {
+            "normal": "#FFF57882",
+            "pressed": "#FFF57882",
+            "focused": "#FFF57882",
+            "windowFocused": "#FFF57882",
+            "enabledFocused": "#FFF57882"
+          }
+        },
+        "bubble": {
+          "peer": {
+            "background": "#E6FFEBEB",
+            "radius": 20,
+            "textColor": {
+              "normal": "#FF666666",
+              "pressed": "#E6666666",
+              "focused": "#FF666666",
+              "windowFocused": "#FF666666",
+              "enabledFocused": "#FF666666"
+            },
+            "linkColor": {
+              "normal": "#FFF57882",
+              "pressed": "#FFF57882",
+              "focused": "#FFF57882",
+              "windowFocused": "#FFF57882",
+              "enabledFocused": "#FFF57882"
+            },
+            "drawableInset": [
+              3,
+              3,
+              3,
+              3
+            ]
+          },
+          "self": {
+            "background": "#E6FFEBEB",
+            "radius": 20,
+            "textColor": {
+              "normal": "#FF666666",
+              "pressed": "#E6666666",
+              "focused": "#FF666666",
+              "windowFocused": "#FF666666",
+              "enabledFocused": "#FF666666"
+            },
+            "linkColor": {
+              "normal": "#FFF57882",
+              "pressed": "#FFF57882",
+              "focused": "#FFF57882",
+              "windowFocused": "#FFF57882",
+              "enabledFocused": "#FFF57882"
+            },
+            "drawableInset": [
+              3,
+              3,
+              3,
+              3
+            ]
+          }
         },
         "avatar": {
-          "frame": "assets/kmeer/home_top_ico_user.qhd.png"
+          "frame": {
+            "qhd": "assets/kmeer/home_top_ico_user.qhd.png",
+            "preferred": "qhd"
+          }
+        }
+      },
+      "layout": {
+        "main": {
+          "fadeUnit": "px",
+          "listTopFade": 40,
+          "listBottomFade": 120
+        },
+        "chat": {
+          "fadeUnit": "px",
+          "listTopFade": 160,
+          "listBottomFade": 120
         }
       }
     }

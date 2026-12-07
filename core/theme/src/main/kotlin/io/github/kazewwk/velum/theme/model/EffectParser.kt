@@ -47,7 +47,7 @@ internal fun effects(n: ModelNode) = Effects(
     }.toMap(),
 )
 
-private val AUDIO_EXTENSIONS = setOf("mp3", "ogg", "wav", "m4a", "aac", "flac")
+private val AUDIO_EXTENSIONS = setOf("mp3", "ogg", "wav", "m4a", "aac", "flac", "mp4")
 
 private fun particle(n: ModelNode): ParticleEffect {
     val preset = n["preset"].choice(ParticlePreset.entries, ParticlePreset::key) ?: ParticlePreset.CUSTOM

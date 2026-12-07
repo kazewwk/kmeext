@@ -47,7 +47,8 @@ Kmeer adaptation 3.14.4 for QQ 9.3.70. Kmeer's author licenses distribution
 with Velum. See [NOTICE](../../NOTICE.md) for the asset license. The base
 manifest records resource-library provenance and SHA-256. A later import uses
 the adaptation version in the original archive filename as its package
-version. An unversioned archive uses `0.0.0` unless its resource library can be
+version. Kmeer themes use `versionCode` as a conversion revision within that
+source version, allowing shipped bases to add effect fields on upgrade. An unversioned archive uses `0.0.0` unless its resource library can be
 identified as the version shipped here.
 
 The library importer reads known-module `AobaImage` rows. It checks the
@@ -87,3 +88,7 @@ VELUM_KMEER_SAMPLES=/path/to/samples ./gradlew :core:kmeer:test
 The second command expects the two original theme ZIPs and the original
 adaptation ZIP in one directory. The integration tests accept either the
 original adaptation filename or `adaptation-3.14.4-qq9.3.70.zip`.
+
+Phase two preserves Kmeer background layers, image and video geometry, audio
+references, density preference and separate layout units. The ported defaults
+are marked in source and credited in NOTICE.

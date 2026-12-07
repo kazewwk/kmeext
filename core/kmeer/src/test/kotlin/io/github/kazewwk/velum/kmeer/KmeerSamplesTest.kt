@@ -6,6 +6,11 @@ import io.github.kazewwk.velum.theme.ThemeValidator
 import io.github.kazewwk.velum.theme.ThemeJson
 import io.github.kazewwk.velum.theme.HostTarget
 import io.github.kazewwk.velum.theme.ThemeResolver
+import io.github.kazewwk.velum.theme.model.Background
+import io.github.kazewwk.velum.theme.model.LayerEnter
+import io.github.kazewwk.velum.theme.model.ScrollAnchor
+import io.github.kazewwk.velum.theme.model.ThemeColor
+import io.github.kazewwk.velum.theme.model.VideoGeometry
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -20,6 +25,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @EnabledIfEnvironmentVariable(named = "VELUM_KMEER_SAMPLES", matches = ".+")
@@ -92,7 +98,20 @@ class KmeerSamplesTest {
                 val resolved = ThemeResolver(repo).resolve(LoadedTheme.load(source))
                 for (app in HostTarget.entries) {
                     for (dark in listOf(false, true)) {
-                        assertNotNull(resolved.view(app, dark).model.surface("chat").background)
+                        val rendered = resolved.view(app, dark).model
+                        assertNotNull(rendered.surface("chat").background)
+                        val pages = if (app == HostTarget.QQ) listOf("main", "chat", "drawer") else listOf("main", "chat")
+                        val expected = videos - if (app == HostTarget.WECHAT && "side_anim_bg" in theme.resources) 1 else 0
+                        val movies = pages.flatMap { (rendered.surface(it).background as? Background.Layers)?.layers.orEmpty() }
+                            .filterIsInstance<Background.Video>()
+                        assertEquals(expected, movies.size)
+                        assertTrue(movies.all { it.geometry == VideoGeometry.KMEER && it.motion.enter == LayerEnter.RISE })
+                        for ((prefix, page) in mapOf("home" to "main", "chat" to "chat", "side" to "drawer")) {
+                            if (page in pages && "${prefix}_float_img" in theme.resources) {
+                                val layers = (rendered.surface(page).background as Background.Layers).layers
+                                assertTrue(layers.filterIsInstance<Background.Image>().any { it.particles != null })
+                            }
+                        }
                     }
                 }
             }
@@ -112,6 +131,29 @@ class KmeerSamplesTest {
             } >= 29)
         }
         printSummary(theme.info.name, report)
+    }
+
+    @Test
+    fun solidBubbleClearsTheInheritedImageAndKeepingVideoModeDoesNotInventVideo() {
+        val theme = KmeerTheme(4, KmeerThemeInfo("solid", hostModule = "flan"), emptyMap(),
+            mapOf("bubble" to "#123456", "chat_main_bg_1.mode" to "4", "chat_anim_bg.mode" to "5"))
+        val outputTheme = output.resolve("solid")
+        KmeerConverter().convert(theme, outputTheme, output.resolve("bases"))
+        val parent = LoadedTheme.load(output.resolve("bases/kmeer.compat.scarlet"))
+        val child = LoadedTheme.load(outputTheme)
+        try {
+            val resolved = ThemeResolver(InMemoryThemeRepository(listOf(parent))).resolve(child).view(HostTarget.QQ)
+            val bubble = assertNotNull(resolved.model.components.bubble?.peer)
+            assertNull(bubble.image)
+            assertEquals(Background.Color(ThemeColor.parse("#123456")), bubble.background)
+            val chat = resolved.model.surface("chat").background as Background.Layers
+            assertTrue(chat.layers.none { it is Background.Video })
+            val image = chat.layers.filterIsInstance<Background.Image>().first()
+            assertEquals(ScrollAnchor.BOTTOM, image.shortImageAnchor)
+        } finally {
+            parent.source.close()
+            child.source.close()
+        }
     }
 
     @Test

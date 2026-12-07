@@ -72,7 +72,7 @@ internal class KmeerThemeArchive private constructor(private val zip: ZipArchive
 
     companion object {
         private val TEXT_KINDS = setOf(KmeerSlots.Kind.TEXT, KmeerSlots.Kind.DP, KmeerSlots.Kind.COLOR, KmeerSlots.Kind.OMIT)
-        private val MEDIA_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp", "gif", "mp4", "webm")
+        private val MEDIA_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp", "gif", "mp4", "webm", "mp3", "ogg", "wav", "m4a", "aac", "flac")
 
         fun openOrNull(path: Path): KmeerThemeArchive? {
             val zip = openKmeerZip(path)
