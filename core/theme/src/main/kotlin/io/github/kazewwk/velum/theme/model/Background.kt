@@ -128,7 +128,10 @@ sealed interface Background {
         val shortImageAnchor: ScrollAnchor? = null,
         val blurMode: BlurMode = BlurMode.DISPLAY,
         val particles: SpriteParticles? = null,
-    ) : Background
+        val foreground: Boolean = false,
+    ) : Background {
+        val aboveWallpaperMask: Boolean get() = foreground || particles != null
+    }
 
     data class Animated(
         val src: StateValue<AssetRef>,

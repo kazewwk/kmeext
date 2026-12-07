@@ -1,7 +1,7 @@
 package io.github.kazewwk.velum.kmeer
 
-import io.github.kazewwk.velum.theme.JsonMerge
 import io.github.kazewwk.velum.theme.model.ColorContrast
+import io.github.kazewwk.velum.theme.model.SurfaceStyle
 import io.github.kazewwk.velum.theme.model.ThemeColor
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -9,136 +9,139 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
-import kotlin.math.roundToInt
 
-private val baseSurface = ThemeColor.parse("#171B23")
+private val body = ThemeColor.parse("#F3F1F6")
+private val secondary = ThemeColor.parse("#C9C4D2")
+private val muted = ThemeColor.parse("#9C96A8")
 
-/** Build only dark overrides, so a child can still inherit artwork and unrelated slots. */
-internal fun kmeerDarkStyle(light: JsonObject, masks: Map<String, Double>, base: Boolean): JsonObject = buildJsonObject {
-    val palette = (light["tokens"] as? JsonObject)?.get("color") as? JsonObject
-    val surface = palette?.get("surface")?.color()?.let { darkColor(it, .14, true) } ?: baseSurface
-    val text = ThemeColor.parse("#F1F3F7")
-    val secondary = ThemeColor.parse("#CED5E2")
-    if (base) put("tokens", buildJsonObject {
+/** Builds a palette without reusing the colors or art of the light component surfaces. */
+internal fun kmeerDarkStyle(
+    light: JsonObject, masks: Map<String, Double>, themeHue: ThemeColor, wallpaperColors: List<ThemeColor>,
+): JsonObject = buildJsonObject {
+    fun shade(lightness: Double, alpha: Int = 255): ThemeColor {
+        val color = ColorContrast.withHsl(themeHue, .18, lightness)
+        return ThemeColor.argb(alpha, color.red, color.green, color.blue)
+    }
+    val canvas = shade(.10)
+    val backgrounds = wallpaperColors + canvas
+    val inks = listOf(body, secondary, muted)
+    val panelAlphas = listOf(204, 184, 255)
+    val lightness = if (panelAlphas.all { alpha ->
+        val panel = shade(.16, alpha)
+        backgrounds.all { backdrop ->
+            val surface = ColorContrast.composite(panel, backdrop)
+            inks.all { ColorContrast.ratio(it, surface) >= 4.5 }
+        }
+    }) .16 else .13
+    put("tokens", buildJsonObject {
         put("color", buildJsonObject {
-            put("surface", surface.toHex())
-            put("surfaceVariant", darkColor(surface, .20, true).toHex())
-            put("background", darkColor(surface, .08, true).toHex())
-            put("textPrimary", text.toHex())
+            put("background", canvas.toHex())
+            val panel = shade(lightness, 204).toHex()
+            put("surface", panel)
+            put("surfaceVariant", panel)
+            put("chrome", shade(lightness, 184).toHex())
+            put("divider", shade(.28, 153).toHex())
+            put("textPrimary", body.toHex())
             put("textSecondary", secondary.toHex())
-            put("textOnBubbleSelf", text.toHex())
-            put("textOnBubblePeer", text.toHex())
+            put("textTertiary", muted.toHex())
+            put("textOnBubbleSelf", body.toHex())
+            put("textOnBubblePeer", body.toHex())
         })
     })
 
-    (light["surfaces"] as? JsonObject)?.let { styles ->
-        put("surfaces", JsonObject(styles.mapNotNull { (page, raw) ->
-            val original = raw as? JsonObject ?: return@mapNotNull null
+    val surfaces = (light["surfaces"] as? JsonObject).orEmpty()
+    put("surfaces", buildJsonObject {
+        for (page in SurfaceStyle.KNOWN_PAGES) {
             val dim = masks[page] ?: .40
-            val override = buildJsonObject {
-                if ("background" in original) put("dim", dim)
-                (original["statusBar"] as? JsonObject)?.let {
+            put(page, buildJsonObject {
+                put("dim", dim)
+                if (page == "global") {
+                    put("background", "@color/background")
+                    put("transparent", true)
+                    put("statusBar", buildJsonObject { put("icons", "light") })
+                }
+                val original = surfaces[page] as? JsonObject
+                if ((original?.get("statusBar") as? JsonObject)?.containsKey("color") == true) {
                     put("statusBar", buildJsonObject {
+                        put("color", "@color/chrome")
                         put("icons", "light")
-                        it["color"]?.let { value -> put("color", shade(value, .18, true)) }
                     })
                 }
-                (original["special"] as? JsonArray)?.let { triggers ->
+                (original?.get("special") as? JsonArray)?.let { triggers ->
                     put("special", JsonArray(triggers.map { trigger ->
                         val rule = trigger as? JsonObject ?: return@map trigger
-                        val scene = rule["background"] as? JsonObject ?: return@map trigger
-                        JsonObject(rule + ("background" to JsonObject(scene + ("dim" to JsonPrimitive(masks["special"] ?: dim)))))
+                        JsonObject(rule + ("dim" to JsonPrimitive(masks["special"] ?: dim)))
                     }))
                 }
-            }
-            if (override.isEmpty()) null else page to override
-        }.toMap()))
-    }
-
-    val components = light["components"] as? JsonObject ?: JsonObject(emptyMap())
-    val dark = darkComponents(components, surface).toMutableMap()
-    if (base) {
-        val title = (dark["titleBar"] as? JsonObject).orEmpty().toMutableMap()
-        if ("background" !in title) title["background"] = JsonPrimitive(darkColor(surface, .17, true).toHex())
-        if ("textColor" !in title) title["textColor"] = JsonPrimitive(text.toHex())
-        dark["titleBar"] = JsonObject(title)
-        val chat = (dark["chatTitle"] as? JsonObject).orEmpty().toMutableMap()
-        if ("textColor" !in chat) chat["textColor"] = JsonPrimitive(text.toHex())
-        if ("nickname" !in chat) chat["nickname"] = JsonPrimitive(text.toHex())
-        dark["chatTitle"] = JsonObject(chat)
-        val bubble = (dark["bubble"] as? JsonObject).orEmpty().toMutableMap()
-        for (side in listOf("self", "peer")) {
-            val style = (bubble[side] as? JsonObject).orEmpty().toMutableMap()
-            if ("textColor" !in style) style["textColor"] = JsonPrimitive(text.toHex())
-            bubble[side] = JsonObject(style)
+            })
         }
-        dark["bubble"] = JsonObject(bubble)
+    })
+
+    val components = (light["components"] as? JsonObject).orEmpty()
+    val dark = darkComponents(components).toMutableMap()
+    fun update(key: String, vararg additions: Pair<String, JsonElement>) {
+        dark[key] = JsonObject((dark[key] as? JsonObject).orEmpty() + additions)
     }
+    update("titleBar", "background" to chrome, "textColor" to primaryText)
+    update("tabBar", "background" to chrome, "labelColor" to primaryText)
+    update("chatTitle", "textColor" to primaryText, "nickname" to primaryText, "nicknameExtra" to secondaryText)
+    update("card", "background" to surface)
+    update("listItem",
+        "card" to JsonObject(mapOf("background" to surface)),
+        "divider" to divider, "titleColor" to primaryText, "subtitleColor" to secondaryText,
+        "contentColor" to secondaryText, "timeColor" to mutedText,
+    )
+    update("inputBar", "background" to surface, "fieldBackground" to surface, "textColor" to primaryText, "hintColor" to mutedText)
+    update("inputField", "background" to surface, "textColor" to primaryText, "hintColor" to mutedText)
+    val search = (components["searchBar"] as? JsonObject).orEmpty()
+    val searchEnds = listOf("left", "right").mapNotNull { end -> search[end]?.let { end to darkFill(it) } }
+    update("searchBar", "center" to surface, *searchEnds.toTypedArray())
+    update("settingsPage", "itemBackground" to surface)
+    update("secondary", "itemBackground" to surface)
+
+    val bubble = (dark["bubble"] as? JsonObject).orEmpty().toMutableMap()
+    for (side in listOf("self", "peer")) {
+        val style = (bubble[side] as? JsonObject).orEmpty()
+        bubble[side] = JsonObject(style + mapOf("background" to surface, "textColor" to primaryText))
+    }
+    dark["bubble"] = JsonObject(bubble)
     put("components", JsonObject(dark))
 }
 
-private val textKeys = setOf(
-    "textColor", "titleColor", "subtitleColor", "contentColor", "extraColor", "timeColor", "hintColor",
-    "linkColor", "labelColor", "nickname", "nicknameExtra", "mutedTextColor", "nameTextColor",
-    "menuTextColor", "itemTextColor", "buttonTextColor",
-)
+private val surface = JsonPrimitive("@color/surface")
+private val chrome = JsonPrimitive("@color/chrome")
+private val divider = JsonPrimitive("@color/divider")
+private val primaryText = JsonPrimitive("@color/textPrimary")
+private val secondaryText = JsonPrimitive("@color/textSecondary")
+private val mutedText = JsonPrimitive("@color/textTertiary")
+
 private val fillKeys = setOf(
     "background", "fieldBackground", "timeBackground", "buttonsBackground", "itemBackground",
     "menuBackgrounds", "profileCard", "bottomBar", "buttons", "profileCardTop", "profileCardBottom",
 )
+private val textKeys = setOf(
+    "textColor", "titleColor", "nickname", "nameTextColor", "menuTextColor", "itemTextColor", "buttonTextColor",
+)
 
-private fun darkComponents(light: JsonObject, surface: ThemeColor): JsonObject = buildJsonObject {
+private fun darkComponents(light: Map<String, JsonElement>, preserveFill: Boolean = false): JsonObject = buildJsonObject {
     for ((key, value) in light) {
         val dark = when {
-            key in textKeys -> lightText(value, surface)
-            key in fillKeys -> darkFill(value)
-            key == "pressedColor" -> shade(value, .28, false)
-            value is JsonObject -> darkComponents(value, surface).takeIf { it.isNotEmpty() }
+            key in textKeys -> primaryText
+            key in setOf("subtitleColor", "contentColor", "extraColor", "nicknameExtra") -> secondaryText
+            key in setOf("hintColor", "timeColor", "mutedTextColor") -> mutedText
+            key in setOf("divider", "timeDivider", "menuDivider") -> divider
+            key == "pressedColor" || key == "bottomBar" -> chrome
+            key in fillKeys && !preserveFill -> darkFill(value)
+            value is JsonObject && key !in fillKeys -> darkComponents(value, preserveFill = key == "tag").takeIf { it.isNotEmpty() }
             else -> null
         }
         if (dark != null) put(key, dark)
     }
-    if ("image" in light && light["image"] !is JsonNull) put("imageDim", .70)
-}
-
-private fun lightText(value: JsonElement, surface: ThemeColor): JsonElement = when (value) {
-    is JsonObject -> JsonObject(value.mapValues { lightText(it.value, surface) })
-    else -> value.color()?.let { original ->
-        val pale = ColorContrast.lightness(ThemeColor(original.argb or (0xff shl 24)), .92)
-        JsonPrimitive((ColorContrast.adjust(pale, surface, 4.5) ?: ThemeColor.WHITE).toHex())
-    } ?: value
 }
 
 private fun darkFill(value: JsonElement): JsonElement = when {
     value is JsonArray -> JsonArray(value.map(::darkFill))
-    value is JsonObject && value["type"] == JsonPrimitive("image") -> JsonObject(value + ("dim" to JsonPrimitive(.70)))
-    value is JsonObject && value.keys.any { it in setOf("hd", "fhd", "qhd") } -> dimmedImage(value)
-    value is JsonObject -> JsonObject(value.mapValues { (key, nested) ->
-        if (key in setOf("type", "src", "poster", "scale", "align")) nested else darkFill(nested)
-    })
-    value.color() != null -> shade(value, .18, false)
-    value is JsonPrimitive && value.contentOrNull?.startsWith("assets/") == true -> dimmedImage(value)
-    else -> value
+    value == JsonNull || value == JsonPrimitive("none") -> value
+    else -> surface
 }
-
-private fun dimmedImage(source: JsonElement) = buildJsonObject {
-    put(JsonMerge.REPLACE, true)
-    put("type", "image")
-    put("src", source)
-    put("dim", .70)
-}
-
-private fun shade(value: JsonElement, lightness: Double, opaque: Boolean): JsonElement = when (value) {
-    is JsonObject -> JsonObject(value.mapValues { shade(it.value, lightness, opaque) })
-    else -> value.color()?.let { JsonPrimitive(darkColor(it, lightness, opaque).toHex()) } ?: value
-}
-
-private fun darkColor(color: ThemeColor, lightness: Double, opaque: Boolean): ThemeColor {
-    val changed = ColorContrast.lightness(color, lightness)
-    val alpha = if (opaque) 255 else minOf(changed.alpha, (.90 * 255).roundToInt())
-    return ThemeColor.argb(alpha, changed.red, changed.green, changed.blue)
-}
-
-private fun JsonElement.color() = (this as? JsonPrimitive)?.contentOrNull?.let(ThemeColor::parseOrNull)

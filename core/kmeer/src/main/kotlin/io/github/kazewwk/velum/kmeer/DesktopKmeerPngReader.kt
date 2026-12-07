@@ -6,7 +6,7 @@ import javax.imageio.ImageIO
 import javax.imageio.stream.MemoryCacheImageInputStream
 
 internal object DesktopKmeerPngReader : KmeerPngReader {
-    override fun luminance(bytes: ByteArray): Double? = runCatching {
+    override fun sample(bytes: ByteArray): KmeerImageSample? = runCatching {
         MemoryCacheImageInputStream(ByteArrayInputStream(bytes)).use { input ->
             val reader = ImageIO.getImageReaders(input).asSequence().firstOrNull() ?: return@use null
             try {
@@ -14,7 +14,7 @@ internal object DesktopKmeerPngReader : KmeerPngReader {
                 val step = (maxOf(reader.getWidth(0), reader.getHeight(0)) / 48).coerceAtLeast(1)
                 val spec = reader.defaultReadParam.apply { setSourceSubsampling(step, step, 0, 0) }
                 val thumbnail = reader.read(0, spec)
-                sampleKmeerLuminance(thumbnail.width, thumbnail.height, thumbnail::getRGB)
+                sampleKmeerImage(thumbnail.width, thumbnail.height, thumbnail::getRGB)
             } finally {
                 reader.dispose()
             }

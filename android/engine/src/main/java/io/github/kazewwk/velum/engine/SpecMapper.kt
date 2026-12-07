@@ -74,7 +74,8 @@ class SpecMapper(private val assetRef: (ThemeAsset) -> RenderAsset = AssetResolv
             is Background.Stateful -> background(source, state).spec
             Background.None, null -> null
         }
-        return BackgroundLayer(spec ?: BackgroundSpec.None, timing(source?.motion ?: LayerMotion()))
+        return BackgroundLayer(spec ?: BackgroundSpec.None, timing(source?.motion ?: LayerMotion()),
+            foreground = (source as? Background.Image)?.aboveWallpaperMask == true)
     }
 
     fun material(value: Material, budget: RenderBudget, enabled: Boolean = true, state: VisualState = VisualState.NORMAL): Glass {

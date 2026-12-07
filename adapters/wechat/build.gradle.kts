@@ -39,4 +39,5 @@ dependencies {
     testImplementation(project(":core:kmeer"))
     testImplementation(libs.junit4)
     testImplementation(libs.robolectric)
+    testRuntimeOnly(libs.imageio.webp)
 }

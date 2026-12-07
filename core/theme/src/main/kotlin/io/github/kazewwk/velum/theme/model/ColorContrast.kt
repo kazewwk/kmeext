@@ -50,6 +50,9 @@ object ColorContrast {
 
     fun lightness(color: ThemeColor, value: Double): ThemeColor = atLightness(color, hsl(color), value)
 
+    fun withHsl(color: ThemeColor, saturation: Double, lightness: Double): ThemeColor =
+        atLightness(color, hsl(color).copy(saturation = saturation), lightness)
+
     private data class Hsl(val hue: Double, val saturation: Double, val lightness: Double)
 
     private fun hsl(color: ThemeColor): Hsl {

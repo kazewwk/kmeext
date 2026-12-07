@@ -70,7 +70,7 @@ data class SurfaceStyle(
         /** 规范列出的页面键。 */
         val KNOWN_PAGES: Set<String> = setOf(
             "global", "main", "chat", "contacts", "drawer", "settings", "profile", "moments", "discover", "miniapp",
-            "splash", "secondary", "other",
+            "splash", "secondary", "other", "channel",
         )
     }
 }
@@ -90,6 +90,7 @@ data class SpecialBackground(
     val scope: MessageScope = MessageScope.ANY,
     val caseSensitive: Boolean = false,
     val display: SpecialDisplay = SpecialDisplay.SWAP,
+    val dim: Float? = null,
 ) {
     fun matches(text: String, received: Boolean): Boolean =
         matches(text, if (received) MessageScope.RECEIVED else MessageScope.SENT)

@@ -80,6 +80,7 @@ internal class ModelParser(
             scope = scope,
             caseSensitive = caseSensitive,
             display = n["display"].choice(SpecialDisplay.entries, SpecialDisplay::key) ?: SpecialDisplay.SWAP,
+            dim = n["dim"].bounded(0f..1f),
         )
     }
 

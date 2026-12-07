@@ -62,7 +62,7 @@
         ]
       },
       "dark": {
-        "dim": 0.12
+        "dim": 0.4
       }
     },
     "chat": {
@@ -71,14 +71,10 @@
         "type": "image",
         "src": "assets/bg/bloom.png",
         "scale": "inside",
-        "align": "center",
-        "dark": {
-          "type": "image",
-          "src": "assets/bg/bloom.png",
-          "scale": "inside",
-          "align": "center",
-          "dim": 0.52
-        }
+        "align": "center"
+      },
+      "dark": {
+        "dim": 0.52
       }
     },
     "splash": {
@@ -106,11 +102,10 @@
         "dark": {
           "pressedImage": "assets/bubbles/self-pressed.9.png",
           "textColor": {
-            "normal": "@color/textOnBubbleSelf",
-            "pressed": "@color/textOnBubbleSelf"
+            "normal": "#1E0E19",
+            "pressed": "#FFFFFF"
           },
-          "linkColor": "@color/link",
-          "imageDim": 0.62
+          "linkColor": "#1E0E19"
         }
       },
       "peer": {
@@ -127,11 +122,10 @@
         "dark": {
           "pressedImage": "assets/bubbles/peer-pressed.9.png",
           "textColor": {
-            "normal": "@color/textOnBubblePeer",
-            "pressed": "@color/textOnBubblePeer"
+            "normal": "#48263A",
+            "pressed": "#46243A"
           },
-          "linkColor": "@color/link",
-          "imageDim": 0.62
+          "linkColor": "#48263A"
         },
         "textColor": {
           "normal": "#48263A",

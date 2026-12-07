@@ -84,7 +84,7 @@ internal class KmeerAssets(private val root: Path, private val pngReader: KmeerP
         checkFormat(it.end == bytes.size) { "Unexpected data after asset PNG IEND" }
     }
 
-    fun luminance(bytes: ByteArray): Double? = pngReader.luminance(bytes)
+    fun sample(bytes: ByteArray): KmeerImageSample? = pngReader.sample(bytes)
 
     fun isAvatarFrame(bytes: ByteArray): Boolean {
         if (Media.detect(bytes) != Media.PNG) return false
@@ -191,14 +191,25 @@ internal class KmeerAssets(private val root: Path, private val pngReader: KmeerP
     }
 }
 
-/** Luminance of opaque image content, weighted by alpha for partially transparent pixels. */
-fun sampleKmeerLuminance(width: Int, height: Int, pixel: (Int, Int) -> Int): Double? {
-    var total = 0.0
+data class KmeerImageSample(val luminance: Double, val meanColor: ThemeColor)
+
+/** Samples only visible image content and weights both measurements by alpha. */
+fun sampleKmeerImage(width: Int, height: Int, pixel: (Int, Int) -> Int): KmeerImageSample? {
+    var luminance = 0.0
+    var red = 0L
+    var green = 0L
+    var blue = 0L
     var weight = 0L
     for (y in 0 until height) for (x in 0 until width) {
         val color = ThemeColor(pixel(x, y))
-        total += ColorContrast.luminance(color) * color.alpha
-        weight += color.alpha
+        val alpha = color.alpha
+        luminance += ColorContrast.luminance(color) * alpha
+        red += color.red * alpha
+        green += color.green * alpha
+        blue += color.blue * alpha
+        weight += alpha
     }
-    return total.takeIf { weight > 0 }?.div(weight)
+    if (weight == 0L) return null
+    fun average(sum: Long) = ((sum + weight / 2) / weight).toInt()
+    return KmeerImageSample(luminance / weight, ThemeColor.argb(255, average(red), average(green), average(blue)))
 }

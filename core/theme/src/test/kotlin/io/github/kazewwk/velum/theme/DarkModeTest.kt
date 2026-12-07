@@ -3,6 +3,7 @@ package io.github.kazewwk.velum.theme
 import io.github.kazewwk.velum.theme.model.Background
 import io.github.kazewwk.velum.theme.model.ColorContrast
 import io.github.kazewwk.velum.theme.model.ThemeColor
+import io.github.kazewwk.velum.theme.model.SurfaceStyle
 import kotlinx.serialization.json.JsonObject
 import org.junit.jupiter.api.Test
 import java.nio.file.Path
@@ -63,6 +64,15 @@ class DarkModeTest {
                 assertTrue(ColorContrast.ratio(text, ColorContrast.composite(surface, ThemeColor.BLACK)) >= 4.5)
                 assertFalse(light.model.color("surface") == dark.model.color("surface"))
                 assertNotNull(dark.model.components.bubble?.peer?.image)
+                assertEquals(light.json["layout"], dark.json["layout"])
+                assertEquals(light.model.layout, dark.model.layout)
+                assertEquals(0f, dark.model.components.bubble?.peer?.imageDim)
+                assertEquals(0f, dark.model.components.bubble?.self?.imageDim)
+                for (page in SurfaceStyle.KNOWN_PAGES) {
+                    val backdrop = dark.model.surface(page)
+                    assertNotNull(backdrop.background, "${theme.id} ${host.key}: $page")
+                    assertTrue((backdrop.dim ?: 0f) in .30f..0.55f, page)
+                }
             }
         } finally {
             glass.source.close()

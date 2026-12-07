@@ -11,7 +11,14 @@ application {
     mainClass.set("io.github.kazewwk.velum.kmeer.KmeerCliKt")
 }
 
+// Keep Java ImageIO providers on desktop classpaths only. Android uses BitmapFactory.
+val desktopCodecs by configurations.creating {
+    isCanBeConsumed = false
+}
+
 dependencies {
+    add(desktopCodecs.name, libs.imageio.webp)
+    testRuntimeOnly(libs.imageio.webp)
     implementation(project(":core:theme"))
     testImplementation(platform(libs.junit5.bom))
     testImplementation(libs.junit5.jupiter)
@@ -29,4 +36,15 @@ tasks.test {
 
 tasks.named<JavaExec>("run") {
     workingDir(rootProject.projectDir)
+    classpath += desktopCodecs
+}
+
+tasks.named<CreateStartScripts>("startScripts") {
+    classpath = files(classpath, desktopCodecs)
+}
+
+distributions.main {
+    contents {
+        from(desktopCodecs) { into("lib") }
+    }
 }
