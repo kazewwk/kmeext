@@ -153,6 +153,7 @@ data class InputBarStyle(
     val hintColor: StateValue<ThemeColor>? = null,
     val iconTint: Tint? = null,
     val sendButton: SendButtonStyle? = null,
+    val buttonsBackground: Background? = null,
 )
 
 /** 单侧气泡。`image` 优先于 `background`；普通图片需要 `insets`。 */
@@ -167,6 +168,7 @@ data class BubbleStyle(
     val padding: Insets? = null,
     val maxWidthRatio: Float? = null,
     val autoNinePatch: Boolean = false,
+    val drawableInset: Insets? = null,
 ) {
     fun imageFor(state: VisualState): AssetRef? =
         if (state == VisualState.PRESSED) pressedImage ?: image?.get(state) else image?.get(state)
@@ -213,9 +215,18 @@ data class ListItemStyle(
     val badge: BadgeStyle? = null,
     val tag: TagStyle? = null,
     val swipe: SwipeStyle? = null,
+    val pinnedBackground: Background? = null,
+    val timeDivider: Background? = null,
+    val messageBoxBackground: Background? = null,
 )
 
 data class CardStyle(val background: Background? = null, val radius: Float? = null)
+
+data class SearchBarStyle(
+    val left: Background? = null,
+    val center: Background? = null,
+    val right: Background? = null,
+)
 
 data class DialogStyle(
     val background: Background? = null,
@@ -277,6 +288,12 @@ data class DrawerPanelStyle(
     val menuTextColor: StateValue<ThemeColor>? = null,
     val nameTextColor: StateValue<ThemeColor>? = null,
     val bottomBar: Background? = null,
+    val foregroundStart: Background? = null,
+    val foregroundEnd: Background? = null,
+    val profileCardTop: Background? = null,
+    val profileCardBottom: Background? = null,
+    val menuDivider: Background? = null,
+    val actions: Map<String, VisualStyle> = emptyMap(),
 )
 
 data class ItemPageStyle(val itemBackground: Background? = null)
@@ -307,12 +324,13 @@ data class Components(
     val drawerPanel: DrawerPanelStyle? = null,
     val settingsPage: ItemPageStyle? = null,
     val secondary: ItemPageStyle? = null,
+    val searchBar: SearchBarStyle? = null,
 ) {
     companion object {
         val KEYS: Set<String> = setOf(
             "titleBar", "tabBar", "inputBar", "bubble", "avatar", "listItem", "card", "dialog", "badge", "statusBar", "navBar",
             "popupMenu", "chatTitle", "chatTips", "messageMenu", "morePanel", "inputField", "contacts", "drawerPanel",
-            "settingsPage", "secondary",
+            "settingsPage", "secondary", "searchBar",
         )
     }
 }

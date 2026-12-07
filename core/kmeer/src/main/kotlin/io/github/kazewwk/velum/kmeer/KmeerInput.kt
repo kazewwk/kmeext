@@ -5,7 +5,36 @@ import java.nio.ByteBuffer
 import java.nio.file.Files
 import java.nio.file.Path
 
-class KmeerFormatException(message: String, cause: Throwable? = null) : IllegalArgumentException(message, cause)
+enum class KmeerImportStage(val summary: String) {
+    RECOGNITION("无法识别主题文件"), DIRECTORY("无法读取 ZIP 目录"), CMO("无法读取 Kmeer CMO"),
+    MEDIA("无法读取 Kmeer 素材"),
+}
+
+class KmeerFormatException(
+    message: String,
+    cause: Throwable? = null,
+    val stage: KmeerImportStage? = null,
+    val entryOrdinal: Int? = null,
+    val entryName: String? = null,
+) : IllegalArgumentException(message, cause)
+
+internal inline fun <T> atStage(
+    stage: KmeerImportStage,
+    entryOrdinal: Int? = null,
+    entryName: String? = null,
+    read: () -> T,
+): T = try {
+    read()
+} catch (e: Exception) {
+    if (e is KmeerFormatException && e.stage != null) throw e
+    if (e !is java.io.IOException && e !is IllegalArgumentException &&
+        e !is io.github.kazewwk.velum.theme.ThemeFormatException) throw e
+    val ordinal = entryOrdinal ?: (e as? io.github.kazewwk.velum.theme.source.ZipDirectoryException)?.ordinal
+    val name = entryName ?: (e as? io.github.kazewwk.velum.theme.ThemeFormatException)?.entry
+    val prefix = listOfNotNull(ordinal?.let { "ZIP #$it" }, name).joinToString(" ")
+    val detail = e.message ?: e.javaClass.simpleName
+    throw KmeerFormatException(if (prefix.isEmpty()) detail else "$prefix: $detail", e, stage, ordinal, name)
+}
 
 internal const val MIB = 1024 * 1024
 internal const val MAX_INPUT = 256 * MIB

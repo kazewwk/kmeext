@@ -56,14 +56,27 @@ abstract class PackBuiltInThemes @Inject constructor(private val exec: ExecOpera
     fun pack() {
         val themes = themeDirectory.get().asFile
         val output = outputDirectory.get().dir("velum-themes").asFile
+        output.deleteRecursively()
         output.mkdirs()
-        for (id in listOf("velum.base.glass", "velum.sub.sakura")) {
+        val compat = themes.listFiles().orEmpty().filter {
+            it.isDirectory && it.name.startsWith("kmeer.compat.")
+        }.map { it.name }.sorted()
+        val ids = listOf("velum.base.glass", "velum.sub.sakura") + compat
+        for (id in ids) {
             exec.javaexec {
                 classpath = toolClasspath
                 mainClass.set("io.github.kazewwk.velum.theme.ThemeCliKt")
                 args("pack", themes.resolve(id), output.resolve("$id.vtheme"))
             }.assertNormalExitValue()
         }
+        val versionPattern = Regex("""(?m)^\s*"version"\s*:\s*"([^"]+)"""")
+        val versionCodePattern = Regex("""(?m)^\s*"versionCode"\s*:\s*(\d+)""")
+        output.resolve("index.txt").writeText(ids.joinToString("\n", postfix = "\n") { id ->
+            val manifest = themes.resolve("$id/manifest.json").readText()
+            val version = checkNotNull(versionPattern.find(manifest)) { "Missing version for $id" }.groupValues[1]
+            val code = versionCodePattern.find(manifest)?.groupValues?.get(1).orEmpty()
+            "$id\t$version\t$code"
+        })
     }
 }
 

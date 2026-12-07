@@ -76,6 +76,25 @@ internal fun InputStream.copyBounded(
     }
 }
 
+internal fun InputStream.sameBytes(other: InputStream): Boolean {
+    val left = ByteArray(64 * 1024)
+    val right = ByteArray(left.size)
+    while (true) {
+        fun fill(input: InputStream, buffer: ByteArray): Int {
+            var size = 0
+            while (size < buffer.size) {
+                val count = input.read(buffer, size, buffer.size - size)
+                if (count < 0) break
+                size += count
+            }
+            return size
+        }
+        val size = fill(this, left)
+        if (size != fill(other, right) || !left.contentEquals(right)) return false
+        if (size < left.size) return true
+    }
+}
+
 internal inline fun <T> resultOf(block: () -> T): Result<T> = try {
     Result.success(block())
 } catch (e: CancellationException) {

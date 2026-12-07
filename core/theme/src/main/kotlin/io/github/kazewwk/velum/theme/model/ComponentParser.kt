@@ -36,10 +36,19 @@ internal fun components(n: ModelNode) = Components(
             menuTextColor = this["menuTextColor"].colors(),
             nameTextColor = this["nameTextColor"].colors(),
             bottomBar = this["bottomBar"].background(),
+            foregroundStart = this["foregroundStart"].background(),
+            foregroundEnd = this["foregroundEnd"].background(),
+            profileCardTop = this["profileCardTop"].background(),
+            profileCardBottom = this["profileCardBottom"].background(),
+            menuDivider = this["menuDivider"].background(),
+            actions = this["actions"].mapValuesNotNull { it.obj(::visual) },
         )
     },
     settingsPage = n["settingsPage"].obj(::itemPage),
     secondary = n["secondary"].obj(::itemPage),
+    searchBar = n["searchBar"].obj {
+        SearchBarStyle(this["left"].background(), this["center"].background(), this["right"].background())
+    },
 )
 
 private fun ModelNode.tint(): Tint? {
@@ -82,6 +91,7 @@ private fun inputBar(n: ModelNode) = InputBarStyle(
     textColor = n["textColor"].colors(),
     hintColor = n["hintColor"].colors(),
     iconTint = n["iconTint"].tint(),
+    buttonsBackground = n["buttonsBackground"].background(),
     sendButton = n["sendButton"].obj { SendButtonStyle(this["background"].background(), this["textColor"].colors()) },
 )
 
@@ -118,6 +128,7 @@ private fun bubble(n: ModelNode): BubbleStyle {
         padding = n["padding"].insets(),
         maxWidthRatio = n["maxWidthRatio"].bounded(0f..1f),
         autoNinePatch = autoNinePatch,
+        drawableInset = n["drawableInset"].insets(),
     )
 }
 
@@ -147,6 +158,9 @@ private fun listItem(n: ModelNode) = ListItemStyle(
     badge = n["badge"].obj(::badge),
     tag = n["tag"].obj { TagStyle(this["text"].localized(), this["textColor"].colors(), this["background"].background()) },
     swipe = n["swipe"].obj { SwipeStyle(this["delete"].obj(::visual), this["markUnread"].obj(::visual), this["pin"].obj(::visual)) },
+    pinnedBackground = n["pinnedBackground"].background(),
+    timeDivider = n["timeDivider"].background(),
+    messageBoxBackground = n["messageBoxBackground"].background(),
 )
 
 private fun dialog(n: ModelNode) = DialogStyle(

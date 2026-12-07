@@ -23,9 +23,9 @@ internal fun kmeerPng(rgb: Int): ByteArray = ByteArrayOutputStream().use { outpu
     output.toByteArray()
 }
 
-internal fun cmoFixture(looseIcon: String? = null): ByteArray {
+internal fun cmoFixture(looseIcon: String? = null, host: String = "flan"): ByteArray {
     val realm = KmeerRealmFixture()
-    val themeInfo = "主题名称=测试主题\n宿主模块=flan\n主页宿主=flower\n聊天宿主=rabbit\n侧栏宿主=ccon"
+    val themeInfo = "主题名称=测试主题\n宿主模块=$host\n主页宿主=flower\n聊天宿主=rabbit\n侧栏宿主=ccon"
     val settings = linkedMapOf("style_info" to KmeerStringCodec.encode(themeInfo.toByteArray()), "test_unknown" to "1")
     if (looseIcon != null) settings["home_top_ico_logo"] = looseIcon
     val strings = realm.table(settings.size, listOf("id", "content"), longArrayOf(2, 2),
@@ -37,15 +37,19 @@ internal fun cmoFixture(looseIcon: String? = null): ByteArray {
     return kmeerPreview + prefix + envelope
 }
 
-internal fun adaptationFixture(file: File) {
+internal fun adaptationFixture(file: File, rgb: Int = 0) {
     val realm = KmeerRealmFixture()
-    val images = realm.table(kmeerModules.size, listOf("id", "kmmod", "hdData", "k2"), longArrayOf(2, 2, 4, 4),
-        realm.strings(kmeerModules.map { "home_main_bg_1" }), realm.strings(kmeerModules),
-        realm.blobs(kmeerModules.map { kmeerPreview }),
-        realm.blobs(kmeerModules.map { if (it == "usagi") byteArrayOf(1) else null }))
+    val ids = kmeerModules.map { "home_main_bg_1" } + listOf("home_main_bg_1", "account_only", "tao_zi")
+    val modules = kmeerModules + List(3) { "usagi" }
+    val pngs = kmeerModules.mapIndexed { i, _ -> kmeerPng(rgb + i) } + List(3) { byteArrayOf(0x7f) }
+    val images = realm.table(ids.size, listOf("id", "kmmod", "hdData", "k2"), longArrayOf(2, 2, 4, 4),
+        realm.strings(ids), realm.strings(modules), realm.blobs(pngs),
+        realm.blobs(kmeerModules.map { null } + listOf(byteArrayOf(1), byteArrayOf(2), null)))
+    val accounts = realm.table(1, listOf("k0"), longArrayOf(4), realm.blobs(listOf(byteArrayOf(0x7f))))
+    val strings = realm.table(1, listOf("k1"), longArrayOf(4), realm.blobs(listOf(byteArrayOf(0x7f))))
     ZipOutputStream(file.outputStream()).use { zip ->
         zip.putNextEntry(ZipEntry("assets/lolita"))
-        zip.write(realm.envelope(mapOf("AobaImage" to images)))
+        zip.write(realm.envelope(mapOf("AobaImage" to images, "AobaData" to accounts, "AobaString" to strings)))
         zip.closeEntry()
     }
 }

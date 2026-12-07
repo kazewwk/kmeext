@@ -48,7 +48,7 @@ internal class ModelParser(
     )
 
     private fun surface(n: ModelNode) = SurfaceStyle(
-        background = n["background"].background()?.forSurface(),
+        background = if (n["backgroundVisible"].bool() == false) Background.None else n["background"].background()?.forSurface(),
         transparent = n["transparent"].bool(),
         dim = n["dim"].bounded(0f..1f),
         perConversation = n["perConversation"].bool(),
@@ -90,6 +90,13 @@ internal class ModelParser(
         listTopFade = n["listTopFade"].bounded(LayoutSpec.TOP_EFFECT_HEIGHT, clamp = true),
         headerClipTop = n["headerClipTop"].bounded(LayoutSpec.TOP_EFFECT_HEIGHT, clamp = true),
         avatarVisible = n["avatarVisible"].bool(),
+        listBottomFade = n["listBottomFade"].bounded(LayoutSpec.TOP_EFFECT_HEIGHT, clamp = true),
+        fadeUnit = n["fadeUnit"].choice(FadeUnit.entries, FadeUnit::key) ?: FadeUnit.DP,
+        collapsedListHeight = n["collapsedListHeight"].bounded(0f..4096f, clamp = true),
+        selfAvatarVisible = n["selfAvatarVisible"].bool(),
+        peerAvatarVisible = n["peerAvatarVisible"].bool(),
+        menuAtRight = n["menuAtRight"].bool(),
+        kmeerModule = n["kmeerModule"].choice("usagi", "hana", "amai", "ocha", "scarlet", "breeze", "rrine"),
     )
 
     private fun decoration(n: ModelNode): Decoration? {
@@ -104,6 +111,7 @@ internal class ModelParser(
             layer = n["layer"].choice(ParticleLayer.entries, ParticleLayer::key) ?: ParticleLayer.BACK,
             fadeOnScroll = n["fadeOnScroll"].bool() ?: false,
             enter = n["enter"].choice(LayerEnter.entries, LayerEnter::key) ?: LayerEnter.NONE,
+            topInsetWidthRatio = n["topInsetWidthRatio"].bounded(0f..1f) ?: 0f,
         )
 
     }

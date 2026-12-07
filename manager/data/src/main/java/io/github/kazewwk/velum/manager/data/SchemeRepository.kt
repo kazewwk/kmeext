@@ -67,28 +67,36 @@ internal class DefaultSchemeRepository(
     private val previews = mutableMapOf<Pair<HostApp, Boolean>, ResolvedPreview>()
 
     init {
-        worker.launch {
-            library.initialize()
-            observedRevision = library.revision.value
-            library.revision.collect {
-                synchronized(library.lock) {
-                    val repo = library.repository()
-                    val current = _active.value
-                    val repaired = repair(current, repo)
-                    if (repaired != current) {
-                        store(repaired.touched(), _liveSync.value, selectedFor(repaired))
-                    }
-                    if (it != observedRevision) {
-                        observedRevision = it
-                        // Even when the IDs are unchanged an imported version can alter the preview.
-                        previews.clear()
-                        cachedRevision = it
-                        if (repaired == current) _active.value = current.touched()
-                    }
-                }
-            }
-        }
+        observeLibrary(worker)
         startLiveSync(worker)
+    }
+
+    private fun observeLibrary(worker: CoroutineScope) = worker.launch {
+        library.initialize()
+        var firstObservation = true
+        library.revision.collect { revision ->
+            val publishKmeerUpdate = synchronized(library.lock) {
+                val repo = library.repository()
+                val current = _active.value
+                val migrated = selectedFor(current)?.let {
+                    library.migratedKmeerBase(it, current.baseId, current.updatedAtMillis)
+                }
+                val repaired = repair(if (migrated == null) current else current.copy(baseId = migrated), repo)
+                if (repaired != current) store(repaired.touched(), _liveSync.value, selectedFor(repaired))
+
+                val changed = library.changedKmeerThemes(observedRevision)
+                if (revision != observedRevision) {
+                    observedRevision = revision
+                    previews.clear()
+                    cachedRevision = revision
+                    if (repaired == current && (!firstObservation || changed.isNotEmpty())) _active.value = current.touched()
+                }
+                firstObservation = false
+                !_liveSync.value && (migrated != null || changed.isNotEmpty() &&
+                    resultOf { resolve(repaired, repo).sources.any { it.id in changed } }.getOrDefault(false))
+            }
+            if (publishKmeerUpdate) publishNow()
+        }
     }
 
     @OptIn(FlowPreview::class)

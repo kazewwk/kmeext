@@ -11,6 +11,13 @@ data class LayoutSpec(
     /** A top clip in dp on the bound header, independent of the list's folded height. */
     val headerClipTop: Float? = null,
     val avatarVisible: Boolean? = null,
+    val listBottomFade: Float? = null,
+    val fadeUnit: FadeUnit = FadeUnit.DP,
+    val collapsedListHeight: Float? = null,
+    val selfAvatarVisible: Boolean? = null,
+    val peerAvatarVisible: Boolean? = null,
+    val menuAtRight: Boolean? = null,
+    val kmeerModule: String? = null,
 ) {
     companion object {
         val HEADER_HEIGHT = 0f..320f
@@ -26,6 +33,8 @@ data class LayoutSpec(
     }
 }
 
+enum class FadeUnit(val key: String) { DP("dp"), PX("px") }
+
 data class Decoration(
     val src: StateValue<AssetRef>,
     val anchor: Alignment = Alignment.TOP,
@@ -36,6 +45,7 @@ data class Decoration(
     val layer: ParticleLayer = ParticleLayer.BACK,
     val fadeOnScroll: Boolean = false,
     val enter: LayerEnter = LayerEnter.NONE,
+    val topInsetWidthRatio: Float = 0f,
 ) {
     companion object {
         const val MAX_PER_PAGE = 8

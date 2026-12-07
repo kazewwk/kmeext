@@ -1,64 +1,69 @@
 package io.github.kazewwk.velum.manager.data
 
+import android.net.Uri
 import io.github.kazewwk.velum.kmeer.ConversionReport as CoreReport
-import io.github.kazewwk.velum.kmeer.ConversionStatus
+import io.github.kazewwk.velum.kmeer.KmeerFormatException
 import io.github.kazewwk.velum.manager.api.ConversionReport
+import io.github.kazewwk.velum.manager.api.ImportResult
+import io.github.kazewwk.velum.manager.api.ThemeLibrary
+import io.github.kazewwk.velum.manager.api.ValidationIssue
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import java.io.File
 
-internal fun prepareKmeerTheme(output: File, report: CoreReport, hasBase: (String) -> Boolean): ConversionReport {
-    val manifestFile = File(output, "manifest.json")
-    val manifest = checkNotNull(manifestFile.readJson())
-    val parent = checkNotNull(manifest.objectAt("extends")?.text("id"))
-    val suggestionsFile = File(output, "mix-suggestions.json")
-    val notes = buildList {
-        if (parent == DEFAULT_THEME) {
-            add("Kmeer 宿主模块缺失或无法识别，已继承 $DEFAULT_THEME。")
-        } else if (!hasBase(parent)) {
-            manifestFile.writeJson(JsonObject(manifest + ("extends" to buildJsonObject {
-                put("id", DEFAULT_THEME)
-                put("version", "*")
-            })))
-            add("未安装 Kmeer 兼容底包 $parent，已改为继承 $DEFAULT_THEME。")
-        }
-        val suggestions = suggestionsFile.readJson()
-        val hostModule = suggestions?.text("hostModule")
-        val overrides = suggestions?.get("hostOverrides") as? JsonArray
-        val sections = mapOf("main" to "主页", "chat" to "聊天", "drawer" to "侧栏")
-        for (entry in overrides.orEmpty()) {
-            val override = entry as JsonObject
-            val section = sections.getValue(checkNotNull(override.text("surface")))
-            val base = override.text("theme")
-            val module = override.text("hostModule")
-            if (base != parent || (base == DEFAULT_THEME && module != hostModule)) {
-                if (base == DEFAULT_THEME) {
-                    add("混搭建议：${section}指定了 $module，但该模块没有对应的 Kmeer 兼容底包。")
-                } else {
-                    add("混搭建议：在方案的${section}分区使用 $base（Kmeer 模块 $module）。")
-                }
-            }
-        }
-    }
-    if (suggestionsFile.exists()) check(suggestionsFile.delete())
-    val converted = report.copy(notices = notes)
-    if (notes.isNotEmpty()) File(output, "conversion-report.json").writeJson(converted.toJson())
-    return converted.toManagerReport()
+enum class ImportStage {
+    RECOGNITION, DIRECTORY, CMO, MEDIA, VALIDATION, VERSION_CONFLICT, INSTALLATION,
 }
 
-internal fun CoreReport.toManagerReport(): ConversionReport {
-    val counts = counts
+data class ImportFailure(val stage: ImportStage, val summary: String, val detail: String)
+
+private const val STAGE_PREFIX = "import:"
+private const val DISTRIBUTION_ZIP_HINT = "请导入主题发行 ZIP 以获得完整素材"
+
+val ImportResult.Failure.failure: ImportFailure?
+    get() {
+        val issue = issues.firstOrNull { it.location.startsWith(STAGE_PREFIX) } ?: return null
+        val stage = ImportStage.valueOf(issue.location.removePrefix(STAGE_PREFIX))
+        return ImportFailure(stage, message, issue.message)
+    }
+
+val ConversionReport.needsDistributionZip: Boolean get() = DISTRIBUTION_ZIP_HINT in notes
+
+/** The same-version conflict must be explicitly confirmed by the caller. */
+suspend fun ThemeLibrary.replaceKmeerLibrary(source: Uri, onProgress: (Float) -> Unit = {}): ImportResult =
+    if (this is DefaultThemeLibrary) importKmeerLibrary(source, onProgress, replaceSameVersion = true)
+    else importFailure(ImportStage.INSTALLATION, "当前主题库不支持替换 Kmeer 底包", "")
+
+internal fun importFailure(
+    stage: ImportStage, summary: String, detail: String, issues: List<ValidationIssue> = emptyList(),
+): ImportResult.Failure = ImportResult.Failure(
+    summary, listOf(ValidationIssue(ValidationIssue.Severity.ERROR, "$STAGE_PREFIX${stage.name}", detail)) + issues,
+)
+
+internal fun Exception.toImportFailure(): ImportResult.Failure {
+    val kmeer = this as? KmeerFormatException
+    val stage = kmeer?.stage
+    return importFailure(stage?.let { ImportStage.valueOf(it.name) } ?: ImportStage.INSTALLATION,
+        stage?.summary ?: "导入主题失败", message ?: javaClass.simpleName)
+}
+
+internal fun CoreReport.toManagerReport(): ConversionReport = toJson().toKmeerReport()
+
+internal fun JsonObject.toKmeerReport(): ConversionReport {
+    val counts = objectAt("counts") ?: emptyJson
     val notes = buildList {
-        addAll(notices)
-        for ((status, label) in listOf(ConversionStatus.IGNORED to "已忽略的条目", ConversionStatus.UNMAPPED to "暂未映射的条目")) {
-            val examples = entries.asSequence().filter { it.status == status }.take(5).joinToString("、") { it.id }
+        addAll(strings("notices"))
+        if (flag("needsDistributionZip") == true && DISTRIBUTION_ZIP_HINT !in this) add(DISTRIBUTION_ZIP_HINT)
+        val entries = (get("entries") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        for ((status, label) in listOf("ignored" to "已忽略的条目", "unmapped" to "暂未映射的条目")) {
+            val examples = entries.asSequence().filter { it.text("status") == status }
+                .mapNotNull { it.text("id") }.take(5).joinToString("、")
             if (examples.isNotEmpty()) add("${label}示例：$examples")
         }
     }
-    return ConversionReport(counts.getValue(ConversionStatus.MAPPED), counts.getValue(ConversionStatus.IGNORED),
-        counts.getValue(ConversionStatus.UNMAPPED), notes)
+    return ConversionReport(counts.number("mapped")?.toInt() ?: 0, counts.number("ignored")?.toInt() ?: 0,
+        counts.number("unmapped")?.toInt() ?: 0, notes)
 }
 
 internal fun ConversionReport.toJson() = buildJsonObject {
@@ -74,3 +79,6 @@ internal fun JsonObject.toConversionReport() = ConversionReport(
     number("unmapped")?.toInt() ?: 0,
     strings("notes"),
 )
+
+internal const val KMEER_REPORT = "conversion-report.json"
+internal const val KMEER_REIMPORT = "此 Kmeer 主题仍使用旧底包，请重新导入主题发行 ZIP。"

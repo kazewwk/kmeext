@@ -124,7 +124,8 @@ internal class ModelNode(
         fun band(key: String) = this[key].read("应为有效的素材路径") { it.asString?.takeIf(::validAssetPath) }
         val asset = AssetRef(
             hd = band("hd"), fhd = band("fhd"), qhd = band("qhd"),
-            preferred = this["preferred"].choice(AssetTier.entries, AssetTier::key),
+            preferred = this["preferred"].takeUnless { it.value.asStringOrNull() == "auto" }
+                ?.choice(AssetTier.entries, AssetTier::key),
         )
         if (asset.paths.isNotEmpty()) return asset
         warn("分辨率对象须含一个有效的 hd、fhd 或 qhd 路径")

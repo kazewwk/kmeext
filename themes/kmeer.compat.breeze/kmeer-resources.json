@@ -1,0 +1,746 @@
+{
+  "bubble": {
+    "hd": {
+      "file": "assets/kmeer/bubble.hd.9.png",
+      "npTc": true
+    },
+    "fhd": {
+      "file": "assets/kmeer/bubble.fhd.9.png",
+      "npTc": true
+    },
+    "qhd": {
+      "file": "assets/kmeer/bubble.qhd.9.png",
+      "npTc": true
+    }
+  },
+  "bubble_my": {
+    "hd": {
+      "file": "assets/kmeer/bubble_my.hd.9.png",
+      "npTc": true
+    },
+    "fhd": {
+      "file": "assets/kmeer/bubble_my.fhd.9.png",
+      "npTc": true
+    },
+    "qhd": {
+      "file": "assets/kmeer/bubble_my.qhd.9.png",
+      "npTc": true
+    }
+  },
+  "bubble_my_press": {
+    "hd": {
+      "file": "assets/kmeer/bubble_my_press.hd.9.png",
+      "npTc": true
+    },
+    "fhd": {
+      "file": "assets/kmeer/bubble_my_press.fhd.9.png",
+      "npTc": true
+    },
+    "qhd": {
+      "file": "assets/kmeer/bubble_my_press.qhd.9.png",
+      "npTc": true
+    }
+  },
+  "bubble_press": {
+    "hd": {
+      "file": "assets/kmeer/bubble_press.hd.9.png",
+      "npTc": true
+    },
+    "fhd": {
+      "file": "assets/kmeer/bubble_press.fhd.9.png",
+      "npTc": true
+    },
+    "qhd": {
+      "file": "assets/kmeer/bubble_press.qhd.9.png",
+      "npTc": true
+    }
+  },
+  "chat_card_bg": {
+    "hd": {
+      "file": "assets/kmeer/chat_card_bg.hd.9.png",
+      "npTc": true
+    },
+    "fhd": {
+      "file": "assets/kmeer/chat_card_bg.fhd.9.png",
+      "npTc": true
+    },
+    "qhd": {
+      "file": "assets/kmeer/chat_card_bg.qhd.9.png",
+      "npTc": true
+    }
+  },
+  "chat_input_ico_menubq": {
+    "qhd": {
+      "file": "assets/kmeer/chat_input_ico_menubq.qhd.png",
+      "npTc": false
+    }
+  },
+  "chat_input_ico_menugd": {
+    "qhd": {
+      "file": "assets/kmeer/chat_input_ico_menugd.qhd.png",
+      "npTc": false
+    }
+  },
+  "chat_input_ico_menuhb": {
+    "qhd": {
+      "file": "assets/kmeer/chat_input_ico_menuhb.qhd.png",
+      "npTc": false
+    }
+  },
+  "chat_input_ico_menuon": {
+    "qhd": {
+      "file": "assets/kmeer/chat_input_ico_menuon.qhd.png",
+      "npTc": false
+    }
+  },
+  "chat_input_ico_menuxc": {
+    "qhd": {
+      "file": "assets/kmeer/chat_input_ico_menuxc.qhd.png",
+      "npTc": false
+    }
+  },
+  "chat_input_ico_menuxj": {
+    "qhd": {
+      "file": "assets/kmeer/chat_input_ico_menuxj.qhd.png",
+      "npTc": false
+    }
+  },
+  "chat_input_ico_menuyy": {
+    "qhd": {
+      "file": "assets/kmeer/chat_input_ico_menuyy.qhd.png",
+      "npTc": false
+    }
+  },
+  "chat_input_ico_send": {
+    "qhd": {
+      "file": "assets/kmeer/chat_input_ico_send.qhd.png",
+      "npTc": false
+    }
+  },
+  "chat_input_ico_sendun": {
+    "qhd": {
+      "file": "assets/kmeer/chat_input_ico_sendun.qhd.png",
+      "npTc": false
+    }
+  },
+  "chat_main_bg_1": {
+    "qhd": {
+      "file": "assets/kmeer/chat_main_bg_1.qhd.png",
+      "npTc": false
+    }
+  },
+  "chat_main_bg_sp": {
+    "qhd": {
+      "file": "assets/kmeer/chat_main_bg_1.qhd.png",
+      "npTc": false
+    }
+  },
+  "chat_newmsg_bg": {
+    "hd": {
+      "file": "assets/kmeer/chat_newmsg_bg.hd.9.png",
+      "npTc": true
+    },
+    "fhd": {
+      "file": "assets/kmeer/chat_newmsg_bg.fhd.9.png",
+      "npTc": true
+    },
+    "qhd": {
+      "file": "assets/kmeer/chat_newmsg_bg.qhd.9.png",
+      "npTc": true
+    }
+  },
+  "chat_newmsg_ico": {
+    "qhd": {
+      "file": "assets/kmeer/chat_newmsg_ico.qhd.png",
+      "npTc": false
+    }
+  },
+  "chat_title0_bg": {
+    "hd": {
+      "file": "assets/kmeer/chat_title0_bg.hd.9.png",
+      "npTc": true
+    },
+    "fhd": {
+      "file": "assets/kmeer/chat_title0_bg.fhd.9.png",
+      "npTc": true
+    },
+    "qhd": {
+      "file": "assets/kmeer/chat_title0_bg.qhd.9.png",
+      "npTc": true
+    }
+  },
+  "chat_titlebar_ico_back": {
+    "qhd": {
+      "file": "assets/kmeer/chat_titlebar_ico_back.qhd.png",
+      "npTc": false
+    }
+  },
+  "chat_titlebar_ico_backun": {
+    "qhd": {
+      "file": "assets/kmeer/chat_titlebar_ico_backun.qhd.png",
+      "npTc": false
+    }
+  },
+  "chat_titlebar_ico_menu": {
+    "qhd": {
+      "file": "assets/kmeer/chat_titlebar_ico_menu.qhd.png",
+      "npTc": false
+    }
+  },
+  "chat_titlebar_ico_typeqt": {
+    "qhd": {
+      "file": "assets/kmeer/chat_titlebar_ico_typeqt.qhd.png",
+      "npTc": false
+    }
+  },
+  "chat_titlebar_ico_typeqw": {
+    "qhd": {
+      "file": "assets/kmeer/chat_titlebar_ico_typeqw.qhd.png",
+      "npTc": false
+    }
+  },
+  "chat_titlebar_ico_typesr": {
+    "qhd": {
+      "file": "assets/kmeer/chat_titlebar_ico_typesr.qhd.png",
+      "npTc": false
+    }
+  },
+  "chat_titlebar_ico_typetg": {
+    "qhd": {
+      "file": "assets/kmeer/chat_titlebar_ico_typetg.qhd.png",
+      "npTc": false
+    }
+  },
+  "chat_titlebar_ico_typewr": {
+    "qhd": {
+      "file": "assets/kmeer/chat_titlebar_ico_typewr.qhd.png",
+      "npTc": false
+    }
+  },
+  "chat_titlebar_ico_typeys": {
+    "qhd": {
+      "file": "assets/kmeer/chat_titlebar_ico_typeys.qhd.png",
+      "npTc": false
+    }
+  },
+  "chat_titlebar_ico_typezx": {
+    "qhd": {
+      "file": "assets/kmeer/chat_titlebar_ico_typezx.qhd.png",
+      "npTc": false
+    }
+  },
+  "chat_unmsg_bg": {
+    "hd": {
+      "file": "assets/kmeer/chat_newmsg_bg.hd.9.png",
+      "npTc": true
+    },
+    "fhd": {
+      "file": "assets/kmeer/chat_newmsg_bg.fhd.9.png",
+      "npTc": true
+    },
+    "qhd": {
+      "file": "assets/kmeer/chat_newmsg_bg.qhd.9.png",
+      "npTc": true
+    }
+  },
+  "chat_unmsg_ico": {
+    "qhd": {
+      "file": "assets/kmeer/chat_unmsg_ico.qhd.png",
+      "npTc": false
+    }
+  },
+  "home_head_ico_frame": {
+    "qhd": {
+      "file": "assets/kmeer/home_head_ico_frame.qhd.png",
+      "npTc": false
+    }
+  },
+  "home_item_bg_top": {
+    "hd": {
+      "file": "assets/kmeer/home_item_bg_top.hd.9.png",
+      "npTc": true
+    },
+    "fhd": {
+      "file": "assets/kmeer/home_item_bg_top.fhd.9.png",
+      "npTc": true
+    },
+    "qhd": {
+      "file": "assets/kmeer/home_item_bg_top.qhd.9.png",
+      "npTc": true
+    }
+  },
+  "home_item_bg_untop": {
+    "hd": {
+      "file": "assets/kmeer/home_item_bg_untop.hd.9.png",
+      "npTc": true
+    },
+    "fhd": {
+      "file": "assets/kmeer/home_item_bg_untop.fhd.9.png",
+      "npTc": true
+    },
+    "qhd": {
+      "file": "assets/kmeer/home_item_bg_untop.qhd.9.png",
+      "npTc": true
+    }
+  },
+  "home_item_ico_top": {
+    "qhd": {
+      "file": "assets/kmeer/home_item_ico_top.qhd.png",
+      "npTc": false
+    }
+  },
+  "home_main_bg_1": {
+    "qhd": {
+      "file": "assets/kmeer/home_main_bg_1.qhd.webp",
+      "npTc": false
+    }
+  },
+  "home_msgbox_ico": {
+    "qhd": {
+      "file": "assets/kmeer/home_msgbox_ico.qhd.png",
+      "npTc": false
+    }
+  },
+  "home_msgbox_ico_unmsg": {
+    "qhd": {
+      "file": "assets/kmeer/home_msgbox_ico_unmsg.qhd.png",
+      "npTc": false
+    }
+  },
+  "home_tab_bg_ccon": {
+    "hd": {
+      "file": "assets/kmeer/home_tab_bg_ccon.hd.9.png",
+      "npTc": true
+    },
+    "fhd": {
+      "file": "assets/kmeer/home_tab_bg_ccon.fhd.9.png",
+      "npTc": true
+    },
+    "qhd": {
+      "file": "assets/kmeer/home_tab_bg_ccon.qhd.9.png",
+      "npTc": true
+    }
+  },
+  "home_tab_ico_kj": {
+    "qhd": {
+      "file": "assets/kmeer/home_tab_ico_kj.qhd.png",
+      "npTc": false
+    }
+  },
+  "home_tab_ico_lxr": {
+    "qhd": {
+      "file": "assets/kmeer/home_tab_ico_lxr.qhd.png",
+      "npTc": false
+    }
+  },
+  "home_tab_ico_xx": {
+    "qhd": {
+      "file": "assets/kmeer/home_tab_ico_xx.qhd.png",
+      "npTc": false
+    }
+  },
+  "home_top_ico_search": {
+    "qhd": {
+      "file": "assets/kmeer/home_top_ico_search.qhd.png",
+      "npTc": false
+    }
+  },
+  "home_topmenu_bg_ccon": {
+    "hd": {
+      "file": "assets/kmeer/home_tab_bg_ccon.hd.9.png",
+      "npTc": true
+    },
+    "fhd": {
+      "file": "assets/kmeer/home_tab_bg_ccon.fhd.9.png",
+      "npTc": true
+    },
+    "qhd": {
+      "file": "assets/kmeer/home_tab_bg_ccon.qhd.9.png",
+      "npTc": true
+    }
+  },
+  "lab_top_bg_edit": {
+    "qhd": {
+      "file": "assets/kmeer/lab_top_bg_edit.qhd.9.png",
+      "npTc": true
+    }
+  },
+  "lab_top_ico_logo": {
+    "qhd": {
+      "file": "assets/kmeer/lab_top_ico_logo.qhd.png",
+      "npTc": false
+    }
+  },
+  "lxr_top_bg_item": {
+    "hd": {
+      "file": "assets/kmeer/lxr_top_bg_item.hd.9.png",
+      "npTc": true
+    },
+    "fhd": {
+      "file": "assets/kmeer/lxr_top_bg_item.fhd.9.png",
+      "npTc": true
+    },
+    "qhd": {
+      "file": "assets/kmeer/lab_top_bg_edit.qhd.9.png",
+      "npTc": true
+    }
+  },
+  "lxr_top_ico_hidelxr": {
+    "qhd": {
+      "file": "assets/kmeer/lxr_top_ico_hidelxr.qhd.png",
+      "npTc": false
+    }
+  },
+  "lxr_top_ico_newfriend": {
+    "qhd": {
+      "file": "assets/kmeer/lxr_top_ico_newfriend.qhd.png",
+      "npTc": false
+    }
+  },
+  "lxr_top_ico_right": {
+    "qhd": {
+      "file": "assets/kmeer/lxr_top_ico_right.qhd.png",
+      "npTc": false
+    }
+  },
+  "other_main_bg_1": {
+    "qhd": {
+      "file": "assets/kmeer/other_main_bg_1.qhd.webp",
+      "npTc": false
+    }
+  },
+  "qzs_item_bg": {
+    "hd": {
+      "file": "assets/kmeer/qzs_item_bg.hd.9.png",
+      "npTc": true
+    },
+    "fhd": {
+      "file": "assets/kmeer/qzs_item_bg.fhd.9.png",
+      "npTc": true
+    },
+    "qhd": {
+      "file": "assets/kmeer/qzs_item_bg.qhd.9.png",
+      "npTc": true
+    }
+  },
+  "qzs_top_ico_left": {
+    "qhd": {
+      "file": "assets/kmeer/qzs_top_ico_left.qhd.png",
+      "npTc": false
+    }
+  },
+  "qzs_top_ico_right": {
+    "qhd": {
+      "file": "assets/kmeer/qzs_top_ico_right.qhd.png",
+      "npTc": false
+    }
+  },
+  "setting_item_bg": {
+    "qhd": {
+      "file": "assets/kmeer/lab_top_bg_edit.qhd.9.png",
+      "npTc": true
+    }
+  },
+  "setting_item_ico_help": {
+    "qhd": {
+      "file": "assets/kmeer/setting_item_ico_help.qhd.png",
+      "npTc": false
+    }
+  },
+  "setting_item_ico_lab": {
+    "qhd": {
+      "file": "assets/kmeer/setting_item_ico_lab.qhd.png",
+      "npTc": false
+    }
+  },
+  "setting_item_ico_right": {
+    "qhd": {
+      "file": "assets/kmeer/setting_item_ico_right.qhd.png",
+      "npTc": false
+    }
+  },
+  "setting_item_ico_set": {
+    "qhd": {
+      "file": "assets/kmeer/setting_item_ico_set.qhd.png",
+      "npTc": false
+    }
+  },
+  "setting_top_ico_headbg": {
+    "qhd": {
+      "file": "assets/kmeer/setting_top_ico_headbg.qhd.png",
+      "npTc": false
+    }
+  },
+  "setting_top_ico_left": {
+    "qhd": {
+      "file": "assets/kmeer/setting_top_ico_left.qhd.png",
+      "npTc": false
+    }
+  },
+  "side_bottom_bg_help": {
+    "hd": {
+      "file": "assets/kmeer/side_bottom_bg_help.hd.9.png",
+      "npTc": true
+    },
+    "fhd": {
+      "file": "assets/kmeer/side_bottom_bg_help.fhd.9.png",
+      "npTc": true
+    },
+    "qhd": {
+      "file": "assets/kmeer/side_bottom_bg_help.qhd.9.png",
+      "npTc": true
+    }
+  },
+  "side_bottom_bg_qb": {
+    "hd": {
+      "file": "assets/kmeer/side_bottom_bg_help.hd.9.png",
+      "npTc": true
+    },
+    "fhd": {
+      "file": "assets/kmeer/side_bottom_bg_help.fhd.9.png",
+      "npTc": true
+    },
+    "qhd": {
+      "file": "assets/kmeer/side_bottom_bg_help.qhd.9.png",
+      "npTc": true
+    }
+  },
+  "side_bottom_bg_qun": {
+    "hd": {
+      "file": "assets/kmeer/side_bottom_bg_help.hd.9.png",
+      "npTc": true
+    },
+    "fhd": {
+      "file": "assets/kmeer/side_bottom_bg_help.fhd.9.png",
+      "npTc": true
+    },
+    "qhd": {
+      "file": "assets/kmeer/side_bottom_bg_help.qhd.9.png",
+      "npTc": true
+    }
+  },
+  "side_bottom_bg_sc": {
+    "hd": {
+      "file": "assets/kmeer/side_bottom_bg_help.hd.9.png",
+      "npTc": true
+    },
+    "fhd": {
+      "file": "assets/kmeer/side_bottom_bg_help.fhd.9.png",
+      "npTc": true
+    },
+    "qhd": {
+      "file": "assets/kmeer/side_bottom_bg_help.qhd.9.png",
+      "npTc": true
+    }
+  },
+  "side_bottom_bg_wj": {
+    "hd": {
+      "file": "assets/kmeer/side_bottom_bg_help.hd.9.png",
+      "npTc": true
+    },
+    "fhd": {
+      "file": "assets/kmeer/side_bottom_bg_help.fhd.9.png",
+      "npTc": true
+    },
+    "qhd": {
+      "file": "assets/kmeer/side_bottom_bg_help.qhd.9.png",
+      "npTc": true
+    }
+  },
+  "side_bottom_ico_help": {
+    "qhd": {
+      "file": "assets/kmeer/side_bottom_ico_help.qhd.png",
+      "npTc": false
+    }
+  },
+  "side_bottom_ico_helpr": {
+    "qhd": {
+      "file": "assets/kmeer/side_bottom_ico_helpr.qhd.png",
+      "npTc": false
+    }
+  },
+  "side_bottom_ico_qb": {
+    "qhd": {
+      "file": "assets/kmeer/side_bottom_ico_qb.qhd.png",
+      "npTc": false
+    }
+  },
+  "side_bottom_ico_qbr": {
+    "qhd": {
+      "file": "assets/kmeer/side_bottom_ico_qbr.qhd.png",
+      "npTc": false
+    }
+  },
+  "side_bottom_ico_qun": {
+    "qhd": {
+      "file": "assets/kmeer/side_bottom_ico_qun.qhd.png",
+      "npTc": false
+    }
+  },
+  "side_bottom_ico_qunr": {
+    "qhd": {
+      "file": "assets/kmeer/side_bottom_ico_qunr.qhd.png",
+      "npTc": false
+    }
+  },
+  "side_bottom_ico_sc": {
+    "qhd": {
+      "file": "assets/kmeer/side_bottom_ico_sc.qhd.png",
+      "npTc": false
+    }
+  },
+  "side_bottom_ico_scr": {
+    "qhd": {
+      "file": "assets/kmeer/side_bottom_ico_scr.qhd.png",
+      "npTc": false
+    }
+  },
+  "side_bottom_ico_wj": {
+    "qhd": {
+      "file": "assets/kmeer/side_bottom_ico_wj.qhd.png",
+      "npTc": false
+    }
+  },
+  "side_bottom_ico_wjr": {
+    "qhd": {
+      "file": "assets/kmeer/side_bottom_ico_wjr.qhd.png",
+      "npTc": false
+    }
+  },
+  "side_main_bg_1": {
+    "qhd": {
+      "file": "assets/kmeer/side_main_bg_1.qhd.png",
+      "npTc": false
+    }
+  },
+  "side_top_bg_clock": {
+    "hd": {
+      "file": "assets/kmeer/side_bottom_bg_help.hd.9.png",
+      "npTc": true
+    },
+    "fhd": {
+      "file": "assets/kmeer/side_bottom_bg_help.fhd.9.png",
+      "npTc": true
+    },
+    "qhd": {
+      "file": "assets/kmeer/side_bottom_bg_help.qhd.9.png",
+      "npTc": true
+    }
+  },
+  "side_top_bg_lab": {
+    "hd": {
+      "file": "assets/kmeer/side_bottom_bg_help.hd.9.png",
+      "npTc": true
+    },
+    "fhd": {
+      "file": "assets/kmeer/side_bottom_bg_help.fhd.9.png",
+      "npTc": true
+    },
+    "qhd": {
+      "file": "assets/kmeer/side_bottom_bg_help.qhd.9.png",
+      "npTc": true
+    }
+  },
+  "side_top_bg_mod": {
+    "hd": {
+      "file": "assets/kmeer/side_bottom_bg_help.hd.9.png",
+      "npTc": true
+    },
+    "fhd": {
+      "file": "assets/kmeer/side_bottom_bg_help.fhd.9.png",
+      "npTc": true
+    },
+    "qhd": {
+      "file": "assets/kmeer/side_bottom_bg_help.qhd.9.png",
+      "npTc": true
+    }
+  },
+  "side_top_bg_scan": {
+    "hd": {
+      "file": "assets/kmeer/side_bottom_bg_help.hd.9.png",
+      "npTc": true
+    },
+    "fhd": {
+      "file": "assets/kmeer/side_bottom_bg_help.fhd.9.png",
+      "npTc": true
+    },
+    "qhd": {
+      "file": "assets/kmeer/side_bottom_bg_help.qhd.9.png",
+      "npTc": true
+    }
+  },
+  "side_top_bg_set": {
+    "hd": {
+      "file": "assets/kmeer/side_bottom_bg_help.hd.9.png",
+      "npTc": true
+    },
+    "fhd": {
+      "file": "assets/kmeer/side_bottom_bg_help.fhd.9.png",
+      "npTc": true
+    },
+    "qhd": {
+      "file": "assets/kmeer/side_bottom_bg_help.qhd.9.png",
+      "npTc": true
+    }
+  },
+  "side_top_card_bg1": {
+    "qhd": {
+      "file": "assets/kmeer/side_top_card_bg1.qhd.webp",
+      "npTc": false
+    }
+  },
+  "side_top_card_bg2": {
+    "qhd": {
+      "file": "assets/kmeer/side_top_card_bg2.qhd.webp",
+      "npTc": false
+    }
+  },
+  "side_top_ico_clockin": {
+    "qhd": {
+      "file": "assets/kmeer/side_top_ico_clockin.qhd.png",
+      "npTc": false
+    }
+  },
+  "side_top_ico_clockun": {
+    "qhd": {
+      "file": "assets/kmeer/side_top_ico_clockun.qhd.png",
+      "npTc": false
+    }
+  },
+  "side_top_ico_headbg": {
+    "qhd": {
+      "file": "assets/kmeer/side_top_ico_headbg.qhd.png",
+      "npTc": false
+    }
+  },
+  "side_top_ico_lab": {
+    "qhd": {
+      "file": "assets/kmeer/side_top_ico_lab.qhd.png",
+      "npTc": false
+    }
+  },
+  "side_top_ico_mod": {
+    "qhd": {
+      "file": "assets/kmeer/side_top_ico_mod.qhd.png",
+      "npTc": false
+    }
+  },
+  "side_top_ico_scan": {
+    "qhd": {
+      "file": "assets/kmeer/side_top_ico_scan.qhd.png",
+      "npTc": false
+    }
+  },
+  "side_top_ico_set": {
+    "qhd": {
+      "file": "assets/kmeer/side_top_ico_set.qhd.png",
+      "npTc": false
+    }
+  },
+  "side_top_re_ico": {
+    "qhd": {
+      "file": "assets/kmeer/side_top_re_ico.qhd.png",
+      "npTc": false
+    }
+  }
+}

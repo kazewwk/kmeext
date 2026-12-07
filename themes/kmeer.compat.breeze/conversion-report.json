@@ -1,0 +1,674 @@
+{
+  "themeId": "kmeer.compat.breeze",
+  "authorizationSkipped": 0,
+  "hostModule": "breeze",
+  "counts": {
+    "mapped": 85,
+    "ignored": 5,
+    "unmapped": 2
+  },
+  "entries": [
+    {
+      "id": "bubble",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "components.bubble.peer.image"
+    },
+    {
+      "id": "bubble_my",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "components.bubble.self.image"
+    },
+    {
+      "id": "bubble_my_press",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "components.bubble.self.pressedImage"
+    },
+    {
+      "id": "bubble_press",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "components.bubble.peer.pressedImage"
+    },
+    {
+      "id": "chat_card_bg",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "components.card.background"
+    },
+    {
+      "id": "chat_input_ico_menubq",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.input.emoji"
+    },
+    {
+      "id": "chat_input_ico_menugd",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.input.more"
+    },
+    {
+      "id": "chat_input_ico_menuhb",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.input.redPacket"
+    },
+    {
+      "id": "chat_input_ico_menuon",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.input.panel"
+    },
+    {
+      "id": "chat_input_ico_menuxc",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.input.album"
+    },
+    {
+      "id": "chat_input_ico_menuxj",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.input.camera"
+    },
+    {
+      "id": "chat_input_ico_menuyy",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.input.voice"
+    },
+    {
+      "id": "chat_input_ico_send",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.input.send.normal"
+    },
+    {
+      "id": "chat_input_ico_sendun",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.input.send.disabled"
+    },
+    {
+      "id": "chat_main_bg_1",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "surfaces.chat.background.layers[0]"
+    },
+    {
+      "id": "chat_main_bg_sp",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "surfaces.chat.special"
+    },
+    {
+      "id": "chat_newmsg_bg",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "components.chatTips.newMessage.background"
+    },
+    {
+      "id": "chat_newmsg_ico",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.chatTips.newMessage"
+    },
+    {
+      "id": "chat_title0_bg",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "components.titleBar.background"
+    },
+    {
+      "id": "chat_titlebar_ico_back",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.titleBar.back"
+    },
+    {
+      "id": "chat_titlebar_ico_backun",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.titleBar.backUnread"
+    },
+    {
+      "id": "chat_titlebar_ico_menu",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.titleBar.menu"
+    },
+    {
+      "id": "chat_titlebar_ico_typeqt",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.chatStatus.other"
+    },
+    {
+      "id": "chat_titlebar_ico_typeqw",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.chatStatus.qme"
+    },
+    {
+      "id": "chat_titlebar_ico_typesr",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.chatStatus.typing"
+    },
+    {
+      "id": "chat_titlebar_ico_typetg",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.chatStatus.listening"
+    },
+    {
+      "id": "chat_titlebar_ico_typewr",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.chatStatus.dnd"
+    },
+    {
+      "id": "chat_titlebar_ico_typeys",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.chatStatus.away"
+    },
+    {
+      "id": "chat_titlebar_ico_typezx",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.chatStatus.online"
+    },
+    {
+      "id": "chat_unmsg_bg",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "components.chatTips.unread.background"
+    },
+    {
+      "id": "chat_unmsg_ico",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.chatTips.unread"
+    },
+    {
+      "id": "home_head_ico_frame",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.titleBar.avatarFrame"
+    },
+    {
+      "id": "home_item_bg_top",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "components.listItem.pinnedBackground"
+    },
+    {
+      "id": "home_item_bg_untop",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "components.listItem.card.background"
+    },
+    {
+      "id": "home_item_ico_top",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.list.pinned"
+    },
+    {
+      "id": "home_main_bg_1",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "surfaces.main.background.layers[0]"
+    },
+    {
+      "id": "home_msgbox_ico",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.list.unreadDot"
+    },
+    {
+      "id": "home_msgbox_ico_unmsg",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "icons.list.unreadDotActive"
+    },
+    {
+      "id": "home_tab_bg_ccon",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "components.tabBar.background"
+    },
+    {
+      "id": "home_tab_ico_kj",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.tab.discover"
+    },
+    {
+      "id": "home_tab_ico_lxr",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.tab.contacts"
+    },
+    {
+      "id": "home_tab_ico_xx",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.tab.message"
+    },
+    {
+      "id": "home_top_ico_search",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.titleBar.search"
+    },
+    {
+      "id": "home_topmenu_bg_ccon",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "components.popupMenu.background"
+    },
+    {
+      "id": "lab_top_bg_edit",
+      "source": "resource",
+      "status": "ignored",
+      "reason": "Kmeer 管理器实验室入口或页面; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
+    },
+    {
+      "id": "lab_top_ico_logo",
+      "source": "resource",
+      "status": "ignored",
+      "reason": "Kmeer 管理器实验室入口或页面; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
+    },
+    {
+      "id": "lxr_top_bg_item",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "components.contacts.topCard.background"
+    },
+    {
+      "id": "lxr_top_ico_hidelxr",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.contacts.groupNotice"
+    },
+    {
+      "id": "lxr_top_ico_newfriend",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.contacts.newFriend"
+    },
+    {
+      "id": "lxr_top_ico_right",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.contacts.arrow"
+    },
+    {
+      "id": "other_main_bg_1",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "surfaces.other.background.layers[0]"
+    },
+    {
+      "id": "qzs_item_bg",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "components.secondary.itemBackground"
+    },
+    {
+      "id": "qzs_top_ico_left",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.secondary.left"
+    },
+    {
+      "id": "qzs_top_ico_right",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.secondary.right"
+    },
+    {
+      "id": "setting_item_bg",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "components.settingsPage.itemBackground"
+    },
+    {
+      "id": "setting_item_ico_help",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.settings.item.help"
+    },
+    {
+      "id": "setting_item_ico_lab",
+      "source": "resource",
+      "status": "ignored",
+      "reason": "Kmeer 管理器实验室入口或页面; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
+    },
+    {
+      "id": "setting_item_ico_right",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.settings.item.arrow"
+    },
+    {
+      "id": "setting_item_ico_set",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.settings.item.settings"
+    },
+    {
+      "id": "setting_top_ico_headbg",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.settings.avatarFrame"
+    },
+    {
+      "id": "setting_top_ico_left",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.settings.arrow"
+    },
+    {
+      "id": "side_bottom_bg_help",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "components.drawerPanel.actions.help.background"
+    },
+    {
+      "id": "side_bottom_bg_qb",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "components.drawerPanel.actions.wallet.background"
+    },
+    {
+      "id": "side_bottom_bg_qun",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "components.drawerPanel.actions.groups.background"
+    },
+    {
+      "id": "side_bottom_bg_sc",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "components.drawerPanel.actions.favorites.background"
+    },
+    {
+      "id": "side_bottom_bg_wj",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "components.drawerPanel.actions.files.background"
+    },
+    {
+      "id": "side_bottom_ico_help",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.drawer.help"
+    },
+    {
+      "id": "side_bottom_ico_helpr",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "icons.drawer.helpArrow"
+    },
+    {
+      "id": "side_bottom_ico_qb",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.drawer.wallet"
+    },
+    {
+      "id": "side_bottom_ico_qbr",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "icons.drawer.walletArrow"
+    },
+    {
+      "id": "side_bottom_ico_qun",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.drawer.groups"
+    },
+    {
+      "id": "side_bottom_ico_qunr",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "icons.drawer.groupsArrow"
+    },
+    {
+      "id": "side_bottom_ico_sc",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.drawer.favorites"
+    },
+    {
+      "id": "side_bottom_ico_scr",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "icons.drawer.favoritesArrow"
+    },
+    {
+      "id": "side_bottom_ico_wj",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.drawer.files"
+    },
+    {
+      "id": "side_bottom_ico_wjr",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "icons.drawer.filesArrow"
+    },
+    {
+      "id": "side_main_bg_1",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "surfaces.drawer.background.layers[0]"
+    },
+    {
+      "id": "side_top_bg_clock",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "components.drawerPanel.actions.checkIn.background"
+    },
+    {
+      "id": "side_top_bg_lab",
+      "source": "resource",
+      "status": "unmapped",
+      "reason": "Kmeer 管理器实验室入口或页面; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
+    },
+    {
+      "id": "side_top_bg_mod",
+      "source": "resource",
+      "status": "unmapped",
+      "reason": "Kmeer 管理器模块选择入口; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
+    },
+    {
+      "id": "side_top_bg_scan",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "components.drawerPanel.actions.scan.background"
+    },
+    {
+      "id": "side_top_bg_set",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "components.drawerPanel.actions.settings.background"
+    },
+    {
+      "id": "side_top_card_bg1",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "components.drawerPanel.profileCardTop"
+    },
+    {
+      "id": "side_top_card_bg2",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "components.drawerPanel.profileCardBottom"
+    },
+    {
+      "id": "side_top_ico_clockin",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.drawer.checkedIn"
+    },
+    {
+      "id": "side_top_ico_clockun",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.drawer.checkIn"
+    },
+    {
+      "id": "side_top_ico_headbg",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.drawer.avatarFrame"
+    },
+    {
+      "id": "side_top_ico_lab",
+      "source": "resource",
+      "status": "ignored",
+      "reason": "Kmeer 管理器实验室入口或页面; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
+    },
+    {
+      "id": "side_top_ico_mod",
+      "source": "resource",
+      "status": "ignored",
+      "reason": "Kmeer 管理器模块选择入口; original retained in kmeer-resources.json",
+      "reasonCode": "kmeer_management"
+    },
+    {
+      "id": "side_top_ico_scan",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.drawer.scan"
+    },
+    {
+      "id": "side_top_ico_set",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.drawer.settings"
+    },
+    {
+      "id": "side_top_re_ico",
+      "source": "resource",
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "reasonCode": "kmeer_new_host_slot",
+      "target": "icons.drawer.refresh"
+    }
+  ]
+}
