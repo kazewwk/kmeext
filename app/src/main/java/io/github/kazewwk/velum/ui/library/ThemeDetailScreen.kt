@@ -2,6 +2,7 @@ package io.github.kazewwk.velum.ui.library
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -55,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -101,6 +103,7 @@ fun ThemeDetailScreen(
     val themes by manager.themes.themes.collectAsStateWithLifecycle()
     val details by produceState<ThemeDetails?>(null, themeId, themes) { value = manager.themes.details(themeId) }
     val loaded = details
+    val scroll = rememberScrollState()
 
     Box(Modifier.fillMaxSize()) {
         when {
@@ -113,8 +116,16 @@ fun ThemeDetailScreen(
                 modifier = Modifier.align(Alignment.Center),
             )
             loaded == null -> DetailSkeleton()
-            else -> DetailContent(loaded, themes, onBack, onOpenStudio, onOpenKmeerImport)
+            else -> DetailContent(loaded, themes, scroll, onBack, onOpenStudio, onOpenKmeerImport)
         }
+        // Once the cover scrolls away, fade in a window-coloured band so headings never run under the back button.
+        val scrim = (scroll.value / 360f).coerceIn(0f, 1f)
+        val window = Velum.colors.window
+        Box(
+            Modifier.fillMaxWidth().graphicsLayer { alpha = scrim }
+                .background(Brush.verticalGradient(0f to window, 0.72f to window.copy(alpha = 0.94f), 1f to Color.Transparent))
+                .statusBarsPadding().height(80.dp),
+        )
         BackButton(onBack, Modifier.statusBarsPadding().padding(Space.s))
     }
 }
@@ -148,6 +159,7 @@ private fun DetailSkeleton() {
 private fun DetailContent(
     details: ThemeDetails,
     themes: List<ThemeSummary>,
+    scroll: ScrollState,
     onBack: () -> Unit,
     onOpenStudio: () -> Unit,
     onOpenKmeerImport: () -> Unit,
@@ -174,7 +186,7 @@ private fun DetailContent(
     }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding(),
+        Modifier.fillMaxSize().verticalScroll(scroll).navigationBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.widthIn(max = 720.dp).fillMaxWidth().aspectRatio(4f / 3.4f)) {

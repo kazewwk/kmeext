@@ -545,6 +545,13 @@
     <string name="origin_kmeer">Kmeer</string>
     <string name="origin_kmeer_base">Kmeer 底包</string>
     <string name="detail_conversion">转换报告</string>
+    <string name="studio_dark_mode">深色模式</string>
+    <string name="studio_dark_auto">自动暗化</string>
+    <string name="studio_dark_same">与浅色相同</string>
+    <string name="studio_dark_background">只用背景图</string>
+    <string name="studio_dark_auto_desc">宿主切到深色时，背景加一层暗化，卡片和文字换成深色配色。</string>
+    <string name="studio_dark_same_desc">深色模式下也使用浅色配色，适合本身就是浅色设计的主题。</string>
+    <string name="studio_dark_background_desc">深色模式下只显示背景图，文字和控件保持宿主自己的深色样式。</string>
     <string name="report_mapped">已映射</string>
     <string name="report_mapped_desc">主题直接提供的素材与设置</string>
     <string name="report_base">使用底包</string>
