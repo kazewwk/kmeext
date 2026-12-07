@@ -60,11 +60,13 @@ class WechatScreenshotTest {
         ShadowChoreographer.setPaused(true)
         val phase = System.getenv("VELUM_WECHAT_SHOT_PHASE")
         assumeNotNull(phase)
-        return requireNotNull(phase).also { require(it in setOf("before", "after", "after-r2", "after-r3")) }
+        return requireNotNull(phase).also { require(it in setOf("before", "after", "after-r2", "after-r3", "after-r4")) }
     }
 
     @Test fun sakura() = render("sakura", "velum.sub.sakura")
-    @Test fun prism() = render("prism", "velum.base.glass")
+    @Test fun prism() = render(
+        if (System.getenv("VELUM_WECHAT_SHOT_PHASE") == "after-r4") "glass" else "prism", "velum.base.glass",
+    )
     @Test fun rrine() = render("rrine", "kmeer.compat.rrine")
     @Test fun miku() {
         phase()
@@ -117,6 +119,9 @@ class WechatScreenshotTest {
         val phase = phase()
         val bundle = bundle(id, name, directory)
         for (dark in listOf(false, true)) for (page in WechatRules.tabPages + "chat") {
+            if (phase == "after-r4" && (!dark || !(page == "main" && name in setOf("sakura", "glass") ||
+                        page == "profile" && name == "sakura"))
+            ) continue
             scene(page, dark) { scene, window, decor ->
                 val oldTitleTop = windowTop(scene.title)
                 val oldTitleHeight = scene.title.height
@@ -133,7 +138,7 @@ class WechatScreenshotTest {
                     assertEquals(oldTitleHeight, scene.title.height)
                     assertTrue(TransparencyController.isLocked(scene.root))
                     if (page == "profile") assertNull(scene.title.background)
-                    if (phase in setOf("after-r2", "after-r3")) {
+                    if (phase in setOf("after-r2", "after-r3", "after-r4")) {
                         @Suppress("DEPRECATION")
                         val windowChrome = (scene.root.context as android.app.Activity).window
                         @Suppress("DEPRECATION")

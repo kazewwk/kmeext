@@ -1094,7 +1094,10 @@
         },
         {
           "src": "assets/fx/prism.png",
-          "depth": 0.8
+          "depth": 0.8,
+          "dark": {
+            "src": "assets/fx/prism-wallpaper-dark.png"
+          }
         }
       ],
       "sensor": "gyro"
