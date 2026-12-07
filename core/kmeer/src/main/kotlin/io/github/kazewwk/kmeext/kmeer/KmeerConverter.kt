@@ -383,7 +383,7 @@ private class StyleConversion(
                     scalar(id, path, bounded?.let(::JsonPrimitive),
                         if (number == bounded) "Converted to dp" else "Clamped to the safe Kmeext dp range")
                 }
-                COLOR -> if (id != "nick_text_color") raw(id)?.let {
+                COLOR -> if (id !in setOf("nick_text_color", "ex_nick_text_color")) raw(id)?.let {
                     val color = KmeerValues.color(it)
                     val stateful = path.startsWith("components.bubble.") || path.startsWith("components.chatTitle.")
                     scalar(id, path, color?.let { rgb ->
@@ -434,32 +434,25 @@ private class StyleConversion(
         val id = "nick_text_color"
         val path = "components.chatTitle.nickname"
         val explicit = raw(id)?.let(KmeerValues::color)
-        val titleColor = raw("chat_title_bg")?.let(KmeerValues::color)
-            ?: raw("chat_titlebar_bg")?.let(KmeerValues::color)
-        val artColor = listOf("chat_title_bg", "chat_titlebar_bg", "chat_title0_bg").firstNotNullOfOrNull { key ->
-            val bytes = theme.resources[key]?.preferred(KmeerDensity.QHD) ?: theme.looseMedia[key]?.bytes
-            bytes?.let(assets::titleBackgroundColor)
-        }
-        val readable = (artColor ?: titleColor)?.let(KmeerValues::contrastingText)
-            ?: "#FF202124".takeIf { defaultLibrary }
-        when {
-            explicit != null -> scalar(id, path, KmeerValues.stateColor(explicit), "Converted Kmeer nickname states")
-            readable != null -> {
-                put(path, KmeerValues.stateColor(readable))
-                if (get(listOf("components", "chatTitle", "textColor")) == null) {
-                    put("components.chatTitle.textColor", KmeerValues.stateColor(readable))
-                }
-                setting(id, MAPPED, "Unset nickname color; chose WCAG contrast against the title background", path)
-            }
-            else -> setting(id, IGNORED, "昵称色为空或无效，沿用兼容底包的字色", path, "slot_priority")
-        }
-
-        val link = raw("ex_nick_text_color")?.let(KmeerValues::color) ?: "#FFF57882".takeIf { defaultLibrary }
-        if (link != null) put("components.chatTitle.linkColor", KmeerValues.stateColor(link))
+        val nickname = explicit?.let(KmeerValues::stateColor)
+            ?: KmeerValues.stateColor("#E6666666", "#FF666666")
+        put(path, nickname)
+        setting(id, MAPPED, "Converted Kmeer nickname states", path)
+        val link = raw("ex_nick_text_color")?.let(KmeerValues::color) ?: "#FFF57882"
+        put("components.chatTitle.linkColor", KmeerValues.stateColor(link))
+        setting("ex_nick_text_color", MAPPED, "Converted clickable span color", "components.chatTitle.linkColor")
         val bubbleDefaults = defaults("chat")
-        for ((side, id) in listOf("peer" to "bubble", "self" to "bubble_my")) {
+        val sides = listOf("peer" to "bubble", "self" to "bubble_my")
+        val useCustomSkin = sides.all { (side, slot) ->
+            raw(slot)?.let(KmeerValues::color) != null || get(listOf("components", "bubble", side, "image")) != null
+        }
+        for ((side, id) in sides) {
             val target = "components.bubble.$side"
-            val color = raw(id)?.let(KmeerValues::color)
+            val color = raw(id)?.let(KmeerValues::color).takeIf { useCustomSkin }
+            if (!useCustomSkin) {
+                val local = get(listOf("components", "bubble", side)) as? JsonObject
+                if (local != null) put(target, JsonObject(local - setOf("image", "pressedImage", "insets")))
+            }
             if (color != null) {
                 put("$target.image", JsonNull)
                 if (get("$target.pressedImage".split('.')) == null) put("$target.pressedImage", JsonNull)
@@ -471,7 +464,7 @@ private class StyleConversion(
             if (defaultLibrary && get("$target.textColor".split('.')) == null) {
                 put("$target.textColor", KmeerValues.stateColor(bubbleDefaults.bubbleText, bubbleDefaults.bubblePressedText))
             }
-            if (link != null) put("$target.linkColor", KmeerValues.stateColor(link))
+            put("$target.linkColor", KmeerValues.stateColor(link))
             if (raw("auto_9_patch") != null) put("$target.autoNinePatch", JsonPrimitive(forceQhd))
             val margins = listOf("left", "top", "right", "bottom").map { edge ->
                 raw("bubble_margin_$edge")?.trim()?.toIntOrNull()?.takeIf { it in -5..5 }

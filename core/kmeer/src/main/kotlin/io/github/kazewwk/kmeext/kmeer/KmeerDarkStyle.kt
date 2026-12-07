@@ -85,7 +85,8 @@ internal fun kmeerDarkStyle(
     }
     update("titleBar", "background" to chrome, "textColor" to primaryText)
     update("tabBar", "background" to chrome, "labelColor" to primaryText)
-    update("chatTitle", "textColor" to primaryText, "nickname" to primaryText, "nicknameExtra" to secondaryText)
+    update("chatTitle", "textColor" to primaryText, "nicknameExtra" to secondaryText)
+    (dark["chatTitle"] as? JsonObject)?.let { dark["chatTitle"] = JsonObject(it - "nickname") }
     update("card", "background" to surface)
     update("listItem",
         "card" to JsonObject(mapOf("background" to surface)),
@@ -103,7 +104,10 @@ internal fun kmeerDarkStyle(
     val bubble = (dark["bubble"] as? JsonObject).orEmpty().toMutableMap()
     for (side in listOf("self", "peer")) {
         val style = (bubble[side] as? JsonObject).orEmpty()
-        bubble[side] = JsonObject(style + mapOf("background" to surface, "textColor" to primaryText))
+        val normal = (components["bubble"] as? JsonObject)?.get(side) as? JsonObject
+        val hasImage = normal?.get("image")?.let { it != JsonNull } == true
+        bubble[side] = if (hasImage) JsonObject(style - "textColor")
+            else JsonObject(style + mapOf("background" to surface, "textColor" to primaryText))
     }
     dark["bubble"] = JsonObject(bubble)
     put("components", JsonObject(dark))

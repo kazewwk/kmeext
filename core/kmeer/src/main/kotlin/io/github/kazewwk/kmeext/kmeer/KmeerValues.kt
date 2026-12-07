@@ -67,9 +67,9 @@ internal object KmeerValues {
     fun stateColor(normal: String, pressed: String = normal): JsonObject = buildJsonObject {
         put("normal", normal)
         put("pressed", pressed)
-        put("focused", normal)
-        put("windowFocused", normal)
-        put("enabledFocused", normal)
+        put("focused", pressed)
+        put("windowFocused", pressed)
+        put("enabledFocused", pressed)
     }
 
     fun keywords(value: String): List<String> =

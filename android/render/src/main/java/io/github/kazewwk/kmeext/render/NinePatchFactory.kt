@@ -51,6 +51,31 @@ object NinePatchFactory {
         }
     }
 
+    /** Kmeer accepts the platform chunk and leaves content padding to the host. */
+    fun createKmeer(bitmap: Bitmap, scale: Float = 1f, insets: Rect? = null): NinePatchDrawable? {
+        val chunk = bitmap.ninePatchChunk?.takeIf(NinePatch::isNinePatchChunk)
+        if (chunk != null && scale == 1f) return make(bitmap, chunk, Rect())
+        val border = if (chunk == null) readBorder(bitmap) else null
+        val source = if (border != null) Bitmap.createBitmap(bitmap, 1, 1, bitmap.width - 2, bitmap.height - 2)
+            else bitmap
+        val guides = border ?: chunk?.let(::parseChunk) ?: insets?.let {
+            NinePatchGuides(intArrayOf(it.left, source.width - it.right),
+                intArrayOf(it.top, source.height - it.bottom), Rect())
+        } ?: return chunk?.let { make(bitmap, it, Rect()) }
+        val width = (source.width * scale).toInt().coerceAtLeast(1)
+        val height = (source.height * scale).toInt().coerceAtLeast(1)
+        fun scaled(divs: IntArray, limit: Int): IntArray = divs.mapIndexed { index, value ->
+            val coordinate = (value * scale).toInt()
+            if (index % 2 == 1) maxOf(coordinate, (divs[index - 1] * scale).toInt() + 1).coerceAtMost(limit)
+            else coordinate
+        }.toIntArray()
+        return runCatching {
+            val image = Bitmap.createScaledBitmap(source, width, height, true)
+            val next = NinePatchGuides(scaled(guides.xDivs, width), scaled(guides.yDivs, height), Rect())
+            make(image, buildChunk(width, height, next), Rect())
+        }.getOrElse { chunk?.let { make(bitmap, it, Rect()) } }
+    }
+
     private fun make(bitmap: Bitmap, chunk: ByteArray, padding: Rect): NinePatchDrawable =
         NinePatchDrawable(null, bitmap, chunk, padding, null)
 

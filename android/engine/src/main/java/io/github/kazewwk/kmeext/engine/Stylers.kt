@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.DrawableWrapper
@@ -18,6 +19,7 @@ import android.view.WindowInsets
 import android.widget.ImageView
 import android.widget.TextView
 import io.github.kazewwk.kmeext.render.AvatarStyler as RenderAvatarStyler
+import io.github.kazewwk.kmeext.render.BackgroundColorSample
 import io.github.kazewwk.kmeext.render.BackgroundLayerView
 import io.github.kazewwk.kmeext.render.CornerRadii
 import io.github.kazewwk.kmeext.render.GlassDrawable
@@ -46,6 +48,49 @@ class BubbleStyler internal constructor(private val styles: VisualStyles, privat
         if ("text" in targets) styles.text(text, bubble.textColor)
         if ("reply" in targets) styles.text(reply, bubble.textColor)
         if ("link" in targets) styles.link(links, bubble.linkColor)
+    }
+
+    fun applyKmeer(view: View, self: Boolean, margins: Insets): Boolean {
+        val set = theme.components.bubble ?: return false
+        val skin = (if (self) set.self else set.peer) ?: return false
+        val budget = styles.budget ?: return false
+        val spec = styles.mapper.bubble(skin, budget) ?: return false
+        return styles.bubble(view, spec.copy(kmeerMargin = styles.mapper.insets(margins), pressed = null),
+            imageDim = skin.imageDim, preserveHostPadding = true)
+    }
+
+    private val kmeerSamples = BackgroundColorSample()
+
+    fun readableKmeerText(
+        bubbleView: View, text: TextView, color: StateValue<ThemeColor>?,
+    ) {
+        val requested = color ?: return
+        val patch = bubbleView.background ?: return
+        val bounds = patch.copyBounds().takeUnless { it.isEmpty } ?: Rect(0, 0, bubbleView.width, bubbleView.height)
+        if (bounds.isEmpty || text.width == 0 || text.height == 0) return
+        val bubbleXY = IntArray(2).also(bubbleView::getLocationInWindow)
+        val textXY = IntArray(2).also(text::getLocationInWindow)
+        val left = (textXY[0] - bubbleXY[0] + text.compoundPaddingLeft).toFloat()
+        val right = (textXY[0] - bubbleXY[0] + text.width - text.compoundPaddingRight).toFloat()
+        val top = (textXY[1] - bubbleXY[1] + text.compoundPaddingTop).toFloat()
+        val bottom = (textXY[1] - bubbleXY[1] + text.height - text.compoundPaddingBottom).toFloat()
+        val backgrounds = (0..2).flatMap { column ->
+            val region = RectF(left + (right - left) * column / 3, top,
+                left + (right - left) * (column + 1) / 3, bottom)
+            val sample = kmeerSamples.drawable(patch, bounds, region)?.let(::ThemeColor)
+                ?: return@flatMap emptyList()
+            listOf(ColorContrast.composite(sample, ThemeColor.BLACK), ColorContrast.composite(sample, ThemeColor.WHITE))
+        }
+        if (backgrounds.isEmpty()) return
+        fun readable(value: ThemeColor?): ThemeColor? = value?.let { foreground ->
+            fun passes(candidate: ThemeColor) = backgrounds.all { ColorContrast.ratio(candidate, it) >= 4.5 }
+            if (passes(foreground)) foreground else backgrounds.asSequence()
+                .mapNotNull { ColorContrast.adjust(foreground, it, 4.5) }
+                .firstOrNull(::passes) ?: foreground
+        }
+        text(text, StateValue(readable(requested.normal), readable(requested.pressed),
+            readable(requested.selected), readable(requested.disabled), readable(requested.focused),
+            readable(requested.windowFocused), readable(requested.enabledFocused)))
     }
 
     private val hostLayout by lazy {

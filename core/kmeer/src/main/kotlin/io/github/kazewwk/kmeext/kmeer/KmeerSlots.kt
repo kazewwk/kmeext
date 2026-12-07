@@ -132,7 +132,7 @@ internal object KmeerSlots {
             "home_item_tipstextcolor_ql" to "components.listItem.badge.mutedTextColor",
             "home_item_topico_textcolor" to "components.listItem.tag.textColor",
             "chat_title_text_color" to "components.chatTitle.textColor", "nick_text_color" to "components.chatTitle.nickname",
-            "ex_nick_text_color" to "components.chatTitle.nicknameExtra",
+            "ex_nick_text_color" to "components.chatTitle.linkColor",
             "chat_unmsg_bg_textcolor" to "components.chatTips.unread.textColor",
             "chat_unmsg_text_color" to "components.chatTips.unread.textColor",
             "chat_newmsg_bg_textcolor" to "components.chatTips.newMessage.textColor",

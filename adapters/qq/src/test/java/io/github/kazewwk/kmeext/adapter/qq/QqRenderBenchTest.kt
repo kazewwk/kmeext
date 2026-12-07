@@ -671,6 +671,7 @@ class QqRenderBenchTest {
                     this@Host.ctx = ctx
                     val methods = mapOf(
                         "qq.bubble.bind" to BIND,
+                        "qq.bubble.skinInfo" to SKIN_INFO,
                         "qq.bubble.item" to Binder::class.java.getMethod("item"),
                         "qq.list.itemBgInject" to ROW_FILL,
                         "qq.list.pinned" to Conversation::class.java.getMethod("isPinned"),
@@ -713,7 +714,10 @@ class QqRenderBenchTest {
             }
             fixture.messages.forEach { message ->
                 val hook = backend.hooks.getValue(BIND)
-                hook.after!!.invoke(HookCall(Binder(message.row, message.self), emptyArray()), null)
+                val binder = Binder(message.row, message.self)
+                val item = binder.item()
+                backend.hooks.getValue(SKIN_INFO).after!!.invoke(HookCall(null, arrayOf(activity, item)), Any())
+                hook.after!!.invoke(HookCall(binder, emptyArray()), null)
             }
             settle()
             return fixture
@@ -780,10 +784,28 @@ class QqRenderBenchTest {
         }
     }
 
-    class Binder(private val root: View, private val self: Boolean) {
+    class Binder(private val root: View, self: Boolean) {
+        private val message = Message(self)
         fun getHostView() = root
         fun handleUIState() {}
-        fun item() = QqLiveChatTest.Message(self)
+        fun item() = message
+    }
+
+    class Message(private val self: Boolean) {
+        fun isSelf() = self
+        fun getMsgRecord() = Record()
+    }
+
+    class Record {
+        fun getElements() = listOf(TextElement())
+    }
+
+    class TextElement {
+        fun getTextElement() = this
+    }
+
+    class SkinFactory {
+        fun info(context: android.content.Context, message: Message) = Any()
     }
 
     class Conversation(private val pinned: Boolean) {
@@ -796,6 +818,7 @@ class QqRenderBenchTest {
 
     companion object {
         private val ROW_FILL = RecentBackground::class.java.getMethod("bind", Conversation::class.java, View::class.java)
+        private val SKIN_INFO = SkinFactory::class.java.getMethod("info", android.content.Context::class.java, Message::class.java)
         private val BIND = Binder::class.java.getMethod("handleUIState")
 
         private fun Method.descriptor(): String = "${declaringClass.descriptor()}->$name" +

@@ -4,18 +4,20 @@ import android.app.Activity
 import android.content.Context
 import android.graphics.Paint
 import android.graphics.Rect
-import android.graphics.RectF
+import android.graphics.drawable.ColorDrawable
 import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ClickableSpan
+import android.text.style.ForegroundColorSpan
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.TextView
 import io.github.kazewwk.kmeext.engine.ColorMapper
 import io.github.kazewwk.kmeext.engine.Feature
 import io.github.kazewwk.kmeext.engine.HookCallbacks
 import io.github.kazewwk.kmeext.engine.WindowStylers
-import io.github.kazewwk.kmeext.render.BackgroundColorSample
 import io.github.kazewwk.kmeext.theme.model.BubbleSetStyle
-import io.github.kazewwk.kmeext.theme.model.ColorContrast
 import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.model.IconSpec
 import io.github.kazewwk.kmeext.theme.model.Insets
@@ -24,7 +26,6 @@ import io.github.kazewwk.kmeext.theme.model.ThemeColor
 import io.github.kazewwk.kmeext.theme.model.VisualState
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
-import kotlin.math.roundToInt
 
 internal class QqBubbles(private val runtime: QqRuntime) {
     private data class HostBubble(val self: Boolean, val decorated: Boolean)
@@ -34,12 +35,13 @@ internal class QqBubbles(private val runtime: QqRuntime) {
     private val templates = WeakHashMap<View, QqBubbleTemplate>()
     private val boundSides = WeakHashMap<View, Boolean>()
     private val hostInfo = WeakHashMap<Any, HostBubble>()
+    private val nativeSkinItems = WeakHashMap<Any, Boolean>()
+    private val nativeSkinRows = WeakHashMap<View, Boolean>()
     private val memberRows = WeakHashMap<View, Boolean>()
     private val memberVoice = WeakHashMap<View, Boolean>()
     private val formatted = WeakHashMap<View, Rendered>()
     private val typing = WeakHashMap<View, Boolean>()
     private val voiceSide = WeakHashMap<View, Boolean>()
-    private val bubbleSamples = BackgroundColorSample()
 
     fun install() {
         val setPressed = View::class.java.getMethod("setPressed", Boolean::class.javaPrimitiveType)
@@ -50,9 +52,12 @@ internal class QqBubbles(private val runtime: QqRuntime) {
         }))
         runtime.after("bubble.skinInfo", Feature.BUBBLE) { call, value ->
             if (value == null) return@after
-            val item = call.args.getOrNull(1)
+            val item = call.args.getOrNull(1) ?: return@after
             val self = QqReflect.call(item, "isSelf") as? Boolean ?: return@after
-            synchronized(hostInfo) { hostInfo[value] = HostBubble(self, qqHasMemberBubble(item)) }
+            synchronized(hostInfo) {
+                hostInfo[value] = HostBubble(self, qqHasMemberBubble(item))
+                nativeSkinItems[item] = qqHasTextElements(item)
+            }
         }
 
         for (template in QqBubbleTemplate.entries) {
@@ -62,7 +67,7 @@ internal class QqBubbles(private val runtime: QqRuntime) {
                 templates[root] = template
                 if (template == QqBubbleTemplate.TIPS) {
                     root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-                        override fun onViewAttachedToWindow(v: View) = tip(v, false)
+                        override fun onViewAttachedToWindow(v: View) = systemTip(v)
                         override fun onViewDetachedFromWindow(v: View) = restore(v)
                     })
                 }
@@ -72,6 +77,7 @@ internal class QqBubbles(private val runtime: QqRuntime) {
             before = { call ->
                 (QqReflect.call(call.receiver, "getHostView") as? View)?.let {
                     boundSides.remove(it)
+                    nativeSkinRows.remove(it)
                     memberRows.remove(it)
                     restore(it)
                 }
@@ -93,17 +99,6 @@ internal class QqBubbles(private val runtime: QqRuntime) {
             val time = root.tree().filterIsInstance<TextView>().firstOrNull { it.text.any(Char::isDigit) }
             val activity = root.context.activity() ?: return@after
             applyBubble(activity, holder, holder, self, time, voice = true)
-        }
-        runtime.after("bubble.pttText", Feature.BUBBLE) { call, _ ->
-            val root = call.receiver?.let { runtime.method("bubble.pttView")?.invoke(it) } as? View ?: return@after
-            val parent = root.parent as? View ?: return@after
-            val translation = parent.tree().firstOrNull { it.javaClass.simpleName == "SelectableLinearLayout" } ?: return@after
-            val activity = root.context.activity() ?: return@after
-            val self = bubbleSide(template(parent), voiceSide[parent]) ?: return@after
-            val text = translation.tree().filterIsInstance<TextView>().firstOrNull()
-            voiceSide[translation] = self
-            memberVoice[translation] = memberVoice[parent] == true
-            applyBubble(activity, parent, translation, self, text, voice = true)
         }
         runtime.after("aio.navTip", Feature.COMPONENTS) { call, _ ->
             val root = call.receiver as? View ?: return@after
@@ -145,8 +140,8 @@ internal class QqBubbles(private val runtime: QqRuntime) {
         runtime.hook("aio.mention", Feature.COMPONENTS, HookCallbacks(after = { call, value ->
             val text = value as? SpannableString ?: return@HookCallbacks value
             val input = call.args.getOrNull(5) as? TextView ?: return@HookCallbacks value
-            val rgb = runtime.theme(input.context)?.qqMentionColor(input.paint.color) ?: return@HookCallbacks value
-            recolorMention(text, rgb)
+            val theme = runtime.theme(input.context) ?: return@HookCallbacks value
+            recolorMention(text) { theme.qqMentionColor(it) ?: it }
         }))
         val messageText = "${QqFinders.NT}.aio.widget.AIOMsgTextView"
         runtime.hook(runtime.named(messageText, "setText", CharSequence::class.java, TextView.BufferType::class.java),
@@ -174,12 +169,13 @@ internal class QqBubbles(private val runtime: QqRuntime) {
         if (ctx.pages.page(activity).key != "chat") return
         val marker = template(root)
         if (marker == QqBubbleTemplate.TIPS) {
-            tip(root, false)
+            systemTip(root)
             return
         }
         val self = bubbleSide(marker, QqReflect.call(item, "isSelf") as? Boolean) ?: return
         boundSides[root] = self
         memberRows[root] = qqHasMemberBubble(item)
+        nativeSkinRows[root] = synchronized(hostInfo) { nativeSkinItems[item] == true }
         applyMessage(activity, root, self, notify = true)
     }
 
@@ -192,7 +188,8 @@ internal class QqBubbles(private val runtime: QqRuntime) {
             if (self == null && voice == null && template != QqBubbleTemplate.TIPS && view !in typing) continue
             if (!view.visibleOnScreen()) continue
             when {
-                template == QqBubbleTemplate.TIPS || view in typing -> tip(view, typing[view] == true)
+                template == QqBubbleTemplate.TIPS -> systemTip(view)
+                view in typing -> tip(view, typing[view] == true)
                 self != null -> applyMessage(activity, view, self, notify = false)
             }
             if (voice != null) {
@@ -218,25 +215,29 @@ internal class QqBubbles(private val runtime: QqRuntime) {
         val extra = views.filterIsInstance<TextView>().firstOrNull { it.idName()?.let { id -> "level" in id || "honor" in id } == true }
         if (nickname != null || extra != null) ctx.style(activity, Feature.COMPONENTS) { styler ->
             val theme = ctx.theme(activity) ?: return@style
-            styler.components.chatTitle(null, nickname, extra)
             val skin = theme.model.components.chatTitle
-            val base = qqSurfaceColor(theme.model.surface("chat").background, theme.dark)
-            nickname?.let { styler.qqReadableText(it, skin?.nickname, base) }
-            extra?.let { styler.qqReadableText(it, skin?.nicknameExtra, base) }
+            if (theme.model.layout["chat"]?.kmeerModule != null || theme.model.layout["main"]?.kmeerModule != null) {
+                nickname?.let { styler.text(it, skin?.nickname ?: kmeerNickname) }
+            } else styler.components.chatTitle(null, nickname, extra)
         }
         ctx.style(activity, Feature.AVATAR) { styler ->
-            val layout = ctx.theme(activity)?.model?.layout?.get("chat")
-            val visible = (if (self) layout?.selfAvatarVisible else layout?.peerAvatarVisible) ?: layout?.avatarVisible
-            val chat = ctx.kmeerLab.overrides.chat
-            val hide = (if (self) chat?.hideSelfAvatar else chat?.hidePeerAvatar) ?: (visible == false)
-            val containers = views.filter { it.javaClass.simpleName.contains("AvatarContainer") }
-            val avatars = views.filterIsInstance<android.widget.ImageView>().filter {
-                it.isQqAvatarImage() || (it.label() in setOf("头像", "avatar") &&
-                    it.parents().any { parent -> parent in containers })
-            }
-            avatars.forEach { avatar ->
-                styler.avatar.qqAvatar(avatar)
-                if (hide) styler.avatar.hide(avatar)
+            val model = ctx.theme(activity)?.model ?: return@style
+            val layout = model.layout["chat"]
+            val themeChat = KmeerLab.Chat(hidePeerAvatar = layout?.peerAvatarVisible?.not() ?: layout?.avatarVisible?.not(),
+                hideSelfAvatar = layout?.selfAvatarVisible?.not() ?: layout?.avatarVisible?.not())
+            val chat = ctx.kmeerLab.resolve(KmeerLab(chat = themeChat)).chat
+            val hide = if (self) chat?.hideSelfAvatar else chat?.hidePeerAvatar
+            val kmeer = (layout?.kmeerModule ?: model.layout["main"]?.kmeerModule) != null
+            if (kmeer) {
+                if (hide == true) views.filter { it.javaClass.simpleName.contains("AvatarContainer") }.map { container ->
+                    val parent = container.parent as? FrameLayout
+                    parent?.takeUnless { it === root || it.tree().any { child -> child === bubble } } ?: container
+                }.distinct().forEach { styler.hideChatAvatar(it) }
+            } else {
+                views.filterIsInstance<android.widget.ImageView>().filter(View::isQqAvatarImage).forEach { avatar ->
+                    styler.avatar.qqAvatar(avatar)
+                    if (hide == true) styler.avatar.hide(avatar)
+                }
             }
         }
         if (notify && message != null) rendered(message, self)
@@ -244,30 +245,51 @@ internal class QqBubbles(private val runtime: QqRuntime) {
 
     private fun applyBubble(activity: Activity, row: View, bubble: View, self: Boolean, text: TextView?,
                             reply: TextView? = null, voice: Boolean = false) {
-        val set = ctx.theme(activity)?.model?.components?.bubble ?: return
+        val model = ctx.theme(activity)?.model ?: return
+        val set = model.components.bubble ?: return
+        val kmeer = (model.layout["chat"]?.kmeerModule ?: model.layout["main"]?.kmeerModule) != null
         if (voice && "voice" !in (set.applyTo ?: BubbleSetStyle.APPLY_TARGETS)) return
+        if (kmeer && (set.self == null || set.peer == null)) return
         val spec = (if (self) set.self else set.peer) ?: return
         ctx.style(activity, Feature.BUBBLE) { stylers ->
             stylers.bubble.restore(bubble, text, reply)
             if (memberVoice[bubble] == true || row.parents().any { memberRows[it] == true } ||
                 bubble.tree().any(View::isQqMemberBubbleLayer)) return@style
-            val nativeInsets = bubble.background?.opticalInsetsCompat(bubble.resources.displayMetrics.density)
-            // 17090 r/i/93.xml and 9v.xml let BubbleLayoutCompatPress grow
-            // around the content. A fixed-height host slot must keep its measured padding.
-            val fixedHeight = bubble.layoutParams?.height != ViewGroup.LayoutParams.WRAP_CONTENT
-            stylers.bubble.apply(bubble, self, text, reply, preserveHostPadding = fixedHeight)
-            val radius = if (ctx.theme(activity)?.model?.layout?.get("main")?.kmeerModule == null) 16f else null
-            val insets = spec.drawableInset ?: nativeInsets
-            if (!fixedHeight && insets != null) stylers.offsetQqBubbleContent(bubble, insets)
-            val paintedInsets = qqPaintedBubbleInsets(
-                spec.drawableInset, nativeInsets, ctx.kmeerLab.overrides.bubbleMargin, kmeer = radius == null,
-            )
-            stylers.clipBubble(bubble, radius ?: 0f, paintedInsets)
-            val targets = set.applyTo ?: BubbleSetStyle.APPLY_TARGETS
-            if (radius == null) {
-                if (text != null && "text" in targets) stylers.readableBubbleText(bubble, text, spec.textColor)
-                if (reply != null && "reply" in targets) stylers.readableBubbleText(bubble, reply, spec.textColor)
+            val sentinel = bubble.tree().firstOrNull { qqBubbleSentinel(it) != null }
+            if (kmeer && !voice && (text == null ||
+                    sentinel == null && row.parents().none { nativeSkinRows[it] == true })) return@style
+            if (kmeer) {
+                val nativeOwner = sentinel ?: bubble
+                val owner = if (qqBubbleSentinel(nativeOwner) in setOf(88888, 33333)) {
+                    nativeOwner.parent as? View ?: return@style
+                } else nativeOwner
+                val insets = spec.drawableInset
+                val themeMargin = KmeerLab.BubbleMargin(
+                    top = insets?.top.validMargin(), bottom = insets?.bottom.validMargin(),
+                    left = insets?.left.validMargin(), right = insets?.right.validMargin(),
+                )
+                val margins = requireNotNull(ctx.kmeerLab.resolve(KmeerLab(bubbleMargin = themeMargin)).bubbleMargin)
+                val paintMargins = Insets(margins.left!!.toFloat(), margins.top!!.toFloat(),
+                    margins.right!!.toFloat(), margins.bottom!!.toFloat())
+                if (!stylers.bubble.applyKmeer(owner, self, paintMargins)) return@style
+                stylers.symmetricQqPadding(nativeOwner, self)
+                if (listOf(paintMargins.left, paintMargins.top, paintMargins.right, paintMargins.bottom).any { it < 0f }) {
+                    (owner.parent as? ViewGroup)?.takeIf { it.clipChildren }?.let { parent ->
+                        parent.clipChildren = false
+                        stylers.onVisualRestore(parent, "qq:bubbleOverflow") { (it as ViewGroup).clipChildren = true }
+                    }
+                }
+                val targets = set.applyTo ?: BubbleSetStyle.APPLY_TARGETS
+                if (text != null && "text" in targets) {
+                    stylers.bubble.readableKmeerText(owner, text, spec.textColor)
+                    if ("link" in targets) stylers.linkSpans(text, spec.linkColor?.normal?.argb ?: 0xfff57882.toInt())
+                }
+                if (reply != null && "reply" in targets) stylers.bubble.readableKmeerText(owner, reply, spec.textColor)
+                return@style
             }
+            val nativeInsets = bubble.background?.opticalInsetsCompat(bubble.resources.displayMetrics.density)
+            stylers.bubble.apply(bubble, self, text, reply, preserveHostPadding = true)
+            stylers.clipBubble(bubble, 16f, spec.drawableInset ?: nativeInsets)
             if (spec.pressedImage != null || spec.image?.pressed != null) {
                 val source = bubblePressSource(row, bubble, text)
                 if (source !== bubble) {
@@ -289,36 +311,27 @@ internal class QqBubbles(private val runtime: QqRuntime) {
         }
     }
 
-    private fun WindowStylers.readableBubbleText(
-        bubbleView: View, text: TextView, color: StateValue<ThemeColor>?,
-    ) {
-        val requested = color ?: return
-        val patch = bubbleView.background ?: return
-        val bounds = patch.copyBounds().takeUnless { it.isEmpty } ?: Rect(0, 0, bubbleView.width, bubbleView.height)
-        if (bounds.isEmpty || text.width == 0 || text.height == 0) return
-        val bubbleXY = IntArray(2).also(bubbleView::getLocationInWindow)
-        val textXY = IntArray(2).also(text::getLocationInWindow)
-        val left = (textXY[0] - bubbleXY[0] + text.compoundPaddingLeft).toFloat()
-        val right = (textXY[0] - bubbleXY[0] + text.width - text.compoundPaddingRight).toFloat()
-        val top = (textXY[1] - bubbleXY[1] + text.compoundPaddingTop).toFloat()
-        val bottom = (textXY[1] - bubbleXY[1] + text.height - text.compoundPaddingBottom).toFloat()
-        val backgrounds = (0..2).flatMap { column ->
-            val region = RectF(left + (right - left) * column / 3, top,
-                left + (right - left) * (column + 1) / 3, bottom)
-            val sample = bubbleSamples.drawable(patch, bounds, region)?.let(::ThemeColor)
-                ?: return@flatMap emptyList()
-            listOf(ColorContrast.composite(sample, ThemeColor.BLACK), ColorContrast.composite(sample, ThemeColor.WHITE))
+    private fun systemTip(view: View) {
+        val activity = view.context.activity() ?: return
+        val theme = ctx.theme(activity) ?: return
+        val label = view.tree().filterIsInstance<TextView>().firstOrNull() ?: return
+        ctx.style(activity, Feature.COMPONENTS) { styler ->
+            val style = theme.model.components.chatTitle
+            styler.text(label, style?.nickname ?: kmeerNickname)
+            styler.linkSpans(label, style?.linkColor?.normal?.argb ?: 0xfff57882.toInt())
+            val params = view.layoutParams as? ViewGroup.MarginLayoutParams ?: return@style
+            val original = Rect(params.leftMargin, params.topMargin, params.rightMargin, params.bottomMargin)
+            val inset = (20f * view.resources.displayMetrics.density).toInt()
+            if (params.leftMargin == inset && params.rightMargin == inset) return@style
+            styler.onVisualRestore(view, "qq:grayTipMargins") {
+                if (it.layoutParams === params) {
+                    params.setMargins(original.left, original.top, original.right, original.bottom)
+                    it.layoutParams = params
+                }
+            }
+            params.setMargins(inset, original.top, inset, original.bottom)
+            view.layoutParams = params
         }
-        if (backgrounds.isEmpty()) return
-        fun readable(value: ThemeColor?): ThemeColor? = value?.let { foreground ->
-            fun passes(candidate: ThemeColor) = backgrounds.all { ColorContrast.ratio(candidate, it) >= 4.5 }
-            if (passes(foreground)) foreground else backgrounds.asSequence()
-                .mapNotNull { ColorContrast.adjust(foreground, it, 4.5) }
-                .firstOrNull(::passes) ?: foreground
-        }
-        bubble.text(text, StateValue(readable(requested.normal), readable(requested.pressed),
-            readable(requested.selected), readable(requested.disabled), readable(requested.focused),
-            readable(requested.windowFocused), readable(requested.enabledFocused)))
     }
 
     private fun tip(view: View, unread: Boolean) {
@@ -355,23 +368,65 @@ internal class QqBubbles(private val runtime: QqRuntime) {
 
 }
 
-private fun io.github.kazewwk.kmeext.engine.WindowStylers.offsetQqBubbleContent(
-    bubble: View, inset: io.github.kazewwk.kmeext.theme.model.Insets,
-) {
-    val authored = android.graphics.Rect()
-    if (bubble.background?.getPadding(authored) != true || authored == android.graphics.Rect()) return
-    val previous = android.graphics.Rect(bubble.paddingLeft, bubble.paddingTop, bubble.paddingRight, bubble.paddingBottom)
-    val relative = if (bubble.isPaddingRelative) bubble.paddingStart to bubble.paddingEnd else null
-    onVisualRestore(bubble, "qq:bubble-content-inset") { view ->
-        if (relative == null) view.setPadding(previous.left, previous.top, previous.right, previous.bottom)
-        else view.setPaddingRelative(relative.first, previous.top, relative.second, previous.bottom)
+private val kmeerNickname = StateValue(ThemeColor(0xe6666666.toInt()), pressed = ThemeColor(0xff666666.toInt()),
+    focused = ThemeColor(0xff666666.toInt()), windowFocused = ThemeColor(0xff666666.toInt()),
+    enabledFocused = ThemeColor(0xff666666.toInt()))
+
+private fun WindowStylers.hideChatAvatar(view: View) {
+    if (view.visibility != View.VISIBLE) return
+    val alpha = view.alpha
+    onVisualRestore(view, "qq:chatAvatar") {
+        if (it.visibility == View.GONE) it.visibility = View.VISIBLE
+        if (it.alpha == 0f) it.alpha = alpha
     }
-    val density = bubble.resources.displayMetrics.density
-    fun add(value: Int, dp: Float) = (value + (dp * density).roundToInt()).coerceAtLeast(0)
-    // Drawable insets move the visible patch. Its content padding is measured from
-    // those bounds, so move the text with the patch as well.
-    bubble.setPadding(add(previous.left, inset.left), add(previous.top, inset.top),
-        add(previous.right, inset.right), add(previous.bottom, inset.bottom))
+    view.alpha = 0f
+    view.visibility = View.GONE
+}
+
+private fun WindowStylers.linkSpans(view: TextView, color: Int) {
+    val original = view.text as? Spanned ?: return
+    val links = original.getSpans(0, original.length, ClickableSpan::class.java)
+    if (links.isEmpty()) return
+    val result = SpannableString(original)
+    val colors = links.map { span ->
+        ForegroundColorSpan(color).also {
+            result.setSpan(it, original.getSpanStart(span), original.getSpanEnd(span), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+    onVisualRestore(view, "qq:chatLinkSpans") {
+        val label = it as TextView
+        val current = label.text as? Spanned
+        if (current != null && current.toString() == original.toString() && colors.all { current.getSpanStart(it) >= 0 }) {
+            label.text = original
+        }
+    }
+    view.text = result
+}
+
+/** Ported from Kmeer (red.lolita.aoba) with the author's permission. */
+private fun WindowStylers.symmetricQqPadding(view: View, self: Boolean) {
+    val original = Rect(view.paddingLeft, view.paddingTop, view.paddingRight, view.paddingBottom)
+    val horizontal = if (self) original.left else original.right
+    if (original.left == horizontal && original.right == horizontal) return
+    val relative = if (view.isPaddingRelative) view.paddingStart to view.paddingEnd else null
+    onVisualRestore(view, "qq:symmetricBubblePadding") {
+        if (relative == null) it.setPadding(original.left, original.top, original.right, original.bottom)
+        else it.setPaddingRelative(relative.first, original.top, relative.second, original.bottom)
+    }
+    view.setPadding(horizontal, original.top, horizontal, original.bottom)
+}
+
+private fun Float?.validMargin(): Int? = this?.takeIf { it in -5f..5f }?.toInt()
+
+private fun qqBubbleSentinel(view: View): Int? =
+    (view.background as? ColorDrawable)?.color?.takeIf { it in setOf(66666, 88888, 23333, 33333) }
+
+private fun qqHasTextElements(item: Any): Boolean {
+    val elements = QqReflect.call(QqReflect.call(item, "getMsgRecord"), "getElements") as? List<*> ?: return false
+    return elements.isNotEmpty() && elements.all {
+        QqReflect.call(it, "getTextElement") != null || QqReflect.call(it, "getReplyElement") != null ||
+            QqReflect.call(it, "getFaceElement") != null
+    }
 }
 
 // 17090's native message record exposes the VAS attributes independently of the
@@ -432,22 +487,4 @@ internal class QqBubblePress(bubble: View) {
     fun restore() {
         target.get()?.let { if (it.isPressed == applied) it.isPressed = original }
     }
-}
-
-/** Ported from Kmeer (red.lolita.aoba) with the author's permission. */
-internal fun qqPaintedBubbleInsets(
-    theme: Insets?, native: Insets?, margin: KmeerLab.BubbleMargin?, kmeer: Boolean,
-): Insets {
-    fun edge(themeEdge: Float?, nativeEdge: Float?, adjustment: Int?): Float {
-        val value = adjustment?.coerceIn(-5, 5)?.toFloat()
-        return if (kmeer) value ?: themeEdge ?: 3f else (themeEdge ?: nativeEdge ?: 0f) + (value ?: 3f)
-    }
-    val horizontal = if (kmeer) -0.5f else 0f
-    val vertical = if (kmeer) 1.6f else 0f
-    return Insets(
-        edge(theme?.left, native?.left, margin?.left) + horizontal,
-        edge(theme?.top, native?.top, margin?.top) + vertical,
-        edge(theme?.right, native?.right, margin?.right) + horizontal,
-        edge(theme?.bottom, native?.bottom, margin?.bottom) + vertical,
-    )
 }
