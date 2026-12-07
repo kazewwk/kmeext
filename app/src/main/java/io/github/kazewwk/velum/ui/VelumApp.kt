@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -94,6 +95,7 @@ enum class TopDestination(
 object Routes {
     const val THEME_DETAIL = "theme/{id}"
     const val LOGS = "logs"
+    const val OPEN_KMEER_IMPORT = "openKmeerImport"
     fun themeDetail(id: String) = "theme/$id"
 }
 
@@ -130,8 +132,14 @@ fun VelumApp(
                         onOpenLogs = { navController.navigate(Routes.LOGS) },
                     )
                 }
-                composable(TopDestination.Library.route) {
-                    LibraryScreen(onOpenTheme = { navController.navigate(Routes.themeDetail(it)) })
+                composable(TopDestination.Library.route) { entry ->
+                    val openImport by entry.savedStateHandle
+                        .getStateFlow(Routes.OPEN_KMEER_IMPORT, false).collectAsStateWithLifecycle()
+                    LibraryScreen(
+                        onOpenTheme = { navController.navigate(Routes.themeDetail(it)) },
+                        openKmeerImport = openImport,
+                        onKmeerImportOpened = { entry.savedStateHandle[Routes.OPEN_KMEER_IMPORT] = false },
+                    )
                 }
                 composable(TopDestination.Studio.route) { StudioScreen() }
                 composable(TopDestination.Settings.route) {
@@ -142,6 +150,13 @@ fun VelumApp(
                         themeId = entry.arguments?.getString("id").orEmpty(),
                         onBack = { navController.popBackStack() },
                         onOpenStudio = { navController.navigateTop(TopDestination.Studio) },
+                        onOpenKmeerImport = {
+                            if (!navController.popBackStack(TopDestination.Library.route, inclusive = false)) {
+                                navController.navigateTop(TopDestination.Library)
+                            }
+                            navController.getBackStackEntry(TopDestination.Library.route)
+                                .savedStateHandle[Routes.OPEN_KMEER_IMPORT] = true
+                        },
                     )
                 }
                 composable(

@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,7 +66,7 @@ import kotlin.math.roundToInt
 fun ControlGroup(title: String? = null, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         if (title != null) {
-            Text(title, style = MaterialTheme.typography.labelMedium, color = Velum.colors.textTertiary, modifier = Modifier.padding(start = Space.xxs))
+            Text(title, style = MaterialTheme.typography.labelMedium, color = Velum.colors.textSecondary, modifier = Modifier.padding(start = Space.xxs))
         }
         GlassCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = Space.m, vertical = Space.xs), content = content)
     }
@@ -84,7 +85,7 @@ private fun RowLabel(label: String, overridden: Boolean, onReset: (() -> Unit)?,
                 Icons.Rounded.RestartAlt,
                 contentDescription = stringResource(R.string.action_reset),
                 tint = Velum.colors.textTertiary,
-                modifier = Modifier.padding(start = 2.dp).size(32.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onReset).padding(7.dp),
+                modifier = Modifier.padding(start = Space.xxs).size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onReset).padding(Space.s),
             )
         }
     }
@@ -140,7 +141,7 @@ fun SwitchRow(
     Row(
         modifier
             .fillMaxWidth()
-            .clickable(enabled = enabled, role = Role.Switch) { onChange(!checked) }
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
             .defaultMinSize(minHeight = 52.dp)
             .padding(vertical = Space.xxs),
         verticalAlignment = Alignment.CenterVertically,

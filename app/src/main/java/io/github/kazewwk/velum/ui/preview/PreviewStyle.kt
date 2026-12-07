@@ -2,12 +2,31 @@ package io.github.kazewwk.velum.ui.preview
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import io.github.kazewwk.velum.render.Alignment as RenderAlignment
+import io.github.kazewwk.velum.render.Placement
+import io.github.kazewwk.velum.render.ScaleMode as RenderScale
+import io.github.kazewwk.velum.render.ScrollAnchor as RenderAnchor
+import io.github.kazewwk.velum.theme.IssueCollector
+import io.github.kazewwk.velum.theme.ReferenceExpander
+import io.github.kazewwk.velum.theme.model.Alignment as ThemeAlignment
+import io.github.kazewwk.velum.theme.model.AssetRef
+import io.github.kazewwk.velum.theme.model.Background
+import io.github.kazewwk.velum.theme.model.Decoration
+import io.github.kazewwk.velum.theme.model.GradientKind
+import io.github.kazewwk.velum.theme.model.IconSpec
+import io.github.kazewwk.velum.theme.model.Insets
+import io.github.kazewwk.velum.theme.model.MaterialType
+import io.github.kazewwk.velum.theme.model.ParticleEffect
+import io.github.kazewwk.velum.theme.model.ScaleMode
+import io.github.kazewwk.velum.theme.model.ScrollAnchor
+import io.github.kazewwk.velum.theme.model.TabIcon
+import io.github.kazewwk.velum.theme.model.ThemeModel
+import io.github.kazewwk.velum.theme.model.VisualState
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.floatOrNull
 
 /**
@@ -24,6 +43,14 @@ data class PreviewStyle(
     val badge: Color,
     val icon: Color,
     val background: PreviewFill,
+    val canvasColor: Color,
+    val pages: Map<PreviewPage, PreviewFill>,
+    val decorations: Map<String, List<Decoration>>,
+    val sprites: List<ParticleEffect>,
+    val icons: Map<String, IconSpec>,
+    val tabIcons: Map<TabIcon, io.github.kazewwk.velum.theme.model.StateValue<AssetRef>>,
+    val avatarFrame: AssetRef?,
+    val avatarFrameInset: Float,
     val titleBar: BarStyle,
     val tabBar: BarStyle,
     val tabFloating: Boolean,
@@ -32,6 +59,8 @@ data class PreviewStyle(
     val tabLabelSelected: Color,
     val inputBar: BarStyle,
     val inputField: Color,
+    val inputFieldFill: PreviewFill,
+    val sendButton: BarStyle,
     val inputFieldRadius: Float,
     val bubbleSelf: BubbleStyle,
     val bubblePeer: BubbleStyle,
@@ -46,7 +75,6 @@ data class PreviewStyle(
     val list: ListDetail,
     val headerHeight: Float,
     val listInset: Float,
-    val headerDecoration: PreviewFill?,
     val inputHint: String,
     val inputHintColor: Color,
     val chatTitleColor: Color,
@@ -74,14 +102,15 @@ data class TagStyle(val text: String, val textColor: Color, val background: Colo
 data class TipStyle(val fill: PreviewFill, val textColor: Color)
 
 @Immutable
-data class SplashStyle(val background: PreviewFill?, val logo: String?)
+data class SplashStyle(val logo: AssetRef?)
 
 @Immutable
 sealed interface PreviewFill {
     data class Solid(val color: Color) : PreviewFill
-    data class Gradient(val angle: Float, val stops: List<Pair<Float, Color>>) : PreviewFill
-    data class Image(val path: String, val dim: Float, val blur: Float) : PreviewFill
-    data class Video(val poster: String?) : PreviewFill
+    data class Gradient(val angle: Float, val stops: List<Pair<Float, Color>>, val kind: GradientKind = GradientKind.LINEAR) : PreviewFill
+    data class Image(val asset: AssetRef, val placement: Placement = Placement(), val dim: Float = 0f, val blur: Float = 0f) : PreviewFill
+    data class Video(val asset: AssetRef, val poster: AssetRef?, val placement: Placement) : PreviewFill
+    data class Layers(val layers: List<PreviewFill>) : PreviewFill
     data class Glass(val material: MaterialStyle) : PreviewFill
     data object None : PreviewFill
 }
@@ -99,16 +128,23 @@ data class MaterialStyle(
 data class BarStyle(val fill: PreviewFill, val content: Color)
 
 @Immutable
-data class BubbleStyle(val fill: PreviewFill, val text: Color, val radius: Float, val ninePatch: String?)
+data class BubbleStyle(
+    val fill: PreviewFill,
+    val text: Color,
+    val radius: Float,
+    val image: AssetRef?,
+    val insets: Insets?,
+    val padding: Insets?,
+)
 
 enum class AvatarShape { CIRCLE, SQUIRCLE, ROUNDED, SQUARE }
 
 enum class ParticlePreset { SNOW, SAKURA, RAIN, BUBBLES, STARS, FIREFLIES, CONFETTI, CUSTOM }
 
 fun parsePreviewStyle(theme: JsonObject): PreviewStyle {
+    val model = ThemeModel.parse(ReferenceExpander.expand(theme, IssueCollector()))
     val tokens = theme.obj("tokens")
     val colors = tokens.obj("color")
-    val materials = tokens.obj("material")
     val components = theme.obj("components")
 
     fun token(name: String, fallback: Color) = colors[name].color(colors, 0) ?: fallback
@@ -117,8 +153,6 @@ fun parsePreviewStyle(theme: JsonObject): PreviewStyle {
     val textPrimary = token("textPrimary", Color(0xFF1F1F1F))
     val textSecondary = token("textSecondary", Color(0x99000000))
     val surface = token("surface", Color(0xCCFFFFFF))
-
-    fun fill(e: JsonElement?, fallback: PreviewFill): PreviewFill = e.fill(colors, materials) ?: fallback
 
     val title = components.obj("titleBar")
     val tab = components.obj("tabBar")
@@ -129,24 +163,26 @@ fun parsePreviewStyle(theme: JsonObject): PreviewStyle {
     val tabLabel = tab.obj("labelColor")
     val particles = (theme.obj("effects")["particles"] as? JsonArray)?.firstOrNull() as? JsonObject
 
-    fun bubbleStyle(side: JsonObject, defaultFill: PreviewFill, defaultText: Color) = BubbleStyle(
-        fill = fill(side["background"], defaultFill),
-        text = side["textColor"].color(colors, 0) ?: defaultText,
+    val modelComponents = model.components
+
+    fun bubbleStyle(side: JsonObject, spec: io.github.kazewwk.velum.theme.model.BubbleStyle?, defaultFill: PreviewFill, defaultText: Color) = BubbleStyle(
+        fill = spec?.background.toPreviewFill() ?: defaultFill,
+        text = spec?.textColor?.normal?.let { Color(it.argb) } ?: defaultText,
         radius = side["radius"].float(tokens) ?: tokens.obj("radius")["bubble"].float(tokens) ?: 18f,
-        ninePatch = side["image"].string(),
+        image = spec?.image?.normal,
+        insets = spec?.insets,
+        padding = spec?.padding,
     )
 
     val listItem = components.obj("listItem")
     val tagObj = listItem.obj("tag")
     val layoutMain = theme.obj("layout").obj("main")
-    val deco = (theme.obj("decorations")["main"] as? JsonArray)?.firstOrNull() as? JsonObject
     val inputField = components.obj("inputField")
     val chatTitle = components.obj("chatTitle")
     val unreadTip = components.obj("chatTips").obj("unread")
     val drawerPanel = components.obj("drawerPanel")
-    val splashObj = theme.obj("surfaces").obj("splash")
     val listDetail = ListDetail(
-        card = listItem.obj("card")["background"]?.let { fill(it, PreviewFill.None) }?.takeIf { it != PreviewFill.None },
+        card = modelComponents.listItem?.card?.background.toPreviewFill()?.takeIf { it != PreviewFill.None },
         cardInset = listItem.obj("card").let { c -> ((c["inset"] as? JsonArray)?.firstOrNull() as? JsonPrimitive)?.floatOrNull } ?: 0f,
         timeColor = listItem["timeColor"].color(colors, 0),
         timeBackground = listItem["timeBackground"].color(colors, 0),
@@ -161,17 +197,16 @@ fun parsePreviewStyle(theme: JsonObject): PreviewStyle {
         list = listDetail,
         headerHeight = layoutMain["headerHeight"].float(tokens)?.coerceIn(0f, 320f) ?: 0f,
         listInset = layoutMain["listInset"].float(tokens)?.coerceIn(0f, 24f) ?: 0f,
-        headerDecoration = deco?.let { d -> d["src"].fill(colors, materials) },
         inputHint = inputField["hintText"].let { h -> h.string() ?: (h as? JsonObject)?.let { o -> o["zh"].string() ?: o.values.firstOrNull().string() } } ?: "",
         inputHintColor = inputField["hintColor"].color(colors, 0) ?: textSecondary,
         chatTitleColor = chatTitle["textColor"].color(colors, 0) ?: (title["textColor"].color(colors, 0) ?: textPrimary),
         chatTip = if (unreadTip.isEmpty()) null else TipStyle(
-            fill(unreadTip["background"], PreviewFill.Solid(surface)),
+            modelComponents.chatTips?.unread?.background.toPreviewFill() ?: PreviewFill.Solid(surface),
             unreadTip["textColor"].color(colors, 0) ?: textPrimary,
         ),
         drawerMenuText = drawerPanel["menuTextColor"].color(colors, 0) ?: textPrimary,
         drawerNameText = drawerPanel["nameTextColor"].color(colors, 0) ?: textPrimary,
-        splash = SplashStyle(splashObj["background"].fill(colors, materials), splashObj["logo"].string()),
+        splash = SplashStyle(model.surface("splash").logo?.normal),
         primary = primary,
         onPrimary = token("onPrimary", Color.White),
         textPrimary = textPrimary,
@@ -180,19 +215,41 @@ fun parsePreviewStyle(theme: JsonObject): PreviewStyle {
         badge = components.obj("listItem").obj("badge")["color"].color(colors, 0)
             ?: components.obj("badge")["color"].color(colors, 0) ?: token("badge", Color(0xFFFF3B30)),
         icon = token("icon", textPrimary),
-        background = theme.obj("surfaces").obj("global")["background"].fill(colors, materials)
+        canvasColor = token("background", Color(0xFFF5F5F7)),
+        background = model.global?.background.toPreviewFill()
             ?: PreviewFill.Solid(token("background", Color(0xFFF5F5F7))),
-        titleBar = BarStyle(fill(title["background"], PreviewFill.Solid(surface)), title["textColor"].color(colors, 0) ?: textPrimary),
-        tabBar = BarStyle(fill(tab["background"], PreviewFill.Solid(surface)), textSecondary),
+        pages = PreviewPage.entries.mapNotNull { page ->
+            val pageSurface = model.surface(page.themeKey)
+            val fill = pageSurface.background.toPreviewFill()
+            val dim = pageSurface.dim ?: 0f
+            fill?.let {
+                page to if (dim > 0f) PreviewFill.Layers(listOf(it, PreviewFill.Solid(Color.Black.copy(alpha = dim)))) else it
+            }
+        }.toMap(),
+        decorations = model.decorations,
+        sprites = model.effects.particles.filter { it.sprites.isNotEmpty() },
+        icons = model.icons,
+        tabIcons = modelComponents.tabBar?.icons.orEmpty(),
+        avatarFrame = modelComponents.avatar?.frame?.normal,
+        avatarFrameInset = modelComponents.avatar?.frameInset ?: 0f,
+        titleBar = BarStyle(modelComponents.titleBar?.background.toPreviewFill() ?: PreviewFill.Solid(surface),
+            title["textColor"].color(colors, 0) ?: textPrimary),
+        tabBar = BarStyle(modelComponents.tabBar?.background.toPreviewFill() ?: PreviewFill.Solid(surface), textSecondary),
         tabFloating = tab["style"].string() == "floating",
         tabRadius = tab["radius"].float(tokens) ?: 0f,
         tabLabel = tabLabel["normal"].color(colors, 0) ?: textSecondary,
         tabLabelSelected = tabLabel["selected"].color(colors, 0) ?: primary,
-        inputBar = BarStyle(fill(input["background"], PreviewFill.Solid(surface)), input["textColor"].color(colors, 0) ?: textPrimary),
+        inputBar = BarStyle(modelComponents.inputBar?.background.toPreviewFill() ?: PreviewFill.Solid(surface),
+            input["textColor"].color(colors, 0) ?: textPrimary),
         inputField = input["fieldBackground"].color(colors, 0) ?: Color(0x66FFFFFF),
+        inputFieldFill = modelComponents.inputField?.background.toPreviewFill()
+            ?: modelComponents.inputBar?.fieldBackground.toPreviewFill()
+            ?: PreviewFill.Solid(Color(0x66FFFFFF)),
+        sendButton = BarStyle(modelComponents.inputBar?.sendButton?.background.toPreviewFill() ?: PreviewFill.Solid(primary),
+            modelComponents.inputBar?.sendButton?.textColor?.normal?.let { Color(it.argb) } ?: token("onPrimary", Color.White)),
         inputFieldRadius = input["fieldRadius"].float(tokens) ?: 18f,
-        bubbleSelf = bubbleStyle(bubble.obj("self"), PreviewFill.Solid(primary), token("textOnBubbleSelf", Color.White)),
-        bubblePeer = bubbleStyle(bubble.obj("peer"), PreviewFill.Solid(surface), textPrimary),
+        bubbleSelf = bubbleStyle(bubble.obj("self"), modelComponents.bubble?.self, PreviewFill.Solid(primary), token("textOnBubbleSelf", Color.White)),
+        bubblePeer = bubbleStyle(bubble.obj("peer"), modelComponents.bubble?.peer, PreviewFill.Solid(surface), textPrimary),
         avatarShape = when (avatar["shape"].string()) {
             "square" -> AvatarShape.SQUARE
             "rounded" -> AvatarShape.ROUNDED
@@ -204,7 +261,7 @@ fun parsePreviewStyle(theme: JsonObject): PreviewStyle {
         avatarBorder = avatar.obj("border")["color"].color(colors, 0) ?: Color.White,
         listTitle = list["titleColor"].color(colors, 0) ?: textPrimary,
         listSubtitle = list["subtitleColor"].color(colors, 0) ?: textSecondary,
-        particles = particles?.get("preset").string()?.let { p -> ParticlePreset.entries.firstOrNull { it.name.equals(p, true) } },
+        particles = particles?.takeIf { (it["sprites"] as? JsonArray).isNullOrEmpty() }?.get("preset").string()?.let { p -> ParticlePreset.entries.firstOrNull { it.name.equals(p, true) } },
         particleCount = particles?.get("count").float(tokens)?.toInt()?.coerceIn(0, 60) ?: 20,
     )
 }
@@ -261,65 +318,43 @@ internal fun parseColor(raw: String): Color? {
     return Color(r.toInt().coerceIn(0, 255), g.toInt().coerceIn(0, 255), b.toInt().coerceIn(0, 255), (a * 255).toInt().coerceIn(0, 255))
 }
 
-private fun JsonElement?.fill(colors: JsonObject, materials: JsonObject): PreviewFill? {
-    when (this) {
-        null -> return null
-        is JsonPrimitive -> {
-            val s = string() ?: return null
-            if (s.startsWith("@material/")) return materials[s.removePrefix("@material/")].material(colors)?.let { PreviewFill.Glass(it) }
-            if (s == "none") return PreviewFill.None
-            color(colors, 0)?.let { return PreviewFill.Solid(it) }
-            if (s.startsWith("a/") || s.startsWith("assets/") || s.startsWith("user-assets/") || s.contains(':')) {
-                return if (s.endsWith(".mp4") || s.endsWith(".webm")) PreviewFill.Video(null) else PreviewFill.Image(s, 0f, 0f)
-            }
-            return null
-        }
-        is JsonObject -> {
-            if (this["type"] == null && (this["qhd"] != null || this["fhd"] != null || this["hd"] != null)) {
-                val path = (this["qhd"] ?: this["fhd"] ?: this["hd"]).string() ?: return null
-                return PreviewFill.Image(path, 0f, 0f)
-            }
-            return when (this["type"].string()) {
-                "color" -> this["color"].color(colors, 0)?.let { PreviewFill.Solid(it) }
-                "gradient" -> {
-                    val stops = (this["stops"] as? JsonArray)?.mapNotNull { stop ->
-                        val arr = stop as? JsonArray ?: return@mapNotNull null
-                        val c = arr.getOrNull(0).color(colors, 0) ?: return@mapNotNull null
-                        val pos = (arr.getOrNull(1) as? JsonPrimitive)?.doubleOrNull?.toFloat() ?: 0f
-                        pos.coerceIn(0f, 1f) to c
-                    }.orEmpty()
-                    if (stops.size >= 2) PreviewFill.Gradient((this["angle"] as? JsonPrimitive)?.floatOrNull ?: 180f, stops) else null
-                }
-                "image", "animated" -> this["src"].string()?.let {
-                    PreviewFill.Image(
-                        it,
-                        (this["dim"] as? JsonPrimitive)?.floatOrNull ?: 0f,
-                        (this["blur"] as? JsonPrimitive)?.floatOrNull ?: 0f,
-                    )
-                }
-                "video" -> PreviewFill.Video(this["poster"].string())
-                "material" -> {
-                    val ref = this["ref"].string().orEmpty().removePrefix("@material/")
-                    materials[ref].material(colors)?.let { PreviewFill.Glass(it) }
-                }
-                "slideshow" -> (this["items"] as? JsonArray)?.firstOrNull().fill(colors, materials)
-                "layers" -> (this["layers"] as? JsonArray)?.firstOrNull().fill(colors, materials)
-                "none" -> PreviewFill.None
-                else -> null
-            }
-        }
-        else -> return null
+internal fun placement(
+    scale: ScaleMode,
+    align: ThemeAlignment = ThemeAlignment.CENTER,
+    anchor: ScrollAnchor = ScrollAnchor.TOP,
+    follow: Boolean = false,
+) = Placement(RenderScale.valueOf(scale.name), RenderAlignment.valueOf(align.name), RenderAnchor.valueOf(anchor.name), follow)
+
+private fun Background?.toPreviewFill(): PreviewFill? = when (this) {
+    null -> null
+    Background.None -> PreviewFill.None
+    is Background.Color -> PreviewFill.Solid(Color(color.argb))
+    is Background.Gradient -> PreviewFill.Gradient(
+        angle,
+        stops.mapNotNull { stop -> stop.color.normal?.let { stop.position to Color(it.argb) } },
+        kind,
+    ).takeIf { it.stops.size >= 2 }
+    is Background.Image -> src.normal?.let { PreviewFill.Image(it, placement(scale, align, anchor, follow), dim, blur) }
+    is Background.Animated -> src.normal?.let { PreviewFill.Image(it) }
+    is Background.Video -> src.normal?.let { PreviewFill.Video(it, poster?.normal, placement(scale, align, anchor, follow)) }
+    is Background.Layers -> PreviewFill.Layers(layers.mapNotNull { it.toPreviewFill() })
+    is Background.Slideshow -> items.firstNotNullOfOrNull { it.normal }?.let { PreviewFill.Image(it) }
+    is Background.Stateful -> forState(VisualState.NORMAL).toPreviewFill()
+    is Background.MaterialFill -> {
+        val tint = Color(material.tint.normal?.argb ?: 0)
+        if (material.type == MaterialType.NONE) PreviewFill.Solid(tint)
+        else PreviewFill.Glass(MaterialStyle(
+            material.type.key, material.blur, tint, material.refraction, material.highlight,
+        ))
     }
 }
 
-private fun JsonElement?.material(colors: JsonObject): MaterialStyle? {
-    val o = this as? JsonObject ?: return null
-    fun f(key: String, def: Float) = (o[key] as? JsonPrimitive)?.floatOrNull ?: def
-    return MaterialStyle(
-        type = o["type"].string() ?: "frosted",
-        blur = f("blur", 24f),
-        tint = o["tint"].color(colors, 0) ?: Color(0x66FFFFFF),
-        refraction = f("refraction", 0.5f),
-        highlight = f("highlight", 0.6f),
-    )
-}
+internal val PreviewPage.themeKey: String
+    get() = when (this) {
+        PreviewPage.LIST -> "main"
+        PreviewPage.CHAT -> "chat"
+        PreviewPage.CONTACTS -> "contacts"
+        PreviewPage.ME -> "me"
+        PreviewPage.DRAWER -> "drawer"
+        PreviewPage.SPLASH -> "splash"
+    }
