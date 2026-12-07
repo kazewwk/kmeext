@@ -133,14 +133,14 @@ def avatar_frame(palette, sakura):
     if sakura:
         petals = Pen(FRAME_SIZE)
         petals.polygon(
-            *curve((280, 62), (281, 50), (285, 40), (294, 40)),
-            (296, 46),
-            *curve((301, 42), (310, 45), (311, 61), (280, 62)),
+            *curve((288, 68), (275, 58), (269, 40), (277, 25)),
+            (283, 31),
+            *curve((288, 26), (308, 41), (301, 54), (288, 68)),
         )
         petals.polygon(
-            *curve((315, 82), (317, 70), (319, 65), (326, 63)),
-            (329, 69),
-            *curve((335, 68), (341, 76), (332, 82), (315, 82)),
+            *curve((310, 77), (321, 62), (337, 53), (354, 61)),
+            (349, 68),
+            *curve((354, 74), (336, 88), (321, 86), (310, 77)),
         )
         layer = Image.new("RGBA", alpha.size, palette["primary"])
         layer.putalpha(petals.mask.resize(alpha.size, Image.Resampling.LANCZOS))

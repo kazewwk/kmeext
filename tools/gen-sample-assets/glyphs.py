@@ -274,9 +274,9 @@ def camera(p):
 
 
 def red_packet(p):
-    p.box(22, 14, 74, 82)
-    p.arc(26, 15, 70, 48, 0, 180)
-    p.disc(48, 49, 6)
+    p.box(12, 23, 84, 73)
+    p.line(*curve((15, 35), (31, 57), (65, 57), (81, 35)))
+    p.disc(48, 52, 8)
 
 
 def emoji(p):
