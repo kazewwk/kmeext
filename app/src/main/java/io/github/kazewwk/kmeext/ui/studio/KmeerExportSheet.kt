@@ -14,7 +14,11 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -27,6 +31,7 @@ import io.github.kazewwk.kmeext.ui.components.KmeextButton
 import io.github.kazewwk.kmeext.ui.components.Tone
 import io.github.kazewwk.kmeext.ui.components.toneColor
 import io.github.kazewwk.kmeext.ui.theme.Kmeext
+import io.github.kazewwk.kmeext.ui.theme.Radius
 import io.github.kazewwk.kmeext.ui.theme.Space
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -47,7 +52,7 @@ internal class PendingKmeerExporter(private val manager: KmeextManager) : KmeerE
                 KmeerExportCheck("资源大小", FAILED, "素材超过 Kmeer 资源上限")
             sizes.any { it == null } || sizes.isEmpty() ->
                 KmeerExportCheck("资源大小", WARNING, "写出时检查编码后的资源大小")
-            else -> KmeerExportCheck("资源大小", PASSED)
+            else -> KmeerExportCheck("资源大小", PASSED, "未超过 Kmeer 资源上限")
         }
         val installed = manager.themes.themes.value.associateBy(ThemeSummary::id)
         val mix = scheme.layers.any { layer ->
@@ -58,12 +63,12 @@ internal class PendingKmeerExporter(private val manager: KmeextManager) : KmeerE
         val effects = collectKeys(scheme.overrides).mapNotNull(names::get).distinct().toList() +
             listOfNotNull("会话专属外观".takeIf { scheme.perConversation.isNotEmpty() })
         listOf(
-            KmeerExportCheck("必要素材", if (valid) PASSED else FAILED, if (valid) null else "缺少素材或方案无法解析"),
+            KmeerExportCheck("必要素材", if (valid) PASSED else FAILED, if (valid) "${refs.size} 项素材齐全" else "缺少素材或方案无法解析"),
             sizeCheck,
             KmeerExportCheck("宿主模块", if (module != null) PASSED else FAILED, module?.label ?: "请选择 Kmeer 兼容底包"),
-            KmeerExportCheck("混搭资格", if (mix) WARNING else PASSED, if (mix) "跨模块或按区块混搭可能无法保留" else null),
+            KmeerExportCheck("混搭资格", if (mix) WARNING else PASSED, if (mix) "跨模块或按区块混搭可能无法保留" else "全部来自同一模块，可完整保留"),
             KmeerExportCheck("无法导出的 Kmeext 效果", if (effects.isEmpty()) PASSED else WARNING,
-                effects.takeIf { it.isNotEmpty() }?.joinToString("、")),
+                effects.takeIf { it.isNotEmpty() }?.joinToString("、") ?: "没有，所有效果都能保留"),
         )
     }
 
@@ -122,7 +127,10 @@ internal fun KmeerExportSheet(scheme: Scheme, exporter: KmeerExporter, onDismiss
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Space.m)
             .padding(bottom = Space.l), verticalArrangement = Arrangement.spacedBy(Space.s)) {
-            Text("导出为 Kmeer 主题", style = MaterialTheme.typography.titleLarge)
+            Column(verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
+                Text("导出为 Kmeer 主题", style = MaterialTheme.typography.titleLarge)
+                Text("将保存为 $filename", style = MaterialTheme.typography.bodySmall, color = Kmeext.colors.textSecondary)
+            }
             val finished = output
             val writing = progress
             when {
@@ -148,11 +156,15 @@ internal fun KmeerExportSheet(scheme: Scheme, exporter: KmeerExporter, onDismiss
                 }
                 else -> {
                     val checklist = checks
-                    if (checklist == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (checklist == null) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Kmeext.colors.accent,
+                        trackColor = Kmeext.colors.track)
                     else {
-                        checklist.forEachIndexed { index, check ->
-                            if (index != 0) Divider(inset = 0.dp)
-                            ExportCheckRow(check)
+                        ExportSummary(checklist)
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.block)).background(Kmeext.colors.track)) {
+                            checklist.forEachIndexed { index, check ->
+                                if (index != 0) Divider(inset = 56.dp)
+                                ExportCheckRow(check)
+                            }
                         }
                         KmeextButton("导出 .cmo.png", modifier = Modifier.fillMaxWidth(),
                             enabled = checklist.none { it.status == FAILED }, onClick = {
@@ -168,18 +180,39 @@ internal fun KmeerExportSheet(scheme: Scheme, exporter: KmeerExporter, onDismiss
 }
 
 @Composable
+private fun ExportSummary(checks: List<KmeerExportCheck>) {
+    val failed = checks.count { it.status == FAILED }
+    val warned = checks.count { it.status == WARNING }
+    val passed = checks.size - failed - warned
+    val (text, tone) = when {
+        failed > 0 -> "$failed 项未通过，修正后才能导出" to Tone.Danger
+        warned > 0 -> "$passed 项通过，$warned 项需要留意" to Tone.Warning
+        else -> "全部 ${checks.size} 项检查通过" to Tone.Success
+    }
+    Text(text, style = MaterialTheme.typography.labelLarge, color = toneColor(tone))
+}
+
+@Composable
 private fun ExportCheckRow(check: KmeerExportCheck) {
     val (icon, label, tone) = when (check.status) {
         PASSED -> Triple(Icons.Outlined.CheckCircle, "通过", Tone.Success)
-        WARNING -> Triple(Icons.Outlined.WarningAmber, "警告", Tone.Warning)
-        FAILED -> Triple(Icons.Outlined.ErrorOutline, "失败", Tone.Danger)
+        WARNING -> Triple(Icons.Outlined.WarningAmber, "留意", Tone.Warning)
+        FAILED -> Triple(Icons.Outlined.ErrorOutline, "未通过", Tone.Danger)
     }
-    Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-        Icon(icon, label, tint = toneColor(tone))
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    val color = toneColor(tone)
+    Row(
+        Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp).padding(horizontal = Space.s, vertical = Space.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.s),
+    ) {
+        Box(Modifier.size(32.dp).clip(CircleShape).background(color.copy(alpha = if (Kmeext.colors.dark) 0.18f else 0.12f)),
+            contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = color, modifier = Modifier.size(18.dp))
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(check.label, style = MaterialTheme.typography.bodyMedium)
             check.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Kmeext.colors.textSecondary) }
         }
+        Text(label, style = MaterialTheme.typography.labelMedium, color = color)
     }
 }

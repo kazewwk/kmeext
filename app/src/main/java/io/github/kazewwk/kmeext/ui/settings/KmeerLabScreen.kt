@@ -1,18 +1,24 @@
 package io.github.kazewwk.kmeext.ui.settings
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -22,12 +28,15 @@ import io.github.kazewwk.kmeext.ui.LocalManager
 import io.github.kazewwk.kmeext.ui.LocalSnackbar
 import io.github.kazewwk.kmeext.ui.components.Divider
 import io.github.kazewwk.kmeext.ui.components.ListRow
+import io.github.kazewwk.kmeext.ui.components.TextAction
+import io.github.kazewwk.kmeext.ui.components.scrollEdgeFade
 import io.github.kazewwk.kmeext.ui.library.ManagerPageHeader
 import io.github.kazewwk.kmeext.ui.studio.*
 import io.github.kazewwk.kmeext.ui.theme.Kmeext
 import io.github.kazewwk.kmeext.ui.theme.Space
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val scalableModules = setOf(KmeerModule.HANA, KmeerModule.AMAI, KmeerModule.SCARLET, KmeerModule.BREEZE, KmeerModule.RRINE)
@@ -78,21 +87,28 @@ internal fun KmeerLabScreen(onBack: () -> Unit) {
     val sufficient = rotationCandidates(themes, scheme, rotation.scope!!).size >= 3
     val display = current.display!!
     val experimental = current.experimental!!
+    val scroll = rememberScrollState()
+    val edge = with(LocalDensity.current) { 48.dp.toPx() }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         ManagerPageHeader("Kmeer 实验室", onBack)
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).testTag("kmeer-lab-scroll")
+        Column(Modifier.weight(1f).fillMaxWidth().scrollEdgeFade({ scroll.value / edge })
+            .verticalScroll(scroll).testTag("kmeer-lab-scroll")
             .padding(horizontal = Space.m).padding(bottom = Space.xxl), verticalArrangement = Arrangement.spacedBy(Space.m)) {
             LabNote("这些选项对应 Kmeer 实验室，作用于当前使用的 Kmeer 主题。")
             val blur = current.blur!!
             ControlGroup("背景") {
                 LabNote("高斯模糊")
-                SwitchRow("首页", blur.home == true, { v -> update { it.copy(blur = (it.blur ?: KmeerLab.Blur()).copy(home = v)) } })
+                SwitchRow("首页", blur.home == true, { v -> update { it.copy(blur = (it.blur ?: KmeerLab.Blur()).copy(home = v)) } },
+                    overridden = overrides.blur?.home != null, onReset = { reset(KmeerLabItem.BLUR_HOME) })
                 LabDivider()
-                SwitchRow("聊天", blur.chat == true, { v -> update { it.copy(blur = (it.blur ?: KmeerLab.Blur()).copy(chat = v)) } })
+                SwitchRow("聊天", blur.chat == true, { v -> update { it.copy(blur = (it.blur ?: KmeerLab.Blur()).copy(chat = v)) } },
+                    overridden = overrides.blur?.chat != null, onReset = { reset(KmeerLabItem.BLUR_CHAT) })
                 LabDivider()
-                SwitchRow("侧栏", blur.side == true, { v -> update { it.copy(blur = (it.blur ?: KmeerLab.Blur()).copy(side = v)) } })
+                SwitchRow("侧栏", blur.side == true, { v -> update { it.copy(blur = (it.blur ?: KmeerLab.Blur()).copy(side = v)) } },
+                    overridden = overrides.blur?.side != null, onReset = { reset(KmeerLabItem.BLUR_SIDE) })
                 LabDivider()
-                SwitchRow("其他", blur.other == true, { v -> update { it.copy(blur = (it.blur ?: KmeerLab.Blur()).copy(other = v)) } })
+                SwitchRow("其他", blur.other == true, { v -> update { it.copy(blur = (it.blur ?: KmeerLab.Blur()).copy(other = v)) } },
+                    overridden = overrides.blur?.other != null, onReset = { reset(KmeerLabItem.BLUR_OTHER) })
                 LabNote("开启后背景图按 Kmeer 的方式模糊，宿主重启后生效")
             }
             val fade = current.fade!!
@@ -112,16 +128,26 @@ internal fun KmeerLabScreen(onBack: () -> Unit) {
                 FadeControl("聊天底部", fade.chatBottom!!, overrides.fade?.chatBottom != null, { reset(KmeerLabItem.FADE_CHAT_BOTTOM) }) { v ->
                     update { it.copy(fade = (it.fade ?: KmeerLab.Fade()).copy(chatBottom = v)) }
                 }
+                LabNote(OVERRIDE_NOTE)
             }
             val margin = current.bubbleMargin!!
             ControlGroup("气泡边距") {
-                MarginStepper("上", margin.top!!) { v -> update { it.copy(bubbleMargin = (it.bubbleMargin ?: KmeerLab.BubbleMargin()).copy(top = v)) } }
+                MarginStepper("上边距", margin.top!!, overrides.bubbleMargin?.top != null, { reset(KmeerLabItem.BUBBLE_MARGIN_TOP) }) { v ->
+                    update { it.copy(bubbleMargin = (it.bubbleMargin ?: KmeerLab.BubbleMargin()).copy(top = v)) }
+                }
                 LabDivider()
-                MarginStepper("下", margin.bottom!!) { v -> update { it.copy(bubbleMargin = (it.bubbleMargin ?: KmeerLab.BubbleMargin()).copy(bottom = v)) } }
+                MarginStepper("下边距", margin.bottom!!, overrides.bubbleMargin?.bottom != null, { reset(KmeerLabItem.BUBBLE_MARGIN_BOTTOM) }) { v ->
+                    update { it.copy(bubbleMargin = (it.bubbleMargin ?: KmeerLab.BubbleMargin()).copy(bottom = v)) }
+                }
                 LabDivider()
-                MarginStepper("左", margin.left!!) { v -> update { it.copy(bubbleMargin = (it.bubbleMargin ?: KmeerLab.BubbleMargin()).copy(left = v)) } }
+                MarginStepper("左边距", margin.left!!, overrides.bubbleMargin?.left != null, { reset(KmeerLabItem.BUBBLE_MARGIN_LEFT) }) { v ->
+                    update { it.copy(bubbleMargin = (it.bubbleMargin ?: KmeerLab.BubbleMargin()).copy(left = v)) }
+                }
                 LabDivider()
-                MarginStepper("右", margin.right!!) { v -> update { it.copy(bubbleMargin = (it.bubbleMargin ?: KmeerLab.BubbleMargin()).copy(right = v)) } }
+                MarginStepper("右边距", margin.right!!, overrides.bubbleMargin?.right != null, { reset(KmeerLabItem.BUBBLE_MARGIN_RIGHT) }) { v ->
+                    update { it.copy(bubbleMargin = (it.bubbleMargin ?: KmeerLab.BubbleMargin()).copy(right = v)) }
+                }
+                LabNote("数值越大，气泡背景向内收得越多")
             }
             if (KmeerModule.forBase(scheme.baseId) in scalableModules) ControlGroup("顶部区域") {
                 SegmentedRow("顶部缩放", listOf(0, 50, 100, 150).map { Choice(it, "$it%") }, current.topScale,
@@ -157,7 +183,7 @@ internal fun KmeerLabScreen(onBack: () -> Unit) {
                 SwitchRow("反转彩蛋", egg.reverse == true,
                     { v -> update { it.copy(egg = (it.egg ?: KmeerLab.Egg()).copy(reverse = v)) } })
                 LabDivider()
-                KeywordEditor(keywords, { word ->
+                KeywordEditor(keywords, overrides.egg?.keywords != null, { reset(KmeerLabItem.EGG_KEYWORDS) }, { word ->
                     update { it.copy(egg = (it.egg ?: KmeerLab.Egg()).copy(keywords = it.egg?.keywords.orInherited(keywords) - word)) }
                 }, { dialog = LabDialog.KEYWORD })
                 LabNote("主题默认：${themeDefaults.egg?.keywords.orInherited(KmeerLab.DEFAULT_EGG_KEYWORDS).joinToString("、")}")
@@ -172,11 +198,7 @@ internal fun KmeerLabScreen(onBack: () -> Unit) {
             ControlGroup("主题轮换") {
                 SwitchRow("自动轮换主题", rotation.enabled == true && sufficient, enabled = sufficient,
                     onChange = { v -> update { it.copy(rotation = (it.rotation ?: KmeerLab.Rotation()).copy(enabled = v)) } })
-                if (!sufficient) LabNote("至少需要 3 个可用主题")
-                LabDivider()
-                LabSlider("间隔", rotation.intervalHours!!.coerceIn(1, 72), 1..72, "小时") { v ->
-                    update { it.copy(rotation = (it.rotation ?: KmeerLab.Rotation()).copy(intervalHours = v)) }
-                }
+                if (!sufficient) LabNote("候选范围内至少需要 3 个可用主题")
                 LabDivider()
                 SegmentedRow("候选范围", listOf(Choice(KmeerLab.Rotation.Scope.MODULE, "当前模块"),
                     Choice(KmeerLab.Rotation.Scope.ALL, "全部主题")), rotation.scope, { v ->
@@ -185,6 +207,10 @@ internal fun KmeerLabScreen(onBack: () -> Unit) {
                         it.copy(scope = v, enabled = if (enough) it.enabled else false)
                     }) }
                 }, fillWidth = true)
+                LabDivider()
+                IntervalSlider(rotation.intervalHours!!, enabled = rotation.enabled == true && sufficient) { v ->
+                    update { it.copy(rotation = (it.rotation ?: KmeerLab.Rotation()).copy(intervalHours = v)) }
+                }
             }
             ControlGroup("实验") {
                 SwitchRow("防撤回（实验）", experimental.antiRevoke == true, onChange = { enabled ->
@@ -262,47 +288,77 @@ private fun LabAction(title: String, value: String? = null, summary: String? = n
     }
 }
 
+private const val OVERRIDE_NOTE = "带圆点的项已单独调整，点旁边的按钮恢复主题设定"
+
 @Composable
 private fun FadeControl(label: String, value: Int, overridden: Boolean, reset: () -> Unit, edit: (Int) -> Unit) {
-    LabSlider(label, value, 0..300, "px", edit)
-    TextButton(onClick = reset, enabled = overridden, modifier = Modifier.heightIn(min = 48.dp)) { Text("跟随主题") }
-}
-
-@Composable
-private fun LabSlider(label: String, value: Int, range: IntRange, unit: String, edit: (Int) -> Unit) {
+    val range = 0..300
     var pending by remember(value) { mutableIntStateOf(value.coerceIn(range)) }
     SliderRow(label, value.coerceIn(range).toFloat(), range.first.toFloat()..range.last.toFloat(),
-        onChange = { pending = it.roundToInt() }, format = { "${it.roundToInt()} $unit" }, onChangeFinished = { edit(pending) })
+        onChange = { pending = it.roundToInt() }, format = { "${it.roundToInt()} px" },
+        overridden = overridden, onReset = reset, onChangeFinished = { edit(pending) })
+}
+
+private val intervalSteps = listOf(1, 2, 3, 4, 6, 8, 12, 24, 48, 72)
+
+private fun intervalLabel(hours: Int) = when {
+    hours == 24 -> "每天"
+    hours > 24 && hours % 24 == 0 -> "每 ${hours / 24} 天"
+    else -> "每 $hours 小时"
+}
+
+/** Snaps to sensible intervals instead of a 72-position slider. */
+@Composable
+private fun IntervalSlider(hours: Int, enabled: Boolean, edit: (Int) -> Unit) {
+    val index = intervalSteps.indices.minBy { abs(intervalSteps[it] - hours) }
+    var pending by remember(index) { mutableIntStateOf(index) }
+    SliderRow("间隔", index.toFloat(), 0f..intervalSteps.lastIndex.toFloat(), steps = intervalSteps.size - 2,
+        onChange = { pending = it.roundToInt() },
+        format = { intervalLabel(intervalSteps[it.roundToInt().coerceIn(intervalSteps.indices)]) },
+        onChangeFinished = { edit(intervalSteps[pending.coerceIn(intervalSteps.indices)]) }, enabled = enabled)
 }
 
 @Composable
-private fun MarginStepper(label: String, value: Int, edit: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        IconButton(onClick = { edit(value - 1) }, enabled = value > -5, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.Remove, "减小${label}边距")
-        }
-        IconButton(onClick = { edit(value + 1) }, enabled = value < 5, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.Add, "增加${label}边距")
-        }
-        Text(value.toString(), Modifier.width(32.dp), style = MaterialTheme.typography.labelMedium,
-            color = Kmeext.colors.textSecondary, textAlign = androidx.compose.ui.text.style.TextAlign.End)
-    }
+private fun MarginStepper(label: String, value: Int, overridden: Boolean, reset: () -> Unit, edit: (Int) -> Unit) {
+    StepperRow(label, value, -5..5, edit, unit = "dp", overridden = overridden, onReset = reset)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun KeywordEditor(words: List<String>, remove: (String) -> Unit, add: () -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-        words.forEach { word ->
-            OutlinedButton(onClick = { remove(word) }, modifier = Modifier.heightIn(min = 48.dp),
-                contentPadding = PaddingValues(horizontal = Space.s)) {
-                Text(word)
+private fun KeywordEditor(words: List<String>, overridden: Boolean, reset: () -> Unit, remove: (String) -> Unit, add: () -> Unit) {
+    val c = Kmeext.colors
+    Column(Modifier.fillMaxWidth().padding(vertical = Space.xxs)) {
+        Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("触发词", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            if (overridden) TextAction("恢复默认", reset)
+        }
+        FlowRow(
+            Modifier.fillMaxWidth().padding(bottom = Space.xs),
+            horizontalArrangement = Arrangement.spacedBy(Space.xs),
+            verticalArrangement = Arrangement.spacedBy(Space.xs),
+        ) {
+            words.forEach { word ->
+                Row(
+                    Modifier.height(40.dp).clip(CircleShape).background(c.raised).border(1.dp, c.divider, CircleShape)
+                        .clickable(role = Role.Button, onClickLabel = "删除 $word") { remove(word) }
+                        .padding(start = Space.s, end = Space.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(word, style = MaterialTheme.typography.labelLarge, color = c.textPrimary, maxLines = 1)
+                    Spacer(Modifier.width(Space.xxs))
+                    Icon(Icons.Rounded.Close, "删除 $word", tint = c.textTertiary, modifier = Modifier.size(16.dp))
+                }
+            }
+            Row(
+                Modifier.height(40.dp).clip(CircleShape).background(c.accentSoft)
+                    .clickable(role = Role.Button, onClick = add).padding(start = Space.xs, end = Space.s),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.Add, null, tint = c.accent, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(Space.xxs))
-                Icon(Icons.Outlined.Close, "删除 $word", Modifier.size(14.dp))
+                Text("添加", style = MaterialTheme.typography.labelLarge, color = c.accent)
             }
         }
-        FilledTonalButton(onClick = add, modifier = Modifier.heightIn(min = 48.dp)) { Text("添加") }
     }
 }
 

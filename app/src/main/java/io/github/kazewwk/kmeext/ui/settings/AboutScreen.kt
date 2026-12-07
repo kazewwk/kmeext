@@ -5,6 +5,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Update
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -13,10 +14,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.drawable.toBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.res.painterResource
+import io.github.kazewwk.kmeext.R
+import io.github.kazewwk.kmeext.ui.components.ButtonStyle
 import io.github.kazewwk.kmeext.manager.data.KmeextReleases
 import io.github.kazewwk.kmeext.ui.components.Divider
 import io.github.kazewwk.kmeext.ui.components.KmeextButton
@@ -35,7 +41,6 @@ internal fun AboutScreen(onBack: () -> Unit) {
     val version = remember(context) {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty().ifBlank { "0.1.0" }
     }
-    val icon = remember(context) { context.packageManager.getApplicationIcon(context.applicationInfo).toBitmap(192, 192).asImageBitmap() }
     val project = KmeextReleases.projectUrl
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
@@ -49,10 +54,12 @@ internal fun AboutScreen(onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(Space.m)) {
             Column(Modifier.fillMaxWidth().padding(vertical = Space.s), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                Image(icon, null, Modifier.size(64.dp))
+                AppMark(72.dp)
+                Spacer(Modifier.height(Space.xs))
                 Text("Kmeext", style = MaterialTheme.typography.headlineSmall)
-                Text("版本 $version", color = Kmeext.colors.textSecondary, style = MaterialTheme.typography.bodyMedium)
-                KmeextButton("检查更新", enabled = !busy, onClick = {
+                Text("版本 $version · 兼容 Kmeer 主题", color = Kmeext.colors.textSecondary, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(Space.xs))
+                KmeextButton("检查更新", style = ButtonStyle.Tonal, icon = Icons.Rounded.Update, loading = busy, onClick = {
                     busy = true
                     status = "正在检查更新"
                     release = null
@@ -76,14 +83,15 @@ internal fun AboutScreen(onBack: () -> Unit) {
                 status?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Kmeext.colors.textSecondary) }
                 release?.let { TextButton(onClick = { open(it.url) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("查看发布页") } }
             }
-            GlassCard(Modifier.fillMaxWidth()) {
-                Text("致谢 Kmeer", style = MaterialTheme.typography.titleMedium)
-                Text("作者：Kmeer", Modifier.padding(top = Space.xxs), style = MaterialTheme.typography.bodyMedium)
-                Text("经原作者许可，Kmeext 移植部分 Kmeer 代码并分发指定素材。",
-                    Modifier.padding(vertical = Space.xs), style = MaterialTheme.typography.bodySmall, color = Kmeext.colors.textSecondary)
-                TextButton(onClick = { open("https://space.bilibili.com/563149821") }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text("作者主页")
+            GlassCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(0.dp)) {
+                Column(Modifier.padding(start = Space.m, end = Space.m, top = Space.m, bottom = Space.s),
+                    verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
+                    Text("致谢 Kmeer", style = MaterialTheme.typography.titleMedium)
+                    Text("经原作者 Kmeer 许可，Kmeext 移植部分 Kmeer 代码并分发指定素材。",
+                        style = MaterialTheme.typography.bodySmall, color = Kmeext.colors.textSecondary)
                 }
+                Divider()
+                AboutLink("作者主页", "Kmeer") { open(KMEER_AUTHOR_URL) }
             }
             GlassCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(0.dp)) {
                 AboutLink("项目主页", "GitHub") { open(project) }
@@ -93,6 +101,25 @@ internal fun AboutScreen(onBack: () -> Unit) {
                 AboutLink("问题反馈", "GitHub Issues") { open("$project/issues") }
             }
         }
+    }
+}
+
+/** Kmeer's own homepage link, as published by the author. */
+private const val KMEER_AUTHOR_URL = "https://space.bilibili.com/563149821"
+
+/**
+ * The launcher icon drawn from its adaptive layers. The layers are 108dp with a 72dp visible
+ * window, so they render at 1.5x and are clipped, matching what the launcher shows.
+ */
+@Composable
+private fun AppMark(size: Dp) {
+    val shape = RoundedCornerShape(size * 0.3f)
+    Box(
+        Modifier.size(size).shadow(10.dp, shape, ambientColor = Kmeext.colors.accent, spotColor = Kmeext.colors.accent).clip(shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(painterResource(R.drawable.ic_launcher_background), null, Modifier.requiredSize(size * 1.5f))
+        Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.requiredSize(size * 1.5f))
     }
 }
 

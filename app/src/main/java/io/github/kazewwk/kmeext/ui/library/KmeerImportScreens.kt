@@ -28,11 +28,18 @@ import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.SystemUpdateAlt
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -50,7 +57,9 @@ import io.github.kazewwk.kmeext.ui.LocalManager
 import io.github.kazewwk.kmeext.ui.LocalSnackbar
 import io.github.kazewwk.kmeext.ui.components.KmeextButton
 import io.github.kazewwk.kmeext.ui.components.Pill
+import io.github.kazewwk.kmeext.ui.components.TextAction
 import io.github.kazewwk.kmeext.ui.components.Tone
+import io.github.kazewwk.kmeext.ui.components.scrollEdgeFade
 import io.github.kazewwk.kmeext.ui.theme.GlassCard
 import io.github.kazewwk.kmeext.ui.theme.Kmeext
 import io.github.kazewwk.kmeext.ui.theme.Space
@@ -267,44 +276,64 @@ internal fun ScanContent(
     state: ScanState, onBack: () -> Unit, onFolder: () -> Unit, onToggle: (KmeerScanEntry) -> Unit,
     onSelectAll: () -> Unit, onInstall: () -> Unit,
 ) {
+    val colors = Kmeext.colors
+    val list = rememberLazyListState()
+    val edge = with(LocalDensity.current) { 48.dp.toPx() }
+    val idle = state.installation == null && !state.scanning
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         ManagerPageHeader("扫描 Kmeer 主题", onBack)
-        Column(Modifier.padding(horizontal = Space.m).padding(bottom = Space.s)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(state.folder ?: "选择要扫描的文件夹", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                TextButton(onClick = onFolder, enabled = state.installation == null,
-                    modifier = Modifier.heightIn(min = 48.dp)) { Text(if (state.folder == null) "选择文件夹" else "更换") }
+        Column(Modifier.padding(horizontal = Space.m).padding(bottom = Space.s), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            // Folder card: what is being scanned, and the one action that changes it.
+            GlassCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = Space.s, end = Space.xxs, top = Space.xs, bottom = Space.xs)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                    Box(Modifier.size(40.dp).clip(CircleShape).background(colors.accent.copy(alpha = .14f)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.FolderOpen, null, tint = colors.accent)
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(state.folder ?: "选择要扫描的文件夹", style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            when {
+                                state.folder == null -> "常用位置：Download、DCIM/Cmoera、QQ 下载目录"
+                                state.scanning -> "已检查 ${state.checked} 个文件"
+                                else -> "找到 ${state.entries.size} 个主题，可安装 ${state.ready().distinctBy { it.sha256 }.size} 个"
+                            },
+                            style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
+                        )
+                    }
+                    if (state.installation == null) TextAction(if (state.folder == null) "选择" else "更换", onFolder)
+                }
             }
-            if (state.folder == null) Text("常用位置：Download、DCIM/Cmoera、QQ 下载目录",
-                style = MaterialTheme.typography.bodyMedium, color = Kmeext.colors.textSecondary)
-            if (state.scanning) {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text("已检查 ${state.checked} 个文件", Modifier.padding(top = Space.xs), style = MaterialTheme.typography.bodySmall)
-            }
+            if (state.scanning) LinearProgressIndicator(Modifier.fillMaxWidth(), color = colors.accent, trackColor = colors.track)
             state.installation?.let { (done, total) ->
-                LinearProgressIndicator(progress = { (done + state.fileProgress) / total }, modifier = Modifier.fillMaxWidth())
-                Text("正在安装 ${done + 1} / $total", Modifier.padding(top = Space.xs), style = MaterialTheme.typography.bodySmall)
+                LinearProgressIndicator(progress = { (done + state.fileProgress) / total }, modifier = Modifier.fillMaxWidth(),
+                    color = colors.accent, trackColor = colors.track)
+                Text("正在安装 ${done + 1} / $total", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
             }
-            state.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Kmeext.colors.textSecondary) }
+            state.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary) }
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = Space.m),
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().scrollEdgeFade({
+            if (list.firstVisibleItemIndex > 0) 1f else list.firstVisibleItemScrollOffset / edge
+        }), state = list, contentPadding = PaddingValues(horizontal = Space.m, vertical = Space.xxs),
             verticalArrangement = Arrangement.spacedBy(Space.xs)) {
             items(state.entries, key = { it.uri.toString() }) { entry ->
-                ScanRow(entry, entry.uri in state.selected, state.installation == null && !state.scanning) { onToggle(entry) }
+                ScanRow(entry, entry.uri in state.selected, idle) { onToggle(entry) }
             }
             if (state.folder != null && !state.scanning && state.entries.isEmpty()) item {
-                Text("这个文件夹没有 Kmeer 主题", style = MaterialTheme.typography.bodyMedium)
+                Text("这个文件夹没有 Kmeer 主题", Modifier.padding(vertical = Space.m), style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textSecondary)
             }
         }
-        GlassCard(Modifier.fillMaxWidth().padding(Space.m), contentPadding = PaddingValues(Space.s)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
-                val enabled = state.installation == null && !state.scanning
-                TextButton(onClick = onSelectAll, enabled = enabled && state.ready().isNotEmpty(),
-                    modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(if (state.selected.isNotEmpty() && state.selected.size == state.ready().distinctBy { it.sha256 }.size) "取消全选" else "全选")
+        GlassCard(Modifier.fillMaxWidth().padding(Space.m), contentPadding = PaddingValues(Space.xs)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
+                val ready = state.ready().distinctBy { it.sha256 }.size
+                val all = state.selected.isNotEmpty() && state.selected.size == ready
+                TextButton(onClick = onSelectAll, enabled = idle && ready > 0, modifier = Modifier.heightIn(min = 48.dp),
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.accent, disabledContentColor = colors.textTertiary)) {
+                    Text(if (all) "取消全选" else "全选")
                 }
-                KmeextButton("安装 ${state.selected.size} 个", enabled = enabled && state.selected.isNotEmpty(),
-                    onClick = onInstall, modifier = Modifier.weight(1f))
+                KmeextButton(if (state.selected.isEmpty()) "选择要安装的主题" else "安装 ${state.selected.size} 个",
+                    enabled = idle && state.selected.isNotEmpty(), onClick = onInstall, modifier = Modifier.weight(1f))
             }
         }
     }
@@ -312,30 +341,54 @@ internal fun ScanContent(
 
 @Composable
 private fun ScanRow(entry: KmeerScanEntry, checked: Boolean, enabled: Boolean, onToggle: () -> Unit) {
-    val selectable = enabled && entry.status == KmeerScanEntry.Status.READY
+    val colors = Kmeext.colors
+    val ready = entry.status == KmeerScanEntry.Status.READY
+    val selectable = enabled && ready
     val preview = remember(entry.previewPng) {
         entry.previewPng?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
     }
-    GlassCard(Modifier.fillMaxWidth().toggleable(checked, enabled = selectable, role = Role.Checkbox) { onToggle() },
-        contentPadding = PaddingValues(Space.s)) {
+    GlassCard(
+        Modifier.fillMaxWidth()
+            .then(if (ready) Modifier.toggleable(checked, enabled = selectable, role = Role.Checkbox) { onToggle() } else Modifier)
+            .then(if (checked) Modifier.border(1.5.dp, colors.accent.copy(alpha = 0.55f), RoundedCornerShape(24.dp)) else Modifier),
+        contentPadding = PaddingValues(Space.s),
+    ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            Box(Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).background(Kmeext.colors.track),
+            Box(Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).background(colors.track).alpha(if (ready) 1f else 0.6f),
                 contentAlignment = Alignment.Center) {
-                if (preview == null) Icon(Icons.Outlined.Image, null, tint = Kmeext.colors.textSecondary)
+                if (preview == null) Icon(Icons.Outlined.Image, null, tint = colors.textSecondary)
                 else Image(preview, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
-                Text(entry.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(entry.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    color = if (ready) colors.textPrimary else colors.textSecondary)
                 Text("${entry.author ?: "作者未知"} · ${formatSize(entry.size)}",
-                    style = MaterialTheme.typography.bodySmall, color = Kmeext.colors.textSecondary)
-                when (entry.status) {
-                    KmeerScanEntry.Status.INSTALLED -> Pill("已安装")
-                    KmeerScanEntry.Status.DAMAGED -> Pill("文件损坏", tone = Tone.Warning)
-                    KmeerScanEntry.Status.READY -> Unit
-                }
+                    style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Checkbox(checked = checked, onCheckedChange = null, enabled = selectable)
+            // Only installable rows get a selection mark; the others state why they cannot be picked.
+            when (entry.status) {
+                KmeerScanEntry.Status.READY -> SelectionMark(checked, selectable)
+                KmeerScanEntry.Status.INSTALLED -> Pill("已安装", tone = Tone.Success, icon = Icons.Rounded.CheckCircle)
+                KmeerScanEntry.Status.DAMAGED -> Pill("文件损坏", tone = Tone.Warning, icon = Icons.Rounded.ErrorOutline)
+            }
+        }
+    }
+}
+
+/** Round selection mark: filled accent with a check when selected, a soft ring otherwise. */
+@Composable
+private fun SelectionMark(checked: Boolean, enabled: Boolean) {
+    val colors = Kmeext.colors
+    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(24.dp).clip(CircleShape)
+                .then(if (checked) Modifier.background(colors.accent)
+                    else Modifier.border(2.dp, if (enabled) colors.textTertiary else colors.divider, CircleShape)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (checked) Icon(Icons.Rounded.Check, null, tint = colors.onAccent, modifier = Modifier.size(16.dp))
         }
     }
 }

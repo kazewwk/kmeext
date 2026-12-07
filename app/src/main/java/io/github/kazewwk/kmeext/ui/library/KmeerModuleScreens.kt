@@ -9,7 +9,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -74,6 +77,22 @@ internal fun ModuleList(
     }
 }
 
+/** Replaces a disabled "正在使用" button: a readable status instead of a washed-out control. */
+@Composable
+private fun InUseBanner() {
+    val colors = Kmeext.colors
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(Radius.control))
+            .background(colors.accentSoft).padding(horizontal = Space.m, vertical = Space.s),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.CheckCircle, null, tint = colors.accent, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(Space.xs))
+        Text("正在使用", style = MaterialTheme.typography.labelLarge, color = colors.accent)
+    }
+}
+
 @Composable
 internal fun KmeerModuleScreen(module: KmeerModule, onBack: () -> Unit, onTheme: (String) -> Unit, onImport: () -> Unit) {
     val manager = LocalManager.current
@@ -112,14 +131,13 @@ internal fun KmeerModuleScreen(module: KmeerModule, onBack: () -> Unit, onTheme:
                         Text("Kmeer 兼容底包 · ${base.version}", style = MaterialTheme.typography.bodyMedium,
                             color = Kmeext.colors.textSecondary)
                     }
-                    KmeextButton(if (inUse) "正在使用" else "使用此模块", enabled = !inUse,
-                        modifier = Modifier.fillMaxWidth(), onClick = {
-                            scope.launch {
-                                manager.scheme.useTheme(module.baseId).onFailure {
-                                    snackbar.showSnackbar(it.message ?: "无法使用此模块")
-                                }
+                    if (inUse) InUseBanner() else KmeextButton("使用此模块", modifier = Modifier.fillMaxWidth(), onClick = {
+                        scope.launch {
+                            manager.scheme.useTheme(module.baseId).onFailure {
+                                snackbar.showSnackbar(it.message ?: "无法使用此模块")
                             }
-                        })
+                        }
+                    })
                     Text("主题", style = MaterialTheme.typography.titleMedium)
                 }
             }

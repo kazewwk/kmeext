@@ -452,7 +452,7 @@ fun ThemeCard(
         Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).clip(RoundedCornerShape(14.dp))) {
             ThemeCover(theme, Modifier.fillMaxSize())
             Row(Modifier.align(Alignment.TopStart).padding(Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.xxs)) {
-                if (initial) Pill("初始", tone = Tone.Accent) else KindBadge(theme.kind)
+                if (initial) Pill("初始", tone = Tone.Accent, onImage = true) else KindBadge(theme.kind)
                 if (!showInactive) OriginBadge(theme.origin)
             }
             if (inUse) {
@@ -486,7 +486,7 @@ fun KindBadge(kind: ThemeKind) {
         stringResource(if (kind == ThemeKind.BASE) R.string.library_base_single else R.string.library_sub_single),
         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
         color = Color.White,
-        modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.32f)).padding(horizontal = 8.dp, vertical = 3.dp),
+        modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.56f)).padding(horizontal = 8.dp, vertical = 3.dp),
     )
 }
 
@@ -501,7 +501,7 @@ fun OriginBadge(origin: ThemeOrigin) {
         label,
         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
         color = Color.White,
-        modifier = Modifier.clip(CircleShape).background(Color(0xCC7C6CF2)).padding(horizontal = 8.dp, vertical = 3.dp),
+        modifier = Modifier.clip(CircleShape).background(Color(0xF26551D5)).padding(horizontal = 8.dp, vertical = 3.dp),
     )
 }
 
