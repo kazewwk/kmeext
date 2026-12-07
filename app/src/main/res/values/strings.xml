@@ -77,6 +77,27 @@
     <plurals name="library_warnings">
         <item quantity="other">%1$d 条告警</item>
     </plurals>
+    <string name="library_group_expanded">已展开</string>
+    <string name="library_group_collapsed">已折叠</string>
+    <string name="detail_base_builtin">已内置</string>
+    <string name="detail_base_installed">已安装</string>
+    <string name="detail_base_missing">缺失</string>
+    <string name="action_close">关闭</string>
+    <string name="action_view_theme">查看主题</string>
+    <string name="import_failed_summary">无法导入选中的文件。</string>
+    <string name="import_parent_version">底包 %1$s，所需版本 %2$s</string>
+    <string name="import_stage_recognition">识别导入文件失败</string>
+    <string name="import_directory_summary">压缩包中有无法解码的文件名。</string>
+    <string name="import_stage_directory">读取 ZIP 目录失败</string>
+    <string name="import_stage_cmo">解析 Kmeer 主题失败</string>
+    <string name="import_stage_media">读取主题素材失败</string>
+    <string name="import_stage_validation">验证主题失败</string>
+    <string name="import_stage_conflict">主题版本冲突</string>
+    <string name="import_stage_installation">安装主题失败</string>
+    <string name="import_show_detail">展开错误详情</string>
+    <string name="import_hide_detail">收起错误详情</string>
+    <string name="import_copy_error">复制错误信息</string>
+    <string name="import_missing_loose_media">未找到 %1$d 个散素材，导入主题发行 ZIP 可获得完整效果</string>
     <string name="import_progress">导入中 %1$d%%</string>
     <string name="import_success">已导入“%1$s”</string>
     <string name="import_missing_parent">缺少底包 %1$s，请先导入它</string>
@@ -481,7 +502,7 @@
     <string name="studio_inherit">沿用宿主</string>
     <string name="studio_color_value">颜色 %1$s</string>
     <string name="import_theme_file">导入主题文件</string>
-    <string name="import_theme_file_hint">Velum .vtheme，或 Kmeer 子主题 .cmo.png</string>
+    <string name="import_theme_file_hint">Velum .vtheme、Kmeer 发行 ZIP 或 .cmo.png</string>
     <string name="import_kmeer_library">导入 Kmeer 适配包</string>
     <string name="import_kmeer_library_hint">从你的适配包生成 Kmeer 兼容底包</string>
     <string name="import_success_kmeer">已转换 Kmeer 主题“%1$s”：映射 %2$d 项，%3$d 项未能映射</string>

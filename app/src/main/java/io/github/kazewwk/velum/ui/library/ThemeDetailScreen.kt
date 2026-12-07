@@ -60,6 +60,7 @@ import io.github.kazewwk.velum.R
 import io.github.kazewwk.velum.manager.api.MixLayer
 import io.github.kazewwk.velum.manager.api.ThemeDetails
 import io.github.kazewwk.velum.manager.api.ThemeKind
+import io.github.kazewwk.velum.manager.api.ThemeSummary
 import io.github.kazewwk.velum.manager.api.ValidationIssue
 import io.github.kazewwk.velum.ui.LocalManager
 import io.github.kazewwk.velum.ui.LocalSnackbar
@@ -81,7 +82,12 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 @Composable
-fun ThemeDetailScreen(themeId: String, onBack: () -> Unit, onOpenStudio: () -> Unit) {
+fun ThemeDetailScreen(
+    themeId: String,
+    onBack: () -> Unit,
+    onOpenStudio: () -> Unit,
+    onOpenKmeerImport: () -> Unit,
+) {
     val manager = LocalManager.current
     val themes by manager.themes.themes.collectAsStateWithLifecycle()
     val details by produceState<ThemeDetails?>(null, themeId, themes) { value = manager.themes.details(themeId) }
@@ -98,7 +104,7 @@ fun ThemeDetailScreen(themeId: String, onBack: () -> Unit, onOpenStudio: () -> U
                 modifier = Modifier.align(Alignment.Center),
             )
             loaded == null -> DetailSkeleton()
-            else -> DetailContent(loaded, onBack, onOpenStudio)
+            else -> DetailContent(loaded, themes, onBack, onOpenStudio, onOpenKmeerImport)
         }
         BackButton(onBack, Modifier.statusBarsPadding().padding(Space.s))
     }
@@ -130,7 +136,13 @@ private fun DetailSkeleton() {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DetailContent(details: ThemeDetails, onBack: () -> Unit, onOpenStudio: () -> Unit) {
+private fun DetailContent(
+    details: ThemeDetails,
+    themes: List<ThemeSummary>,
+    onBack: () -> Unit,
+    onOpenStudio: () -> Unit,
+    onOpenKmeerImport: () -> Unit,
+) {
     val manager = LocalManager.current
     val snackbar = LocalSnackbar.current
     val scope = rememberCoroutineScope()
@@ -207,6 +219,10 @@ private fun DetailContent(details: ThemeDetails, onBack: () -> Unit, onOpenStudi
                         modifier = Modifier.weight(1f),
                     )
                 }
+            }
+
+            details.baseStatus(themes)?.let { status ->
+                BaseStatusCard(status, onOpenKmeerImport)
             }
 
             details.description?.let {
@@ -310,6 +326,50 @@ private fun DetailContent(details: ThemeDetails, onBack: () -> Unit, onOpenStudi
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.action_cancel)) } },
         )
+    }
+}
+
+internal data class ThemeBaseStatus(val name: String, val state: State) {
+    enum class State { BUILT_IN, INSTALLED, MISSING }
+}
+
+/** Older imports can still extend Velum after Kmeer conversion fell back to the default base. */
+private val LegacyKmeerBase = Regex("未安装 Kmeer 兼容底包 (kmeer\\.compat\\.[a-z0-9._-]+)")
+
+internal fun ThemeDetails.baseStatus(themes: List<ThemeSummary>): ThemeBaseStatus? {
+    val originalBase = conversion?.notes.orEmpty().firstNotNullOfOrNull {
+        LegacyKmeerBase.find(it)?.groupValues?.get(1)
+    }
+    val available = chain + themes
+    val missingBase = originalBase?.takeUnless { id -> available.any { it.id == id } }
+    val parentId = missingBase ?: summary.parentId ?: return null
+    val parent = available.firstOrNull { it.id == parentId }
+    return ThemeBaseStatus(
+        parent?.name ?: parentId,
+        when (parent?.builtIn) {
+            true -> ThemeBaseStatus.State.BUILT_IN
+            false -> ThemeBaseStatus.State.INSTALLED
+            null -> ThemeBaseStatus.State.MISSING
+        },
+    )
+}
+
+@Composable
+private fun BaseStatusCard(status: ThemeBaseStatus, onOpenKmeerImport: () -> Unit) {
+    val label = when (status.state) {
+        ThemeBaseStatus.State.BUILT_IN -> R.string.detail_base_builtin
+        ThemeBaseStatus.State.INSTALLED -> R.string.detail_base_installed
+        ThemeBaseStatus.State.MISSING -> R.string.detail_base_missing
+    }
+    SectionHeader(stringResource(R.string.library_base_single))
+    GlassCard(Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            Text(status.name, style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(label), style = MaterialTheme.typography.bodyMedium, color = Velum.colors.textSecondary)
+            if (status.state == ThemeBaseStatus.State.MISSING) {
+                VelumButton(stringResource(R.string.import_kmeer_library), onOpenKmeerImport, style = ButtonStyle.Outline)
+            }
+        }
     }
 }
 

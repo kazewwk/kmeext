@@ -9,6 +9,12 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.File
 
+enum class ImportStage {
+    RECOGNITION, DIRECTORY, CMO, MEDIA, VALIDATION, VERSION_CONFLICT, INSTALLATION,
+}
+
+data class ImportFailure(val stage: ImportStage, val summary: String, val detail: String)
+
 internal fun prepareKmeerTheme(output: File, report: CoreReport, hasBase: (String) -> Boolean): ConversionReport {
     val manifestFile = File(output, "manifest.json")
     val manifest = checkNotNull(manifestFile.readJson())

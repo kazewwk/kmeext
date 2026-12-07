@@ -1,6 +1,8 @@
 package io.github.kazewwk.velum.ui.library
 
 import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,10 +41,13 @@ import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -58,11 +64,13 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -77,10 +85,15 @@ import io.github.kazewwk.velum.manager.api.ThemeOrigin
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import io.github.kazewwk.velum.manager.api.ThemeSummary
+import io.github.kazewwk.velum.manager.data.ImportFailure
+import io.github.kazewwk.velum.manager.data.ImportStage
 import io.github.kazewwk.velum.ui.BottomBarSpace
 import io.github.kazewwk.velum.ui.LocalManager
 import io.github.kazewwk.velum.ui.LocalSnackbar
+import io.github.kazewwk.velum.ui.components.ButtonStyle
 import io.github.kazewwk.velum.ui.components.EmptyState
+import io.github.kazewwk.velum.ui.components.VelumButton
+import io.github.kazewwk.velum.ui.theme.GlassCard
 import io.github.kazewwk.velum.ui.components.Pill
 import io.github.kazewwk.velum.ui.components.Tone
 import io.github.kazewwk.velum.ui.theme.Space
@@ -94,66 +107,101 @@ import kotlin.math.absoluteValue
 enum class LibraryFilter(val label: Int) { ALL(R.string.library_all), BASE(R.string.library_base), SUB(R.string.library_sub) }
 
 @Composable
-fun LibraryScreen(onOpenTheme: (String) -> Unit) {
+fun LibraryScreen(
+    onOpenTheme: (String) -> Unit,
+    openKmeerImport: Boolean = false,
+    onKmeerImportOpened: () -> Unit = {},
+) {
     val manager = LocalManager.current
     val snackbar = LocalSnackbar.current
     val scope = rememberCoroutineScope()
+    val resolver = LocalContext.current.contentResolver
     val themes by manager.themes.themes.collectAsStateWithLifecycle()
     val scheme by manager.scheme.active.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf(LibraryFilter.ALL) }
     var query by rememberSaveable { mutableStateOf("") }
     var importing by remember { mutableStateOf<Float?>(null) }
+    var failure by remember { mutableStateOf<ImportFailure?>(null) }
+    var resultCard by remember { mutableStateOf<Pair<ThemeSummary, Int>?>(null) }
+    var basesExpanded by rememberSaveable { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
+    val gridState = rememberLazyGridState()
 
     val msgImported = stringResource(R.string.import_success)
     val msgKmeer = stringResource(R.string.import_success_kmeer)
     val msgLibrary = stringResource(R.string.import_kmeer_library_success)
-    var menuOpen by remember { mutableStateOf(false) }
     val msgMissingParent = stringResource(R.string.import_missing_parent)
-    val msgFailed = stringResource(R.string.import_failed)
-
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            importing = 0f
-            scope.launch {
-                val result = manager.themes.import(uri) { importing = it }
-                importing = null
-                val message = when (result) {
-                    is ImportResult.Success -> result.conversion?.let { c -> msgKmeer.format(result.theme.name, c.mapped, c.unmapped) }
-                        ?: msgImported.format(result.theme.name)
-                    is ImportResult.MissingParent -> msgMissingParent.format(result.parentId)
-                    is ImportResult.Failure -> msgFailed.format(result.message)
-                }
-                snackbar.showSnackbar(message)
-                if (result is ImportResult.Success) onOpenTheme(result.theme.id)
-            }
-        }
-    }
-
-    val kmeerPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            importing = 0f
-            scope.launch {
-                val result = manager.themes.importKmeerLibrary(uri) { importing = it }
-                importing = null
-                snackbar.showSnackbar(
-                    when (result) {
-                        is ImportResult.Success -> msgLibrary.format(1 + result.alsoInstalled.size)
-                        is ImportResult.MissingParent -> msgMissingParent.format(result.parentId)
-                        is ImportResult.Failure -> msgFailed.format(result.message)
-                    },
-                )
-            }
-        }
-    }
+    val msgParentVersion = stringResource(R.string.import_parent_version)
+    val msgFailed = stringResource(R.string.import_failed_summary)
+    val msgDirectory = stringResource(R.string.import_directory_summary)
     val themeMimes = arrayOf("application/zip", "application/octet-stream", "image/png", "*/*")
 
+    fun importTheme(uri: Uri?, compatibilityBase: Boolean) {
+        if (uri == null || importing != null) return
+        importing = 0f
+        resultCard = null
+        scope.launch {
+            try {
+                val result = if (compatibilityBase) manager.themes.importKmeerLibrary(uri) { importing = it }
+                else manager.themes.import(uri) { importing = it }
+                when (result) {
+                    is ImportResult.Failure -> failure = result.diagnostic(msgFailed, msgDirectory)
+                    is ImportResult.MissingParent -> failure = ImportFailure(
+                        ImportStage.VALIDATION,
+                        msgMissingParent.format(result.parentId),
+                        msgParentVersion.format(result.parentId, result.versionRange),
+                    )
+                    is ImportResult.Success -> {
+                        importing = null
+                        if (compatibilityBase) {
+                            snackbar.showSnackbar(msgLibrary.format(1 + result.alsoInstalled.size))
+                        } else {
+                            val conversion = result.conversion
+                            val missing = if (conversion == null) 0 else {
+                                val name = withContext(Dispatchers.IO) {
+                                    if (uri.scheme == "content") runCatching {
+                                        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                                            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+                                    }.getOrNull() else uri.lastPathSegment
+                                }
+                                manager.themes.missingLooseMedia(result.theme.id, name?.endsWith(".cmo.png", true) == true)
+                            }
+                            if (missing > 0) {
+                                resultCard = result.theme to missing
+                                gridState.scrollToItem(0)
+                            } else {
+                                snackbar.showSnackbar(conversion?.let {
+                                    msgKmeer.format(result.theme.name, it.mapped, it.unmapped)
+                                } ?: msgImported.format(result.theme.name))
+                                onOpenTheme(result.theme.id)
+                            }
+                        }
+                    }
+                }
+            } finally {
+                importing = null
+            }
+        }
+    }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { importTheme(it, false) }
+    val kmeerPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { importTheme(it, true) }
+    val kmeerMimes = arrayOf("application/zip", "application/octet-stream", "*/*")
+    LaunchedEffect(openKmeerImport) {
+        if (openKmeerImport) {
+            kmeerPicker.launch(kmeerMimes)
+            onKmeerImportOpened()
+        }
+    }
     val active = setOf(scheme.baseId) + scheme.layers.map { it.themeId }
     val visible = themes.filter { t ->
         (filter == LibraryFilter.ALL || (filter == LibraryFilter.BASE) == (t.kind == ThemeKind.BASE)) &&
             (query.isBlank() || t.name.contains(query, true) || t.author.orEmpty().contains(query, true) || t.tags.any { it.contains(query, true) })
     }
+    val (builtInBases, regularThemes) = visible.partition(ThemeSummary::isBuiltInKmeerBase)
 
-    val gridState = rememberLazyGridState()
+    failure?.let { ImportFailureDialog(it, onDismiss = { failure = null }) }
+
     val collapsed by remember { derivedStateOf { gridState.firstVisibleItemIndex > 0 } }
 
     Box(Modifier.fillMaxSize()) {
@@ -172,6 +220,24 @@ fun LibraryScreen(onOpenTheme: (String) -> Unit) {
                     FilterRow(filter) { filter = it }
                 }
             }
+            resultCard?.let { (theme, missing) ->
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    GlassCard(Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.import_success, theme.name), style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            stringResource(R.string.import_missing_loose_media, missing),
+                            Modifier.padding(vertical = Space.xs),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Velum.colors.textSecondary,
+                        )
+                        VelumButton(
+                            stringResource(R.string.action_view_theme),
+                            onClick = { onOpenTheme(theme.id) },
+                            style = ButtonStyle.Outline,
+                        )
+                    }
+                }
+            }
             if (visible.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     EmptyState(
@@ -183,7 +249,15 @@ fun LibraryScreen(onOpenTheme: (String) -> Unit) {
                     )
                 }
             }
-            items(visible, key = { it.id }) { theme ->
+            if (builtInBases.isNotEmpty()) {
+                item(key = "built-in-bases", span = { GridItemSpan(maxLineSpan) }) {
+                    BaseGroupHeader(basesExpanded, onClick = { basesExpanded = !basesExpanded })
+                }
+                if (basesExpanded) items(builtInBases, key = { it.id }) { theme ->
+                    ThemeCard(theme, inUse = theme.id in active, onClick = { onOpenTheme(theme.id) })
+                }
+            }
+            items(regularThemes, key = { it.id }) { theme ->
                 ThemeCard(theme, inUse = theme.id in active, onClick = { onOpenTheme(theme.id) })
             }
         }
@@ -207,9 +281,29 @@ fun LibraryScreen(onOpenTheme: (String) -> Unit) {
                             Text(stringResource(R.string.import_kmeer_library_hint), style = MaterialTheme.typography.bodySmall)
                         }
                     },
-                    onClick = { menuOpen = false; kmeerPicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+                    onClick = { menuOpen = false; kmeerPicker.launch(kmeerMimes) },
                 )
             }
+        }
+    }
+}
+
+private fun ThemeSummary.isBuiltInKmeerBase() = builtIn && kind == ThemeKind.BASE &&
+    (origin == ThemeOrigin.KMEER_COMPAT_BASE || id.startsWith("kmeer.compat."))
+
+@Composable
+private fun BaseGroupHeader(expanded: Boolean, onClick: () -> Unit) {
+    val state = stringResource(if (expanded) R.string.library_group_expanded else R.string.library_group_collapsed)
+    GlassCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(0.dp)) {
+        Row(
+            Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
+                .semantics { stateDescription = state }
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(horizontal = Space.m, vertical = Space.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.library_base), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = Velum.colors.textSecondary)
         }
     }
 }
