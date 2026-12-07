@@ -366,8 +366,8 @@
             "background": "#E6FFEBEB",
             "radius": 20,
             "textColor": {
-              "normal": "#FF666666",
-              "pressed": "#E6666666",
+              "normal": "#E6666666",
+              "pressed": "#FF666666",
               "focused": "#FF666666",
               "windowFocused": "#FF666666",
               "enabledFocused": "#FF666666"
@@ -390,8 +390,8 @@
             "background": "#E6FFEBEB",
             "radius": 20,
             "textColor": {
-              "normal": "#FF666666",
-              "pressed": "#E6666666",
+              "normal": "#E6666666",
+              "pressed": "#FF666666",
               "focused": "#FF666666",
               "windowFocused": "#FF666666",
               "enabledFocused": "#FF666666"

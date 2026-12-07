@@ -242,6 +242,23 @@
         "chat": [
           {
             "src": {
+              "hd": "assets/kmeer/chat_card_bg.hd.9.png",
+              "fhd": "assets/kmeer/chat_card_bg.fhd.9.png",
+              "qhd": "assets/kmeer/chat_card_bg.qhd.9.png",
+              "preferred": "auto"
+            },
+            "anchor": "top",
+            "scale": "stretch",
+            "layer": "back",
+            "inset": [
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "src": {
               "hd": "assets/kmeer/chat_card_fg.hd.9.png",
               "fhd": "assets/kmeer/chat_card_fg.fhd.9.png",
               "qhd": "assets/kmeer/chat_card_fg.qhd.9.png",
@@ -249,7 +266,7 @@
             },
             "anchor": "top",
             "scale": "stretch",
-            "layer": "front",
+            "layer": "back",
             "inset": [
               0,
               66,
@@ -560,8 +577,8 @@
             "background": "#E6FFEBEB",
             "radius": 20,
             "textColor": {
-              "normal": "#FF444444",
-              "pressed": "#E6444444",
+              "normal": "#E6444444",
+              "pressed": "#FF444444",
               "focused": "#FF444444",
               "windowFocused": "#FF444444",
               "enabledFocused": "#FF444444"
@@ -590,8 +607,8 @@
             "background": "#E6FFEBEB",
             "radius": 20,
             "textColor": {
-              "normal": "#FF444444",
-              "pressed": "#E6444444",
+              "normal": "#E6444444",
+              "pressed": "#FF444444",
               "focused": "#FF444444",
               "windowFocused": "#FF444444",
               "enabledFocused": "#FF444444"
@@ -609,14 +626,6 @@
               3,
               3
             ]
-          }
-        },
-        "card": {
-          "background": {
-            "hd": "assets/kmeer/chat_card_bg.hd.9.png",
-            "fhd": "assets/kmeer/chat_card_bg.fhd.9.png",
-            "qhd": "assets/kmeer/chat_card_bg.qhd.9.png",
-            "preferred": "auto"
           }
         },
         "titleBar": {
@@ -869,16 +878,11 @@
           },
           "bubble": {
             "peer": {
-              "background": "@color/surface",
-              "textColor": "@color/textPrimary"
+              "background": "@color/surface"
             },
             "self": {
-              "background": "@color/surface",
-              "textColor": "@color/textPrimary"
+              "background": "@color/surface"
             }
-          },
-          "card": {
-            "background": "@color/surface"
           },
           "titleBar": {
             "background": "@color/chrome",

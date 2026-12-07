@@ -199,7 +199,10 @@ internal class QqChrome(private val runtime: QqRuntime) {
                         styler.components.chatTitle(label, null, null)
                         val title = theme.model.components.titleBar
                         val base = runtime.qqTitleSurfaceColor(bar, title?.background, theme.dark)
-                        styler.qqReadableText(label, theme.model.components.chatTitle?.textColor ?: title?.textColor, base)
+                        val kmeer = (theme.model.layout["chat"]?.kmeerModule ?: theme.model.layout["main"]?.kmeerModule) != null
+                        val color = theme.model.components.chatTitle?.textColor
+                            ?: if (kmeer && !theme.dark) StateValue(ThemeColor(0xff666666.toInt())) else title?.textColor
+                        styler.qqReadableText(label, color, base)
                     }
                     style(bar, Feature.ICONS) { styler ->
                         runtime.theme(activity)?.let { surfaces.chatActions(styler, bar, it) }
@@ -231,17 +234,20 @@ internal class QqChrome(private val runtime: QqRuntime) {
                         val theme = runtime.theme(activity) ?: return@style
                         val field = theme.model.components.inputField
                         val bar = theme.model.components.inputBar
-                        val module = theme.model.layout["main"]?.kmeerModule
-                        val background = field?.background ?: bar?.fieldBackground ?: return@style
-                        if (module == "hana" && field?.background != null) {
+                        val module = theme.model.layout["chat"]?.kmeerModule ?: theme.model.layout["main"]?.kmeerModule
+                        val background = field?.background ?: bar?.fieldBackground
+                        if (module == "hana" && field?.background != null && background != null) {
                             inputArtwork.field(styler, signals, background)
                         } else if (theme.dark && module == null && bar?.fieldBackground != null) {
                             // Use the chat field's surface instead of the generic input
                             // NinePatch when the example supplies a dedicated dark field.
                             styler.background(input, bar.fieldBackground, bar.fieldRadius ?: 0f, behindContent = true)
                         }
-                        styler.text(input, field?.textColor ?: bar?.textColor ?: StateValue(ThemeColor(input.currentTextColor)))
-                        styler.hint(input, field?.hintColor ?: bar?.hintColor ?: StateValue(ThemeColor(input.currentHintTextColor)),
+                        val kmeerLight = module != null && !theme.dark
+                        val nativeText = if (kmeerLight) 0xff444444.toInt() else input.currentTextColor
+                        val nativeHint = if (kmeerLight) 0x88444444.toInt() else input.currentHintTextColor
+                        styler.text(input, field?.textColor ?: bar?.textColor ?: StateValue(ThemeColor(nativeText)))
+                        styler.hint(input, field?.hintColor ?: bar?.hintColor ?: StateValue(ThemeColor(nativeHint)),
                             minimumRatio = 4.5)
                     }
                 }

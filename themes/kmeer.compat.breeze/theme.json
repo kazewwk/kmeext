@@ -190,8 +190,8 @@
             "background": "#E6FFEBEB",
             "radius": 20,
             "textColor": {
-              "normal": "#FF444444",
-              "pressed": "#E6444444",
+              "normal": "#E6444444",
+              "pressed": "#FF444444",
               "focused": "#FF444444",
               "windowFocused": "#FF444444",
               "enabledFocused": "#FF444444"
@@ -226,8 +226,8 @@
             "background": "#E6FFEBEB",
             "radius": 20,
             "textColor": {
-              "normal": "#FF444444",
-              "pressed": "#E6444444",
+              "normal": "#E6444444",
+              "pressed": "#FF444444",
               "focused": "#FF444444",
               "windowFocused": "#FF444444",
               "enabledFocused": "#FF444444"
@@ -245,14 +245,6 @@
               3,
               3
             ]
-          }
-        },
-        "card": {
-          "background": {
-            "hd": "assets/kmeer/chat_card_bg.hd.9.png",
-            "fhd": "assets/kmeer/chat_card_bg.fhd.9.png",
-            "qhd": "assets/kmeer/chat_card_bg.qhd.9.png",
-            "preferred": "auto"
           }
         },
         "chatTips": {
@@ -770,16 +762,11 @@
           },
           "bubble": {
             "peer": {
-              "background": "@color/surface",
-              "textColor": "@color/textPrimary"
+              "background": "@color/surface"
             },
             "self": {
-              "background": "@color/surface",
-              "textColor": "@color/textPrimary"
+              "background": "@color/surface"
             }
-          },
-          "card": {
-            "background": "@color/surface"
           },
           "chatTips": {
             "unread": {
@@ -861,6 +848,27 @@
             "center": "@color/surface"
           }
         }
+      },
+      "decorations": {
+        "chat": [
+          {
+            "src": {
+              "hd": "assets/kmeer/chat_card_bg.hd.9.png",
+              "fhd": "assets/kmeer/chat_card_bg.fhd.9.png",
+              "qhd": "assets/kmeer/chat_card_bg.qhd.9.png",
+              "preferred": "auto"
+            },
+            "anchor": "top",
+            "scale": "stretch",
+            "layer": "back",
+            "inset": [
+              7,
+              0,
+              7,
+              70
+            ]
+          }
+        ]
       }
     },
     "wechat": {

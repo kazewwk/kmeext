@@ -14,9 +14,12 @@ import android.view.View
 import android.view.ViewGroup
 import io.github.kazewwk.kmeext.engine.Feature
 import io.github.kazewwk.kmeext.engine.HookCallbacks
+import io.github.kazewwk.kmeext.engine.withKmeerChatBackground
+import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Background
 import io.github.kazewwk.kmeext.theme.model.SurfaceStyle
+import io.github.kazewwk.kmeext.theme.model.ThemeModel
 import io.github.kazewwk.kmeext.theme.model.ScaleMode
 import io.github.kazewwk.kmeext.theme.model.ScrollAnchor
 import kotlinx.serialization.json.JsonArray
@@ -43,6 +46,21 @@ internal fun ThemeView.qqLayoutPreset(page: String): Int? {
 }
 
 /** The standalone compatibility bases omit transparency flags. Respect explicit page or global values. */
+internal fun SurfaceStyle.qqChatBackground(theme: ThemeView, lab: KmeerLab): SurfaceStyle {
+    val kmeer = (theme.model.layout["chat"]?.kmeerModule ?: theme.model.layout["main"]?.kmeerModule) != null
+    val pages = theme.json["surfaces"] as? JsonObject
+    val chat = pages?.get("chat") as? JsonObject
+    val themeOff = (chat?.get("backgroundVisible") as? JsonPrimitive)?.booleanOrNull == false
+    val source = if (kmeer && themeOff && pages != null && chat != null) {
+        val visible = JsonObject(pages + ("chat" to JsonObject(chat - "backgroundVisible")))
+        ThemeModel.parse(JsonObject(mapOf("surfaces" to visible))).surface("chat")
+    } else this
+    val display = lab.display ?: KmeerLab.Display()
+    return source.withKmeerChatBackground(lab.copy(display = display.copy(
+        chatBackground = display.chatBackground ?: !themeOff,
+    )), kmeer)
+}
+
 internal fun ThemeView.qqDefaultTransparency(page: String, surface: SurfaceStyle): SurfaceStyle {
     if (surface.transparent != null || surface.background == null || surface.background == Background.None) return surface
     val kmeer = model.layout[page]?.kmeerModule != null ||
@@ -155,6 +173,8 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
         val density = activity.resources.displayMetrics.density
         val layout = QqKmeerLayoutSpec.from(theme?.layoutFields(page), page, density)
         val typed = theme?.model?.layout?.get(page)
+        val kmeerChat = page == "chat" &&
+            (typed?.kmeerModule ?: theme?.model?.layout?.get("main")?.kmeerModule) != null
         val enabled = theme != null && runtime.ctx.features.allows(Feature.LAYOUT)
         val collapsedHeight = if (enabled && page == "main") {
             val height = typed?.let(::foldedHeightDp)?.let { (it * density).roundToInt() } ?: layout.collapsedHeightPx
@@ -171,7 +191,9 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
             "secondary" -> signals.secondaryList
             else -> null
         } else null
-        val notification = signals.notificationContainer.takeIf { enabled && page == "chat" && layout.notificationInsets != null }
+        val module = typed?.kmeerModule ?: theme?.model?.layout?.get("main")?.kmeerModule
+        val notificationInsets = layout.notificationInsets ?: if (kmeerChat) qqTodoInsets(module) else null
+        val notification = signals.notificationContainer.takeIf { enabled && page == "chat" && notificationInsets != null }
         val preset = theme?.qqLayoutPreset(page).takeIf { enabled }
         val spacer = if (preset != null && page == "contacts") signals.contactsHeader ?: list else list
         val kept = listOfNotNull(list, spacer, notification).toSet()
@@ -181,7 +203,7 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
             view.invalidate()
         }
         if (notification != null) {
-            val padding = checkNotNull(layout.notificationInsets).map { (it * density).roundToInt() }
+            val padding = checkNotNull(notificationInsets).map { (it * density).roundToInt() }
             layouts.getOrPut(notification) { QqViewGeometry(notification) }.padding(notification,
                 Rect(padding[0], padding[1], padding[2], padding[3]))
         }
@@ -221,16 +243,27 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
             )
         }
         val hideScrollBar = page == "secondary" && signals.isGroupAssistant
-        if (collapsedHeight != null || layouts[list] != null || hideScrollBar || spacer === list && preset != null) {
+        if (kmeerChat) {
+            layouts.getOrPut(list) { QqViewGeometry(list) }.chatEdges(list, (20f * density).toInt(), (10f * density).toInt())
+        } else if (collapsedHeight != null || layouts[list] != null || hideScrollBar || spacer === list && preset != null) {
             val binding = layouts.getOrPut(list) { QqViewGeometry(list) }
             if (preset == null && !(page == "main" && typed != null)) binding.restorePadding(list)
             binding.collapse(list, collapsedHeight)
             binding.scrollBar(list, hide = hideScrollBar)
         } else restore(list)
-        val hasFade = layout.topFade > 0f || layout.bottomFade > 0f
+        val lab = runtime.ctx.kmeerLab
+        val chatFade = if (kmeerChat || page == "chat" && lab.overrides.fade?.let {
+                it.chatTop != null || it.chatBottom != null
+            } == true) lab.resolve(KmeerLab(fade = KmeerLab.Fade(
+                chatTop = layout.topFade.toInt().takeIf { typed?.listTopFade != null },
+                chatBottom = layout.bottomFade.toInt().takeIf { typed?.listBottomFade != null },
+            ))).fade else null
+        val top = chatFade?.chatTop?.toFloat() ?: layout.topFade
+        val bottom = chatFade?.chatBottom?.toFloat() ?: layout.bottomFade
+        val hasFade = top > 0f || bottom > 0f
         val current = fades[list]
-        if (hasFade && (current?.top != layout.topFade || current.bottom != layout.bottomFade)) {
-            fades[list] = QqListFade(layout.topFade, layout.bottomFade)
+        if (hasFade && (current?.top != top || current.bottom != bottom || current.kmeer != kmeerChat)) {
+            fades[list] = QqListFade(top, bottom, kmeerChat)
             list.invalidate()
         } else if (!hasFade && current != null) {
             fades.remove(list)
@@ -298,6 +331,16 @@ private fun QqRuntime.homeArtReachesTop(view: View, fill: Background?): Boolean 
         else -> false
     }
 
+internal fun qqTodoInsets(module: String?): List<Float> = when (module) {
+    "hana" -> listOf(15f, 15f, 15f, 0f)
+    "amai" -> listOf(15f, 80f, 15f, 0f)
+    "ocha" -> listOf(20f, 10f, 20f, 0f)
+    "scarlet" -> listOf(15f, 18f, 15f, 0f)
+    "breeze" -> listOf(20f, 15f, 20f, 0f)
+    "rrine" -> listOf(10f, 85f, 10f, 0f)
+    else -> listOf(15f, 12f, 15f, 0f)
+}
+
 internal fun qqContactHeaderSpace(module: String?, preset: Int, width: Int, density: Float): Float =
     when (module) {
         "hana" -> 90f * density
@@ -333,6 +376,12 @@ internal class QqViewGeometry(view: View) {
         padding(view, Rect(originalPadding.left + side, maxOf(originalPadding.top, top),
             originalPadding.right + side, originalPadding.bottom))
         (view as? ViewGroup)?.clipToPadding = false
+    }
+
+    fun chatEdges(view: ViewGroup, top: Int, bottom: Int) {
+        padding(view, Rect(originalPadding.left, originalPadding.top + top,
+            originalPadding.right, originalPadding.bottom + bottom))
+        view.clipToPadding = false
     }
 
     fun restorePadding(view: View) {
@@ -391,9 +440,10 @@ internal class QqViewGeometry(view: View) {
 }
 
 /** FadingEdgeLayout's alpha mask applied to a single bound viewport draw. */
-internal class QqListFade(val top: Float, val bottom: Float) {
-    private val topPaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
-    private val bottomPaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
+internal class QqListFade(val top: Float, val bottom: Float, val kmeer: Boolean = false) {
+    private val mask = PorterDuffXfermode(if (kmeer) PorterDuff.Mode.DST_IN else PorterDuff.Mode.DST_OUT)
+    private val topPaint = Paint().apply { xfermode = mask }
+    private val bottomPaint = Paint().apply { xfermode = mask }
     private var size = -1
 
     fun <T> draw(canvas: Canvas, width: Int, height: Int, content: () -> T): T {
@@ -402,17 +452,19 @@ internal class QqListFade(val top: Float, val bottom: Float) {
         val bottomHeight = bottom.coerceIn(0f, height.toFloat())
         val edge = height - bottomHeight
         if (height != size) {
+            val outside = if (kmeer) Color.TRANSPARENT else Color.BLACK
+            val inside = if (kmeer) Color.WHITE else Color.TRANSPARENT
             if (topHeight > 0f) topPaint.shader =
-                LinearGradient(0f, 0f, 0f, topHeight, Color.BLACK, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+                LinearGradient(0f, 0f, 0f, topHeight, outside, inside, Shader.TileMode.CLAMP)
             if (bottomHeight > 0f) bottomPaint.shader =
-                LinearGradient(0f, edge, 0f, height.toFloat(), Color.TRANSPARENT, Color.BLACK, Shader.TileMode.CLAMP)
+                LinearGradient(0f, edge, 0f, height.toFloat(), inside, outside, Shader.TileMode.CLAMP)
             size = height
         }
         val saved = canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
         return try {
             val result = content()
-            if (topHeight > 0f) canvas.drawRect(0f, 0f, width.toFloat(), topHeight, topPaint)
-            if (bottomHeight > 0f) canvas.drawRect(0f, edge, width.toFloat(), height.toFloat(), bottomPaint)
+            if (topHeight > 0f) canvas.drawRect(0f, 0f, width.toFloat(), if (kmeer) height.toFloat() else topHeight, topPaint)
+            if (bottomHeight > 0f) canvas.drawRect(0f, if (kmeer) 0f else edge, width.toFloat(), height.toFloat(), bottomPaint)
             result
         } finally {
             canvas.restoreToCount(saved)

@@ -189,6 +189,25 @@
             "layer": "back",
             "fadeOnScroll": false
           }
+        ],
+        "chat": [
+          {
+            "src": {
+              "hd": "assets/kmeer/chat_card_bg.hd.9.png",
+              "fhd": "assets/kmeer/chat_card_bg.fhd.9.png",
+              "qhd": "assets/kmeer/chat_card_bg.qhd.9.png",
+              "preferred": "auto"
+            },
+            "anchor": "top",
+            "scale": "stretch",
+            "layer": "back",
+            "inset": [
+              0,
+              0,
+              0,
+              0
+            ]
+          }
         ]
       },
       "icons": {
@@ -427,14 +446,6 @@
             "preferred": "qhd"
           }
         },
-        "card": {
-          "background": {
-            "hd": "assets/kmeer/chat_card_bg.hd.9.png",
-            "fhd": "assets/kmeer/chat_card_bg.fhd.9.png",
-            "qhd": "assets/kmeer/chat_card_bg.qhd.9.png",
-            "preferred": "auto"
-          }
-        },
         "titleBar": {
           "background": {
             "hd": "assets/kmeer/chat_titlebar_bg.hd.9.png",
@@ -563,8 +574,8 @@
             "background": "#E6FFEBEB",
             "radius": 20,
             "textColor": {
-              "normal": "#FF666666",
-              "pressed": "#E6666666",
+              "normal": "#E6666666",
+              "pressed": "#FF666666",
               "focused": "#FF666666",
               "windowFocused": "#FF666666",
               "enabledFocused": "#FF666666"
@@ -587,8 +598,8 @@
             "background": "#E6FFEBEB",
             "radius": 20,
             "textColor": {
-              "normal": "#FF666666",
-              "pressed": "#E6666666",
+              "normal": "#E6666666",
+              "pressed": "#FF666666",
               "focused": "#FF666666",
               "windowFocused": "#FF666666",
               "enabledFocused": "#FF666666"
@@ -754,9 +765,6 @@
             "subtitleColor": "@color/textSecondary",
             "contentColor": "@color/textSecondary",
             "timeColor": "@color/textTertiary"
-          },
-          "card": {
-            "background": "@color/surface"
           },
           "titleBar": {
             "background": "@color/chrome",

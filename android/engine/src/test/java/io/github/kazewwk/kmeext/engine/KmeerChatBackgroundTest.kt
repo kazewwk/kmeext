@@ -1,7 +1,11 @@
 package io.github.kazewwk.kmeext.engine
 
 import io.github.kazewwk.kmeext.theme.KmeerLab
+import io.github.kazewwk.kmeext.theme.model.AssetRef
 import io.github.kazewwk.kmeext.theme.model.Background
+import io.github.kazewwk.kmeext.theme.model.BlurMode
+import io.github.kazewwk.kmeext.theme.model.SpriteParticles
+import io.github.kazewwk.kmeext.theme.model.StateValue
 import io.github.kazewwk.kmeext.theme.model.MessageScope
 import io.github.kazewwk.kmeext.theme.model.SpecialBackground
 import io.github.kazewwk.kmeext.theme.model.SurfaceStyle
@@ -33,6 +37,31 @@ class KmeerChatBackgroundTest {
         assertEquals(false, hidden.transparent)
         assertEquals(false, hidden.liveWallpaper)
         assertEquals(Background.None, hidden.background)
+    }
+
+    @Test fun kmeerChatLabCanReplaceAndReleaseWallpaperSettings() {
+        val image = Background.Image(StateValue(AssetRef(qhd = "wall.png")), follow = true)
+        val floating = image.copy(src = StateValue(AssetRef(qhd = "pet.png")), particles = SpriteParticles())
+        val source = original.copy(background = Background.Layers(listOf(image, floating)),
+            special = original.special.map { it.copy(background = image) })
+
+        val first = source.withKmeerChatBackground(KmeerLab(blur = KmeerLab.Blur(chat = true),
+            egg = KmeerLab.Egg(enabled = true, keywords = listOf("颜色/彩蛋"))), kmeer = true)
+        assertEquals(BlurMode.KMEER, (first.background as Background.Image).blurMode)
+        assertFalse((first.background as Background.Image).follow)
+        assertEquals(BlurMode.KMEER, (first.special.single().background as Background.Image).blurMode)
+        assertEquals("pet.png", (first.persistentBackground as Background.Image).src.normal?.qhd)
+
+        val changed = source.withKmeerChatBackground(KmeerLab(blur = KmeerLab.Blur(chat = false),
+            display = KmeerLab.Display(chatBackground = false), egg = KmeerLab.Egg(enabled = false)), kmeer = true)
+        assertEquals(Background.Color(ThemeColor.WHITE), changed.background)
+        assertFalse(changed.specialEnabled)
+        assertTrue(changed.persistentBackground == first.persistentBackground)
+
+        val restored = source.withKmeerChatBackground(KmeerLab(), kmeer = true)
+        assertEquals(BlurMode.DISPLAY, (restored.background as Background.Image).blurMode)
+        assertEquals(listOf("主题词"), restored.special.single().keywords)
+        assertTrue(restored.specialEnabled)
     }
 
     @Test fun matchesSlashSeparatedLiteralKeywordsAndFallsBackToThemeThenDefaults() {

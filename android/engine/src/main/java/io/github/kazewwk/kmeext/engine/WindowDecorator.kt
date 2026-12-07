@@ -298,6 +298,7 @@ class WindowDecorator internal constructor(
     private val scenes = linkedMapOf<String, Scene>()
     private var activeScene: Scene? = null
     private var specialScene: Scene? = null
+    private var persistentScene: Scene? = null
     private var swapsBackground = false
     private var transition: android.animation.Animator? = null
     private val fading = mutableSetOf<Scene>()
@@ -432,6 +433,9 @@ class WindowDecorator internal constructor(
         }
         val overlay = mode == TransparencyController.Mode.OVERLAY
         activeScene = scene(page.key, background, surface.dim, overlay)
+        persistentScene = scene("chat-persistent", surface.persistentBackground.takeIf {
+            page.key == "chat" && gate.allows(Feature.BACKGROUND) && mode != TransparencyController.Mode.OFF
+        }, null, overlay, if (overlay) overlayBackground.childCount else back.childCount)
         if (wechat && activeScene == null) {
             reportWechat("scene", "no renderable background on ${page.key} (mode=$mode)", verbose = true)
         }
@@ -729,14 +733,17 @@ class WindowDecorator internal constructor(
         return wx.place(layer, pictures, width, height, kmeer)
     }
 
-    private fun scene(key: String, value: Background?, dim: Float?, overlay: Boolean): Scene? {
+    private fun scene(key: String, value: Background?, dim: Float?, overlay: Boolean, index: Int = 0): Scene? {
         val mapped = pageWallpaper(value)
-        if (mapped.spec == BackgroundSpec.None) return null
+        if (mapped.spec == BackgroundSpec.None) {
+            if (key == "chat-persistent") scenes.remove(key)?.let(::dispose)
+            return null
+        }
         val layer = mapped.copy(wallpaperDim = dim ?: 0f)
         val previous = scenes[key]
         if (previous != null && previous.spec == layer && previous.overlay == overlay) return previous
         previous?.let(::dispose)
-        val new = Scene(layer, overlay)
+        val new = Scene(layer, overlay, index)
         scenes[key] = new
         return new
     }
@@ -898,12 +905,12 @@ class WindowDecorator internal constructor(
         for ((key, scene) in scenes) {
             val visibleArea = when {
                 !show -> 0
-                scene === activeScene -> area
+                scene === activeScene || scene === persistentScene -> area
                 else -> signals.visibleLayers[key] ?: 0
             }
-            val visible = show && (scene === activeScene || visibleArea > 0)
+            val visible = show && (scene === activeScene || scene === persistentScene || visibleArea > 0)
             if (signals.showOnlyCurrentWallpaper) scene.view.visibility = if (visible) View.VISIBLE else View.INVISIBLE
-            scene.visibility(visible, if (swapsBackground) 0 else visibleArea)
+            scene.visibility(visible, if (swapsBackground && scene !== persistentScene) 0 else visibleArea)
         }
         specialScene?.visibility(show, area)
         if (show) {
@@ -1004,6 +1011,7 @@ class WindowDecorator internal constructor(
         scenes.values.toList().forEach(::dispose)
         scenes.clear()
         activeScene = null
+        persistentScene = null
     }
 
     private fun clearContent() { cancelForcedUpdate(); clearStyling(); clearScenes(); clearLayers(); unmount() }

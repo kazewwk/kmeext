@@ -214,6 +214,7 @@ internal class QqGlyphDrawable(private val artwork: Drawable, private val glyphS
 /** Ported from Kmeer (red.lolita.aoba) with the author's permission. */
 internal class QqChatLab(private val runtime: QqRuntime) {
     fun install() {
+        installShortcutSlot()
         val callbacks = HookCallbacks(before = { call ->
             val send = call.receiver as? View ?: return@HookCallbacks
             if (!send.isEnabled || !send.isType("${QqFinders.AIO}.input.AIOInputSendBtn")) return@HookCallbacks
@@ -222,7 +223,7 @@ internal class QqChatLab(private val runtime: QqRuntime) {
             if (ctx.pages.page(activity).key != "chat" || ctx.theme(activity) == null) return@HookCallbacks
             val signals = QqViewSignals(activity)
             if (send !== signals.send) return@HookCallbacks
-            if (qqOpenVoice(ctx.kmeerLab.overrides.chat?.longPressSendVoice != false, signals.inputIcons)) {
+            if (qqOpenVoice(ctx.kmeerLab.resolve().chat?.longPressSendVoice == true, signals.inputIcons)) {
                 call.returnEarly(true)
             }
         })
@@ -231,10 +232,26 @@ internal class QqChatLab(private val runtime: QqRuntime) {
         }
     }
 
+    private fun installShortcutSlot() {
+        val pack = "${QqFinders.NT}.aio.shortcutbar"
+        val slot = runtime.named("$pack.c", "d", IntArray::class.java) ?: return
+        if (slot.returnType.name != "$pack.a") return
+        val fields = QqReflect.load(runtime.ctx.hostClassLoader, "$pack.b") ?: return
+        runtime.hook(slot, Feature.ICONS, HookCallbacks(before = { call ->
+            val model = runtime.ctx.themes.current?.view(false)?.model ?: return@HookCallbacks
+            if ((model.layout["chat"]?.kmeerModule ?: model.layout["main"]?.kmeerModule) == null) return@HookCallbacks
+            fun read(name: String) = fields.getDeclaredField(name).apply { isAccessible = true }.get(null) as? IntArray
+            val video = read("k")
+            val packet = read("d")
+            if (video != null && packet != null && call.args.firstOrNull() === video) call.args[0] = packet
+        }))
+    }
+
     fun apply(activity: Activity, signals: QqViewSignals) {
         val ctx = runtime.ctx
-        if (ctx.theme(activity) == null) return
-        val lab = ctx.kmeerLab.overrides
+        val theme = ctx.theme(activity) ?: return
+        val lab = ctx.kmeerLab.resolve()
+        val kmeer = (theme.model.layout["chat"]?.kmeerModule ?: theme.model.layout["main"]?.kmeerModule) != null
         ctx.style(activity, Feature.ADAPTATION) { styler ->
             val send = signals.send
             val voice = qqInputControl(signals.inputIcons, "input.voice")
@@ -242,7 +259,10 @@ internal class QqChatLab(private val runtime: QqRuntime) {
                 send.isLongClickable = true
                 styler.onVisualRestore(send, "qq:sendLongClick") { it.isLongClickable = false }
             }
-            lab.chat?.inputHint?.takeIf(String::isNotEmpty)?.let { hint ->
+            val hint = lab.chat?.inputHint?.takeIf(String::isNotEmpty) ?: if (kmeer) {
+                theme.model.components.inputField?.hintText?.get()?.takeIf(String::isNotEmpty) ?: "请输入消息内容…"
+            } else null
+            hint?.let { hint ->
                 signals.edit?.let { editor ->
                     val original = editor.hint
                     styler.onVisualRestore(editor, "qq:inputHint") {
@@ -251,6 +271,21 @@ internal class QqChatLab(private val runtime: QqRuntime) {
                     }
                     editor.hint = hint
                 }
+            }
+            if (kmeer) {
+                signals.edit?.let { editor ->
+                    val original = editor.highlightColor
+                    editor.highlightColor = 0x66f57882
+                    styler.onVisualRestore(editor, "qq:selectionColor") { (it as TextView).highlightColor = original }
+                }
+                val input = signals.inputBar
+                signals.blurWrappers.filter { blur ->
+                    input != null && blur.parents().any { it === input } &&
+                        blur.tree().none { it === signals.edit || it === signals.send || it.isClickable }
+                }.forEach { styler.hideChatPaint(it) }
+                signals.notificationContainer?.tree()?.filter {
+                    it.javaClass.simpleName == "AIONotificationBlurView"
+                }?.forEach { styler.hideChatPaint(it) }
             }
             if (lab.display?.cameraEntry == false) {
                 qqInputControl(signals.inputIcons, "input.camera")?.takeIf { it.visibility == View.VISIBLE }?.let { camera ->
@@ -262,6 +297,12 @@ internal class QqChatLab(private val runtime: QqRuntime) {
             }
         }
     }
+}
+
+private fun WindowStylers.hideChatPaint(view: View) {
+    val alpha = view.alpha
+    onVisualRestore(view, "qq:hideChatPaint") { if (it.alpha == 0f) it.alpha = alpha }
+    view.alpha = 0f
 }
 
 private fun qqInputControl(strip: android.view.ViewGroup?, key: String): View? =

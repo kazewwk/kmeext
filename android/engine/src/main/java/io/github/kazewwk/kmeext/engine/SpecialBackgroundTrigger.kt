@@ -2,10 +2,12 @@ package io.github.kazewwk.kmeext.engine
 
 import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.model.Background
+import io.github.kazewwk.kmeext.theme.model.BlurMode
 import io.github.kazewwk.kmeext.theme.model.MessageScope
 import io.github.kazewwk.kmeext.theme.model.SpecialBackground
 import io.github.kazewwk.kmeext.theme.model.SpecialDisplay
 import io.github.kazewwk.kmeext.theme.model.SurfaceStyle
+import io.github.kazewwk.kmeext.theme.model.ThemeColor
 
 class SpecialBackgroundTrigger(
     private val schedule: (Long, () -> Unit) -> AutoCloseable,
@@ -73,7 +75,49 @@ class SpecialBackgroundTrigger(
 }
 
 /** Ported from Kmeer (red.lolita.aoba) with the author's permission. */
-fun SurfaceStyle.withKmeerChatBackground(lab: KmeerLab): SurfaceStyle {
+fun SurfaceStyle.withKmeerChatBackground(lab: KmeerLab, kmeer: Boolean = false): SurfaceStyle {
+    val prepared = if (kmeer) prepareKmeerChatLayers(lab.blur?.chat) else this
+    return prepared.resolveChatEgg(lab, kmeer)
+}
+
+private fun SurfaceStyle.prepareKmeerChatLayers(blur: Boolean?): SurfaceStyle {
+    fun layers(value: Background?): List<Background> = when (value) {
+        null, Background.None -> emptyList()
+        is Background.Layers -> value.layers.flatMap(::layers)
+        else -> listOf(value)
+    }
+    fun prepare(value: Background, static: Boolean = true): Background = when (value) {
+        is Background.Image -> value.copy(
+            follow = false,
+            blur = if (static && blur != null) if (blur) 25f else 0f else value.blur,
+            blurMode = if (static && blur != null) {
+                if (blur) BlurMode.KMEER else BlurMode.DISPLAY
+            } else value.blurMode,
+        )
+        is Background.Video -> value.copy(follow = false)
+        else -> value
+    }
+    val (floating, base) = layers(background).partition { it is Background.Image && it.particles != null }
+    fun combine(layers: List<Background>) = when (layers.size) {
+        0 -> null
+        1 -> layers.single()
+        else -> Background.Layers(layers)
+    }
+    return copy(
+        background = combine(base.map { prepare(it, static = it !is Background.Image || !it.foreground) }),
+        persistentBackground = combine(floating.map { prepare(it, static = false) }),
+        special = special.map { rule ->
+            rule.copy(background = combine(layers(rule.background).map { prepare(it) }) ?: rule.background,
+                scope = MessageScope.INPUT, duration = 0L, display = SpecialDisplay.SWAP)
+        },
+    )
+}
+
+private fun SurfaceStyle.resolveChatEgg(lab: KmeerLab, kmeer: Boolean): SurfaceStyle {
+    if (lab.display?.chatBackground == false && kmeer) {
+        return copy(background = Background.Color(ThemeColor.WHITE), dim = 0f, transparent = true,
+            specialEnabled = false, liveWallpaper = false)
+    }
     if (lab.display?.chatBackground == false) {
         return copy(background = Background.None, transparent = false, specialEnabled = false, liveWallpaper = false)
     }

@@ -64,6 +64,7 @@ data class SurfaceStyle(
     val special: List<SpecialBackground> = emptyList(),
     val specialEnabled: Boolean = true,
     val liveWallpaper: Boolean? = null,
+    val persistentBackground: Background? = null,
 ) {
     companion object {
         const val GLOBAL = "global"

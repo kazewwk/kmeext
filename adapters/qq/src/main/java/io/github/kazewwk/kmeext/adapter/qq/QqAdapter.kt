@@ -25,7 +25,6 @@ import io.github.kazewwk.kmeext.engine.PageAvatarSource
 import io.github.kazewwk.kmeext.engine.PageBindings
 import io.github.kazewwk.kmeext.engine.TransparencyPolicy
 import io.github.kazewwk.kmeext.engine.WindowStylers
-import io.github.kazewwk.kmeext.engine.withKmeerChatBackground
 import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.ThemeView
 import java.io.File
@@ -61,7 +60,7 @@ class QqAdapter : HostAdapter, PageAvatarSource {
             "secondary" -> theme.qqSecondarySurface()
             "channel" -> theme.qqChannelSurface()
             "chat" -> super.surface(activity, page, theme, conversation)
-                .withKmeerChatBackground(runtime?.ctx?.kmeerLab?.overrides ?: KmeerLab())
+                .qqChatBackground(theme, runtime?.ctx?.kmeerLab?.overrides ?: KmeerLab())
             else -> super.surface(activity, page, theme, conversation)
         }).let(theme::qqWallpaperGeometry)
 

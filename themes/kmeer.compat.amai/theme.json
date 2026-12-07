@@ -206,6 +206,23 @@
         "chat": [
           {
             "src": {
+              "hd": "assets/kmeer/chat_card_bg.hd.9.png",
+              "fhd": "assets/kmeer/chat_card_bg.fhd.9.png",
+              "qhd": "assets/kmeer/chat_card_bg.qhd.9.png",
+              "preferred": "auto"
+            },
+            "anchor": "top",
+            "scale": "stretch",
+            "layer": "back",
+            "inset": [
+              5,
+              0,
+              5,
+              5
+            ]
+          },
+          {
+            "src": {
               "hd": "assets/kmeer/chat_card_fg.hd.9.png",
               "fhd": "assets/kmeer/chat_card_fg.fhd.9.png",
               "qhd": "assets/kmeer/chat_card_fg.qhd.9.png",
@@ -213,7 +230,7 @@
             },
             "anchor": "top",
             "scale": "stretch",
-            "layer": "front",
+            "layer": "back",
             "inset": [
               5,
               66,
@@ -259,14 +276,6 @@
           "frame": {
             "qhd": "assets/kmeer/side_bottom_ico_headbg.qhd.png",
             "preferred": "qhd"
-          }
-        },
-        "card": {
-          "background": {
-            "hd": "assets/kmeer/chat_card_bg.hd.9.png",
-            "fhd": "assets/kmeer/chat_card_bg.fhd.9.png",
-            "qhd": "assets/kmeer/chat_card_bg.qhd.9.png",
-            "preferred": "auto"
           }
         },
         "titleBar": {
@@ -404,8 +413,8 @@
             "background": "#E6FFEBEB",
             "radius": 20,
             "textColor": {
-              "normal": "#FF666666",
-              "pressed": "#E6666666",
+              "normal": "#E6666666",
+              "pressed": "#FF666666",
               "focused": "#FF666666",
               "windowFocused": "#FF666666",
               "enabledFocused": "#FF666666"
@@ -428,8 +437,8 @@
             "background": "#E6FFEBEB",
             "radius": 20,
             "textColor": {
-              "normal": "#FF666666",
-              "pressed": "#E6666666",
+              "normal": "#E6666666",
+              "pressed": "#FF666666",
               "focused": "#FF666666",
               "windowFocused": "#FF666666",
               "enabledFocused": "#FF666666"
@@ -787,9 +796,6 @@
             "subtitleColor": "@color/textSecondary",
             "contentColor": "@color/textSecondary",
             "timeColor": "@color/textTertiary"
-          },
-          "card": {
-            "background": "@color/surface"
           },
           "titleBar": {
             "background": "@color/chrome",

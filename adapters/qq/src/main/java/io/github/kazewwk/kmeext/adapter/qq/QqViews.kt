@@ -241,7 +241,6 @@ internal class QqViewSignals(activity: Activity) {
             scroll = list?.let { QqScrollSource(it, canStartAtBottom = page == "chat") },
             chatInput = edit.takeIf { page == "chat" },
             showOnlyCurrentWallpaper = true,
-            showDecoration = if (page == "chat" && kmeerModule in setOf("amai", "rrine")) ::qqChatDecorationVisible else null,
             backgroundContainer = root?.takeIf { it.isAttachedToWindow },
             transparentViews = when (page) {
                 "main" -> if (homeArtwork) {
@@ -263,14 +262,6 @@ internal class QqViewSignals(activity: Activity) {
         )
     }
 }
-
-// Bundle assets are content-addressed. Recognize ChatFG's unbounded NinePatch at its
-// recorded 66dp top inset, which covers QQ's messages when used as a front sprite.
-private fun qqChatDecorationVisible(decoration: io.github.kazewwk.kmeext.theme.model.Decoration): Boolean =
-    decoration.layer != io.github.kazewwk.kmeext.theme.model.ParticleLayer.FRONT ||
-        decoration.scale != io.github.kazewwk.kmeext.theme.model.ScaleMode.STRETCH ||
-        decoration.height != null || decoration.inset?.top != 66f ||
-        decoration.src.normal?.paths.orEmpty().none { it.endsWith(".9.png", true) }
 
 private fun chatMessageLists(root: ViewGroup): List<View> =
     root.tree { it.isChatList() || it.isQqNotificationList() || it.isType(QqPages.MORE_PANEL) }

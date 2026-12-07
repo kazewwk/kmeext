@@ -105,7 +105,8 @@ internal object KmeerSlots {
             val slot = if (edge == "top") "listTopFade" else "listBottomFade"
             add(Kind.CUSTOM, "fad_${page}_$edge" to "layout.${backgrounds.getValue(page)}.$slot")
         }
-        add(Kind.CUSTOM, "auto_9_patch" to "components.bubble", "cb_show" to "surfaces.chat.specialEnabled",
+        add(Kind.CUSTOM, "chat_card_bg" to "decorations.chat", "chat_bar_font_color" to "surfaces.chat.statusBar.icons",
+            "auto_9_patch" to "components.bubble", "cb_show" to "surfaces.chat.specialEnabled",
             "is_on_spbg_mode" to "surfaces.chat.specialEnabled", "is_ex_spbg_mode" to "surfaces.chat.special",
             "cut_size" to "layout.main.collapsedListHeight", "hide_my_head" to "layout.chat.selfAvatarVisible",
             "hide_you_head" to "layout.chat.peerAvatarVisible", "cx_show" to "icons.input.camera",
@@ -146,7 +147,7 @@ internal object KmeerSlots {
         add(Kind.TEXT, "home_item_topico_text" to "components.listItem.tag.text", "chat_edit_hint_text" to "components.inputField.hintText")
         add(Kind.FILL,
             "splash_main_bg" to "surfaces.splash.background",
-            "home_card_bg" to "components.card.background", "chat_card_bg" to "components.card.background",
+            "home_card_bg" to "components.card.background",
             "home_pop_menu_bg" to "components.popupMenu.background",
             "home_item_time_bg" to "components.listItem.timeBackground", "home_item_topico_bg" to "components.listItem.tag.background",
             "chat_titlebar_bg" to "components.titleBar.background", "chat_title_bg" to "components.titleBar.background",
