@@ -133,7 +133,7 @@ fun StudioScreen(initialCategory: StudioCategory = StudioCategory.BACKGROUND) {
         }
     }
 
-    val preview = rememberPreview(app, dark, Triple(state.revision, scheme.layers, scheme.updatedAtMillis))
+    val preview = rememberPreview(app, dark, scheme)
     val msgPublished = stringResource(R.string.studio_published)
     val msgAssetFailed = stringResource(R.string.studio_asset_failed)
 
@@ -168,6 +168,7 @@ fun StudioScreen(initialCategory: StudioCategory = StudioCategory.BACKGROUND) {
             },
             pickColor = { title, initial, cb -> colorRequest = ColorRequest(title, initial, cb) },
             glassDefaults = glassDefaults,
+            assetReference = it.assets::editorReference,
         )
     }
 

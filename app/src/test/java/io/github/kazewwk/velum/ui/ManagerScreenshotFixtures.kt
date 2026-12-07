@@ -1,7 +1,10 @@
 package io.github.kazewwk.velum.ui
 
 import android.net.Uri
+import io.github.kazewwk.velum.manager.api.Adaptation
 import io.github.kazewwk.velum.manager.api.HostApp
+import io.github.kazewwk.velum.manager.api.HostState
+import io.github.kazewwk.velum.manager.api.SafeModeState
 import io.github.kazewwk.velum.manager.api.ImageRef
 import io.github.kazewwk.velum.manager.api.ImportResult
 import io.github.kazewwk.velum.manager.api.MixLayer
@@ -19,6 +22,9 @@ import io.github.kazewwk.velum.theme.BundleWriter
 import io.github.kazewwk.velum.theme.HostTarget
 import io.github.kazewwk.velum.theme.InMemoryThemeRepository
 import io.github.kazewwk.velum.theme.LoadedTheme
+import io.github.kazewwk.velum.theme.MixProfile
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import io.github.kazewwk.velum.theme.ThemeResolver
 import io.github.kazewwk.velum.theme.source.MemoryThemeSource
 import kotlinx.coroutines.Dispatchers
@@ -39,7 +45,12 @@ internal const val DIRECTORY_DETAIL = """java.nio.charset.MalformedInputExceptio
 Entry 18: assets/preview.png
 The ZIP directory has an invalid UTF-8 entry name."""
 
-internal fun screenshotManager(themeId: String = SAKURA): VelumManager {
+internal fun screenshotManager(
+    themeId: String = SAKURA,
+    importSucceeds: Boolean = false,
+    editBubble: Boolean = false,
+    reportedHosts: Boolean = false,
+): VelumManager {
     val themesDir = File("../themes")
     val compatBases = themesDir.listFiles { file -> file.isDirectory && file.name.startsWith("kmeer.compat.") }
         .orEmpty().sortedBy { it.name }.map { LoadedTheme.load(it.toPath()) }
@@ -62,7 +73,14 @@ internal fun screenshotManager(themeId: String = SAKURA): VelumManager {
             m.cover?.let { ImageRef.ThemeAsset(m.id, it) }, m.tags, 123_000, 0, 0, origin,
         )
     }
-    val fake = FakeVelumManager(themes = catalog)
+    val fake = if (reportedHosts) FakeVelumManager(themes = catalog, hosts = listOf(
+        HostState(HostApp.QQ, true, "QQ", "9.3.90", 17090, true,
+            Adaptation(Adaptation.Status.READY, 86, 86, emptyList(), 1_764_900_000_000),
+            SafeModeState.Normal, 1_764_900_000_000, 42),
+        HostState(HostApp.WECHAT, true, "微信", "8.0.80", 3220, true,
+            Adaptation(Adaptation.Status.PARTIAL, 37, 39, emptyList(), 1_764_900_000_000),
+            SafeModeState(SafeModeState.Level.REDUCED, null, 1_764_900_000_000), 1_764_900_000_000, 42),
+    )) else FakeVelumManager(themes = catalog)
     val repo = ThemeResolver(InMemoryThemeRepository(loaded.values))
     return object : VelumManager by fake {
         override val themes: ThemeLibrary = object : ThemeLibrary by fake.themes {
@@ -70,7 +88,9 @@ internal fun screenshotManager(themeId: String = SAKURA): VelumManager {
                 loaded[it.themeId]?.source?.open(it.path)
             }
 
-            override suspend fun import(source: Uri, onProgress: (Float) -> Unit): ImportResult = ImportResult.Failure(
+            override suspend fun import(source: Uri, onProgress: (Float) -> Unit): ImportResult = if (importSucceeds) {
+                ImportResult.Success(catalog.first { it.id == KMEER_FIXTURE }, null, emptyList())
+            } else ImportResult.Failure(
                 "压缩包中有无法解码的文件名。",
                 listOf(ValidationIssue(ValidationIssue.Severity.ERROR, "import:DIRECTORY", DIRECTORY_DETAIL)),
             )
@@ -78,13 +98,23 @@ internal fun screenshotManager(themeId: String = SAKURA): VelumManager {
         override val scheme: SchemeRepository = object : SchemeRepository by fake.scheme {
             override suspend fun preview(app: HostApp, dark: Boolean): ResolvedPreview = withContext(Dispatchers.IO) {
                 val target = if (app == HostApp.QQ) HostTarget.QQ else HostTarget.WECHAT
-                val view = BundleWriter.preview(repo.resolve(themeId), target, dark)
+                val resolved = if (editBubble) {
+                    repo.resolve(MixProfile("樱花", GLASS_BASE, overrides = active.value.overrides), userAssets = null, selectedSubTheme = SAKURA)
+                } else repo.resolve(themeId)
+                val view = BundleWriter.preview(resolved, target, dark)
                 ResolvedPreview(app, dark, view.theme, object : PreviewAssets {
                     override fun open(path: String) = view.assets[path]?.let { it.source.open(it.path) }
                     override fun exists(path: String) = path in view.assets
                 }, emptyList())
             }
         }.also { scheme ->
+            if (editBubble) kotlinx.coroutines.runBlocking {
+                scheme.update {
+                    it.copy(overrides = Json.parseToJsonElement(
+                        """{"components":{"bubble":{"self":{"background":"#F2C1D0","image":null,"textColor":"#101010"}}}}""",
+                    ).jsonObject)
+                }
+            }
             if (themeId != SAKURA) {
                 kotlinx.coroutines.runBlocking {
                     scheme.update { it.copy(baseId = GLASS_BASE, name = "海岸微光", layers = listOf(MixLayer(themeId))) }

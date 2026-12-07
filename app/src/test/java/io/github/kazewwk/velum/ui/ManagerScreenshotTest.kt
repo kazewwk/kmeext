@@ -8,10 +8,14 @@ import android.net.Uri
 import android.view.Display
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -26,11 +30,18 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
+import io.github.kazewwk.velum.manager.api.HostApp
+import io.github.kazewwk.velum.manager.api.LogEntry
+import io.github.kazewwk.velum.manager.api.LogRepository
+import io.github.kazewwk.velum.manager.api.PageDiagnostic
 import io.github.kazewwk.velum.manager.api.VelumManager
+import kotlinx.coroutines.flow.flowOf
 import io.github.kazewwk.velum.ui.preview.PreviewAssetLoading
 import io.github.kazewwk.velum.ui.studio.StudioCategory
 import io.github.kazewwk.velum.ui.studio.StudioScreen
@@ -76,6 +87,14 @@ class ManagerScreenshotTest {
     @Test fun studioSakuraDark() = previews(SAKURA, "sakura", true)
     @Test fun studioKmeerLight() = previews(KMEER_FIXTURE, "kmeer", false)
     @Test fun studioKmeerDark() = previews(KMEER_FIXTURE, "kmeer", true)
+    @Test fun reportedHomeLight() = reportedHome(false)
+    @Test fun reportedHomeDark() = reportedHome(true)
+    @Test fun reportedLogsLight() = reportedLogs(false)
+    @Test fun reportedLogsDark() = reportedLogs(true)
+    @Test fun editedBubbleLight() = editedBubble(false)
+    @Test fun editedBubbleDark() = editedBubble(true)
+    @Test fun importSuccessLight() = importSuccess(false)
+    @Test fun importSuccessDark() = importSuccess(true)
     @Test fun importFailureLight() = importFailure(false)
     @Test fun importFailureDark() = importFailure(true)
     @Test fun baseBuiltInLight() = detail(SAKURA, "built-in", "已内置", false)
@@ -86,6 +105,101 @@ class ManagerScreenshotTest {
     @Test fun baseGroupDark() = baseGroup(true)
     @Test fun baseGroupExpandedLight() = baseGroup(dark = false, expanded = true)
     @Test fun baseGroupExpandedDark() = baseGroup(dark = true, expanded = true)
+
+
+    private fun reportedHome(dark: Boolean) {
+        content(dark) { VelumApp(screenshotManager(reportedHosts = true), animateBackground = false) }
+        compose.onNodeWithText("查看日志").assertIsDisplayed()
+        compose.onNodeWithText("86/86").assertIsDisplayed()
+        compose.onNodeWithText("37/39").assertIsDisplayed()
+        shoot("home-sakura", dark)
+        click("查看日志")
+        waitForText("日志")
+    }
+
+    private fun reportedLogs(dark: Boolean) {
+        val fake = screenshotManager()
+        val manager = object : VelumManager by fake {
+            override val logs = object : LogRepository by fake.logs {
+                override val diagnostics = flowOf(mapOf(HostApp.QQ to PageDiagnostic(
+                    "chat", if (dark) PageDiagnostic.SnapshotView.DARK else PageDiagnostic.SnapshotView.LIGHT,
+                    listOf(
+                        PageDiagnostic.Layer("overlay", true, 1080, 2200),
+                        PageDiagnostic.Layer("background", true, 1080, 2200),
+                        PageDiagnostic.Layer("wallpaper", false, 0, 0),
+                        PageDiagnostic.Layer("particles", true, 1080, 2200),
+                        PageDiagnostic.Layer("decorations", false, 0, 0),
+                        PageDiagnostic.Layer("touch", false, 0, 0),
+                    ),
+                    listOf("QQ 跳过输入栏样式：无法验证控件边界。"),
+                    foreground = false,
+                )))
+                override suspend fun recent(app: HostApp?, limit: Int) = listOf(
+                    LogEntry(1_764_900_000_000, HostApp.QQ, LogEntry.Level.WARN, "Velum",
+                        "QQ 跳过输入栏样式：无法验证控件边界。"),
+                    LogEntry(1_764_899_999_000, HostApp.WECHAT, LogEntry.Level.INFO, "Adapter",
+                        "微信 8.0.80 · 已定位 37/39 项"),
+                ).filter { app == null || it.app == app }.take(limit)
+            }
+        }
+        content(dark) { VelumApp(manager, startDestination = Routes.LOGS, animateBackground = false) }
+        waitForText("当前页面诊断")
+        waitForText("微信 8.0.80 · 已定位 37/39 项")
+        shoot("logs-sakura", dark)
+    }
+
+    private fun editedBubble(dark: Boolean) {
+        val manager = screenshotManager(editBubble = true)
+        studio(manager, StudioCategory.BUBBLE, dark)
+        waitForText("周末去看展吗？我买了两张票")
+        compose.onNodeWithText("#F2C1D0").performScrollTo().performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("#30A46C")
+        click("确定")
+        compose.waitUntil(10_000) {
+            manager.scheme.active.value.overrides.toString().contains("30A46C", ignoreCase = true)
+        }
+        waitForText("#30A46C")
+        compose.onNodeWithText("我的").performScrollTo()
+        val screenshot = shoot("studio-bubble-sakura", dark)
+        val previewPixels = (0 until screenshot.width).sumOf { x ->
+            (180 until 1150).count { y -> screenshot.getRGB(x, y) == 0xFF30A46C.toInt() }
+        }
+        assertTrue("The edited fill must appear in the phone preview", previewPixels > 400)
+    }
+
+    private fun importSuccess(dark: Boolean) {
+        lateinit var colors: ColorScheme
+        content(dark) {
+            colors = MaterialTheme.colorScheme
+            VelumApp(screenshotManager(importSucceeds = true), startDestination = TopDestination.Library.route,
+                animateBackground = false)
+        }
+        launchImport("file:///test/coast.zip")
+        val message = "已导入“海岸微光”"
+        waitForText(message)
+        val image = shoot("import-success-fixture", dark)
+        val bounds = compose.onNodeWithText(message).assertIsDisplayed().fetchSemanticsNode().boundsInWindow
+        val width = bounds.width.toInt()
+        val pixels = image.getRGB(bounds.left.toInt(), bounds.top.toInt(), width, bounds.height.toInt(), null, 0, width)
+        val surface = colors.surfaceContainerHigh
+        val ink = colors.onSurface
+        assertTrue("Snackbar must render on the dialog surface", pixels.count { it == surface.toArgb() } > 100)
+        assertTrue("Snackbar must render text in the dialog foreground", pixels.count { it == ink.toArgb() } > 100)
+        val lighter = maxOf(surface.luminance(), ink.luminance())
+        val darker = minOf(surface.luminance(), ink.luminance())
+        val contrast = (lighter + 0.05) / (darker + 0.05)
+        assertTrue("Snackbar text contrast was $contrast", contrast >= 4.5)
+    }
+
+    private fun launchImport(uri: String) {
+        click("导入")
+        click("导入主题文件")
+        compose.runOnUiThread {
+            val activity = shadowOf(compose.activity)
+            val request = checkNotNull(activity.nextStartedActivityForResult)
+            activity.receiveResult(request.intent, Activity.RESULT_OK, Intent().setData(Uri.parse(uri)))
+        }
+    }
 
     private fun glass(dark: Boolean) {
         studio(screenshotManager(), StudioCategory.MATERIAL, dark)
@@ -198,7 +312,7 @@ class ManagerScreenshotTest {
     }
 
     @OptIn(ExperimentalRoborazziApi::class)
-    private fun shoot(name: String, dark: Boolean) {
+    private fun shoot(name: String, dark: Boolean): java.awt.image.BufferedImage {
         compose.waitForIdle()
         compose.waitUntil(10_000) {
             compose.onAllNodes(SemanticsMatcher.expectValue(PreviewAssetLoading, true), useUnmergedTree = true)
@@ -211,5 +325,6 @@ class ManagerScreenshotTest {
         val image = ImageIO.read(file)
         assertEquals(1080, image.width)
         assertEquals(2400, image.height)
+        return image
     }
 }

@@ -14,6 +14,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.kazewwk.velum.R
 import io.github.kazewwk.velum.manager.api.HostApp
+import io.github.kazewwk.velum.theme.AssetRefs
+import io.github.kazewwk.velum.theme.JsonMerge
 import io.github.kazewwk.velum.manager.api.UserAssetKind
 import io.github.kazewwk.velum.ui.components.Divider
 import io.github.kazewwk.velum.ui.preview.color
@@ -32,12 +34,37 @@ class PanelContext(
     val pickAsset: (UserAssetKind, (String) -> Unit) -> Unit,
     val pickColor: (title: String, initial: Color, (Color) -> Unit) -> Unit,
     internal val glassDefaults: Map<String, List<JsonElement>> = emptyMap(),
+    internal val assetReference: (String) -> String? = { null },
 ) {
     fun value(p: String) = effective.at(path(p))
     fun float(p: String, def: Float) = value(p).asFloat() ?: def
     fun string(p: String) = value(p).asString()
     fun bool(p: String, def: Boolean) = value(p).asBool() ?: def
     fun color(p: String): Color? = value(p).color(effective.obj("tokens").obj("color"), 0)
+    internal fun backgroundColor(p: String): Color? = color(p) ?: color("$p.color")
+    internal fun setColor(p: String, color: Color) = set(p, json(hex(color)))
+
+    internal fun setBubbleFill(side: String, fill: JsonElement) {
+        val bubble = "components.bubble.$side"
+        state.setAll(mapOf(path("$bubble.image") to null, path("$bubble.background") to fill))
+    }
+
+    internal fun setSurfaceMedia(p: String, type: String, src: String) =
+        set(p, jsonObject(JsonMerge.REPLACE to json(true), "type" to json(type), "src" to json(src)))
+
+    internal fun setSurfaceOption(p: String, type: String, key: String, value: JsonElement, gesture: String? = null) {
+        val background = this.value(p)
+        val shorthand = background.asString()
+        val draft = state.overrides.at(path(p)) as? JsonObject
+        if (shorthand != null && draft?.get("src") == null) {
+            val src = assetReference(shorthand) ?: shorthand.takeIf { AssetRefs.isUser(it) || AssetRefs.isQualified(it) }
+                ?: return
+            set(p, JsonObject(draft.orEmpty() + mapOf("type" to json(type), "src" to json(src), key to value)), gesture)
+        } else {
+            state.setAll(mapOf(path("$p.type") to json(type), path("$p.$key") to value), gesture)
+        }
+    }
+
     fun overridden(p: String) = state.isOverridden(path(p))
     fun set(p: String, v: kotlinx.serialization.json.JsonElement?, gesture: String? = null) = state.set(path(p), v, gesture)
     fun reset(p: String) = state.reset(path(p))
@@ -94,6 +121,12 @@ private enum class BgType(val json: String, val label: Int) {
     ANIMATED("animated", R.string.bg_animated), VIDEO("video", R.string.bg_video), NONE("none", R.string.bg_none),
 }
 
+private fun BgType.assetKind() = when (this) {
+    BgType.VIDEO -> UserAssetKind.VIDEO
+    BgType.ANIMATED -> UserAssetKind.ANIMATED
+    else -> UserAssetKind.IMAGE
+}
+
 @Composable
 fun BackgroundPanel(ctx: PanelContext) = PanelColumn {
     var surface by rememberSaveable { mutableStateOf("global") }
@@ -102,10 +135,14 @@ fun BackgroundPanel(ctx: PanelContext) = PanelColumn {
     val bg = ctx.value(bgPath)
     val type = when {
         bg is JsonObject -> BgType.entries.firstOrNull { it.json == bg["type"].asString() } ?: BgType.COLOR
-        bg.asString()?.endsWith(".mp4") == true -> BgType.VIDEO
-        bg.asString()?.startsWith("#") == true -> BgType.COLOR
-        bg.asString() != null -> BgType.IMAGE
-        else -> BgType.NONE
+        bg.asString() == "none" -> BgType.NONE
+        ctx.backgroundColor(bgPath) != null -> BgType.COLOR
+        else -> when (AssetRefs.extension(bg.asString().orEmpty())) {
+            "mp4", "webm" -> BgType.VIDEO
+            "gif", "apng" -> BgType.ANIMATED
+            "" -> BgType.NONE
+            else -> BgType.IMAGE
+        }
     }
     val surfaceLabels = mapOf(
         "global" to stringResource(R.string.surface_global), "main" to stringResource(R.string.surface_main),
@@ -134,16 +171,15 @@ fun BackgroundPanel(ctx: PanelContext) = PanelColumn {
             BgType.entries.map { Choice(it, stringResource(it.label)) },
             type,
             { t ->
-                val v = when (t) {
-                    BgType.COLOR -> jsonObject("type" to json("color"), "color" to json(hex(ctx.color("tokens.color.background") ?: Color(0xFFF5F5F7))))
-                    BgType.GRADIENT -> jsonObject(
-                        "type" to json("gradient"), "kind" to json("linear"), "angle" to json(160),
+                when (t) {
+                    BgType.COLOR -> ctx.setColor(bgPath, ctx.color("tokens.color.background") ?: Color(0xFFF5F5F7))
+                    BgType.GRADIENT -> ctx.set(bgPath, jsonObject(
+                        JsonMerge.REPLACE to json(true), "type" to json("gradient"), "kind" to json("linear"), "angle" to json(160),
                         "stops" to JsonArray(listOf(JsonArray(listOf(json("#FFFFE3EC"), json(0))), JsonArray(listOf(json("#FFE3F1FF"), json(1))))),
-                    )
-                    BgType.NONE -> jsonObject("type" to json("none"))
-                    else -> jsonObject("type" to json(t.json))
+                    ))
+                    BgType.NONE -> ctx.set(bgPath, json("none"))
+                    else -> ctx.pickAsset(t.assetKind()) { src -> ctx.setSurfaceMedia(bgPath, t.json, src) }
                 }
-                ctx.set(bgPath, v)
             },
             overridden = ctx.overridden(bgPath),
             onReset = { ctx.reset(bgPath) },
@@ -152,9 +188,9 @@ fun BackgroundPanel(ctx: PanelContext) = PanelColumn {
 
     when (type) {
         BgType.COLOR -> ControlGroup {
-            val p = "$bgPath.color"
+            val color = ctx.backgroundColor(bgPath)
             val title = stringResource(R.string.bg_color)
-            ColorRow(title, ctx.color(p), { ctx.pickColor(title, ctx.color(p) ?: Color.White) { ctx.set(p, json(hex(it))) } })
+            ColorRow(title, color, { ctx.pickColor(title, color ?: Color.White) { ctx.setColor(bgPath, it) } })
         }
         BgType.GRADIENT -> ControlGroup {
             val stops = (ctx.value("$bgPath.stops") as? JsonArray).orEmpty()
@@ -164,21 +200,23 @@ fun BackgroundPanel(ctx: PanelContext) = PanelColumn {
                 ColorRow(title, c, {
                     ctx.pickColor(title, c ?: Color.White) { picked ->
                         val updated = JsonArray(stops.mapIndexed { j, s -> if (j == i) JsonArray(listOf(json(hex(picked)), (s as JsonArray)[1])) else s })
-                        ctx.set("$bgPath.stops", updated)
+                        ctx.setSurfaceOption(bgPath, type.json, "stops", updated)
                     }
                 })
                 Divider(inset = 0.dp)
             }
-            SliderRow(stringResource(R.string.bg_angle), ctx.float("$bgPath.angle", 180f), 0f..360f, { ctx.set("$bgPath.angle", json(it.toInt()), "angle") })
+            SliderRow(stringResource(R.string.bg_angle), ctx.float("$bgPath.angle", 180f), 0f..360f, { ctx.setSurfaceOption(bgPath, type.json, "angle", json(it.toInt()), "angle") })
         }
         BgType.IMAGE, BgType.ANIMATED, BgType.VIDEO -> ControlGroup {
-            val kind = when (type) { BgType.VIDEO -> UserAssetKind.VIDEO; BgType.ANIMATED -> UserAssetKind.ANIMATED; else -> UserAssetKind.IMAGE }
             AssetRow(
                 stringResource(type.label),
-                ctx.string("$bgPath.src"),
-                onPick = { ctx.pickAsset(kind) { p -> ctx.set("$bgPath.src", json(p)) } },
-                onClear = { ctx.reset("$bgPath.src") },
-                overridden = ctx.overridden("$bgPath.src"),
+                ctx.string("$bgPath.src") ?: bg.asString(),
+                onPick = { ctx.pickAsset(type.assetKind()) { src ->
+                    if (bg is JsonObject) ctx.setSurfaceOption(bgPath, type.json, "src", json(src))
+                    else ctx.setSurfaceMedia(bgPath, type.json, src)
+                } },
+                onClear = { ctx.reset(bgPath) },
+                overridden = ctx.overridden(bgPath),
             )
             Divider(inset = 0.dp)
             val scale = ctx.string("$bgPath.scale") ?: "crop"
@@ -192,7 +230,7 @@ fun BackgroundPanel(ctx: PanelContext) = PanelColumn {
                     if (type == BgType.IMAGE) add(Choice("scroll", stringResource(R.string.scale_scroll)))
                 },
                 scale,
-                { ctx.set("$bgPath.scale", json(it)) },
+                { ctx.setSurfaceOption(bgPath, type.json, "scale", json(it)) },
                 overridden = ctx.overridden("$bgPath.scale"),
                 onReset = { ctx.reset("$bgPath.scale") },
             )
@@ -201,9 +239,9 @@ fun BackgroundPanel(ctx: PanelContext) = PanelColumn {
                     stringResource(R.string.bg_anchor),
                     listOf(Choice("top", stringResource(R.string.anchor_top)), Choice("bottom", stringResource(R.string.anchor_bottom))),
                     ctx.string("$bgPath.anchor") ?: "top",
-                    { ctx.set("$bgPath.anchor", json(it)) },
+                    { ctx.setSurfaceOption(bgPath, type.json, "anchor", json(it)) },
                 )
-                SwitchRow(stringResource(R.string.bg_follow), ctx.bool("$bgPath.follow", false), { ctx.set("$bgPath.follow", json(it)) }, summary = stringResource(R.string.bg_follow_summary))
+                SwitchRow(stringResource(R.string.bg_follow), ctx.bool("$bgPath.follow", false), { ctx.setSurfaceOption(bgPath, type.json, "follow", json(it)) }, summary = stringResource(R.string.bg_follow_summary))
             } else if (scale != "stretch") {
                 SegmentedRow(
                     stringResource(R.string.bg_align),
@@ -213,31 +251,31 @@ fun BackgroundPanel(ctx: PanelContext) = PanelColumn {
                         Choice("right", stringResource(R.string.align_right)),
                     ),
                     ctx.string("$bgPath.align") ?: "center",
-                    { ctx.set("$bgPath.align", json(it)) },
+                    { ctx.setSurfaceOption(bgPath, type.json, "align", json(it)) },
                 )
             }
             if (type == BgType.IMAGE) {
                 Divider(inset = 0.dp)
-                SliderRow(stringResource(R.string.bg_blur), ctx.float("$bgPath.blur", 0f), 0f..40f, { ctx.set("$bgPath.blur", json(it.toInt()), "blur") })
-                SliderRow(stringResource(R.string.bg_parallax), ctx.float("$bgPath.parallax", 0f), 0f..0.15f, { ctx.set("$bgPath.parallax", json(it), "parallax") })
+                SliderRow(stringResource(R.string.bg_blur), ctx.float("$bgPath.blur", 0f), 0f..40f, { ctx.setSurfaceOption(bgPath, type.json, "blur", json(it.toInt()), "blur") })
+                SliderRow(stringResource(R.string.bg_parallax), ctx.float("$bgPath.parallax", 0f), 0f..0.15f, { ctx.setSurfaceOption(bgPath, type.json, "parallax", json(it), "parallax") })
             }
             if (type == BgType.VIDEO) {
                 Divider(inset = 0.dp)
-                SliderRow(stringResource(R.string.bg_speed), ctx.float("$bgPath.speed", 1f), 0.25f..2f, { ctx.set("$bgPath.speed", json(it), "speed") })
+                SliderRow(stringResource(R.string.bg_speed), ctx.float("$bgPath.speed", 1f), 0.25f..2f, { ctx.setSurfaceOption(bgPath, type.json, "speed", json(it), "speed") })
                 SliderRow(
                     stringResource(R.string.bg_volume),
                     ctx.float("$bgPath.volume", 0f),
                     0f..1f,
-                    { ctx.set("$bgPath.volume", json(it), "volume") },
+                    { ctx.setSurfaceOption(bgPath, type.json, "volume", json(it), "volume") },
                     format = { if (it <= 0.001f) "静音" else "${(it * 100).toInt()}%" },
                 )
             }
-            SliderRow(stringResource(R.string.bg_dim), ctx.float("$bgPath.dim", 0f), 0f..0.8f, { ctx.set("$bgPath.dim", json(it), "dim") })
+            SliderRow(stringResource(R.string.bg_dim), ctx.float("$bgPath.dim", 0f), 0f..0.8f, { ctx.setSurfaceOption(bgPath, type.json, "dim", json(it), "dim") })
             SegmentedRow(
                 stringResource(R.string.bg_enter),
                 listOf(Choice("none", stringResource(R.string.fx_none)), Choice("fade", stringResource(R.string.tr_fade)), Choice("rise", stringResource(R.string.enter_rise))),
                 ctx.string("$bgPath.enter") ?: "none",
-                { ctx.set("$bgPath.enter", json(it)) },
+                { ctx.setSurfaceOption(bgPath, type.json, "enter", json(it)) },
             )
         }
         BgType.NONE -> Unit
@@ -312,10 +350,10 @@ fun BubblePanel(ctx: PanelContext, onEditNinePatch: (side: String, path: String)
     var side by rememberSaveable { mutableStateOf("self") }
     val b = "components.bubble.$side"
     val fill = ctx.value("$b.background")
-    val image = ctx.string("$b.image")
+    val image = ctx.string("$b.image") ?: ctx.string("$b.image.normal")
     val mode = when {
         image != null -> "image"
-        (fill as? JsonObject)?.get("type").asString() == "material" -> "glass"
+        fill.isGlassFill() -> "glass"
         (fill as? JsonObject)?.get("type").asString() == "gradient" -> "gradient"
         else -> "color"
     }
@@ -332,9 +370,15 @@ fun BubblePanel(ctx: PanelContext, onEditNinePatch: (side: String, path: String)
             mode,
             { m ->
                 when (m) {
-                    "color" -> { ctx.set("$b.image", null); ctx.set("$b.background", jsonObject("type" to json("color"), "color" to json(hex(ctx.color("tokens.color.primary") ?: Color.Gray)))) }
-                    "gradient" -> { ctx.set("$b.image", null); ctx.set("$b.background", jsonObject("type" to json("gradient"), "kind" to json("linear"), "angle" to json(135), "stops" to JsonArray(listOf(JsonArray(listOf(json("#FFFF8FB1"), json(0))), JsonArray(listOf(json("#FFE86A92"), json(1))))))) }
-                    "glass" -> { ctx.set("$b.image", null); ctx.set("$b.background", jsonObject("type" to json("material"), "ref" to json("@material/glass"))) }
+                    "color" -> ctx.setBubbleFill(side, json(hex(ctx.color("tokens.color.primary") ?: Color.Gray)))
+                    "gradient" -> ctx.setBubbleFill(side, jsonObject(
+                        JsonMerge.REPLACE to json(true), "type" to json("gradient"), "kind" to json("linear"),
+                        "angle" to json(135), "stops" to JsonArray(listOf(
+                            JsonArray(listOf(json("#FFFF8FB1"), json(0))), JsonArray(listOf(json("#FFE86A92"), json(1))),
+                        )),
+                    ))
+                    "glass" -> ctx.setBubbleFill(side, glassMaterialName(ctx.effective)?.let { json("@material/$it") }
+                        ?: jsonObject(JsonMerge.REPLACE to json(true), "type" to json("frosted"), "tint" to json("#FFF0F4")))
                     "image" -> ctx.pickAsset(UserAssetKind.NINE_PATCH) { p -> ctx.set("$b.image", json(p)); onEditNinePatch(side, p) }
                 }
             },
@@ -343,7 +387,8 @@ fun BubblePanel(ctx: PanelContext, onEditNinePatch: (side: String, path: String)
         when (mode) {
             "color" -> {
                 val t = stringResource(R.string.bg_color)
-                ColorRow(t, ctx.color("$b.background.color"), { ctx.pickColor(t, ctx.color("$b.background.color") ?: Color.White) { ctx.set("$b.background.color", json(hex(it))) } })
+                val color = ctx.backgroundColor("$b.background")
+                ColorRow(t, color, { ctx.pickColor(t, color ?: Color.White) { ctx.setBubbleFill(side, json(hex(it))) } })
             }
             "image" -> AssetRow(
                 stringResource(R.string.bubble_image),

@@ -14,7 +14,7 @@ internal object HostQuery {
     const val SUCCESS = 1
 
     @Suppress("DEPRECATION")
-    fun register(context: Context, snapshot: () -> Bundle) {
+    fun register(context: Context, snapshot: () -> Bundle): AutoCloseable {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 if (!isOrderedBroadcast || intent.action != ACTION) return
@@ -29,5 +29,6 @@ internal object HostQuery {
         } else {
             context.registerReceiver(receiver, filter, PERMISSION, null)
         }
+        return AutoCloseable { context.unregisterReceiver(receiver) }
     }
 }

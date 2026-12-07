@@ -8,7 +8,10 @@ import android.content.IntentFilter
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.net.Uri
 import io.github.kazewwk.velum.manager.api.HostApp
+import io.github.kazewwk.velum.manager.api.PageDiagnostic
+import java.io.File
 import io.github.kazewwk.velum.manager.api.SafeModeState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -45,6 +48,18 @@ class HostQueryClientTest {
                     putInt("total", 3)
                     putParcelableArrayList("missing", arrayListOf(Bundle().apply { putString("key", "qq.finder") }))
                     putParcelableArrayList("logs", arrayListOf(Bundle().apply { putString("message", "log tail") }))
+                    putBundle("diagnostic", Bundle().apply {
+                        putString("page", "chat")
+                        putString("view", "dark")
+                        putBoolean("foreground", true)
+                        putStringArrayList("skips", arrayListOf("input bar bounds could not be verified"))
+                        putParcelableArrayList("layers", arrayListOf(Bundle().apply {
+                            putString("key", "background")
+                            putBoolean("mounted", true)
+                            putInt("width", 1080)
+                            putInt("height", 2000)
+                        }))
+                    })
                 })
             }
         }
@@ -59,6 +74,22 @@ class HostQueryClientTest {
         assertEquals(SafeModeState.Level.REDUCED, report.safeMode.level)
         assertEquals("qq.finder", report.adaptation.missing.single().key)
         assertEquals("log tail", reply.logs.single().message)
+        val diagnostic = requireNotNull(reply.diagnostic)
+        assertEquals(PageDiagnostic.SnapshotView.DARK, diagnostic.snapshotView)
+        assertEquals(PageDiagnostic.Layer("background", true, 1080, 2000), diagnostic.layers.single())
+        assertTrue(diagnostic.foreground)
+
+        val dir = File(app.cacheDir, "query-export").apply { mkdirs() }
+        val status = StatusStore(dir)
+        status.queries.value = mapOf(HostApp.QQ to reply)
+        val logs = DefaultLogRepository(app, LogRing(File(dir, "log.jsonl")), status)
+        assertEquals(reply.logs, logs.recent(HostApp.QQ))
+        val export = File(dir, "report.txt")
+        logs.export(Uri.fromFile(export)).getOrThrow()
+        val text = export.readText()
+        assertTrue("page=chat view=dark" in text)
+        assertTrue("input bar bounds could not be verified" in text)
+        assertTrue("log tail" in text)
     }
 
     @Test fun wrongRequestIdIsIgnored() = runTest {

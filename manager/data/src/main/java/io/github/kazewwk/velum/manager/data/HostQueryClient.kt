@@ -7,6 +7,7 @@ import android.os.Bundle
 import io.github.kazewwk.velum.manager.api.Adaptation
 import io.github.kazewwk.velum.manager.api.HostApp
 import io.github.kazewwk.velum.manager.api.LogEntry
+import io.github.kazewwk.velum.manager.api.PageDiagnostic
 import io.github.kazewwk.velum.manager.api.SafeModeState
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -17,6 +18,7 @@ internal data class HostQueryResult(
     val requestedAt: Long,
     val report: HostReport?,
     val logs: List<LogEntry> = emptyList(),
+    val diagnostic: PageDiagnostic? = null,
 )
 
 internal class HostQueryClient(private val context: Context, private val timeoutMillis: Long = 2_500) {
@@ -61,7 +63,25 @@ internal class HostQueryClient(private val context: Context, private val timeout
         val logs = payload.getParcelableArrayList<Bundle>("logs").orEmpty().take(64).map {
             readLog(app, it, now)
         }
-        return HostQueryResult(requestedAt, report, logs)
+        val diagnostic = payload.getBundle("diagnostic")?.let { runCatching { decodeDiagnostic(it) }.getOrNull() }
+        return HostQueryResult(requestedAt, report, logs, diagnostic)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun decodeDiagnostic(payload: Bundle): PageDiagnostic? {
+        val page = payload.getString("page")?.take(128)?.takeIf(String::isNotBlank) ?: return null
+        val view = when (payload.getString("view")) {
+            "light" -> PageDiagnostic.SnapshotView.LIGHT
+            "dark" -> PageDiagnostic.SnapshotView.DARK
+            else -> null
+        }
+        val layers = payload.getParcelableArrayList<Bundle>("layers").orEmpty().take(24).mapNotNull {
+            val key = it.getString("key")?.take(40) ?: return@mapNotNull null
+            PageDiagnostic.Layer(key, it.getBoolean("mounted"), it.getInt("width").coerceAtLeast(0),
+                it.getInt("height").coerceAtLeast(0))
+        }
+        val skips = payload.getStringArrayList("skips").orEmpty().take(12).map { it.take(256) }
+        return PageDiagnostic(page, view, layers, skips, payload.getBoolean("foreground"))
     }
 
     companion object {

@@ -167,6 +167,9 @@ class SchemeTest : ManagerTest() {
         val reopened = Delivery(f.root, { null }, legacy = true)
         val scheme = DefaultSchemeRepository(context, f.root, f.library, f.userAssets, reopened, backgroundScope)
         scheme.publishNow().getOrThrow()
+        assertEquals(first, scheme.publish.value)
+        scheme.update { it.copy(overrides = json("""{"tokens":{"color":{"primary":"#123456"}}}""")) }.getOrThrow()
+        scheme.publishNow().getOrThrow()
         val second = scheme.publish.value as PublishState.Published
         assertTrue(second.bundleVersion > first.bundleVersion)
         BundleReader.open(reopened.currentFile("bundle")!!.toPath(), verify = true).use {

@@ -110,6 +110,7 @@ class StatusProvider internal constructor(private val suppliedStorage: ManagerSt
 
     companion object {
         const val AUTHORITY = "io.github.kazewwk.velum.status"
+        internal val URI: Uri = Uri.parse("content://$AUTHORITY")
     }
 }
 

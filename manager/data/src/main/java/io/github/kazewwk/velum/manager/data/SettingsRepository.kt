@@ -51,7 +51,8 @@ internal class DefaultSettingsRepository(
             )
             if (next != _settings.value) {
                 try {
-                    delivery.settings(next.preferences(), mapOf(HOST_QUERY_ENABLED to next.hostQueryEnabled))
+                    delivery.settings(next.preferences())
+                    if (delivery.legacy) context.contentResolver.notifyChange(StatusProvider.URI, null)
                 } finally {
                     _settings.value = decodeSettings(delivery.preferences())
                 }
@@ -92,6 +93,7 @@ internal fun ManagerSettings.preferences(): Map<String, Any> = mapOf(
     "pauseOnPowerSave" to pauseOnPowerSave,
     "features" to Feature.entries.filter { features[it] == false }.joinToString(",") { it.name.lowercase() },
     "verbose" to verboseLog,
+    HOST_QUERY_ENABLED to hostQueryEnabled,
 )
 
 internal fun decodeSettings(json: JsonObject): ManagerSettings {
@@ -102,6 +104,6 @@ internal fun decodeSettings(json: JsonObject): ManagerSettings {
         json.flag("pauseOnPowerSave") ?: true,
         Feature.entries.associateWith { it.name.lowercase() !in disabled },
         json.flag("verbose") ?: false,
-        json.flag(HOST_QUERY_ENABLED) ?: false,
+        json.flag(HOST_QUERY_ENABLED) ?: true,
     )
 }

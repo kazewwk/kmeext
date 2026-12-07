@@ -57,6 +57,13 @@ class StudioState(
         commit(next, gestureKey)
     }
 
+    internal fun setAll(values: Map<JsonPath, JsonElement?>, gestureKey: String? = null) {
+        val next = values.entries.fold(overrides) { current, (path, value) ->
+            current.withPath(path, value ?: JsonNull)
+        }
+        commit(next, gestureKey)
+    }
+
     /** Removes a user override so the value falls back to the theme's own. */
     fun reset(path: JsonPath) {
         val next = overrides.withoutPath(path)

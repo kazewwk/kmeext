@@ -25,7 +25,7 @@ class HostQueryTest {
         val status = reporter()
         status.heartbeat(17090, 17, SafeMode.Level.DISABLED)
         status.log("adaptation diagnostic")
-        HostQuery.register(app, status::snapshot)
+        HostQuery.register(app) { status.snapshot() }
         shadowOf(app).grantPermissions(HostQuery.PERMISSION)
         val (code, payload) = query()
         assertEquals(HostQuery.SUCCESS, code)
@@ -49,7 +49,20 @@ class HostQueryTest {
     @Test fun snapshotWithLongRecentLogsStaysUnderBinderBudgetAndContainsNoDescriptors() {
         val status = reporter()
         repeat(70) { status.log("entry-$it: " + "界".repeat(4100)) }
-        val snapshot = status.snapshot()
+        val identity = AdaptationIdentity(app.packageName, 17090, 0, 0, "", 1, Engine.VELUM_VERSION)
+        val failures = (1..180).associate { "finder-$it-" + "x".repeat(256) to FinderFailure.MISSING }
+        val cache = AdaptationCache(identity, FinderMatches(emptyMap(), failures))
+        status.adaptReport(cache, FinderResults(emptyMap(), emptyMap(), emptySet(), emptyList()))
+        status.setPage(StatusReporter.DiagnosticPage("chat", true, 17))
+        repeat(15) { status.skip("skip-$it: " + "界".repeat(512)) }
+        val snapshot = status.snapshot(listOf(StatusReporter.Layer("background", true, 1080, 2000)),
+            foreground = false)
+        val diagnostic = snapshot.getBundle("diagnostic")!!
+        assertEquals("chat", diagnostic.getString("page"))
+        assertEquals("dark", diagnostic.getString("view"))
+        assertFalse(diagnostic.getBoolean("foreground"))
+        assertEquals(12, diagnostic.getStringArrayList("skips")!!.size)
+        assertTrue(diagnostic.getStringArrayList("skips")!!.first().startsWith("skip-14"))
         val parcel = Parcel.obtain()
         try {
             parcel.writeBundle(snapshot)

@@ -1,7 +1,9 @@
 package io.github.kazewwk.velum.manager.api
 
 import android.net.Uri
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.serialization.json.JsonObject
 import java.io.InputStream
 
@@ -272,6 +274,8 @@ data class ResolvedPreview(
 interface PreviewAssets {
     fun open(path: String): InputStream?
     fun exists(path: String): Boolean
+    /** Source reference accepted by scheme overrides for a resolved preview asset. */
+    fun editorReference(path: String): String? = null
 }
 
 sealed interface PublishState {
@@ -330,7 +334,7 @@ data class ManagerSettings(
     val pauseOnPowerSave: Boolean = true,
     val features: Map<Feature, Boolean> = Feature.entries.associateWith { true },
     val verboseLog: Boolean = false,
-    val hostQueryEnabled: Boolean = false,
+    val hostQueryEnabled: Boolean = true,
 )
 
 interface SettingsRepository {
@@ -355,7 +359,22 @@ data class LogEntry(
     enum class Level { DEBUG, INFO, WARN, ERROR }
 }
 
+data class PageDiagnostic(
+    val page: String,
+    val snapshotView: SnapshotView?,
+    val layers: List<Layer>,
+    val skippedStyles: List<String>,
+    val foreground: Boolean,
+) {
+    enum class SnapshotView { LIGHT, DARK }
+
+    data class Layer(val key: String, val mounted: Boolean, val width: Int, val height: Int)
+}
+
 interface LogRepository {
+    val diagnostics: Flow<Map<HostApp, PageDiagnostic>>
+        get() = flowOf(emptyMap())
+
     suspend fun recent(app: HostApp?, limit: Int = 500): List<LogEntry>
 
     suspend fun export(target: Uri): Result<Unit>

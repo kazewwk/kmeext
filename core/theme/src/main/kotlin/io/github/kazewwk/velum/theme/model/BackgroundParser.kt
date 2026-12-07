@@ -19,7 +19,8 @@ internal fun ModelNode.background(): Background? {
     return obj {
         val o = value as JsonObject
         if (o.keys.any { it in setOf("hd", "fhd", "qhd") }) return@obj assets()?.let(::mediaBackground)
-        val type = this["type"].required().text() ?: return@obj null
+        val type = if ("type" !in o && "color" in o) "color"
+            else this["type"].required().text() ?: return@obj null
         val motion = LayerMotion(
             enter = this["enter"].choice(LayerEnter.entries, LayerEnter::key) ?: LayerEnter.NONE,
             enterDuration = this["enterDuration"].nonNegativeLong(),

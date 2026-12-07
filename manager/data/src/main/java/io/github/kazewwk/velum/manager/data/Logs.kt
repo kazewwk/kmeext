@@ -7,6 +7,8 @@ import io.github.kazewwk.velum.manager.api.HostApp
 import io.github.kazewwk.velum.manager.api.LogEntry
 import io.github.kazewwk.velum.manager.api.LogRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -97,6 +99,10 @@ internal class DefaultLogRepository(
     private val ring: LogRing,
     private val status: StatusStore? = null,
 ) : LogRepository {
+    override val diagnostics = (status?.queries ?: MutableStateFlow(emptyMap())).map { queries ->
+        queries.mapNotNull { (app, result) -> result.diagnostic?.let { app to it } }.toMap()
+    }
+
     private fun combined(app: HostApp?, limit: Int): List<LogEntry> {
         val queried = status?.queries?.value.orEmpty().filterKeys { app == null || it == app }
             .values.flatMap { it.logs }
@@ -109,6 +115,14 @@ internal class DefaultLogRepository(
     override suspend fun export(target: Uri): Result<Unit> = ioResult {
         val output = context.contentResolver.openOutputStream(target, "wt") ?: error("无法写入所选位置")
         output.bufferedWriter().use { writer ->
+            for ((app, result) in status?.queries?.value.orEmpty()) {
+                val diagnostic = result.diagnostic ?: continue
+                writer.appendLine("${app.packageName} page=${diagnostic.page} view=${diagnostic.snapshotView?.name?.lowercase() ?: "-"} foreground=${diagnostic.foreground}")
+                for (layer in diagnostic.layers) {
+                    writer.appendLine("  ${layer.key} mounted=${layer.mounted} ${layer.width}×${layer.height}px")
+                }
+                diagnostic.skippedStyles.forEach { writer.appendLine("  $it") }
+            }
             for (entry in combined(null, Int.MAX_VALUE).asReversed()) {
                 val app = entry.app?.packageName ?: "manager"
                 writer.appendLine("${Instant.ofEpochMilli(entry.atMillis)} ${entry.level} $app/${entry.tag} ${entry.message}")

@@ -45,7 +45,7 @@ private fun ColorField(ctx: PanelContext, label: String, path: String, fallback:
     ColorRow(
         label,
         ctx.color(path),
-        onClick = { ctx.pickColor(label, ctx.color(path) ?: fallback) { ctx.set(path, json(hex(it))) } },
+        onClick = { ctx.pickColor(label, ctx.color(path) ?: fallback) { ctx.setColor(path, it) } },
         overridden = ctx.overridden(path),
         onReset = { ctx.reset(path) },
     )

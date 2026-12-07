@@ -289,6 +289,7 @@ internal class DefaultSchemeRepository(
         }.getOrNull()
 
         override fun exists(path: String) = entries[path]?.let { it.source.exists(it.path) } ?: false
+        override fun editorReference(path: String): String? = entries[path]?.toString()
     }
 }
 
