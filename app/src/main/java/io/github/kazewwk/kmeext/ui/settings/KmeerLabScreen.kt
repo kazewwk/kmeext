@@ -38,6 +38,9 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 private val scalableModules = setOf(KmeerModule.HANA, KmeerModule.AMAI, KmeerModule.SCARLET, KmeerModule.BREEZE, KmeerModule.RRINE)
 
@@ -49,42 +52,29 @@ internal fun KmeerLabScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val overrides by repository.settings.collectAsStateWithLifecycle()
     val scheme by manager.scheme.active.collectAsStateWithLifecycle()
-    val themes by manager.themes.themes.collectAsStateWithLifecycle()
+    val revision by manager.scheme.previewRevision.collectAsStateWithLifecycle()
+    val rotationStatus by manager.scheme.rotationStatus.collectAsStateWithLifecycle()
     var themeDefaults by remember { mutableStateOf(KmeerLab()) }
     var dialog by rememberSaveable { mutableStateOf<LabDialog?>(null) }
 
-    LaunchedEffect(scheme) {
+    LaunchedEffect(scheme, revision) {
         themeDefaults = manager.scheme.preview(HostApp.QQ, dark = false).theme.labDefaults()
-    }
-    fun report(persisted: Result<KmeerLab>, previous: KmeerLab) {
-        scope.launch {
-            val next = persisted.getOrElse {
-                snackbar.showSnackbar("无法保存实验室设置")
-                return@launch
-            }
-            // The repository delivers host changes with live sync. Request explicit delivery
-            // for manager-only changes and when the user edits Lab with live sync off.
-            if (next != previous && (!manager.scheme.liveSync.value || next.toHostJson() == previous.toHostJson())) {
-                manager.scheme.publishNow().onFailure { snackbar.showSnackbar("设置已保存，方案发布失败") }
-            }
-        }
     }
     fun update(edit: (KmeerLab) -> KmeerLab) {
         scope.launch {
-            val previous = repository.settings.value
-            report(repository.update(edit), previous)
+            repository.update(edit).onFailure { snackbar.showSnackbar("无法保存实验室设置") }
         }
     }
+
     fun reset(item: KmeerLabItem) {
         scope.launch {
-            val previous = repository.settings.value
-            report(repository.reset(item), previous)
+            repository.reset(item).onFailure { snackbar.showSnackbar("无法保存实验室设置") }
         }
     }
 
     val current = overrides.withDefaults(themeDefaults)
     val rotation = current.rotation!!
-    val sufficient = rotationCandidates(themes, scheme, rotation.scope!!).size >= 3
+    val sufficient = rotationStatus.candidates[rotation.scope].orEmpty().size >= 3
     val display = current.display!!
     val experimental = current.experimental!!
     val scroll = rememberScrollState()
@@ -198,11 +188,16 @@ internal fun KmeerLabScreen(onBack: () -> Unit) {
             ControlGroup("主题轮换") {
                 SwitchRow("自动轮换主题", rotation.enabled == true && sufficient, enabled = sufficient,
                     onChange = { v -> update { it.copy(rotation = (it.rotation ?: KmeerLab.Rotation()).copy(enabled = v)) } })
+                val currentRotation = rotationStatus.currentThemeName
+                val nextRotation = rotationStatus.nextAtMillis
+                LabNote(if (currentRotation != null && nextRotation != null)
+                    "当前：$currentRotation · 下次约 ${rotationTime.format(Instant.ofEpochMilli(nextRotation))}"
+                    else "尚未轮换")
                 if (!sufficient) LabNote("候选范围内至少需要 3 个可用主题")
                 LabDivider()
                 SegmentedRow("候选范围", listOf(Choice(KmeerLab.Rotation.Scope.MODULE, "当前模块"),
                     Choice(KmeerLab.Rotation.Scope.ALL, "全部主题")), rotation.scope, { v ->
-                    val enough = rotationCandidates(themes, scheme, v).size >= 3
+                    val enough = rotationStatus.candidates[v].orEmpty().size >= 3
                     update { lab -> lab.copy(rotation = (lab.rotation ?: KmeerLab.Rotation()).let {
                         it.copy(scope = v, enabled = if (enough) it.enabled else false)
                     }) }
@@ -287,6 +282,8 @@ private fun LabAction(title: String, value: String? = null, summary: String? = n
         Icon(Icons.Rounded.ChevronRight, null, tint = Kmeext.colors.textSecondary)
     }
 }
+
+private val rotationTime = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault())
 
 private const val OVERRIDE_NOTE = "带圆点的项已单独调整，点旁边的按钮恢复主题设定"
 

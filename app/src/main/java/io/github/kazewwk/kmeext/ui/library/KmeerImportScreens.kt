@@ -4,6 +4,8 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
+import android.graphics.Bitmap
+import android.util.LruCache
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
@@ -52,6 +54,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.kazewwk.kmeext.manager.api.*
+import io.github.kazewwk.kmeext.manager.data.scanStatus
 import io.github.kazewwk.kmeext.ui.BottomBarSpace
 import io.github.kazewwk.kmeext.ui.LocalManager
 import io.github.kazewwk.kmeext.ui.LocalSnackbar
@@ -119,104 +122,138 @@ internal data class ScanState(
     val installation: Pair<Int, Int>? = null,
     val fileProgress: Float = 0f,
     val message: String? = null,
+    val folderUnavailable: Boolean = false,
+    val stopping: Boolean = false,
+    val stopped: Boolean = false,
 )
 
-internal class ScanModel : ViewModel() {
-    private val state = MutableStateFlow(ScanState())
+internal class ScanModel(initial: ScanState = ScanState()) : ViewModel() {
+    private val state = MutableStateFlow(initial)
     val ui = state.asStateFlow()
     private var operation: Job? = null
 
+    @Volatile private var stopRequested = false
+
     fun scan(context: Context, library: ThemeLibrary, uri: Uri, persist: Boolean) {
         operation?.cancel()
-        operation = viewModelScope.launch {
+        operation = viewModelScope.launch(Dispatchers.IO) {
             try {
-                val folderName = withContext(Dispatchers.IO) {
-                    val resolver = context.contentResolver
-                    if (persist) {
-                        resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        val prefs = context.getSharedPreferences("kmeer-scan", Context.MODE_PRIVATE)
-                        val previous = prefs.getString("directory", null)
-                        prefs.edit().putString("directory", uri.toString()).apply()
-                        if (previous != null && previous != uri.toString()) runCatching {
-                            resolver.releasePersistableUriPermission(Uri.parse(previous), Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                    }
-                    resolver.treeFolderName(uri)
+                val resolver = context.contentResolver
+                val prefs = context.getSharedPreferences("kmeer-scan", Context.MODE_PRIVATE)
+                val rootId = DocumentsContract.getTreeDocumentId(uri)
+                val first = resolver.listDocuments(uri, rootId)
+                val folderName = resolver.treeFolderName(uri)
+                ensureActive()
+                if (persist) {
+                    resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    val previous = prefs.getString("directory", null)
+                    prefs.edit().putString("directory", uri.toString()).apply()
+                    if (previous != null && previous != uri.toString()) resolver.releaseFolder(Uri.parse(previous))
                 }
                 state.value = ScanState(folder = folderName, scanning = true)
-                withContext(Dispatchers.IO) {
-                    val resolver = context.contentResolver
-                    val dirs = ArrayDeque<String>()
-                    val visited = mutableSetOf<String>()
-                    dirs.add(DocumentsContract.getTreeDocumentId(uri))
-                    while (dirs.isNotEmpty()) {
-                        currentCoroutineContext().ensureActive()
-                        val id = dirs.removeFirst()
-                        if (!visited.add(id)) continue
-                        resolver.listDocuments(uri, id).forEach { document ->
-                            currentCoroutineContext().ensureActive()
-                            if (document.directory) dirs.add(document.id)
-                            else {
-                                val entry = if (document.name.endsWith(".cmo.png", true) || document.name.endsWith(".zip", true)) {
-                                    val source = DocumentsContract.buildDocumentUriUsingTree(uri, document.id)
-                                    library.inspectKmeer(source, document.name, document.size)
-                                } else null
-                                state.update { old ->
-                                    old.copy(checked = old.checked + 1, entries = if (entry == null) old.entries else old.entries + entry)
+                val dirs = ArrayDeque<String>()
+                val visited = mutableSetOf(rootId)
+                val entries = linkedMapOf<String, KmeerScanEntry>()
+                var checked = 0
+                fun publishBatch(scanning: Boolean) {
+                    ensureActive()
+                    state.update { it.copy(checked = checked, entries = entries.values.toList(), scanning = scanning) }
+                }
+                suspend fun examine(documents: List<TreeDocument>) {
+                    for (document in documents) {
+                        ensureActive()
+                        if (document.directory) {
+                            dirs.add(document.id)
+                        } else {
+                            checked++
+                            if (document.name.endsWith(".cmo.png", true) || document.name.endsWith(".zip", true)) {
+                                val source = DocumentsContract.buildDocumentUriUsingTree(uri, document.id)
+                                library.inspectKmeer(source, document.name, document.size)?.let { entry ->
+                                    val key = entry.sha256 ?: entry.uri.toString()
+                                    val prior = entries[key]
+                                    entries[key] = if (prior == null) entry else prior.copy(
+                                        alternatives = prior.alternatives + entry.uri,
+                                    )
                                 }
                             }
+                            if (checked % 16 == 0) publishBatch(scanning = true)
                         }
                     }
                 }
-                state.update { it.copy(scanning = false) }
+                examine(first)
+                while (dirs.isNotEmpty()) {
+                    ensureActive()
+                    val id = dirs.removeFirst()
+                    if (visited.add(id)) examine(resolver.listDocuments(uri, id))
+                }
+                publishBatch(scanning = false)
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
-                state.update { it.copy(scanning = false, message = "无法读取文件夹，请重新授权") }
+            } catch (_: Exception) {
+                ensureActive()
+                val prefs = context.getSharedPreferences("kmeer-scan", Context.MODE_PRIVATE)
+                if (prefs.getString("directory", null) == uri.toString()) {
+                    prefs.edit().remove("directory").apply()
+                    context.contentResolver.releaseFolder(uri)
+                    state.value = ScanState(folderUnavailable = true)
+                } else {
+                    state.update { it.copy(scanning = false, folderUnavailable = true) }
+                }
             }
         }
     }
 
     fun toggle(entry: KmeerScanEntry) = state.update { old ->
-        if (entry.uri in old.selected) old.copy(selected = old.selected - entry.uri)
-        else old.copy(selected = old.selected - old.entries.filter { it.sha256 == entry.sha256 }.map { it.uri }.toSet() + entry.uri)
+        if (entry.status != KmeerScanEntry.Status.READY || old.installation != null || old.scanning) old
+        else old.copy(selected = if (entry.uri in old.selected) old.selected - entry.uri else old.selected + entry.uri)
     }
 
     fun selectAll() = state.update { old ->
-        val all = old.ready().distinctBy { it.sha256 }.mapTo(linkedSetOf()) { it.uri }
-        old.copy(selected = if (all.size == old.selected.size) emptySet() else all)
+        val all = old.ready().mapTo(linkedSetOf()) { it.uri }
+        old.copy(selected = if (all == old.selected) emptySet() else all)
     }
 
     fun install(library: ThemeLibrary) {
         val entries = state.value.ready().filter { it.uri in state.value.selected }
         if (entries.isEmpty() || state.value.scanning || state.value.installation != null) return
+        stopRequested = false
+        state.update { it.copy(installation = 0 to entries.size, fileProgress = 0f, message = null, stopped = false) }
         operation = viewModelScope.launch {
             var failed = 0
             var installed = 0
             try {
-                entries.forEachIndexed { index, entry ->
+                for ((index, entry) in entries.withIndex()) {
                     ensureActive()
+                    if (stopRequested) break
                     state.update { it.copy(installation = index to entries.size, fileProgress = 0f) }
-                    when (val result = library.installScanned(entry) { value -> state.update { it.copy(fileProgress = value) } }) {
-                        is ImportResult.Success -> {
-                            installed += 1 + result.alsoInstalled.size
-                            state.update { old ->
-                                old.copy(entries = old.entries.map {
-                                    if (it.sha256 == entry.sha256) it.copy(status = KmeerScanEntry.Status.INSTALLED) else it
-                                }, selected = old.selected - entry.uri)
-                            }
-                        }
-                        else -> failed++
+                    val result = library.installScanned(entry, shouldStop = { stopRequested }) { value ->
+                        state.update { it.copy(fileProgress = value) }
+                    }
+                    if (result is ImportResult.Success) installed += result.installedCount else failed++
+                    state.update { old ->
+                        old.copy(entries = old.entries.map {
+                            if (it.uri == entry.uri) it.copy(status = result.scanStatus()) else it
+                        }, selected = old.selected - entry.uri)
                     }
                 }
+            } catch (e: CancellationException) {
+                if (!stopRequested) throw e
             } finally {
-                state.update { it.copy(installation = null, message = if (failed == 0) "已安装 $installed 个主题"
-                    else "已安装 $installed 个主题，$failed 个文件安装失败") }
+                state.update { it.copy(installation = null, stopping = false, stopped = stopRequested,
+                    message = if (failed == 0) "已安装 $installed 个主题" else "已安装 $installed 个主题，$failed 个文件安装失败") }
             }
         }
     }
 
-    fun cancel() { operation?.cancel() }
+    fun requestStop() {
+        if (state.value.installation == null) return
+        stopRequested = true
+        state.update { it.copy(stopping = true) }
+    }
+}
+
+private fun ContentResolver.releaseFolder(uri: Uri) {
+    runCatching { releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }.getOrNull()
 }
 
 private fun ScanState.ready() = entries.filter { it.status == KmeerScanEntry.Status.READY }
@@ -246,10 +283,9 @@ private fun ContentResolver.listDocuments(tree: Uri, parent: String): List<TreeD
 }
 
 @Composable
-internal fun KmeerScanScreen(onBack: () -> Unit) {
+internal fun KmeerScanScreen(model: ScanModel = viewModel(), onBack: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val manager = LocalManager.current
-    val model = viewModel<ScanModel>()
     val state by model.ui.collectAsStateWithLifecycle()
     var confirmExit by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -259,14 +295,19 @@ internal fun KmeerScanScreen(onBack: () -> Unit) {
         val uri = context.getSharedPreferences("kmeer-scan", Context.MODE_PRIVATE).getString("directory", null)
         if (uri != null && state.folder == null) model.scan(context, manager.themes, Uri.parse(uri), persist = false)
     }
-    val back = { if (state.installation == null) onBack() else { confirmExit = true } }
+    LaunchedEffect(state.stopped) { if (state.stopped) onBack() }
+    val back = {
+        if (!state.stopping && !state.stopped) {
+            if (state.installation == null) onBack() else confirmExit = true
+        }
+    }
     BackHandler(enabled = state.installation != null, onBack = back)
     ScanContent(state, back, { picker.launch(null) }, model::toggle, model::selectAll, { model.install(manager.themes) })
     if (confirmExit) AlertDialog(
         onDismissRequest = { confirmExit = false },
         title = { Text("停止安装") },
         text = { Text("已完成的安装会保留，剩余文件将停止安装。") },
-        confirmButton = { TextButton(onClick = { model.cancel(); onBack() }) { Text("停止并返回") } },
+        confirmButton = { TextButton(onClick = { confirmExit = false; model.requestStop() }) { Text("停止并返回") } },
         dismissButton = { TextButton(onClick = { confirmExit = false }) { Text("继续安装") } },
     )
 }
@@ -294,9 +335,10 @@ internal fun ScanContent(
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             when {
+                                state.folderUnavailable -> "无法访问这个文件夹，请重新选择"
                                 state.folder == null -> "常用位置：Download、DCIM/Cmoera、QQ 下载目录"
                                 state.scanning -> "已检查 ${state.checked} 个文件"
-                                else -> "找到 ${state.entries.size} 个主题，可安装 ${state.ready().distinctBy { it.sha256 }.size} 个"
+                                else -> "找到 ${state.entries.size} 个主题，可安装 ${state.ready().size} 个"
                             },
                             style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
                         )
@@ -326,14 +368,19 @@ internal fun ScanContent(
         }
         GlassCard(Modifier.fillMaxWidth().padding(Space.m), contentPadding = PaddingValues(Space.xs)) {
             Row(horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
-                val ready = state.ready().distinctBy { it.sha256 }.size
+                val ready = state.ready().size
                 val all = state.selected.isNotEmpty() && state.selected.size == ready
                 TextButton(onClick = onSelectAll, enabled = idle && ready > 0, modifier = Modifier.heightIn(min = 48.dp),
                     colors = ButtonDefaults.textButtonColors(contentColor = colors.accent, disabledContentColor = colors.textTertiary)) {
                     Text(if (all) "取消全选" else "全选")
                 }
-                KmeextButton(if (state.selected.isEmpty()) "选择要安装的主题" else "安装 ${state.selected.size} 个",
-                    enabled = idle && state.selected.isNotEmpty(), onClick = onInstall, modifier = Modifier.weight(1f))
+                val label = when {
+                    state.stopping -> "正在停止…"
+                    state.selected.isEmpty() -> "选择要安装的主题"
+                    else -> "安装 ${state.selected.size} 个"
+                }
+                KmeextButton(label, loading = state.stopping, enabled = idle && state.selected.isNotEmpty(),
+                    onClick = onInstall, modifier = Modifier.weight(1f))
             }
         }
     }
@@ -344,8 +391,8 @@ private fun ScanRow(entry: KmeerScanEntry, checked: Boolean, enabled: Boolean, o
     val colors = Kmeext.colors
     val ready = entry.status == KmeerScanEntry.Status.READY
     val selectable = enabled && ready
-    val preview = remember(entry.previewPng) {
-        entry.previewPng?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+    val preview by produceState<Bitmap?>(null, entry.sha256, entry.uri, entry.previewFile, entry.previewPng) {
+        value = withContext(Dispatchers.Default) { ScanThumbnailCache.load(entry) }
     }
     GlassCard(
         Modifier.fillMaxWidth()
@@ -358,22 +405,45 @@ private fun ScanRow(entry: KmeerScanEntry, checked: Boolean, enabled: Boolean, o
             Box(Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).background(colors.track).alpha(if (ready) 1f else 0.6f),
                 contentAlignment = Alignment.Center) {
                 if (preview == null) Icon(Icons.Outlined.Image, null, tint = colors.textSecondary)
-                else Image(preview, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                else Image(preview!!.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(entry.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     color = if (ready) colors.textPrimary else colors.textSecondary)
-                Text("${entry.author ?: "作者未知"} · ${formatSize(entry.size)}",
-                    style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row {
+                    Text("${entry.author ?: "作者未知"} · ${formatSize(entry.size)}",
+                        modifier = Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (entry.alternatives.isNotEmpty()) Text(" · 另有 ${entry.alternatives.size} 个相同文件",
+                        style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, maxLines = 1)
+                }
             }
             // Only installable rows get a selection mark; the others state why they cannot be picked.
             when (entry.status) {
                 KmeerScanEntry.Status.READY -> SelectionMark(checked, selectable)
                 KmeerScanEntry.Status.INSTALLED -> Pill("已安装", tone = Tone.Success, icon = Icons.Rounded.CheckCircle)
                 KmeerScanEntry.Status.DAMAGED -> Pill("文件损坏", tone = Tone.Warning, icon = Icons.Rounded.ErrorOutline)
+                KmeerScanEntry.Status.UNREADABLE -> Pill("无法读取", tone = Tone.Danger)
+                KmeerScanEntry.Status.CONFLICT -> Pill("版本冲突", tone = Tone.Warning)
+                KmeerScanEntry.Status.MISSING_PARENT -> Pill("缺少依赖主题", tone = Tone.Warning)
+                KmeerScanEntry.Status.TOO_LARGE -> Pill("文件过大", tone = Tone.Warning)
             }
         }
+    }
+}
+
+private object ScanThumbnailCache {
+    private val images = object : LruCache<String, Bitmap>(4 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
+    }
+
+    fun load(entry: KmeerScanEntry): Bitmap? {
+        val key = entry.sha256 ?: entry.uri.toString()
+        images.get(key)?.let { return it }
+        val image = entry.previewFile?.let(BitmapFactory::decodeFile)
+            ?: entry.previewPng?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+        image?.let { images.put(key, it) }
+        return image
     }
 }
 

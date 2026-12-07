@@ -76,7 +76,7 @@ internal fun InputStream.copyBounded(
     }
 }
 
-internal fun InputStream.sameBytes(other: InputStream): Boolean {
+internal fun InputStream.sameBytes(other: InputStream, checkpoint: () -> Unit = {}): Boolean {
     val left = ByteArray(64 * 1024)
     val right = ByteArray(left.size)
     while (true) {
@@ -89,6 +89,7 @@ internal fun InputStream.sameBytes(other: InputStream): Boolean {
             }
             return size
         }
+        checkpoint()
         val size = fill(this, left)
         if (size != fill(other, right) || !left.contentEquals(right)) return false
         if (size < left.size) return true

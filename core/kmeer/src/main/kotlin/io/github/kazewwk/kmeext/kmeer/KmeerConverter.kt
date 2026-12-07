@@ -28,7 +28,10 @@ import java.util.stream.Collectors
 import kotlin.io.path.deleteRecursively
 import kotlin.io.path.ExperimentalPathApi
 
-class KmeerConverter(private val pngReader: KmeerPngReader) {
+class KmeerConverter(
+    private val pngReader: KmeerPngReader,
+    private val budget: KmeerReadBudget = KmeerReadBudget(),
+) {
     constructor() : this(DesktopKmeerPngReader)
 
     companion object {
@@ -64,17 +67,19 @@ class KmeerConverter(private val pngReader: KmeerPngReader) {
                 bytes.copyOf(size)
             }
         }
+        if (PngStructure.matches(header)) budget.checkBytes(Files.size(input))
         if (PngStructure.matches(header)) return mapOf(input.fileName.toString() to convert(
-            atStage(KmeerImportStage.CMO) { KmeerTheme.read(input) }, output, null, baseRepository = bases,
+            atStage(KmeerImportStage.CMO) { KmeerTheme.read(CmoContainer.parse(input.readKmeerInput(budget.checkpoint)), budget.checkpoint) },
+            output, null, baseRepository = bases,
         ))
         if (header.size < 4 || header[0] != 'P'.code.toByte() || header[1] != 'K'.code.toByte()) {
             throw KmeerFormatException("Expected ZIP or CMO PNG", stage = KmeerImportStage.RECOGNITION)
         }
-        return KmeerThemeArchive.openOrNull(input)?.use { convertArchive(it, output, null, bases) }
+        return KmeerThemeArchive.openOrNull(input, budget)?.use { convertArchive(it, output, null, bases) }
     }
 
     fun convertArchive(input: Path, output: Path, baseDir: Path? = null): Map<String, ConversionReport> =
-        KmeerThemeArchive.open(input).use { convertArchive(it, output, baseDir) }
+        KmeerThemeArchive.open(input, budget).use { convertArchive(it, output, baseDir) }
 
     private fun convertArchive(
         archive: KmeerThemeArchive, output: Path, baseDir: Path?, baseRepository: ThemeRepository? = null,
@@ -87,7 +92,7 @@ class KmeerConverter(private val pngReader: KmeerPngReader) {
         if (archive.members.size == 1) {
             val member = archive.members.single()
             val theme = archive.read(member)
-            return mapOf(member to convertMember(member, theme, output, themeId(theme)))
+            return mapOf(member to convertMember(member, theme, output, kmeerThemeId(theme.info)))
         }
         checkFormat(!output.fileName.toString().endsWith(".kxtheme")) {
             "A ZIP with multiple Kmeer variants needs an output directory"
@@ -96,7 +101,7 @@ class KmeerConverter(private val pngReader: KmeerPngReader) {
             val usedIds = mutableSetOf<String>()
             archive.members.associateWith { member ->
                 val theme = archive.read(member)
-                val defaultId = themeId(theme)
+                val defaultId = kmeerThemeId(theme.info)
                 val id = if (usedIds.add(defaultId)) defaultId
                     else "$defaultId.${KmeerAssets.hash(member.toByteArray()).take(12)}"
                 convertMember(member, theme, root.resolve(id), id)
@@ -105,10 +110,10 @@ class KmeerConverter(private val pngReader: KmeerPngReader) {
     }
 
     fun convert(theme: KmeerTheme, output: Path, baseDir: Path? = null): ConversionReport =
-        atStage(KmeerImportStage.MEDIA) { convert(theme, output, baseDir, themeId(theme)) }
+        atStage(KmeerImportStage.MEDIA) { convert(theme, output, baseDir, kmeerThemeId(theme.info)) }
 
     private fun convert(
-        theme: KmeerTheme, output: Path, baseDir: Path?, id: String = themeId(theme), distributionZip: Boolean = false,
+        theme: KmeerTheme, output: Path, baseDir: Path?, id: String = kmeerThemeId(theme.info), distributionZip: Boolean = false,
         baseRepository: ThemeRepository? = null,
     ): ConversionReport {
         val base = KmeerSlots.baseId(theme.info.hostModule)
@@ -134,6 +139,10 @@ class KmeerConverter(private val pngReader: KmeerPngReader) {
         originals: Map<String, KmeerResource> = emptyMap(), skipped: List<ConversionEntry> = emptyList(),
         distributionZip: Boolean = false, bases: ThemeRepository? = null,
     ): ConversionReport {
+        budget.checkpoint()
+        theme.cover?.let(budget::checkImage)
+        theme.resources.values.forEach { resource -> resource.variants.values.forEach(budget::checkImage) }
+        theme.looseMedia.values.forEach { budget.checkImage(it.bytes) }
         val assets = KmeerAssets(directory, pngReader)
         if (source != null) {
             writeJson(directory.resolve("kmeer-resources.json"), assets.preserve(originals, theme.resources))
@@ -206,11 +215,11 @@ class KmeerConverter(private val pngReader: KmeerPngReader) {
         }
     }
 
-    private fun themeId(theme: KmeerTheme): String {
-        val material = listOf(theme.info.name, theme.info.author.orEmpty(), theme.info.hostModule.orEmpty())
-            .joinToString("\u0000")
-        return "kmeer.sub." + KmeerAssets.hash(material.toByteArray()).take(24)
-    }
+}
+
+internal fun kmeerThemeId(info: KmeerThemeInfo): String {
+    val material = listOf(info.name, info.author.orEmpty(), info.hostModule.orEmpty()).joinToString("\u0000")
+    return "kmeer.sub." + KmeerAssets.hash(material.toByteArray()).take(24)
 }
 
 private fun wechatStyle(qq: JsonObject): JsonObject = buildJsonObject {

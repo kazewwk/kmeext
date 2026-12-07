@@ -1,5 +1,6 @@
 package io.github.kazewwk.kmeext.kmeer
 
+import io.github.kazewwk.kmeext.theme.source.RandomAccessInput
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -7,9 +8,17 @@ import java.nio.ByteOrder
  * Read-only Realm Core format 23 reader for the columns used by Kmeer.
  * Offsets are file-relative, and rows are streamed in cluster traversal order.
  */
-class MiniRealmReader(private val bytes: ByteArray) {
-    private val data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-    private var fileEnd = bytes.size
+class MiniRealmReader internal constructor(private val input: RandomAccessInput) {
+    constructor(bytes: ByteArray) : this(KmeerArrayInput(bytes))
+
+    private val numeric = ByteArray(8)
+    private val data = ByteBuffer.wrap(numeric).order(ByteOrder.LITTLE_ENDIAN)
+    private var fileEnd = input.size.toInt()
+
+    private fun readNumber(at: Int, length: Int): ByteBuffer {
+        input.readFully(at.toLong(), numeric, 0, length)
+        return data
+    }
 
     val formatVersion: Int
     private val tableRefs: Map<String, Long>
@@ -18,13 +27,13 @@ class MiniRealmReader(private val bytes: ByteArray) {
         ?: throw KmeerFormatException("Realm schema version is missing")
 
     init {
-        checkFormat(bytes.size in 24..MAX_INPUT && String(bytes, 16, 4, Charsets.US_ASCII) == "T-DB") {
+        checkFormat(input.size in 24L..MAX_INPUT.toLong() && String(input.read(16, 4), Charsets.US_ASCII) == "T-DB") {
             "Invalid Realm header or 256 MiB limit exceeded"
         }
         val slot = byte(23) and 1
         formatVersion = byte(20 + slot)
         checkFormat(formatVersion == 23) { "Unsupported Realm file format $formatVersion (expected 23)" }
-        val rootRef = data.getLong(slot * 8)
+        val rootRef = readNumber(slot * 8, 8).getLong(0)
         checkFormat(rootRef != -1L) { "Unsupported streaming Realm file" }
         val group = node(rootRef)
         val committedSize = group.tagged(2)
@@ -224,7 +233,7 @@ class MiniRealmReader(private val bytes: ByteArray) {
             checkFormat(last.size > 0 && byte(last.offset + last.size - 1) == 0) {
                 "Realm string lacks terminator"
             }
-            if (value.parts.size == 1) return bytes.utf8(last.offset, last.size - 1)
+            if (value.parts.size == 1) return input.read(last.offset.toLong(), last.size - 1).utf8()
             val joined = value.join()
             return joined.utf8(0, joined.size - 1)
         }
@@ -243,7 +252,7 @@ class MiniRealmReader(private val bytes: ByteArray) {
             val joined = ByteArray(size.toInt())
             var offset = 0
             for (part in parts) {
-                bytes.copyInto(joined, offset, part.offset, part.offset + part.size)
+                input.readFully(part.offset.toLong(), joined, offset, part.size)
                 offset += part.size
             }
             return joined
@@ -272,7 +281,7 @@ class MiniRealmReader(private val bytes: ByteArray) {
         val length: Int
 
         init {
-            checkFormat(data.getInt(offset) == 0x41414141) { "Invalid Realm array header at $offset" }
+            checkFormat(readNumber(offset, 4).getInt(0) == 0x41414141) { "Invalid Realm array header at $offset" }
             val body = when (scheme) {
                 0 -> (count.toLong() * width + 7) / 8
                 1 -> count.toLong() * width
@@ -300,10 +309,10 @@ class MiniRealmReader(private val bytes: ByteArray) {
             val at = start + (bit ushr 3)
             return when (width) {
                 1, 2, 4 -> ((byte(at) ushr (bit and 7)) and ((1 shl width) - 1)).toLong()
-                8 -> bytes[at].toLong()
-                16 -> data.getShort(at).toLong()
-                32 -> data.getInt(at).toLong()
-                else -> data.getLong(at)
+                8 -> byte(at).toByte().toLong()
+                16 -> readNumber(at, 2).getShort(0).toLong()
+                32 -> readNumber(at, 4).getInt(0).toLong()
+                else -> readNumber(at, 8).getLong(0)
             }
         }
 
@@ -324,7 +333,7 @@ class MiniRealmReader(private val bytes: ByteArray) {
             val size = width - 1 - byte(at + width - 1)
             if (size == -1) return if (nullable) null else ""
             checkFormat(size in 0 until width && byte(at + size) == 0) { "Invalid Realm short string" }
-            return bytes.utf8(at, size)
+            return input.read(at.toLong(), size).utf8()
         }
 
         internal fun slice(): Slice {
@@ -333,5 +342,17 @@ class MiniRealmReader(private val bytes: ByteArray) {
         }
     }
 
-    private fun byte(index: Int): Int = bytes[index].toInt() and 0xff
+    private fun byte(index: Int): Int = readNumber(index, 1).get(0).toInt() and 0xff
+}
+
+
+internal class KmeerArrayInput(private val bytes: ByteArray) : RandomAccessInput {
+    override val size: Long get() = bytes.size.toLong()
+
+    override fun readFully(position: Long, buffer: ByteArray, offset: Int, length: Int) {
+        checkFormat(position in 0L..size && length.toLong() <= size - position) { "截断的 Kmeer 数据" }
+        bytes.copyInto(buffer, offset, position.toInt(), position.toInt() + length)
+    }
+
+    override fun close() = Unit
 }

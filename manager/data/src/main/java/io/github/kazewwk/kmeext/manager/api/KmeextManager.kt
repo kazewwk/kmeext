@@ -214,6 +214,8 @@ sealed interface ImportResult {
         val conversion: ConversionReport? = null,
         /** Additional themes created by the same import, such as Kmeer variants or compatibility bases. */
         val alsoInstalled: List<ThemeSummary> = emptyList(),
+        /** Generations committed by this import. Reusing a matching installation does not count. */
+        val installedCount: Int = 1 + alsoInstalled.size,
     ) : ImportResult
 
     /** The archive is valid but its parent theme is not installed. Nothing was imported. */
@@ -245,6 +247,13 @@ interface ThemeLibrary {
 
     /** Recheck the selected source content before committing an installation. */
     suspend fun installScanned(entry: KmeerScanEntry, onProgress: (Float) -> Unit = {}): ImportResult =
+        installScanned(entry, shouldStop = { false }, onProgress = onProgress)
+
+    suspend fun installScanned(
+        entry: KmeerScanEntry,
+        shouldStop: () -> Boolean,
+        onProgress: (Float) -> Unit = {},
+    ): ImportResult =
         import(entry.uri, onProgress)
 
     suspend fun rebuildIndex(): Result<Unit> = Result.success(Unit)
@@ -301,6 +310,7 @@ interface PreviewAssets {
 sealed interface PublishState {
     data object Idle : PublishState
     data object Building : PublishState
+    data object Pending : PublishState
     data class Published(val atMillis: Long, val bundleVersion: Long, val sizeBytes: Long) : PublishState
     data class Failed(val message: String) : PublishState
 }
@@ -318,6 +328,8 @@ data class SubThemeExport(
 interface SchemeRepository {
     val active: StateFlow<Scheme>
     val publish: StateFlow<PublishState>
+    val rotationStatus: StateFlow<KmeerRotationStatus>
+    val previewRevision: StateFlow<Long>
 
     /** When true, every scheme change is published to hosts after a short debounce. */
     val liveSync: StateFlow<Boolean>

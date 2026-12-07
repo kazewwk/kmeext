@@ -572,4 +572,6 @@
     <string name="special_scope_any">全部</string>
     <string name="pages_special_case">区分大小写</string>
     <string name="library_kmeer">Kmeer</string>
+    <string name="import_stage_unreadable">无法读取</string>
+    <string name="import_stage_too_large">文件过大</string>
 </resources>

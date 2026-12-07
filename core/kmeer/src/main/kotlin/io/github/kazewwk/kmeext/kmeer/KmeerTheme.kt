@@ -50,10 +50,10 @@ data class KmeerTheme(
     companion object {
         fun read(path: Path): KmeerTheme = read(CmoContainer.read(path))
 
-        fun read(container: CmoContainer): KmeerTheme =
-            readRealm(MiniRealmReader(container.decryptRealm()), container.preview)
+        fun read(container: CmoContainer, checkpoint: () -> Unit = {}): KmeerTheme =
+            readRealm(MiniRealmReader(container.decryptRealm(checkpoint)), container.preview, checkpoint)
 
-        fun readRealm(realm: MiniRealmReader, preview: ByteArray? = null): KmeerTheme {
+        fun readRealm(realm: MiniRealmReader, preview: ByteArray? = null, checkpoint: () -> Unit = {}): KmeerTheme {
             val schema = realm.schemaVersion
             checkFormat(schema == 1L || schema == 4L) { "Unsupported Kmeer schema $schema" }
             val settings = linkedMapOf<String, String>()
@@ -62,6 +62,7 @@ data class KmeerTheme(
             var cover = preview
             val strings = realm.table("AobaString")
             for (row in strings.rows()) {
+                checkpoint()
                 if ("k1" in strings.columnNames && row.hasBinary("k1")) continue
                 val id = row.string("id", 1024) ?: continue
                 if (id == "style_cover" && preview != null) continue
@@ -80,6 +81,7 @@ data class KmeerTheme(
             }
             val imageTable = realm.table("AobaImage")
             val resources = readResources(imageTable, imageTable.rows().mapNotNull { row ->
+                checkpoint()
                 if ("k2" in imageTable.columnNames && row.hasBinary("k2")) null
                 else row.string("id", 1024)?.let { it to row }
             })

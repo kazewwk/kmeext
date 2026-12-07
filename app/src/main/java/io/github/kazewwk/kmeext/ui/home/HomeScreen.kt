@@ -262,6 +262,7 @@ private fun SchemeCard(
 private fun PublishLine(publish: PublishState) {
     when (publish) {
         PublishState.Idle -> Pill(stringResource(R.string.publish_idle))
+        PublishState.Pending -> Pill("待推送", tone = Tone.Accent)
         PublishState.Building -> Pill(stringResource(R.string.publish_building), tone = Tone.Accent, icon = Icons.Outlined.Sync)
         is PublishState.Published -> Pill(stringResource(R.string.publish_done, publish.bundleVersion), tone = Tone.Success, dot = true)
         is PublishState.Failed -> Pill(stringResource(R.string.publish_failed), tone = Tone.Danger, icon = Icons.Outlined.ErrorOutline)

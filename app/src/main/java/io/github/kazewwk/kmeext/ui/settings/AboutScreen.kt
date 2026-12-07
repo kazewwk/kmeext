@@ -32,6 +32,10 @@ import io.github.kazewwk.kmeext.ui.theme.GlassCard
 import io.github.kazewwk.kmeext.ui.theme.Kmeext
 import io.github.kazewwk.kmeext.ui.theme.Space
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 @Composable
 internal fun AboutScreen(onBack: () -> Unit) {
@@ -43,7 +47,15 @@ internal fun AboutScreen(onBack: () -> Unit) {
     }
     val project = KmeextReleases.projectUrl
     var busy by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf<String?>(null) }
+    var retryAt by remember { mutableLongStateOf(KmeextReleases.retryAtMillis) }
+    var checkedAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    fun rateMessage(at: Long) = "请求过于频繁，请在 ${releaseTime.format(Instant.ofEpochMilli(at))} 后再试"
+    var status by remember { mutableStateOf(if (retryAt > checkedAt) rateMessage(retryAt) else null) }
+    LaunchedEffect(retryAt) {
+        val remaining = retryAt - System.currentTimeMillis()
+        if (remaining > 0) delay(remaining)
+        checkedAt = System.currentTimeMillis()
+    }
     var release by remember { mutableStateOf<KmeextReleases.Status.Available?>(null) }
     fun open(url: String) {
         runCatching { uriHandler.openUri(url) }.onFailure { status = "无法打开链接" }
@@ -59,22 +71,27 @@ internal fun AboutScreen(onBack: () -> Unit) {
                 Text("Kmeext", style = MaterialTheme.typography.headlineSmall)
                 Text("版本 $version · 兼容 Kmeer 主题", color = Kmeext.colors.textSecondary, style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(Space.xs))
-                KmeextButton("检查更新", style = ButtonStyle.Tonal, icon = Icons.Rounded.Update, loading = busy, onClick = {
+                KmeextButton("检查更新", style = ButtonStyle.Tonal, icon = Icons.Rounded.Update, loading = busy, enabled = checkedAt >= retryAt, onClick = {
                     busy = true
                     status = "正在检查更新"
                     release = null
                     scope.launch {
                         try {
-                            status = KmeextReleases.latest(version).fold({ result ->
-                                when (result) {
-                                    KmeextReleases.Status.Current -> "已是最新版本"
-                                    KmeextReleases.Status.NoRelease -> "暂无已发布版本"
-                                    is KmeextReleases.Status.Available -> {
-                                        release = result
-                                        "发现新版本 ${result.tag}"
-                                    }
+                            status = when (val result = KmeextReleases.latest(version)) {
+                                KmeextReleases.Status.Current -> "已是最新版本"
+                                KmeextReleases.Status.NoRelease -> "暂无已发布版本"
+                                KmeextReleases.Status.AddressUnavailable -> "发布地址暂不可用"
+                                KmeextReleases.Status.NetworkUnavailable -> "网络不可用，请稍后再试"
+                                KmeextReleases.Status.InvalidResponse -> "无法读取发布信息"
+                                is KmeextReleases.Status.RateLimited -> {
+                                    retryAt = result.retryAtMillis
+                                    rateMessage(retryAt)
                                 }
-                            }, { "检查更新失败，请稍后重试" })
+                                is KmeextReleases.Status.Available -> {
+                                    release = result
+                                    "发现新版本 ${result.tag}"
+                                }
+                            }
                         } finally {
                             busy = false
                         }
@@ -105,6 +122,8 @@ internal fun AboutScreen(onBack: () -> Unit) {
 }
 
 /** Kmeer's own homepage link, as published by the author. */
+private val releaseTime = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault())
+
 private const val KMEER_AUTHOR_URL = "https://space.bilibili.com/563149821"
 
 /**

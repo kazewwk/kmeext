@@ -3,6 +3,12 @@ package io.github.kazewwk.kmeext.manager.data
 import android.net.Uri
 import io.github.kazewwk.kmeext.kmeer.ConversionReport as CoreReport
 import io.github.kazewwk.kmeext.kmeer.KmeerFormatException
+import io.github.kazewwk.kmeext.kmeer.KmeerSizeException
+import io.github.kazewwk.kmeext.manager.api.KmeerScanEntry
+import java.io.IOException
+import io.github.kazewwk.kmeext.theme.ThemeKind
+import io.github.kazewwk.kmeext.theme.ThemeRepository
+import io.github.kazewwk.kmeext.theme.VersionRange
 import io.github.kazewwk.kmeext.manager.api.ConversionCategory
 import io.github.kazewwk.kmeext.manager.api.ConversionReport
 import io.github.kazewwk.kmeext.manager.api.ConversionReportEntry
@@ -16,7 +22,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 enum class ImportStage {
-    RECOGNITION, DIRECTORY, CMO, MEDIA, VALIDATION, VERSION_CONFLICT, INSTALLATION,
+    RECOGNITION, DIRECTORY, CMO, MEDIA, VALIDATION, VERSION_CONFLICT, INSTALLATION, UNREADABLE, TOO_LARGE,
 }
 
 data class ImportFailure(val stage: ImportStage, val summary: String, val detail: String)
@@ -45,7 +51,22 @@ internal fun importFailure(
     summary, listOf(ValidationIssue(ValidationIssue.Severity.ERROR, "$STAGE_PREFIX${stage.name}", detail)) + issues,
 )
 
+internal class UnreadableKmeerSource(cause: Exception) : IOException("无法读取", cause)
+
+fun ImportResult.scanStatus(): KmeerScanEntry.Status = when (this) {
+    is ImportResult.Success -> KmeerScanEntry.Status.INSTALLED
+    is ImportResult.MissingParent -> KmeerScanEntry.Status.MISSING_PARENT
+    is ImportResult.Failure -> when (failure?.stage) {
+        ImportStage.UNREADABLE -> KmeerScanEntry.Status.UNREADABLE
+        ImportStage.VERSION_CONFLICT -> KmeerScanEntry.Status.CONFLICT
+        ImportStage.TOO_LARGE -> KmeerScanEntry.Status.TOO_LARGE
+        else -> KmeerScanEntry.Status.DAMAGED
+    }
+}
+
 internal fun Exception.toImportFailure(): ImportResult.Failure {
+    if (this is UnreadableKmeerSource) return importFailure(ImportStage.UNREADABLE, "无法读取", cause?.message.orEmpty())
+    if (this is KmeerSizeException) return importFailure(ImportStage.TOO_LARGE, "文件过大", message.orEmpty())
     val kmeer = this as? KmeerFormatException
     val stage = kmeer?.stage
     return importFailure(stage?.let { ImportStage.valueOf(it.name) } ?: ImportStage.INSTALLATION,
@@ -116,4 +137,15 @@ internal fun JsonElement.withoutSampledKmeerColors(): JsonElement {
         }
         JsonObject(style + ("dark" to JsonObject(normalized)))
     })))
+}
+
+internal fun missingThemeParent(
+    repo: ThemeRepository,
+    parents: Collection<Pair<String, VersionRange?>>,
+): ImportResult.MissingParent? {
+    for ((id, version) in parents) {
+        if (version != null && repo.find(id, version) == null) return ImportResult.MissingParent(id, version.text)
+        if (version == null && repo.find(id)?.manifest?.kind != ThemeKind.BASE) return ImportResult.MissingParent(id, "*")
+    }
+    return null
 }

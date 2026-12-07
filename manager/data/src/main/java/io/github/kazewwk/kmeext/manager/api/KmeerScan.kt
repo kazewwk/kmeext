@@ -10,6 +10,8 @@ data class KmeerScanEntry(
     val sha256: String?,
     val previewPng: ByteArray?,
     val status: Status,
+    val alternatives: List<Uri> = emptyList(),
+    val previewFile: String? = null,
 ) {
-    enum class Status { READY, INSTALLED, DAMAGED }
+    enum class Status { READY, INSTALLED, DAMAGED, UNREADABLE, CONFLICT, MISSING_PARENT, TOO_LARGE }
 }

@@ -1,5 +1,6 @@
 package io.github.kazewwk.kmeext.kmeer
 
+import io.github.kazewwk.kmeext.theme.source.RandomAccessInput
 import java.nio.ByteBuffer
 import java.nio.file.Files
 import java.nio.file.Path
@@ -15,7 +16,7 @@ class CmoContainer private constructor(
     val key: ByteArray get() = bytes.copyOfRange(realmOffset - 64, realmOffset)
     val encryptedRealm: ByteArray get() = bytes.copyOfRange(realmOffset, bytes.size)
 
-    fun decryptRealm(): ByteArray = RealmPageCipher.decrypt(bytes, key, realmOffset)
+    fun decryptRealm(checkpoint: () -> Unit = {}): ByteArray = RealmPageCipher.decrypt(bytes, key, realmOffset, checkpoint)
 
     companion object {
         private val PREFIX = byteArrayOf(0x10, 0x3e, 3, 3, 0x1e, 0, 0, 0x31, 0x55, 0x58, 0x30, 2)
@@ -40,6 +41,29 @@ class CmoContainer private constructor(
             } else null
         }
 
+        internal fun metadata(path: Path, budget: KmeerReadBudget): Pair<PngStructure, KmeerThemeInfo> =
+            RandomAccessInput.of(path).use { input ->
+                budget.checkBytes(input.size)
+                val png = PngStructure.read(input, budget.checkpoint, MAX_ASSET)
+                budget.checkPixels(png.width, png.height)
+                val tail = png.end.toLong()
+                checkFormat(input.size - tail >= PREFIX.size + 64 + 2 * RealmPageCipher.PAGE_SIZE) {
+                    "Truncated CMO envelope or Realm"
+                }
+                checkFormat(input.read(tail, PREFIX.size).contentEquals(PREFIX)) { "Unsupported CMO prefix" }
+                val payload = tail + PREFIX.size
+                val realm = MiniRealmReader(RealmPageCipher.pages(input, input.read(payload, 64), payload + 64, budget.checkpoint))
+                val schema = realm.schemaVersion
+                checkFormat(schema == 1L || schema == 4L) { "Unsupported Kmeer schema $schema" }
+                val strings = realm.table("AobaString")
+                val info = strings.rows().firstNotNullOfOrNull { row ->
+                    budget.checkpoint()
+                    if ("k1" in strings.columnNames && row.hasBinary("k1") || row.string("id", 1024) != "style_info") null
+                    else row.string("content", 64 * 1024)?.let { KmeerThemeInfo.parse(KmeerStringCodec.decode(it).utf8()) }
+                } ?: KmeerThemeInfo.parse("")
+                png to info
+            }
+
         fun parse(bytes: ByteArray): CmoContainer {
             checkFormat(bytes.size <= MAX_INPUT) { "CMO exceeds 256 MiB" }
             val png = PngStructure.read(bytes)
@@ -63,9 +87,13 @@ internal data class PngStructure(val end: Int, val width: Int, val height: Int, 
         fun matches(bytes: ByteArray): Boolean =
             bytes.size >= signature.size && signature.indices.all { bytes[it] == signature[it] }
 
-        fun read(bytes: ByteArray): PngStructure {
-            checkFormat(matches(bytes)) { "Invalid PNG signature" }
-            val data = ByteBuffer.wrap(bytes)
+        fun read(bytes: ByteArray): PngStructure = read(KmeerArrayInput(bytes))
+
+        fun read(input: RandomAccessInput, checkpoint: () -> Unit = {}, maxBytes: Int = MAX_INPUT): PngStructure {
+            checkFormat(input.size >= signature.size && matches(input.read(0, signature.size))) { "Invalid PNG signature" }
+            val chunk = ByteArray(32 * 1024)
+            val header = ByteArray(8)
+            val trailer = ByteArray(4)
             var position = signature.size
             var width = 0
             var height = 0
@@ -77,30 +105,43 @@ internal data class PngStructure(val end: Int, val width: Int, val height: Int, 
             var ninePatch = false
             val crc = CRC32()
             repeat(65_536) { index ->
-                checkFormat(bytes.size - position >= 12) { "Truncated PNG before IEND" }
-                val length = data.getInt(position)
-                checkFormat(length >= 0 && length <= bytes.size - position - 12) { "Invalid PNG chunk length" }
+                checkpoint()
+                checkFormat(input.size - position >= 12) { "Truncated PNG before IEND" }
+                input.readFully(position.toLong(), header)
+                val length = ByteBuffer.wrap(header).getInt(0)
+                checkFormat(length >= 0 && length <= input.size - position - 12) { "Invalid PNG chunk length" }
                 val start = position + 8
-                val type = String(bytes, position + 4, 4, Charsets.ISO_8859_1)
+                if (start.toLong() + length + 4 > maxBytes) throw KmeerSizeException()
+                val type = String(header, 4, 4, Charsets.ISO_8859_1)
                 checkFormat(type.all { it in 'A'..'Z' || it in 'a'..'z' } && type[2] in 'A'..'Z') {
                     "Invalid PNG chunk type"
                 }
                 crc.reset()
-                crc.update(bytes, position + 4, length + 4)
-                checkFormat(crc.value.toInt() == data.getInt(start + length)) { "PNG CRC mismatch in $type" }
+                crc.update(header, 4, 4)
+                var checked = 0
+                while (checked < length) {
+                    checkpoint()
+                    val count = minOf(length - checked, chunk.size)
+                    input.readFully(start.toLong() + checked, chunk, 0, count)
+                    crc.update(chunk, 0, count)
+                    checked += count
+                }
+                input.readFully(start.toLong() + length, trailer)
+                checkFormat(crc.value.toInt() == ByteBuffer.wrap(trailer).getInt()) { "PNG CRC mismatch in $type" }
                 checkFormat((type == "IHDR") == (index == 0)) { "PNG must begin with one IHDR" }
                 position = start + length + 4
                 if (idat && type != "IDAT") dataEnded = true
                 when (type) {
                     "IHDR" -> {
                         checkFormat(length == 13) { "Invalid PNG IHDR length" }
-                        width = data.getInt(start)
-                        height = data.getInt(start + 4)
-                        depth = bytes[start + 8].toInt()
-                        color = bytes[start + 9].toInt()
+                        val data = ByteBuffer.wrap(chunk)
+                        width = data.getInt(0)
+                        height = data.getInt(4)
+                        depth = chunk[8].toInt()
+                        color = chunk[9].toInt()
                         checkFormat(width > 0 && height > 0 && depth in depths[color].orEmpty() &&
-                            bytes[start + 10] == 0.toByte() && bytes[start + 11] == 0.toByte() &&
-                            bytes[start + 12].toInt() in 0..1) { "Invalid PNG IHDR fields" }
+                            chunk[10] == 0.toByte() && chunk[11] == 0.toByte() &&
+                            chunk[12].toInt() in 0..1) { "Invalid PNG IHDR fields" }
                     }
                     "PLTE" -> {
                         checkFormat(!palette && !idat && color != 0 && color != 4 &&

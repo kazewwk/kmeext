@@ -33,6 +33,7 @@ import io.github.kazewwk.kmeext.manager.api.UserAssetKind
 import io.github.kazewwk.kmeext.manager.api.ValidationIssue
 import io.github.kazewwk.kmeext.manager.api.KmeextManager
 import io.github.kazewwk.kmeext.manager.api.KmeerLabRepository
+import io.github.kazewwk.kmeext.manager.api.KmeerRotationStatus
 import io.github.kazewwk.kmeext.theme.KmeerLab
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -138,9 +139,10 @@ class FakeKmeextManager(
         override val pendingPublish = labPending.asStateFlow()
 
         override suspend fun update(transform: (KmeerLab) -> KmeerLab): Result<KmeerLab> {
-            val next = transform(labSettings.value).normalized()
+            val previous = labSettings.value
+            val next = transform(previous).normalized()
             labSettings.value = next
-            if (scheme.liveSync.value) scheme.publishNow()
+            if (scheme.liveSync.value && next.toHostJson() != previous.toHostJson()) scheme.publishNow()
             else labPending.value = next.toHostJson() != publishedLab
             return Result.success(next)
         }
@@ -161,6 +163,8 @@ class FakeKmeextManager(
         private val live = MutableStateFlow(true)
         override val active: StateFlow<Scheme> = flow.asStateFlow()
         override val publish: StateFlow<PublishState> = publishFlow.asStateFlow()
+        override val previewRevision = MutableStateFlow(0L)
+        override val rotationStatus = MutableStateFlow(KmeerRotationStatus())
         override val liveSync: StateFlow<Boolean> = live.asStateFlow()
         override suspend fun preview(app: HostApp, dark: Boolean) = ResolvedPreview(
             app = app,

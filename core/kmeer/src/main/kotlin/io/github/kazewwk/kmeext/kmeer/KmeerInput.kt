@@ -26,7 +26,7 @@ internal inline fun <T> atStage(
 ): T = try {
     read()
 } catch (e: Exception) {
-    if (e is KmeerFormatException && e.stage != null) throw e
+    if (e is KmeerSizeException || e is KmeerFormatException && e.stage != null) throw e
     if (e !is java.io.IOException && e !is IllegalArgumentException &&
         e !is io.github.kazewwk.kmeext.theme.ThemeFormatException) throw e
     val ordinal = entryOrdinal ?: (e as? io.github.kazewwk.kmeext.theme.source.ZipDirectoryException)?.ordinal
@@ -45,12 +45,19 @@ internal inline fun checkFormat(condition: Boolean, message: () -> String) {
     if (!condition) throw KmeerFormatException(message())
 }
 
-internal fun Path.readKmeerInput(): ByteArray {
+internal fun Path.readKmeerInput(checkpoint: () -> Unit = {}): ByteArray {
     val size = Files.size(this)
     checkFormat(size in 0..MAX_INPUT.toLong()) { "Input exceeds 256 MiB: $this" }
     return Files.newInputStream(this).use { input ->
         ByteArray(size.toInt()).also {
-            DataInputStream(input).readFully(it)
+            val stream = DataInputStream(input)
+            var offset = 0
+            while (offset < it.size) {
+                checkpoint()
+                val count = minOf(64 * 1024, it.size - offset)
+                stream.readFully(it, offset, count)
+                offset += count
+            }
             checkFormat(input.read() == -1) { "Input size changed while reading: $this" }
         }
     }
@@ -62,3 +69,31 @@ internal fun ByteArray.utf8(offset: Int = 0, size: Int = this.size): String =
     } catch (e: java.nio.charset.CharacterCodingException) {
         throw KmeerFormatException("Invalid UTF-8 in Kmeer data", e)
     }
+
+
+class KmeerSizeException : IllegalArgumentException("文件过大")
+
+/** Limits used both by metadata preflight and by the full importer. */
+class KmeerReadBudget(
+    val expandedBytes: Long = MAX_INPUT.toLong(),
+    val imagePixels: Long = 40_000_000L,
+    val checkpoint: () -> Unit = {},
+    val inspectImage: (ByteArray) -> Pair<Int, Int>? = { null },
+) {
+    fun checkBytes(bytes: Long) {
+        checkpoint()
+        if (bytes > expandedBytes) throw KmeerSizeException()
+    }
+
+    fun checkPixels(width: Int, height: Int) {
+        checkpoint()
+        if (width.toLong() * height > imagePixels) throw KmeerSizeException()
+    }
+
+    fun checkImage(bytes: ByteArray) {
+        checkpoint()
+        if (Media.detect(bytes)?.kind == MediaKind.IMAGE) {
+            inspectImage(bytes)?.let { (width, height) -> checkPixels(width, height) }
+        }
+    }
+}
