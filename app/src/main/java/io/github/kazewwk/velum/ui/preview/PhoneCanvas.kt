@@ -4,10 +4,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
@@ -16,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -37,20 +41,20 @@ val PhoneHeight: Dp = 740.dp
  */
 @Composable
 fun ScaledPhone(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Layout(content = content, modifier = modifier) { measurables, constraints ->
-        val pw = PhoneWidth.roundToPx()
-        val ph = PhoneHeight.roundToPx()
-        val placeable = measurables.first().measure(Constraints.fixed(pw, ph))
-        val maxW = if (constraints.hasBoundedWidth) constraints.maxWidth else pw
-        val maxH = if (constraints.hasBoundedHeight) constraints.maxHeight else ph
-        val scale = min(maxW / pw.toFloat(), maxH / ph.toFloat())
-        val w = (pw * scale).roundToInt()
-        val h = (ph * scale).roundToInt()
-        layout(w, h) {
-            placeable.placeWithLayer(0, 0) {
-                scaleX = scale
-                scaleY = scale
-                transformOrigin = TransformOrigin(0f, 0f)
+    BoxWithConstraints(modifier, propagateMinConstraints = true) {
+        val (width, height) = with(LocalDensity.current) { PhoneWidth.roundToPx() to PhoneHeight.roundToPx() }
+        val maxWidth = if (constraints.hasBoundedWidth) constraints.maxWidth else width
+        val maxHeight = if (constraints.hasBoundedHeight) constraints.maxHeight else height
+        val scale = min(maxWidth / width.toFloat(), maxHeight / height.toFloat()).coerceAtLeast(0.01f)
+        val viewport = PreviewViewport(scale, (width * scale).roundToInt())
+        Layout(content = { CompositionLocalProvider(LocalPreviewViewport provides viewport, content = content) }) { measurables, _ ->
+            val placeable = measurables.single().measure(Constraints.fixed(width, height))
+            layout(viewport.shortEdge, (height * scale).roundToInt()) {
+                placeable.placeWithLayer(0, 0) {
+                    scaleX = scale
+                    scaleY = scale
+                    transformOrigin = TransformOrigin(0f, 0f)
+                }
             }
         }
     }
@@ -74,10 +78,12 @@ fun PhoneFrame(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
 @Composable
 fun rememberPreview(app: HostApp, dark: Boolean, version: Any? = null): ResolvedPreview? {
     val manager = LocalManager.current
-    val preview by produceState<ResolvedPreview?>(null, manager, app, dark, version) {
-        value = manager.scheme.preview(app, dark)
+    return key(manager, app, dark) {
+        val preview by produceState<ResolvedPreview?>(null, version) {
+            value = manager.scheme.preview(app, dark)
+        }
+        preview
     }
-    return preview
 }
 
 /** Small read-only preview of the active scheme's conversation list, used on the home screen. */
