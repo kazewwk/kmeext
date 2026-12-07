@@ -95,22 +95,51 @@ def bloom(w, h):
     return png(w, h, paint)
 
 
-def petal(color, angle=0.0, *, size=32, alpha=224):
+def petal(color, angle=0.0, *, size=32, alpha=224, samples=1, feather=0.0):
+    """Petal sprite. `samples` supersamples each pixel (samples x samples) and `feather` softens the outline,
+    both for the full-screen wallpaper variants, which are scaled up far enough to show stair-stepped edges."""
+    cos, sin = math.cos(angle), math.sin(angle)
+
+    def shape(px, py):
+        u = (px * 32 / size - 16) / 13
+        v = (py * 32 / size - 16) / 13
+        s, t = u * cos - v * sin, u * sin + v * cos
+        field = s * s / 0.55 + (t + 0.12) ** 2
+        if field > 1 or (t < -0.42 and abs(s) < (-t - 0.42) * 0.43):
+            return 0.0, s
+        if feather > 0 and field > 1 - feather:
+            edge = (1 - field) / feather
+            return edge * edge * (3 - 2 * edge), s
+        return 1.0, s
+
     def paint(x, y):
-        u = ((x + 0.5) * 32 / size - 16) / 13
-        v = ((y + 0.5) * 32 / size - 16) / 13
-        s, t = u * math.cos(angle) - v * math.sin(angle), u * math.sin(angle) + v * math.cos(angle)
-        if s * s / 0.55 + (t + 0.12) ** 2 > 1 or (t < -0.42 and abs(s) < (-t - 0.42) * 0.43):
+        coverage, shine = 0.0, 0.0
+        for i in range(samples):
+            for j in range(samples):
+                c, s = shape(x + (i + 0.5) / samples, y + (j + 0.5) / samples)
+                coverage += c
+                if feather > 0:
+                    # Wallpaper variants: a soft sheen instead of the sprite's hard two-tone split.
+                    k = min(1.0, max(0.0, (-0.02 - s) / 0.34))
+                    shine += c * 24 * k * k * (3 - 2 * k)
+                else:
+                    shine += c * (24 if s < -0.17 else 0)
+        coverage /= samples * samples
+        if coverage <= 0:
             return CLEAR
-        shine = 24 if s < -0.17 else 0
-        return (*(min(255, c + shine) for c in color), alpha)
+        lift = shine / (coverage * samples * samples)
+        return (*(min(255, round(c + lift)) for c in color), round(alpha * coverage))
 
     return png(size, size, paint)
 
 
-def save_dark_wallpaper_prism():
-    # Full-screen wallpaper uses a larger, muted variant than the touch sprite.
-    save(GLASS, "fx/prism-wallpaper-dark.png", petal((87, 74, 135), math.pi / 4, size=512, alpha=92))
+def save_wallpaper_prisms():
+    # The live wallpaper scales its prism to fill the screen, so it gets its own large, anti-aliased,
+    # softly feathered variants; the 32 px sprite stays for particles and touch bursts.
+    save(GLASS, "fx/prism-wallpaper-light.png",
+         petal((135, 200, 251), math.pi / 4, size=384, alpha=150, samples=3, feather=0.14))
+    save(GLASS, "fx/prism-wallpaper-dark.png",
+         petal((87, 74, 135), math.pi / 4, size=384, alpha=92, samples=3, feather=0.14))
 
 
 def ribbon(dark=False, rosy=False):
@@ -223,7 +252,7 @@ def generate():
         }.items():
             save(GLASS, f"panels/{mode}-{slot}.9.png", rounded(colors[dark], nine_patch=True))
     save(GLASS, "fx/prism.png", petal((135, 200, 251), math.pi / 4))
-    save_dark_wallpaper_prism()
+    save_wallpaper_prisms()
 
     for side in ("self", "peer"):
         for state in ("normal", "pressed"):
