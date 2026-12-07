@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "id": "kmeext.base.glass",
+  "name": {
+    "zh": "棱镜玻璃",
+    "en": "Prism Glass"
+  },
+  "version": "1.0.0",
+  "versionCode": 4,
+  "kind": "base",
+  "targets": [
+    "qq",
+    "wechat"
+  ],
+  "author": {
+    "name": "Kmeext"
+  },
+  "license": "GPL-3.0-or-later",
+  "description": {
+    "zh": "冰蓝与浅紫的玻璃界面。",
+    "en": "A glass theme in ice blue and violet."
+  },
+  "minEngine": 1,
+  "tags": [
+    "glass",
+    "light",
+    "dark"
+  ]
+}

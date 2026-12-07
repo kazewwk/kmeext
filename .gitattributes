@@ -8,5 +8,5 @@
 *.mp4 binary
 *.ttf binary
 *.otf binary
-*.vtheme binary
-*.vbundle binary
+*.kxtheme binary
+*.kxbundle binary

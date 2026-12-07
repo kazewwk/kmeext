@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="velum_window">#FFF6F5FB</color>
-    <color name="velum_icon_bg_start">#FF8B7CF6</color>
-    <color name="velum_icon_bg_end">#FFF29BC4</color>
+    <color name="kmeext_window">#FFF6F5FB</color>
+    <color name="kmeext_icon_bg_start">#FF8B7CF6</color>
+    <color name="kmeext_icon_bg_end">#FFF29BC4</color>
 </resources>

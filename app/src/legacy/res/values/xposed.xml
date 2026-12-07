@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="velum_xposed_description">Velum themes for QQ and WeChat</string>
-    <string-array name="velum_xposed_scope">
+    <string name="kmeext_xposed_description">Kmeext themes for QQ and WeChat</string>
+    <string-array name="kmeext_xposed_scope">
         <item>com.tencent.mobileqq</item>
         <item>com.tencent.mm</item>
     </string-array>

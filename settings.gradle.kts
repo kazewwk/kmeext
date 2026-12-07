@@ -18,7 +18,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "velum"
+rootProject.name = "kmeext"
 
 include(
     ":core:theme",

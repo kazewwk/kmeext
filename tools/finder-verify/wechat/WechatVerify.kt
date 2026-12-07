@@ -1,7 +1,7 @@
-package io.github.kazewwk.velum.tools
+package io.github.kazewwk.kmeext.tools
 
-import io.github.kazewwk.velum.adapter.wechat.WechatFinders
-import io.github.kazewwk.velum.engine.FinderRunner
+import io.github.kazewwk.kmeext.adapter.wechat.WechatFinders
+import io.github.kazewwk.kmeext.engine.FinderRunner
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive

@@ -5,8 +5,8 @@
     </queries>
     <application>
         <provider
-            android:name="io.github.kazewwk.velum.manager.data.StatusProvider"
-            android:authorities="io.github.kazewwk.velum.status"
+            android:name="io.github.kazewwk.kmeext.manager.data.StatusProvider"
+            android:authorities="io.github.kazewwk.kmeext.status"
             android:exported="true" />
     </application>
 </manifest>

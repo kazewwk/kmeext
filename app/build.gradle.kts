@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "io.github.kazewwk.velum"
+    namespace = "io.github.kazewwk.kmeext"
     compileSdk {
         version = release(37) {
             minorApiLevel = 2
@@ -13,7 +13,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "io.github.kazewwk.velum"
+        applicationId = "io.github.kazewwk.kmeext"
         minSdk = 27
         targetSdk = 37
         versionCode = 1

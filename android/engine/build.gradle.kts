@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace = "io.github.kazewwk.velum.engine"
+    namespace = "io.github.kazewwk.kmeext.engine"
     compileSdk = 37
 
     defaultConfig {

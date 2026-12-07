@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "io.github.kazewwk.velum.manager.data"
+    namespace = "io.github.kazewwk.kmeext.manager.data"
     compileSdk = 37
 
     defaultConfig {
@@ -55,18 +55,18 @@ abstract class PackBuiltInThemes @Inject constructor(private val exec: ExecOpera
     @TaskAction
     fun pack() {
         val themes = themeDirectory.get().asFile
-        val output = outputDirectory.get().dir("velum-themes").asFile
+        val output = outputDirectory.get().dir("kmeext-themes").asFile
         output.deleteRecursively()
         output.mkdirs()
         val compat = themes.listFiles().orEmpty().filter {
             it.isDirectory && it.name.startsWith("kmeer.compat.")
         }.map { it.name }.sorted()
-        val ids = listOf("velum.base.glass", "velum.sub.sakura") + compat
+        val ids = listOf("kmeext.base.glass", "kmeext.sub.sakura") + compat
         for (id in ids) {
             exec.javaexec {
                 classpath = toolClasspath
-                mainClass.set("io.github.kazewwk.velum.theme.ThemeCliKt")
-                args("pack", themes.resolve(id), output.resolve("$id.vtheme"))
+                mainClass.set("io.github.kazewwk.kmeext.theme.ThemeCliKt")
+                args("pack", themes.resolve(id), output.resolve("$id.kxtheme"))
             }.assertNormalExitValue()
         }
         val versionPattern = Regex("""(?m)^\s*"version"\s*:\s*"([^"]+)"""")
@@ -83,7 +83,7 @@ abstract class PackBuiltInThemes @Inject constructor(private val exec: ExecOpera
 val packBuiltInThemes = tasks.register<PackBuiltInThemes>("packBuiltInThemes") {
     toolClasspath.from(builtInThemeTools)
     themeDirectory.set(rootProject.layout.projectDirectory.dir("themes"))
-    outputDirectory.set(layout.buildDirectory.dir("generated/velumThemeAssets"))
+    outputDirectory.set(layout.buildDirectory.dir("generated/kmeextThemeAssets"))
 }
 
 androidComponents.onVariants { variant ->
@@ -91,5 +91,5 @@ androidComponents.onVariants { variant ->
 }
 
 tasks.withType<Test>().configureEach {
-    inputs.property("velumKmeerSamples", providers.environmentVariable("VELUM_KMEER_SAMPLES").orElse(""))
+    inputs.property("kmeextKmeerSamples", providers.environmentVariable("KMEEXT_KMEER_SAMPLES").orElse(""))
 }

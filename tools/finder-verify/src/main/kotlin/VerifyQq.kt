@@ -1,6 +1,6 @@
-package io.github.kazewwk.velum.finder
+package io.github.kazewwk.kmeext.finder
 
-import io.github.kazewwk.velum.adapter.qq.QqFinders
+import io.github.kazewwk.kmeext.adapter.qq.QqFinders
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive

@@ -9,7 +9,7 @@ kotlin {
 }
 
 application {
-    mainClass.set("io.github.kazewwk.velum.theme.ThemeCliKt")
+    mainClass.set("io.github.kazewwk.kmeext.theme.ThemeCliKt")
 }
 
 dependencies {
@@ -22,7 +22,7 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
-    systemProperty("velum.root", rootProject.projectDir.absolutePath)
+    systemProperty("kmeext.root", rootProject.projectDir.absolutePath)
 }
 
 tasks.named<JavaExec>("run") {

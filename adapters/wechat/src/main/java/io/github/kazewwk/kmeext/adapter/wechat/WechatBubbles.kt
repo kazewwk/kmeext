@@ -1,0 +1,354 @@
+package io.github.kazewwk.kmeext.adapter.wechat
+
+import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Rect
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
+import android.os.SystemClock
+import android.view.View
+import android.widget.TextView
+import androidx.core.graphics.ColorUtils
+import io.github.kazewwk.kmeext.engine.BubbleStyler
+import io.github.kazewwk.kmeext.engine.FinderResults
+import io.github.kazewwk.kmeext.engine.colorList
+import io.github.kazewwk.kmeext.theme.ThemeView
+import io.github.kazewwk.kmeext.theme.model.Background
+import io.github.kazewwk.kmeext.theme.model.StateValue
+import io.github.kazewwk.kmeext.theme.model.ThemeColor
+import io.github.kazewwk.kmeext.theme.model.VisualState
+import java.lang.ref.WeakReference
+import java.lang.reflect.Method
+import java.util.WeakHashMap
+
+internal object WechatBubbleContrast {
+    private const val MINIMUM = 4.5
+
+    fun replacement(original: Int, background: Int, preferred: Int? = null): Int? {
+        fun contrast(color: Int) = ColorUtils.calculateContrast(color, background)
+        if (contrast(original) >= MINIMUM) return null
+        if (preferred != null && contrast(preferred) >= MINIMUM) return preferred
+        return if (contrast(Color.BLACK) >= contrast(Color.WHITE)) Color.BLACK else Color.WHITE
+    }
+}
+
+internal class WechatBubbles(
+    found: FinderResults,
+    private val diagnose: (String) -> Unit = {},
+) {
+    private val message = found.field("chat.message")?.apply { isAccessible = true }
+    private val wrapper = found.field("chat.message.wrapper")?.apply { isAccessible = true }
+    private val direction = found.field("chat.direction")?.apply { isAccessible = true }
+    private val renderedText = found.method("chat.renderedText")?.apply { isAccessible = true }
+
+    private class Binding(val self: Boolean) {
+        var bubble: WeakReference<View>? = null
+        var sharedBackground: WeakReference<View>? = null
+        var quote: WeakReference<View>? = null
+        var text = emptyList<WeakReference<View>>()
+        var installed: Drawable? = null
+        var attempted = false
+        var press: AutoCloseable? = null
+        var owner: WeakReference<BubbleStyler>? = null
+    }
+
+    private val bindings = WeakHashMap<View, Binding>()
+    private class PressState(bubble: View) {
+        private val target = WeakReference(bubble)
+        private var original = bubble.isPressed
+        private var applied: Boolean? = null
+
+        fun sync(pressed: Boolean) {
+            val bubble = target.get() ?: return
+            if (bubble.isPressed == pressed) return
+            if (bubble.isPressed != applied) original = bubble.isPressed
+            applied = pressed
+            bubble.isPressed = pressed
+        }
+
+        fun restore() {
+            target.get()?.let { if (it.isPressed == applied) it.isPressed = original }
+        }
+    }
+
+    private class TextState(val colors: ColorStateList, val setter: Method, var current: Int)
+
+    private val pressTargets = WeakHashMap<View, PressState>()
+    private val textStates = WeakHashMap<View, TextState>()
+    private val samples = WeakHashMap<Drawable.ConstantState, Int>()
+
+    fun bind(row: View, item: Any?): Boolean? {
+        val envelope = runCatching {
+            if (item != null && wrapper?.declaringClass?.isInstance(item) == true) wrapper.get(item) else item
+        }.getOrNull()
+        val msg = runCatching {
+            if (envelope != null && message?.declaringClass?.isInstance(envelope) == true) message.get(envelope) else envelope
+        }.getOrNull()
+        val send = runCatching {
+            if (msg != null && direction?.declaringClass?.isInstance(msg) == true) direction.getInt(msg) else null
+        }.getOrNull()
+        val self = when (send) {
+            0 -> false
+            1 -> true
+            else -> {
+                diagnose("field_isSend unavailable for message wrapper")
+                return null
+            }
+        }
+        val binding = Binding(self)
+        bindings[row] = binding
+        locate(row, binding)
+        return self
+    }
+
+    private fun locate(row: View, binding: Binding): View? {
+        // On 3220 the text holders return their MMNeat7extView itself. The base holder returns clickArea.
+        val holder = row.tag
+        val container = runCatching { holder?.javaClass?.getMethod("getMainContainerView")?.invoke(holder) }
+            .getOrNull() as? View
+        val quoteLabel = row.tree().firstOrNull { it.id in QUOTE_LABELS && it.isShownWithin(row) }
+        val labels = row.tree().filter { it.isHostType(NEAT_TEXT) && it.isShownWithin(row) }.toList()
+        val body = labels.firstOrNull { it.id == 0x7f0a168b }
+            ?: labels.firstOrNull { container != null && it.isShownWithin(container) && it !== quoteLabel }
+            ?: labels.firstOrNull { it !== quoteLabel }
+        val file = row.tree().firstOrNull { it.id == 0x7f0a1677 && it.isShownWithin(row) }
+        val alternative = row.tree().firstOrNull { it.id == 0x7f0a1659 && it is TextView && it.isShownWithin(row) }
+        val primary = body ?: alternative ?: file?.tree()?.firstOrNull { it.id == 0x7f0a69bd && it.isShownWithin(file) }
+        if (primary == null) {
+            diagnose("no visible message body or file title in bound row")
+            return null
+        }
+        val native = container?.takeIf { it.isShownWithin(row) && primary.isShownWithin(it) && it.background != null }
+            ?: generateSequence(primary) { it.parent as? View }
+                .takeWhile { it !== row }.firstOrNull { it.background != null }
+        val shared = native?.takeIf { file == null && quoteLabel?.isShownWithin(it) == true }
+        val bubble = if (shared != null) primary else native
+        val quote = quoteLabel?.let { label ->
+            generateSequence(label) { it.parent as? View }.takeWhile {
+                it !== row && !(primary.isShownWithin(it))
+            }.lastOrNull()
+        }
+        val detail = bubble?.tree()?.filter { label ->
+            label !== primary && label.isShownWithin(bubble) &&
+                (label.isHostType(NEAT_TEXT) || label is TextView && label.id in MESSAGE_DETAILS)
+        }.orEmpty().toList()
+        binding.text = (listOf(primary) + detail).map(::WeakReference)
+        binding.bubble = bubble?.let(::WeakReference)
+        binding.sharedBackground = shared?.let(::WeakReference)
+        binding.quote = quote?.let(::WeakReference)
+        if (bubble == null) diagnose("no background on message view or bubble container")
+        return bubble
+    }
+
+    fun messageText(row: View): CharSequence? {
+        val view = bindings[row]?.text?.firstOrNull()?.get() ?: return null
+        return (view as? TextView)?.text
+            ?: renderedText?.takeIf { it.declaringClass.isInstance(view) }?.invoke(view) as? CharSequence
+    }
+
+    fun restyle(root: View, styler: BubbleStyler, theme: ThemeView) {
+        for (row in bindings.keys.toList()) if (row.isShownWithin(root)) apply(row, styler, theme)
+    }
+
+    fun apply(row: View, styler: BubbleStyler, theme: ThemeView) {
+        val binding = bindings[row] ?: return diagnose("row has no message binding")
+        val bubble = binding.bubble?.get()?.takeIf { it.isShownWithin(row) } ?: locate(row, binding) ?: return
+        val labels = binding.text.mapNotNull(WeakReference<View>::get)
+        val shared = binding.sharedBackground?.get()
+        val quote = binding.quote?.get()
+        binding.attempted = true
+        styler.restore(bubble, shared, quote, *labels.toTypedArray())
+
+        val bubbles = theme.model.components.bubble ?: return diagnose("snapshot has no bubble component")
+        val spec = (if (binding.self) bubbles.self else bubbles.peer) ?: return diagnose("snapshot has no bubble for direction")
+        val original = bubble.background
+        binding.owner = WeakReference(styler)
+        styler.applyInHostLayout(bubble, binding.self)
+        val drawable = bubble.background?.takeUnless { it === original }
+        binding.installed = drawable
+        if (drawable == null) {
+            if (spec.imageFor(VisualState.NORMAL) != null || spec.background is Background.Image) {
+                diagnose("NinePatch drawable unavailable")
+            } else if (spec.background !is Background.MaterialFill) diagnose("bubble drawable unavailable")
+            return
+        }
+        if (shared != null) styler.releaseSharedBubbleFill(shared)
+        if (drawable.isStateful) bindPress(row, bubble, labels.firstOrNull(), binding, styler)
+        val surface = theme.model.surface("chat").background?.forState(VisualState.NORMAL)
+        val base = (surface as? Background.Color)?.color?.argb ?: theme.model.color("surface")?.argb
+            ?: if (theme.dark) Color.BLACK else Color.WHITE
+        val opaqueBase = ColorUtils.setAlphaComponent(base, 255)
+        val fill = spec.background?.forState(VisualState.NORMAL)
+        val sample = if (spec.imageFor(VisualState.NORMAL) != null) sample(drawable) else when (fill) {
+            is Background.Color -> fill.color.argb
+            is Background.MaterialFill -> fill.material.tint[VisualState.NORMAL]?.argb ?: 0
+            is Background.Gradient -> fill.stops.minByOrNull { kotlin.math.abs(it.position - 0.5f) }?.color?.normal?.argb
+            else -> sample(drawable)
+        }
+        val background = sample?.let { ColorUtils.compositeColors(it, opaqueBase) } ?: opaqueBase
+        val targets = bubbles.applyTo ?: setOf("text", "reply", "link")
+        labels.forEachIndexed { index, label ->
+            if ((if (index == 0 || label.id == 0x7f0a65da) "text" else "reply") in targets) {
+                recolor(label, background, spec.textColor, styler)
+            }
+        }
+        if ("link" in targets) labels.firstOrNull()?.let { links(it, spec.linkColor, styler) }
+    }
+
+    private fun bindPress(row: View, bubble: View, text: View?, binding: Binding, styler: BubbleStyler) {
+        val chain = generateSequence(text ?: bubble) { if (it === row) null else it.parent as? View }.toList()
+        val source = chain.firstOrNull(View::isLongClickable) ?: chain.firstOrNull(View::isClickable) ?: row
+        if (source === bubble) return
+        val press = PressState(bubble)
+        val sourceRef = WeakReference(source)
+        pressTargets[source] = press
+        val cleanup = AutoCloseable {
+            sourceRef.get()?.let { if (pressTargets[it] === press) pressTargets.remove(it) }
+            press.restore()
+        }
+        binding.press = cleanup
+        styler.onRestore(bubble) {
+            if (binding.press === cleanup) {
+                binding.press = null
+                cleanup.close()
+            }
+        }
+        updatePressed(source)
+    }
+
+    fun updatePressed(source: View) {
+        pressTargets[source]?.sync(source.isPressed)
+    }
+
+    fun bindingToken(row: View): Any? = bindings[row]
+
+    fun verifyAfterLayout(row: View, token: Any, styler: BubbleStyler, theme: ThemeView) {
+        val binding = bindings[row]?.takeIf { it === token } ?: return
+        val bubble = binding.bubble?.get()
+        val installed = binding.installed
+        if (installed == null) {
+            if (!binding.attempted || bubble == null) apply(row, styler, theme)
+        } else if (bubble != null && bubble.background !== installed) {
+            diagnose("host replaced themed bubble before draw")
+            styler.restoreHostBackground(bubble, bubble.background)
+            apply(row, styler, theme)
+        }
+    }
+
+    fun restore(row: View, styler: BubbleStyler?) {
+        val binding = bindings.remove(row) ?: return
+        (binding.owner?.get() ?: styler)?.restore(binding.bubble?.get(), binding.sharedBackground?.get(),
+            binding.quote?.get(), *binding.text.mapNotNull(WeakReference<View>::get).toTypedArray())
+        binding.press?.close()
+        binding.press = null
+    }
+
+    private fun recolor(view: View, background: Int, preferred: StateValue<ThemeColor>?, styler: BubbleStyler) {
+        fun colors(current: Int, original: ColorStateList): ColorStateList? {
+            val normal = preferred?.normal?.argb?.takeUnless {
+                WechatBubbleContrast.replacement(it, background) != null
+            }
+            val contrast = WechatBubbleContrast.replacement(current, background, normal)
+            val theme = preferred?.copy(normal = (normal ?: contrast)?.let(::ThemeColor))
+            return theme?.colorList(original) ?: contrast?.let(ColorStateList::valueOf)
+        }
+        if (view is TextView) {
+            val original = view.textColors
+            val next = colors(view.currentTextColor, original) ?: return
+            if (next == original) return
+            styler.hostText(view, preferred?.copy(normal = ThemeColor(next.defaultColor)) ?:
+                StateValue(ThemeColor(next.defaultColor)))
+            return
+        }
+        val type = view.javaClass
+        val current = runCatching { type.getMethod("getCurrentTextColor").invoke(view) as? Int }.getOrNull()
+            ?: return diagnose("native message text color unavailable")
+        val original = colorStateList(view, "getTextColors")
+        val before = original ?: ColorStateList.valueOf(current)
+        val next = colors(current, before) ?: return
+        val value = preferred?.copy(normal = ThemeColor(next.defaultColor)) ?: StateValue(ThemeColor(next.defaultColor))
+        val setList = runCatching { type.getMethod("setTextColor", ColorStateList::class.java) }.getOrNull()
+        if (original != null && setList != null) {
+            styler.hostText(view, value, before) { host, resolved -> setList.invoke(host, resolved) }
+            return
+        }
+        val setInt = runCatching { type.getMethod("setTextColor", Int::class.javaPrimitiveType) }.getOrNull()
+            ?: return diagnose("native message text setter unavailable")
+        styler.hostText(view, value, before) { host, resolved ->
+            if (resolved === before || !resolved.isStateful) {
+                textStates.remove(host)
+                setInt.invoke(host, resolved.defaultColor)
+            } else {
+                textStates[host] = TextState(resolved, setInt, current)
+                updateTextState(host)
+            }
+        }
+    }
+
+    fun updateTextState(view: View) {
+        val state = textStates[view] ?: return
+        val next = state.colors.getColorForState(view.drawableState, state.colors.defaultColor)
+        if (next != state.current) {
+            state.current = next
+            state.setter.invoke(view, next)
+        }
+    }
+
+    private fun links(view: View, color: StateValue<ThemeColor>?, styler: BubbleStyler) {
+        if (color == null) return
+        if (view is TextView) {
+            styler.hostLink(view, color)
+            return
+        }
+        val original = colorStateList(view, "getLinkTextColors") ?: return
+        val next = color.colorList(original) ?: return
+        val setter = runCatching { view.javaClass.getMethod("setLinkTextColor", ColorStateList::class.java) }.getOrNull() ?: return
+        styler.rememberLinkColor(view) { setter.invoke(it, original) }
+        setter.invoke(view, next)
+    }
+
+    private fun colorStateList(view: View, getter: String): ColorStateList? =
+        runCatching { view.javaClass.getMethod(getter).invoke(view) as? ColorStateList }.getOrNull()
+
+    private companion object {
+        // 3220 quote text, reply labels and file metadata within the message container.
+        val QUOTE_LABELS = setOf(0x7f0a12c4, 0x7f0a12c3)
+        val MESSAGE_DETAILS = QUOTE_LABELS + 0x7f0a65da
+    }
+
+    /** Sample a clone so reading NinePatch or stateful fills leaves the live drawable untouched. */
+    private fun sample(drawable: Drawable): Int? {
+        if (drawable is ColorDrawable) return drawable.color
+        val state = drawable.constantState
+        state?.let { samples[it] }?.let { return it }
+        val sample = state?.newDrawable()?.mutate() ?: drawable
+        val bounds = Rect(sample.bounds)
+        val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+        try {
+            sample.setBounds(0, 0, bitmap.width, bitmap.height)
+            sample.draw(Canvas(bitmap))
+            return bitmap.getPixel(16, 16).also { if (state != null) samples[state] = it }
+        } finally {
+            sample.bounds = bounds
+            bitmap.recycle()
+        }
+    }
+}
+
+internal class BubbleDiagnostics(
+    private val verbose: () -> Boolean,
+    private val log: (String) -> Unit,
+    private val clock: () -> Long = SystemClock::uptimeMillis,
+) {
+    private val last = mutableMapOf<String, Long>()
+
+    fun report(stage: String) {
+        if (!verbose()) return
+        val now = clock()
+        if (last[stage]?.let { now - it < 10_000 } == true) return
+        last[stage] = now
+        log("Kmeext WeChat chat.bind: $stage")
+    }
+}

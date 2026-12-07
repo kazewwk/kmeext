@@ -1,0 +1,790 @@
+package io.github.kazewwk.kmeext.adapter.wechat
+
+import android.app.Activity
+import android.app.Dialog
+import android.content.res.ColorStateList
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.os.Bundle
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.ImageView
+import android.widget.ListView
+import android.widget.PopupWindow
+import android.widget.TextView
+import androidx.core.view.doOnPreDraw
+import io.github.kazewwk.kmeext.engine.BarStyler
+import io.github.kazewwk.kmeext.engine.EngineContext
+import io.github.kazewwk.kmeext.engine.Feature
+import io.github.kazewwk.kmeext.engine.FeatureGate
+import io.github.kazewwk.kmeext.engine.FinderResults
+import io.github.kazewwk.kmeext.engine.HookCall
+import io.github.kazewwk.kmeext.engine.HookCallbacks
+import io.github.kazewwk.kmeext.engine.IconStyler
+import io.github.kazewwk.kmeext.engine.IconTarget
+import io.github.kazewwk.kmeext.engine.LayoutTuner
+import io.github.kazewwk.kmeext.engine.TransparencyController
+import io.github.kazewwk.kmeext.engine.WindowStylers
+import io.github.kazewwk.kmeext.theme.ThemeView
+import io.github.kazewwk.kmeext.theme.model.Background
+import io.github.kazewwk.kmeext.theme.model.IconSpec
+import io.github.kazewwk.kmeext.theme.model.StateValue
+import io.github.kazewwk.kmeext.theme.model.ThemeColor
+import io.github.kazewwk.kmeext.theme.model.Tint
+import io.github.kazewwk.kmeext.theme.model.VisualState
+import java.lang.ref.WeakReference
+import java.lang.reflect.Field
+import java.util.WeakHashMap
+
+internal class WechatHooks(
+    private val ctx: EngineContext,
+    private val found: FinderResults,
+    private val views: WechatViews,
+    private val images: MutableMap<View, String>,
+) {
+    private val diagnostics = mutableMapOf<String, Long>()
+    private val bubbleLog = BubbleDiagnostics({ true }, { message ->
+        renderDiagnostic("bubble", message.substringAfter(": "), verbose = message.endsWith("hook reached"))
+    })
+
+    fun renderDiagnostic(stage: String, reason: String, verbose: Boolean = false) {
+        if (verbose && !ctx.features.settings.verbose) return
+        val key = "$stage: $reason"
+        val now = android.os.SystemClock.uptimeMillis()
+        if (diagnostics[key]?.let { now - it < 10_000 } == true) return
+        diagnostics[key] = now
+        val message = "Kmeext WeChat $key"
+        ctx.backend.log(message)
+        ctx.status.log(message, if (verbose) "debug" else "warn")
+    }
+    private val bubbles = WechatBubbles(found, bubbleLog::report)
+    private val activeTabs = WeakHashMap<Activity, WeakReference<ViewGroup>>()
+    private var sawChatBind = false
+    private val chatImages = WeakHashMap<Activity, WeakReference<ImageView>>()
+    private val backgroundImage = found.field("chat.background.image")?.apply { isAccessible = true }
+    private val tabIcons = WeakHashMap<ImageView, TabIcon>()
+    private data class TabIcon(
+        val page: String,
+        val theme: ThemeView,
+        val container: WeakReference<View>,
+        val bar: WeakReference<ViewGroup>,
+        val appearance: WechatTabIcon,
+    )
+
+    fun chatImage(activity: Activity): ImageView? = chatImages[activity]?.get()
+    fun conversation(activity: Activity): String? = ctx.pages.page(activity).conversation
+    private val embeddedChats = WeakHashMap<Activity, WeakReference<Any>>()
+    private val activeInputs = WeakHashMap<Activity, WeakReference<View>>()
+    private val pendingRefresh = WeakHashMap<Activity, Boolean>()
+    private val pagerPosition = found.method("tabs.current")?.apply { isAccessible = true }
+    private val pagerField = found.method("tabs.selected")?.declaringClass?.declaredFields?.singleOrNull {
+        it.type.name == WX_PAGER
+    }?.apply { isAccessible = true }
+    private val homeActivity = found.method("title.refresh")?.declaringClass?.declaredFields?.singleOrNull {
+        Activity::class.java.isAssignableFrom(it.type)
+    }?.apply { isAccessible = true }
+
+    fun install() {
+        installNavigation()
+        installTransparency()
+        installColors()
+        installTabIcons()
+        installBubbles()
+        installListDrawing()
+        installComponents()
+    }
+
+    private fun installNavigation() {
+        after("launcher.resume", Feature.ADAPTATION) { call, _ ->
+            val activity = call.receiver as Activity
+            if (embeddedChats[activity]?.get() == null) updateTab(activity)
+            refresh(activity)
+        }
+        after("tabs.selected", Feature.ADAPTATION) { call, _ ->
+            val index = call.args[0] as Int
+            val activity = (pagerField?.get(call.receiver) as? View)?.context?.activity() ?: return@after
+            if (embeddedChats[activity]?.get() == null) {
+                setTab(activity, index)
+                refresh(activity)
+            }
+        }
+        after("chat.fragment.content", Feature.ADAPTATION) { call, _ ->
+            val root = call.args.firstOrNull() as? View ?: return@after
+            call.receiver?.let { enterChat(root.context.activity(), it) }
+        }
+        after("chat.fragment.resume", Feature.ADAPTATION) { call, _ ->
+            val fragment = call.receiver ?: return@after
+            enterChat(fragment.fragmentActivity(), fragment)
+        }
+        after("chat.fragment.pause", Feature.ADAPTATION) { call, _ ->
+            val fragment = call.receiver ?: return@after
+            val activity = fragment.fragmentActivity() ?: return@after
+            if (embeddedChats[activity]?.get() === fragment) {
+                embeddedChats.remove(activity)
+                ctx.pages.conversation(activity, null)
+                ctx.pages.fragment(activity, null)
+                updateTab(activity)
+            }
+        }
+        after("chat.background", Feature.BACKGROUND) { call, _ ->
+            val component = call.receiver ?: return@after
+            val image = backgroundImage?.get(component) as? ImageView ?: return@after
+            val activity = image.context.activity() ?: return@after
+            chatImages[activity] = WeakReference(image)
+            refresh(activity)
+        }
+        after("input.attached", Feature.BAR) { call, _ -> refresh(call.viewActivity()) }
+        after("input.resize", Feature.BAR) { call, _ ->
+            val activity = call.viewActivity() ?: return@after
+            val input = (call.receiver as? ViewGroup)?.let(views::edit)
+            if (input != null && input !== activeInputs[activity]?.get()) refresh(activity)
+        }
+        after("tabs.unread", Feature.BAR) { call, _ -> refresh(call.viewActivity()) }
+        after("title.refresh", Feature.BAR) { call, _ -> refresh(homeActivity?.get(call.receiver) as? Activity) }
+        after("title.primary", Feature.BAR) { call, _ -> refresh(call.viewActivity()) }
+        after("transparent.profile", Feature.TRANSPARENCY) { call, _ -> refresh(call.receiver?.fragmentActivity()) }
+    }
+
+    private fun enterChat(activity: Activity?, fragment: Any) {
+        if (activity == null || !fragment.isHostType(CHAT_FRAGMENT)) return
+        if (activity.isHostType(LAUNCHER)) {
+            if (embeddedChats[activity]?.get() !== fragment) {
+                embeddedChats[activity] = WeakReference(fragment)
+                ctx.pages.fragment(activity, CHAT_FRAGMENT)
+            }
+        }
+        if (ctx.pages.page(activity).key != "chat") return
+        val args = fragment.javaClass.getMethod("getArguments").invoke(fragment) as? Bundle
+        val user = args?.getString("Chat_User") ?: activity.intent?.getStringExtra("Chat_User")
+        ctx.pages.conversation(activity, user?.takeIf(String::isNotBlank)?.let { "wechat:$it" })
+        refresh(activity)
+    }
+
+    private fun updateTab(activity: Activity) {
+        val root = activity.window.decorView
+        val pager = root.tree().firstOrNull { it.isHostType(WX_PAGER) }
+        val current = if (pager != null) pagerPosition?.invoke(pager) as? Int else null
+        val fallback = views.tabs(root)?.let { bar ->
+            runCatching { bar.javaClass.getMethod("getCurIdx").invoke(bar) as? Int }.getOrNull()
+        }
+        setTab(activity, current ?: fallback ?: 0)
+    }
+
+    private fun setTab(activity: Activity, index: Int) {
+        if (index in WechatRules.tabPages.indices) ctx.pages.tab(activity, index.toString())
+    }
+
+    private fun refresh(activity: Activity?) {
+        if (activity == null || activity.isDestroyed || pendingRefresh.put(activity, true) == true) return
+        activity.window.decorView.post {
+            pendingRefresh.remove(activity)
+            ctx.hooks.run(Feature.ADAPTATION) { if (!activity.isDestroyed) ctx.decorate(activity) }
+        }
+    }
+
+    private fun installTransparency() {
+        found.method("list.backgroundPaint.draw")?.let { draw ->
+            found.field("list.backgroundPaint")?.apply { isAccessible = true }?.let { field ->
+                ctx.hook(draw, Feature.TRANSPARENCY, HookCallbacks(replace = { call, next ->
+                    val view = call.receiver as View
+                    val paint = if (TransparencyController.isLocked(view)) field.get(view) as? Paint else null
+                    val alpha = paint?.alpha
+                    if (paint != null) paint.alpha = 0
+                    try { next() } finally { if (alpha != null) paint.alpha = alpha }
+                }))
+            }
+        }
+        for (key in listOf("transparent.gradientDraw", "transparent.taskDraw")) {
+            found.method(key)?.let { draw ->
+                ctx.hook(draw, Feature.TRANSPARENCY, HookCallbacks(before = { call ->
+                    if (TransparencyController.isLocked(call.receiver as View)) call.returnEarly(null)
+                }))
+            }
+        }
+        found.method("transparent.bounceColor")?.declaringClass?.declaredMethods?.filter {
+            it.name.startsWith("set") && "BgColor" in it.name &&
+                it.parameterTypes.contentEquals(arrayOf(Int::class.javaPrimitiveType))
+        }?.forEach { setter ->
+            ctx.hook(setter, Feature.TRANSPARENCY, HookCallbacks(before = { call ->
+                if (TransparencyController.isLocked(call.receiver as View)) call.returnEarly(null)
+            }))
+        }
+        // This container inherits dispatchDraw on builds where it has no local drawing override.
+        val dynamicDraw = found.method("transparent.dynamicDraw") ?: ViewGroup::class.java.getDeclaredMethod(
+            "dispatchDraw", android.graphics.Canvas::class.java,
+        )
+        ctx.hook(dynamicDraw, Feature.TRANSPARENCY, HookCallbacks(before = { call ->
+            val view = call.receiver as View
+            if (TransparencyController.isLocked(view) && view.isHostType(DYNAMIC_BG)) call.returnEarly(null)
+        }))
+        val draw = found.method("frosted.draw")
+        val height = found.field("frosted.bottomHeight")?.apply { isAccessible = true }
+        if (draw != null && height != null) {
+            ctx.hook(draw, Feature.BAR, HookCallbacks(replace = { call, next ->
+                val view = call.receiver as View
+                val activity = view.context.activity()
+                val bar = activity?.let { activeTabs[it]?.get() }
+                val active = activity != null && bar != null && ctx.features.allows(Feature.BAR) &&
+                    ctx.pages.page(activity).key in WechatRules.tabPages &&
+                    BarStyler.ownsTabBackground(bar) && bar.isShownWithin(activity.window.decorView) &&
+                    view.isShownWithin(activity.window.decorView)
+                if (active) withZeroHeight(view, height, next) else next()
+            }))
+        }
+    }
+
+    private fun withZeroHeight(view: View, height: Field, draw: () -> Any?): Any? {
+        val original = height.getInt(view)
+        if (original == 0) return draw()
+        height.setInt(view, 0)
+        return try { draw() } finally { height.setInt(view, original) }
+    }
+
+    private fun installColors() {
+        val int = Int::class.javaPrimitiveType!!
+        for ((owner, name) in listOf(View::class.java to "setBackgroundColor", TextView::class.java to "setTextColor")) {
+            ctx.hook(owner.getMethod(name, int), Feature.COLOR, HookCallbacks(before = ::brandColor))
+        }
+        val setResource = HookCallbacks(after = { call, result ->
+            val view = call.receiver as ImageView
+            val name = view.entryName(call.args[0] as Int)
+            if (name == null) images.remove(view) else images[view] = name
+            result
+        })
+        val iconClasses = listOf(
+            "$WECHAT.ui.widget.imageview.WeImageView", "$WECHAT.ui.widget.imageview.WeImageButton",
+        )
+        for (klass in iconClasses) {
+            val owner = runCatching { ctx.hostClassLoader.loadClass(klass) }.getOrNull() ?: continue
+            owner.declaredMethods.filter { it.parameterTypes.contentEquals(arrayOf(int)) }.forEach { method ->
+                when (method.name) {
+                    "setIconColor" -> ctx.hook(method, Feature.COLOR, HookCallbacks(before = ::brandColor))
+                    "setImageResource" -> ctx.hook(method, Feature.ADAPTATION, setResource)
+                }
+            }
+        }
+        ctx.hook(ImageView::class.java.getMethod("setImageResource", int), Feature.ADAPTATION, setResource)
+    }
+
+    private fun brandColor(call: HookCall) {
+        val original = call.args[0] as Int
+        if ((original and 0xFFFFFF) != WechatColors.BRAND_GREEN ||
+            android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) return
+        val activity = call.viewActivity() ?: return
+        val theme = ctx.theme(activity)?.model ?: return
+        call.args[0] = ctx.colors.token(WechatColors.BRAND_TOKEN, original, theme)
+    }
+
+    private fun installTabIcons() {
+        val draw = found.method("tabs.iconDraw") ?: return
+        val brushes = draw.declaringClass.declaredFields.filter { it.type == Paint::class.java }
+            .map { it.apply { isAccessible = true } }
+        ctx.hook(draw, "wechat.tabIcon", HookCallbacks(replace = { call, next ->
+            val icon = call.receiver as ImageView
+            val slot = tabIcons[icon] ?: return@HookCallbacks next()
+            val container = slot.container.get() ?: return@HookCallbacks next()
+            val bar = slot.bar.get() ?: return@HookCallbacks next()
+            val activity = icon.context.activity() ?: return@HookCallbacks next()
+            val page = ctx.pages.page(activity).key
+            if (page !in WechatRules.tabPages || ctx.theme(activity) !== slot.theme ||
+                !icon.isShownWithin(container) || !container.isShownWithin(bar) || !bar.isShownWithin(activity.window.decorView)
+            ) return@HookCallbacks next()
+            slot.appearance.draw(icon, call.args[0] as Canvas, page == slot.page,
+                ctx.features.allows(Feature.ICONS), ctx.features.allows(Feature.BAR),
+                { brushes.mapNotNull { it.get(icon) as? Paint } }, next)
+        }))
+    }
+
+    private fun installListDrawing() {
+        val lists = listOf(CHAT_LIST, CONVERSATIONS, CONVERSATIONS_RECYCLER, RECYCLER_VIEW).mapNotNull { name ->
+            runCatching { ctx.hostClassLoader.loadClass(name) }.getOrNull()
+        } + ListView::class.java
+        lists.mapNotNull { list ->
+            generateSequence<Class<*>>(list) { it.superclass }.firstNotNullOfOrNull { type ->
+                runCatching { type.getDeclaredMethod("dispatchDraw", Canvas::class.java) }.getOrNull()
+            }
+        }.distinct().forEach { draw ->
+            ctx.hook(draw, Feature.LAYOUT, HookCallbacks(replace = { call, next ->
+                val view = call.receiver as ViewGroup
+                LayoutTuner.drawListTopFade(view, call.args[0] as Canvas) { next() }
+                null
+            }))
+        }
+    }
+
+    private fun installBubbles() {
+        val bind = found.method("chat.bind") ?: return bubbleLog.report("bind hook anchor unavailable")
+        val setPressed = View::class.java.getMethod("setPressed", Boolean::class.javaPrimitiveType)
+        ctx.hook(setPressed, Feature.BUBBLE, HookCallbacks(after = { call, result ->
+            bubbles.updatePressed(call.receiver as View)
+            result
+        }))
+        val refreshState = View::class.java.getMethod("refreshDrawableState")
+        ctx.hook(refreshState, Feature.BUBBLE, HookCallbacks(after = { call, result ->
+            bubbles.updateTextState(call.receiver as View)
+            result
+        }))
+        fun restore(call: HookCall) {
+            val row = call.args.firstOrNull().holderView() ?: return bubbleLog.report("restore could not read holder itemView")
+            val activity = row.activity()
+            if (activity == null) bubbles.restore(row, null)
+            else {
+                styleRowAvatars(row, activity, "chat", restore = true)
+                var restored = false
+                ctx.style(activity, Feature.BUBBLE) { bubbles.restore(row, it.bubble); restored = true }
+                if (!restored) bubbles.restore(row, null)
+            }
+        }
+        ctx.hook(bind, "wechat.chatBinding", HookCallbacks(before = ::restore, after = { call, result ->
+            sawChatBind = true
+            bubbleLog.report("bind hook reached")
+            bindBubble(call)
+            result
+        }))
+        val recycle = found.method("chat.recycle") ?: return bubbleLog.report("recycle hook anchor unavailable")
+        ctx.hook(recycle, "wechat.chatBinding", HookCallbacks(before = ::restore))
+    }
+
+    private fun bindBubble(call: HookCall) {
+        val row = call.args.firstOrNull().holderView() ?: return bubbleLog.report("bind could not read holder itemView")
+        val activity = row.activity()
+        if (activity != null && ctx.pages.page(activity).key == "chat") styleRowAvatars(row, activity, "chat")
+        val self = bubbles.bind(row, call.args.getOrNull(1)) ?: return
+        val token = bubbles.bindingToken(row) ?: return bubbleLog.report("row binding token unavailable")
+        when {
+            activity == null -> bubbleLog.report("row has no Activity at bind")
+            ctx.pages.page(activity).key != "chat" -> bubbleLog.report("page at bind is not chat")
+            else -> applyBubble(row, activity, self)
+        }
+        row.doOnPreDraw {
+            val owner = row.activity() ?: return@doOnPreDraw bubbleLog.report("row has no Activity before draw")
+            if (ctx.pages.page(owner).key != "chat") return@doOnPreDraw bubbleLog.report("page before draw is not chat")
+            if (bubbles.bindingToken(row) !== token) return@doOnPreDraw bubbleLog.report("row rebound or recycled before draw")
+            val theme = ctx.theme(owner) ?: return@doOnPreDraw bubbleLog.report("chat has no installed snapshot before draw")
+            if (ctx.features.allows(Feature.BUBBLE)) {
+                var applied = false
+                ctx.style(owner, Feature.BUBBLE) {
+                    bubbles.verifyAfterLayout(row, token, it.bubble, theme)
+                    applied = true
+                }
+                if (!applied) bubbleLog.report("chat has no active bubble styler before draw")
+            }
+            styleRowAvatars(row, owner, "chat")
+        }
+    }
+
+    private fun applyBubble(row: View, activity: Activity, self: Boolean) {
+        val theme = ctx.theme(activity) ?: return bubbleLog.report("chat has no installed snapshot at bind")
+        if (ctx.features.allows(Feature.BUBBLE)) {
+            var applied = false
+            ctx.style(activity, Feature.BUBBLE) { bubbles.apply(row, it.bubble, theme); applied = true }
+            if (!applied) bubbleLog.report("chat has no active bubble styler")
+        }
+        if (!hasCustomChatBackground(activity, chatImage(activity))) {
+            bubbles.messageText(row)?.let { ctx.message(activity, it, !self) }
+        }
+    }
+
+    private fun installComponents() {
+        for ((key, page) in listOf(
+            "list.conversation" to "main", "contacts.legacy" to "contacts", "settings.preference" to "settings",
+        )) {
+            found.method(key)?.let { bind ->
+                val reused = if (page == "settings") 0 else 1
+                ctx.hook(bind, Feature.COMPONENTS, HookCallbacks(
+                    before = { call ->
+                        (call.args.getOrNull(reused) as? View)?.let { row ->
+                            restoreRow(row, if (page == "settings" &&
+                                row.activity()?.let { ctx.pages.page(it).key } == "profile") "profile" else page)
+                        }
+                    },
+                    after = { _, result ->
+                        (result as? View)?.let { row ->
+                            styleBoundRow(row, if (page == "settings" &&
+                                row.activity()?.let { ctx.pages.page(it).key } == "profile") "profile" else page)
+                        }
+                        result
+                    },
+                ))
+            }
+        }
+        for ((key, page) in listOf(
+            "list.conversation.recycler" to "main", "contacts.mvvm" to "contacts", "settings.bind" to "settings",
+        )) {
+            found.method(key)?.let { bind ->
+                ctx.hook(bind, Feature.COMPONENTS, HookCallbacks(
+                    before = { call -> call.args.firstOrNull().holderView()?.let { restoreRow(it, page) } },
+                    after = { call, result -> call.args.firstOrNull().holderView()?.let { styleBoundRow(it, page) }; result },
+                ))
+            }
+        }
+        found.method("input.panel")?.let { bind ->
+            ctx.hook(bind, Feature.ICONS, HookCallbacks(
+                before = { call ->
+                    val reused = call.args.getOrNull(1) as? View
+                    val activity = reused?.context?.activity()
+                    if (reused != null && activity != null && ctx.pages.page(activity).key == "chat") {
+                        ctx.style(activity, Feature.ICONS) { stylers -> reused.tree().forEach(stylers.icons::restore) }
+                    }
+                },
+                after = { _, result ->
+                    val row = result as? ViewGroup
+                    val activity = row?.context?.activity()
+                    val icons = activity?.let(ctx::theme)?.model?.icons
+                    if (row != null && activity != null && icons != null && ctx.pages.page(activity).key == "chat") {
+                        ctx.style(activity, Feature.ICONS) { stylers ->
+                            views.inputIcons(row).forEach { target -> stylers.icons.apply(target, icons) }
+                        }
+                    }
+                    result
+                },
+            ))
+        }
+        after("contacts.header", Feature.COMPONENTS) { call, _ -> refresh(call.receiver?.fragmentActivity()) }
+        after("dialog.show", Feature.COMPONENTS) { call, _ -> styleDialog(call.receiver as Dialog) }
+        installPopup()
+    }
+
+    private fun installPopup() {
+        val popup = found.clazz("popup.class") ?: return
+        val show = PopupWindow::class.java.getMethod("showAsDropDown", View::class.java,
+            Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+        ctx.hook(show, Feature.COMPONENTS, HookCallbacks(after = { call, result ->
+            val window = call.receiver as PopupWindow
+            if (popup.isInstance(window)) {
+                val anchor = call.args[0] as View
+                val content = window.contentView
+                val activity = anchor.context.activity()
+                if (content != null && activity != null) ctx.style(activity, Feature.COMPONENTS) {
+                    it.components.popupMenu(content, content.tree().filterIsInstance<TextView>().firstOrNull())
+                }
+            }
+            result
+        }))
+    }
+
+    private fun restoreRow(view: View, page: String) {
+        val activity = view.context.activity() ?: return
+        if (ctx.pages.page(activity).key != page) return
+        styleRowAvatars(view, activity, page, restore = true)
+        ctx.style(activity, Feature.COMPONENTS) { stylers ->
+            val nodes = view.tree().toList()
+            nodes.forEach(stylers.icons::restore)
+            stylers.components.restore(*nodes.toTypedArray())
+        }
+    }
+
+    private fun styleBoundRow(row: View, page: String) {
+        val activity = row.context.activity() ?: return
+        if (ctx.pages.page(activity).key != page) return
+        ctx.style(activity, Feature.COMPONENTS) { styles ->
+            styleRow(row, page, styles)
+            if (styles.hasScene && page == "main" && !row.isLaidOut) row.doOnPreDraw {
+                if (ctx.pages.page(activity).key == page) ctx.style(activity, Feature.COMPONENTS) { current ->
+                    if (current === styles) styleRow(row, page, current)
+                }
+            }
+        }
+    }
+
+    private fun styleRowAvatars(row: View, activity: Activity, page: String, restore: Boolean = false) {
+        val theme = ctx.theme(activity)
+        val spec = theme?.model?.components?.avatar
+        val hide = theme?.model?.layout?.get(page)?.avatarVisible == false && ctx.features.allows(Feature.LAYOUT)
+        if (!restore && spec == null && !hide) {
+            renderDiagnostic("avatar", "no frame in active view", verbose = true)
+            return
+        }
+        val avatars = views.rowAvatars(row, page)
+        if (avatars.isEmpty()) return renderDiagnostic("avatar", "no visible avatar slot on $page", verbose = true)
+        ctx.style(activity, Feature.ADAPTATION) { stylers ->
+            for (view in avatars) {
+                // Reusing a row or rebinding an existing avatar must retire its old overlay first.
+                stylers.components.restore(view)
+                stylers.avatar.restore(view)
+                if (restore) continue
+                if (hide) {
+                    stylers.avatar.hide(view)
+                    continue
+                }
+                if (spec == null || !ctx.features.allows(Feature.AVATAR)) continue
+                if (view.width <= 0 || view.height <= 0) {
+                    renderDiagnostic("avatar", "empty avatar bounds on $page", verbose = true)
+                    continue
+                }
+                if (views.hasAvatarAccessory(view)) {
+                    renderDiagnostic("avatar", "retaining native avatar accessory on $page", verbose = true)
+                    continue
+                }
+                if (!stylers.frameAvatar(view, spec)) renderDiagnostic("avatar", "frame drawable or parent unavailable on $page")
+            }
+        }
+    }
+
+    private fun styleRow(row: View, page: String, stylers: WindowStylers) {
+        row.activity()?.let { styleRowAvatars(row, it, page) }
+        val icons = views.rowIcons(row, page)
+        val theme = row.activity()?.let(ctx::theme)
+        when (page) {
+            "main" -> {
+                val items = views.conversation(row)
+                val surface = theme?.takeIf { stylers.hasScene }?.let { current -> { stylers.styleWechatRow(row, current) } }
+                stylers.components.conversation(items.copy(time = null), muted = icons.any { it.key == "list.muted" && it.view.isShownWithin(row) },
+                    pinned = items.pinnedTag != null || icons.any { it.key == "list.pinned" && it.view.isShownWithin(row) },
+                    nativeSurface = surface)
+                items.time?.let { time ->
+                    val color = theme?.model?.components?.listItem?.timeColor ?: theme?.model?.tokens?.colors?.get("textSecondary")
+                    color?.let { stylers.text(time, it) }
+                }
+                if (surface != null) {
+                    if (theme.model.components.listItem?.titleColor == null) items.title?.let { label ->
+                        stylers.text(label, theme.model.tokens.colors["textPrimary"] ?: StateValue(ThemeColor(label.currentTextColor)))
+                    }
+                    if (theme.model.components.listItem?.subtitleColor == null) items.subtitle?.let { label ->
+                        stylers.text(label, theme.model.tokens.colors["textSecondary"] ?: StateValue(ThemeColor(label.currentTextColor)))
+                    }
+                }
+                styleConversationLabels(row, stylers)
+            }
+            "contacts" -> views.contactLabels(row).forEach(stylers.components::contactItem)
+            "settings" -> stylers.components.settingsItem(row)
+            "profile" -> if (theme != null && stylers.hasScene) {
+                stylers.components.restore(row)
+                stylers.styleWechatRow(row, theme)
+                views.contactLabels(row).forEach { label ->
+                    val color = theme.model.tokens.colors["textPrimary"] ?: StateValue(ThemeColor(label.currentTextColor))
+                    stylers.text(label, color)
+                }
+            }
+        }
+        if (theme != null && ctx.features.allows(Feature.ICONS)) icons.forEach { stylers.icons.apply(it, theme.model.icons) }
+    }
+
+    private fun styleConversationLabels(row: View, stylers: WindowStylers) {
+        val activity = row.context.activity() ?: return
+        val spec = ctx.theme(activity)?.model?.components?.listItem ?: return
+        val labels = row.tree().filter { it.isHostType(UNMEASURED_TEXT) && it.isShownWithin(row) }.toList()
+        for ((index, label) in labels.take(2).withIndex()) {
+            val color = if (index == 0) spec.titleColor else spec.subtitleColor ?: spec.timeColor
+            val setter = runCatching { label.javaClass.getMethod("setTextColor", ColorStateList::class.java) }.getOrNull() ?: continue
+            val original = runCatching { label.javaClass.getMethod("getTextColors").invoke(label) as? ColorStateList }
+                .getOrNull() ?: continue
+            stylers.components.customText(label, color, original) { view, colors -> setter.invoke(view, colors) }
+        }
+    }
+
+    fun styleAfterLayout(activity: Activity, page: String, stylers: WindowStylers, features: FeatureGate) {
+        val decor = activity.window.decorView
+        decor.doOnPreDraw {
+            if (activity.isDestroyed || ctx.pages.page(activity).key != page) {
+                return@doOnPreDraw renderDiagnostic("bindings", "page changed before draw", verbose = true)
+            }
+            ctx.style(activity, Feature.ADAPTATION) { current ->
+                if (current === stylers) {
+                    styleVisible(activity, page, current, features)
+                    watchChromeReplacement(activity, page, current)
+                }
+            }
+        }
+    }
+
+    private fun watchChromeReplacement(activity: Activity, page: String, stylers: WindowStylers) {
+        val decor = activity.window.decorView
+        fun bindings() = Triple(views.title(decor, page), views.tabs(decor).takeIf { page in WechatRules.tabPages },
+            views.footer(decor).takeIf { page == "chat" })
+        var previous = bindings()
+        val observer = decor.viewTreeObserver
+        val listener = android.view.ViewTreeObserver.OnGlobalLayoutListener {
+            if (ctx.pages.page(activity).key == page) {
+                val next = bindings()
+                if (next != previous) {
+                    previous = next
+                    renderDiagnostic("bindings", "native chrome replaced on $page", verbose = true)
+                    refresh(activity)
+                }
+            }
+        }
+        observer.addOnGlobalLayoutListener(listener)
+        stylers.onVisualRestore(decor, "wechatChromeListener") {
+            val current = if (observer.isAlive) observer else decor.viewTreeObserver
+            current.removeOnGlobalLayoutListener(listener)
+        }
+    }
+
+    fun styleVisible(activity: Activity, page: String, stylers: WindowStylers, features: FeatureGate) {
+        val root = activity.window.decorView
+        val theme = ctx.theme(activity)
+        if (page in WechatRules.tabPages && theme != null) views.tabs(root)?.let { bar ->
+            activeTabs[activity] = WeakReference(bar)
+            val items = views.tabItems(bar)
+            val complete = items.size == WechatRules.tabPages.size
+            if (!complete) renderDiagnostic("tabs", "found ${items.size} native tab targets")
+            val labels = items.mapNotNull { it.label }.toSet()
+            val barEnabled = complete && features.allows(Feature.BAR)
+            val protect = barEnabled && stylers.hasScene
+            if (barEnabled) {
+                val strip = views.tabStrip(bar, items)
+                stylers.bars.tabInWechatLayout(bar, strip)
+                if (!protect) stylers.bars.tabItems(labels.toList(), emptyList())
+                if (features.allows(Feature.COMPONENTS)) bar.tree().filterIsInstance<TextView>()
+                    .filter { it !in labels && it.isShownWithin(bar) && it.text.any(Char::isDigit) }
+                    .forEach { stylers.components.badge(it, muted = false) }
+            }
+
+            val stale = tabIcons.filterValues { it.bar.get() === bar }.keys
+            stale.forEach { tabIcons.remove(it); it.invalidate() }
+            val draw = found.method("tabs.iconDraw")
+            val icons = IconStyler.mapping(theme.model)
+            val spec = theme.model.components.tabBar
+            val tint = (spec?.iconTint as? Tint.Color)?.color
+            val targets = mutableListOf<WechatChromeTarget>()
+            for (item in items.takeIf { complete }.orEmpty()) {
+                val selected = item.page == page
+                val state = if (selected) VisualState.SELECTED else VisualState.NORMAL
+                val appearance = draw?.let {
+                    WechatTabIcon(icons[views.tabKeys[item.index]], tint) { spec ->
+                        stylers.icons.image(item.icon, spec)
+                    }.also { icon ->
+                        tabIcons[item.icon] = TabIcon(item.page, theme, WeakReference(item.container), WeakReference(bar), icon)
+                        item.icon.invalidate()
+                    }
+                }
+                if (protect) {
+                    val native = item.label?.currentTextColor ?: if (theme.dark) Color.WHITE else Color.BLACK
+                    val labelColor = spec?.labelColor?.get(state)?.argb ?: native
+                    item.label?.let { label ->
+                        targets += WechatChromeTarget(label, labelColor, 4.5) { stylers.chromeForeground(label, it) }
+                    }
+                    val iconColor = appearance?.requestedTint(selected, native) ?: tint?.get(state)?.argb ?: native
+                    targets += WechatChromeTarget(item.icon, iconColor, 3.0) {
+                        if (appearance != null) {
+                            appearance.readableTint = it
+                            item.icon.invalidate()
+                        } else stylers.chromeForeground(item.icon, it)
+                    }
+                }
+            }
+            if (protect) stylers.bindChromeColors(bar, theme.dark, targets)
+        }
+        if (page == "chat") {
+            views.footer(root)?.let { footer ->
+                views.edit(footer)?.let { activeInputs[activity] = WeakReference(it) }
+                if (theme != null && features.allows(Feature.BAR) && stylers.hasScene) styleInputColors(footer, stylers, theme)
+            }
+            val conversation = ctx.pages.page(activity).conversation
+            val background = theme?.model?.surfaces?.get("chat")?.background
+            val override = conversation?.let { theme?.model?.perConversation?.get(it)?.background }
+                ?.takeIf { theme?.model?.surface("chat")?.perConversation == true }
+            val chatImage = chatImage(activity)
+            if (features.allows(Feature.BACKGROUND) && (override ?: background).let { it != null && it != Background.None } &&
+                !hasCustomChatBackground(activity, chatImage)) {
+                val candidates = sequenceOf(chatImage).filterNotNull() +
+                    root.tree().filterIsInstance<ImageView>().filter { it.isHostType(CHAT_IMAGE_BG) }
+                candidates.distinct().forEach(stylers.components::clearSolidImage)
+            }
+        }
+        if (page == "chat") root.tree().filterIsInstance<ViewGroup>()
+            .firstOrNull { it.isHostType(CHAT_LIST) && it.isShownWithin(root) }?.let { list ->
+                styleRowAvatars(list, activity, page)
+                if (stylers.hasScene) views.chatTimestamps(list).forEach { time ->
+                    if (time.background != null) stylers.background(time, Background.None)
+                    val color = theme?.model?.color("textSecondary") ?: ThemeColor(time.currentTextColor)
+                    stylers.text(time, StateValue(color))
+                }
+            }
+        if (page == "profile") root.tree().firstOrNull { it.isHostType(PROFILE_UI) && it.isShownWithin(root) }
+            ?.let { styleRowAvatars(it, activity, page) }
+        if (page == "chat" && features.allows(Feature.BUBBLE)) {
+            if (!sawChatBind) bubbleLog.report("chat laid out without a bind callback yet")
+            ctx.hooks.run(Feature.BUBBLE) { ctx.theme(activity)?.let { bubbles.restyle(root, stylers.bubble, it) } }
+        }
+        if (!features.allows(Feature.COMPONENTS)) return
+        if (page == "profile" && stylers.hasScene) root.tree().firstOrNull {
+            it.isHostType(PROFILE_UI) && it.isShownWithin(root)
+        }?.let { profile ->
+            val list = views.profileList(profile)
+            if (list != null) {
+                stylers.hideWechatListDivider(list)
+                for (index in 0 until list.childCount) styleRow(list.getChildAt(index), page, stylers)
+            }
+        }
+        if (page in setOf("main", "contacts", "settings")) ctx.hooks.run(Feature.COMPONENTS) {
+            root.tree().filterIsInstance<ViewGroup>().filter { candidate ->
+                candidate.isShownWithin(root) && when (page) {
+                    "main" -> candidate.isHostType(CONVERSATIONS) || candidate.isHostType(CONVERSATIONS_RECYCLER)
+                    else -> candidate is ListView || candidate.isHostType(RECYCLER_VIEW)
+                }
+            }.forEach { list ->
+                if (page == "main" && stylers.hasScene) stylers.hideWechatListDivider(list)
+                for (index in 0 until list.childCount) styleRow(list.getChildAt(index), page, stylers)
+            }
+            if (page == "contacts") root.tree().firstOrNull {
+                it.isShownWithin(root) && it.semanticName().contains("address") && it.semanticName().contains("header")
+            }?.let { stylers.components.contactTopCard(it) }
+        }
+    }
+
+    private fun styleInputColors(footer: ViewGroup, stylers: WindowStylers, theme: ThemeView) {
+        val targets = mutableListOf<WechatChromeTarget>()
+        val input = theme.model.components.inputBar
+        val fieldStyle = theme.model.components.inputField
+        views.edit(footer)?.let { field ->
+            val text = fieldStyle?.textColor?.normal ?: input?.textColor?.normal
+            val hint = fieldStyle?.hintColor?.normal ?: input?.hintColor?.normal
+            targets += WechatChromeTarget(field, text?.argb ?: field.currentTextColor, 4.5) { stylers.chromeForeground(field, it) }
+            targets += WechatChromeTarget(field, hint?.argb ?: field.currentHintTextColor, 4.5) { stylers.chromeForeground(field, it, hint = true) }
+        }
+        views.send(footer)?.let { send ->
+            val color = input?.sendButton?.textColor?.normal
+            targets += WechatChromeTarget(send, color?.argb ?: send.currentTextColor, 4.5) { stylers.chromeForeground(send, it) }
+        }
+        val inputTint = (input?.iconTint as? Tint.Color)?.color
+        for (slot in views.inputIcons(footer)) {
+            val icon = slot.view as? ImageView ?: continue
+            val state = if (icon.isEnabled) VisualState.NORMAL else VisualState.DISABLED
+            val original = icon.imageTintList
+            val requested = (theme.model.icons[slot.key]?.forState(state) as? IconSpec.Tint)?.color?.get(state)?.argb
+                ?: inputTint?.get(state)?.argb
+                ?: original?.getColorForState(icon.drawableState, original.defaultColor)
+                ?: theme.model.color("icon")?.argb
+                ?: if (theme.dark) Color.WHITE else Color.BLACK
+            targets += WechatChromeTarget(icon, requested, 3.0) { stylers.chromeForeground(icon, it) }
+        }
+        stylers.bindChromeColors(footer, theme.dark, targets)
+    }
+
+    private fun styleDialog(dialog: Dialog) {
+        val root = dialog.window?.decorView ?: return
+        val panel = root.findViewById<ViewGroup>(android.R.id.content)?.getChildAt(0) ?: return
+        val activity = dialog.context.activity() ?: return
+        val texts = panel.tree().filterIsInstance<TextView>().filter { it.isShownWithin(panel) }.toList()
+        val buttons = texts.filterIsInstance<Button>().sortedBy { it.left }
+        val labels = texts.filter { it !in buttons && it.text.isNotBlank() }
+        val title = labels.firstOrNull { it.semanticName().contains("title") } ?: labels.firstOrNull()
+        val divider = panel.tree().firstOrNull { it.semanticName().contains("divider") }
+        ctx.style(activity, Feature.COMPONENTS) {
+            it.components.dialog(panel, title, labels.firstOrNull { label -> label !== title }, divider, buttons)
+        }
+        val icons = ctx.theme(activity)?.model?.icons ?: return
+        ctx.style(activity, Feature.ICONS) { stylers ->
+            panel.tree().filterIsInstance<ImageView>().firstOrNull {
+                it.semanticName(images[it]).let { name -> "close" in name || "关闭" in name }
+            }?.let { stylers.icons.apply(IconTarget("dialog.close", it), icons) }
+        }
+    }
+
+    private fun after(key: String, feature: Feature, action: (HookCall, Any?) -> Unit) {
+        found.method(key)?.let { method ->
+            ctx.hook(method, feature, HookCallbacks(after = { call, result -> action(call, result); result }))
+        }
+    }
+
+    private fun View.activity(): Activity? = generateSequence(this) { it.parent as? View }
+        .firstNotNullOfOrNull { it.context.activity() }
+
+    private fun HookCall.viewActivity() = (receiver as? View)?.context?.activity()
+    private fun Any.fragmentActivity(): Activity? =
+        runCatching { javaClass.getMethod("getActivity").invoke(this) as? Activity }.getOrNull()
+}

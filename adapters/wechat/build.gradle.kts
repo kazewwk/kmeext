@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace = "io.github.kazewwk.velum.adapter.wechat"
+    namespace = "io.github.kazewwk.kmeext.adapter.wechat"
     compileSdk = 37
 
     defaultConfig {
@@ -19,10 +19,10 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
-            it.systemProperty("velum.root", rootProject.projectDir.absolutePath)
-            it.inputs.property("wechatShotPhase", providers.environmentVariable("VELUM_WECHAT_SHOT_PHASE").orElse(""))
-            it.inputs.property("kmeerSamples", providers.environmentVariable("VELUM_KMEER_SAMPLES").orElse(""))
-            it.inputs.property("wechatMikuTheme", providers.environmentVariable("VELUM_WECHAT_MIKU_THEME").orElse(""))
+            it.systemProperty("kmeext.root", rootProject.projectDir.absolutePath)
+            it.inputs.property("wechatShotPhase", providers.environmentVariable("KMEEXT_WECHAT_SHOT_PHASE").orElse(""))
+            it.inputs.property("kmeerSamples", providers.environmentVariable("KMEEXT_KMEER_SAMPLES").orElse(""))
+            it.inputs.property("wechatMikuTheme", providers.environmentVariable("KMEEXT_WECHAT_MIKU_THEME").orElse(""))
             if (providers.gradleProperty("skipScreenshotTests").isPresent) {
                 it.exclude("**/*ScreenshotTest*.class")
             }

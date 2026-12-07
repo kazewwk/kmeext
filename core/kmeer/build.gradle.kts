@@ -8,7 +8,7 @@ kotlin {
 }
 
 application {
-    mainClass.set("io.github.kazewwk.velum.kmeer.KmeerCliKt")
+    mainClass.set("io.github.kazewwk.kmeext.kmeer.KmeerCliKt")
 }
 
 // Keep Java ImageIO providers on desktop classpaths only. Android uses BitmapFactory.
@@ -28,9 +28,9 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
-    inputs.property("velumKmeerSamples", providers.environmentVariable("VELUM_KMEER_SAMPLES").orElse(""))
+    inputs.property("kmeextKmeerSamples", providers.environmentVariable("KMEEXT_KMEER_SAMPLES").orElse(""))
     maxHeapSize = "1g"
-    systemProperty("velum.root", rootProject.projectDir.absolutePath)
+    systemProperty("kmeext.root", rootProject.projectDir.absolutePath)
     testLogging.showStandardStreams = true
 }
 

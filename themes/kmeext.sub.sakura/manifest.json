@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "id": "kmeext.sub.sakura",
+  "name": {
+    "zh": "樱花",
+    "en": "Sakura"
+  },
+  "version": "1.0.0",
+  "versionCode": 3,
+  "kind": "sub",
+  "extends": {
+    "id": "kmeext.base.glass",
+    "version": "^1.0"
+  },
+  "targets": [
+    "qq",
+    "wechat"
+  ],
+  "author": {
+    "name": "Kmeext"
+  },
+  "license": "GPL-3.0-or-later",
+  "description": {
+    "zh": "粉色气泡、樱花花瓣与渐变背景。",
+    "en": "Pink bubbles, falling petals, and a spring gradient."
+  },
+  "minEngine": 1,
+  "tags": [
+    "sakura",
+    "pink"
+  ]
+}

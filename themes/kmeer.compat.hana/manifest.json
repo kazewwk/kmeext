@@ -3,7 +3,7 @@
   "id": "kmeer.compat.hana",
   "name": "Kmeer hana",
   "version": "3.14.4",
-  "versionCode": 5,
+  "versionCode": 6,
   "kind": "base",
   "targets": [
     "qq",

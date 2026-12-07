@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace = "io.github.kazewwk.velum.adapter.qq"
+    namespace = "io.github.kazewwk.kmeext.adapter.qq"
     compileSdk = 37
 
     defaultConfig {
@@ -47,19 +47,19 @@ val qqInputFallbacks = tasks.register<PackQqInputFallbacks>("packQqInputFallback
         from(rootProject.layout.projectDirectory.dir("themes/kmeer.compat.$module/assets/kmeer")) {
             include("chat_input_ico_menuyy.qhd.png", "chat_input_ico_menuxc.qhd.png", "chat_input_ico_menuxj.qhd.png",
                 "chat_input_ico_menuhb.qhd.png", "chat_input_ico_menubq.qhd.png", "chat_input_ico_menugd.qhd.png")
-            into("velum-qq-input/$module")
+            into("kmeext-qq-input/$module")
         }
     }
     from(rootProject.layout.projectDirectory.dir("themes/kmeer.compat.scarlet/assets/kmeer")) {
         include("home_popmenu_ico_open.qhd.png")
-        into("velum-qq-home")
+        into("kmeext-qq-home")
     }
 }
 androidComponents.onVariants { variant ->
     variant.sources.resources?.addGeneratedSourceDirectory(qqInputFallbacks, PackQqInputFallbacks::resourceDirectory)
 }
 
-val qqSamples = providers.environmentVariable("VELUM_KMEER_SAMPLES").orNull
+val qqSamples = providers.environmentVariable("KMEEXT_KMEER_SAMPLES").orNull
 val qqSampleOutput = layout.buildDirectory.dir("qq-kmeer-samples")
 val qqThemes = rootProject.layout.projectDirectory.dir("themes")
 val prepareQqSamples = if (qqSamples == null) emptyList() else listOf(
@@ -70,7 +70,7 @@ val prepareQqSamples = if (qqSamples == null) emptyList() else listOf(
     val output = qqSampleOutput.map { it.dir(module) }
     tasks.register<JavaExec>("prepareQqKmeer${label}Sample") {
         classpath = qqSampleConverter
-        mainClass.set("io.github.kazewwk.velum.kmeer.KmeerCliKt")
+        mainClass.set("io.github.kazewwk.kmeext.kmeer.KmeerCliKt")
         inputs.file(input)
         inputs.dir(qqThemes)
         outputs.dir(output)
@@ -85,11 +85,11 @@ val prepareQqSamples = if (qqSamples == null) emptyList() else listOf(
 }
 
 tasks.withType<Test>().configureEach {
-    inputs.property("velumKmeerSamples", qqSamples.orEmpty())
+    inputs.property("kmeextKmeerSamples", qqSamples.orEmpty())
     if (prepareQqSamples.isNotEmpty()) {
         dependsOn(prepareQqSamples)
         inputs.dir(qqSampleOutput)
-        systemProperty("velum.qq.samplesConverted", qqSampleOutput.get().asFile.absolutePath)
+        systemProperty("kmeext.qq.samplesConverted", qqSampleOutput.get().asFile.absolutePath)
     }
 }
 
@@ -101,15 +101,15 @@ tasks.withType<Test>().configureEach {
         val directory = providers.gradleProperty("qqShotDirectory").orNull?.let(::file)
             ?: rootProject.layout.projectDirectory.dir(".collab/shots/qq").asFile
         providers.gradleProperty("qqKmeerReferenceDir").orNull?.let {
-            systemProperty("velum.qq.referenceDir", file(it).absolutePath)
+            systemProperty("kmeext.qq.referenceDir", file(it).absolutePath)
         }
         val themes = providers.gradleProperty("qqShotThemes").orElse("").get()
-        systemProperty("velum.qq.shotThemes", themes)
-        systemProperty("velum.qq.shotPages", providers.gradleProperty("qqShotPages").orElse("").get())
-        systemProperty("velum.qq.shotPhase", phase)
-        systemProperty("velum.qq.shotSuffix", providers.gradleProperty("qqShotSuffix").orElse("").get())
-        systemProperty("velum.qq.shotCases", providers.gradleProperty("qqShotCases").orElse("").get())
-        systemProperty("velum.qq.shotDirectory", directory.absolutePath)
+        systemProperty("kmeext.qq.shotThemes", themes)
+        systemProperty("kmeext.qq.shotPages", providers.gradleProperty("qqShotPages").orElse("").get())
+        systemProperty("kmeext.qq.shotPhase", phase)
+        systemProperty("kmeext.qq.shotSuffix", providers.gradleProperty("qqShotSuffix").orElse("").get())
+        systemProperty("kmeext.qq.shotCases", providers.gradleProperty("qqShotCases").orElse("").get())
+        systemProperty("kmeext.qq.shotDirectory", directory.absolutePath)
         maxHeapSize = "1g"
         outputs.cacheIf { false }
         outputs.upToDateWhen { false }

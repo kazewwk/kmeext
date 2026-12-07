@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the original bitmap assets used by the Velum examples."""
+"""Generate the original bitmap assets used by the Kmeext examples."""
 
 import io
 import json
@@ -13,8 +13,8 @@ from PIL import Image, ImageColor
 from glyphs import GLYPHS, SUPERSAMPLE, Pen, curve, icon, scaled
 
 ROOT = Path(__file__).resolve().parents[2]
-GLASS = ROOT / "themes" / "velum.base.glass"
-SAKURA = ROOT / "themes" / "velum.sub.sakura"
+GLASS = ROOT / "themes" / "kmeext.base.glass"
+SAKURA = ROOT / "themes" / "kmeext.sub.sakura"
 CLEAR = (0, 0, 0, 0)
 BLACK = (0, 0, 0, 255)
 

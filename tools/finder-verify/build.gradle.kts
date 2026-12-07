@@ -48,14 +48,14 @@ tasks.register<JavaExec>("verifyQq") {
     description = "Run all QQ finders against an APK using desktop DexKit"
     workingDir(rootProject.layout.projectDirectory.asFile)
     classpath = sourceSets.main.get().runtimeClasspath
-    mainClass.set("io.github.kazewwk.velum.finder.VerifyQqKt")
+    mainClass.set("io.github.kazewwk.kmeext.finder.VerifyQqKt")
 }
 
 tasks.register<JavaExec>("verifyWechat") {
     group = "verification"
     description = "Run all WeChat finders against an APK using desktop DexKit"
     classpath = wechat.runtimeClasspath
-    mainClass.set("io.github.kazewwk.velum.tools.WechatVerifyKt")
+    mainClass.set("io.github.kazewwk.kmeext.tools.WechatVerifyKt")
     providers.gradleProperty("wechatDexKit").orNull?.let {
         systemProperty("java.library.path", rootProject.file(it).absolutePath)
     }
