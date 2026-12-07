@@ -18,6 +18,8 @@ internal object QqPages {
     const val CHAT_ROOT = "com.tencent.aio.part.fitwindow.vb.FitSystemWindowVB"
     const val CHAT_LIST = "com.tencent.aio.widget.bounce.AIORefreshLayout"
     const val CHAT_EDIT = "$AIO.input.edit.AIOEditText"
+    const val NOTIFICATION_LIST = "$AIO.notification.newlist.AIONotificationScrollLayout"
+    const val NOTIFICATION_LIST_LEGACY = "$AIO.notification.list.AIONotificationScrollLayout"
     const val CHAT_TITLE = "$AIO.widget.AIOTitleRelativeLayout"
     const val INPUT_ICONS = "$NT.aio.shortcutbar.PanelIconLinearLayout"
     const val MORE_PANEL = "com.tencent.input.base.panelcontainer.PanelFrameLayout"
@@ -75,9 +77,10 @@ internal object QqPages {
                 QqFinders.LIST_BG, HOME_LIST, "$MOBILE.springhb.widget.HongBaoSmartRefreshLayout",
                 QqFinders.TWO_LEVEL_HEADER, "$MOBILE.widget.CommonLoadingView") + ids("b9o", "r3d"),
             "chat" to classes("$CHAT_ROOT*", CHAT_LIST, CHAT_TITLE, MORE_PANEL,
-                "$AIO.notification.newlist.AIONotificationScrollLayout") + ids("mko", "gm7", "mk8", "mxt"),
+                NOTIFICATION_LIST, NOTIFICATION_LIST_LEGACY) + ids("mko", "mxt"),
             "contacts" to classes(TAB_FRAME, TAB_HOST, TAB_LAYOUT, "androidx.viewpager2.widget.ViewPager2",
-                "$MOBILE.activity.recent.cur.DragFrameLayout", "$MOBILE.widget.CommonLoadingView") + ids("b8a", "b8c", "b8d", "x99"),
+                "$MOBILE.activity.recent.cur.DragFrameLayout", "$MOBILE.widget.CommonLoadingView") +
+                ids("b8a", "b8c", "b8d", "x99", "xfk", "p40"),
             "discover" to classes(TAB_FRAME, TAB_HOST, TAB_LAYOUT, "$MOBILE.activity.recent.cur.DragFrameLayout"),
             "drawer" to classes(DRAWER, DRAWER_LEGACY, "$MOBILE.settingme.QQSettingMeBackgroundView") +
                 RuleMatch(srcName = "qui_common_bg_bottom_light_bg"),

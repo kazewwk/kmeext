@@ -51,6 +51,13 @@ class QqAdapter : HostAdapter {
         return QqFingerprint.calculate(version, File(app.applicationInfo.sourceDir), File(app.applicationInfo.dataDir))
     }
 
+    override fun surface(activity: Activity, page: String, theme: ThemeView, conversation: String?) =
+        when (page) {
+            "contacts" -> theme.qqContactsSurface()
+            "secondary" -> theme.qqSecondarySurface()
+            else -> super.surface(activity, page, theme, conversation)
+        }
+
     override fun isDark(activity: Activity) =
         QqColors.nightTheme(activity.classLoader) ?: super.isDark(activity)
 
@@ -72,7 +79,7 @@ class QqAdapter : HostAdapter {
     }
 
     override fun pageBindings(activity: Activity, page: String): PageBindings =
-        runtime?.bindings(activity, page) ?: QqViewSignals(activity).bindings(page)
+        runtime?.windowBindings(activity, page) ?: QqViewSignals(activity).bindings(page)
 
     override fun sourceName(view: View): String? {
         val drawable = (view as? ImageView)?.drawable ?: view.background
@@ -114,6 +121,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
     private val watches = WeakHashMap<Activity, Watch>()
     private val bootstrap = QqChrome(this)
     private val rows = QqRows(this)
+    private val kmeerLayout = QqKmeerLayout(this)
     private val bubbles = QqBubbles(this)
     private val colorHooks = QqColors.Hooks(this)
     private var loadAssets: QqAssets? = null
@@ -137,6 +145,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         colorHooks.install()
         rows.install()
         bubbles.install()
+        kmeerLayout.install()
         bootstrap.install()
         if (!registered) {
             val callbacks = object : Application.ActivityLifecycleCallbacks {
@@ -186,10 +195,19 @@ internal class QqRuntime(private val adapter: QqAdapter) {
     fun image(view: View, asset: io.github.kazewwk.velum.theme.model.AssetRef): BitmapDrawable? =
         assets()?.let { images -> images.render.bitmap(images.resolve(asset))?.let { BitmapDrawable(view.resources, it) } }
 
+    fun windowBindings(activity: Activity, page: String): PageBindings {
+        // WindowDecorator has restored its previous layout and is about to record the next one.
+        kmeerLayout.restore(activity)
+        return bindings(activity, page)
+    }
+
     fun bindings(activity: Activity, page: String): PageBindings {
-        val model = ctx.theme(activity)?.model
-        return signals(activity).bindings(page, model?.icons.orEmpty().keys,
+        val theme = ctx.theme(activity)
+        val binding = signals(activity).bindings(page, theme?.model?.icons.orEmpty().keys,
             homeArtwork = page == "main" && hasHomeArtwork(activity), homeTitleArea = bootstrap.homeTitleArea(activity))
+        // The Kmeer preset defines an absolute spacer. Keep the engine from also adding headerHeight.
+        return if (theme?.qqLayoutPreset(page) != null) binding.copy(listContainer = null, headerContainer = null)
+        else binding
     }
 
     private fun signals(activity: Activity) = watches[activity]?.signals ?: QqViewSignals(activity)
@@ -200,15 +218,18 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         bubbles.rebindVisible(signals.chatList)
     }
 
+    fun allowsWallpaper(activity: Activity): Boolean =
+        adapter.transparencyPolicy(adapter.hostMode(activity)) != TransparencyPolicy.DISABLE
+
     fun hasHomeArtwork(activity: Activity): Boolean =
         ctx.features.allows(Feature.BACKGROUND) && ctx.features.allows(Feature.TRANSPARENCY) &&
-            adapter.transparencyPolicy(adapter.hostMode(activity)) != TransparencyPolicy.DISABLE &&
-            ctx.theme(activity)?.model?.hasHomeArtwork() == true
+            allowsWallpaper(activity) && ctx.theme(activity)?.model?.hasHomeArtwork() == true
 
     fun themeChanged() {
         colorHooks.refresh()
         for (activity in watches.keys.toList()) {
             rows.restoreCustom(activity)
+            bootstrap.restoreContacts(activity)
             schedule(activity, true)
             activity.window.decorView.post {
                 val list = watches[activity]?.signals?.homeList ?: return@post
@@ -254,6 +275,8 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         watch.decor.viewTreeObserver.removeOnPreDrawListener(watch.preDraw)
         rows.restoreCustom(activity)
         bootstrap.restoreSplash(activity)
+        bootstrap.restoreContacts(activity)
+        kmeerLayout.restore(activity)
         colorHooks.restoreBlur(activity)
     }
 
@@ -269,10 +292,10 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         }
         val name = when {
             login != null -> login.javaClass.name
+            signals.activeSplash != null -> QqPages.STARTUP
             signals.isGroupAssistant -> QqPages.GROUP_ASSISTANT
             signals.chatRoot != null || signals.edit != null -> QqPages.CHAT_VISIBLE
             signals.tab != null || signals.homeList != null || fragmentName?.endsWith(".MainFragment") == true -> QqPages.HOME
-            signals.widget?.isShown == true -> QqPages.STARTUP
             else -> fragmentName
         }
         val tab = if (signals.drawer != null) QqPages.DRAWER_VISIBLE else signals.tabKey(fragmentName)
@@ -282,16 +305,19 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         ctx.pages.identify(activity, name, tab, conversation)
         val tracked = ctx.pages.page(activity)
         val binding = bindings(activity, tracked.key)
-        val anchor = listOf(binding.backgroundContainer, binding.listContainer, binding.headerContainer, binding.chatInput) +
-            binding.transparentViews
+        val anchor = listOf(binding.backgroundContainer, binding.listContainer, binding.headerContainer, binding.chatInput,
+            signals.activeSplash, signals.homeList.takeIf { tracked.key == "main" }, signals.contactsPager,
+            signals.notificationContainer) + binding.transparentViews
         val changed = watch.forced || watch.anchor != anchor || watch.icons != binding.icons || watch.theme !== ctx.theme(activity)
         watch.forced = false
         watch.anchor = anchor
         watch.icons = binding.icons
         if (tracked == previous && changed) ctx.decorate(activity)
         watch.theme = ctx.theme(activity)
+        kmeerLayout.apply(activity, tracked.key, signals, watch.theme.takeUnless { tracked.excluded })
         if (changed || tracked != previous) {
             if (tracked.key != "chat") bootstrap.apply(activity, tracked.key, signals)
+            else bootstrap.restoreContacts(activity)
             signals.homeList?.takeIf { tracked.key == "main" }?.tree {
                 it.isType(QqFinders.SWIPE)
             }?.filter { it.isType(QqFinders.SWIPE) }?.forEach(rows::apply)

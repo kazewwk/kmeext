@@ -111,8 +111,8 @@ internal class QqRows(private val runtime: QqRuntime) {
         val children = row.tree().toList()
         val texts = children.filterIsInstance<TextView>()
         val card = children.firstOrNull { it.idName() == "aua" } ?: row
-        val summary = texts.firstOrNull { it.hasParent("${QqFinders.NT}.chats.view.widget.SummaryLayout") && !extra(it) }
-        val highlight = texts.firstOrNull { it.hasParent("${QqFinders.NT}.chats.view.widget.SummaryLayout") && extra(it) }
+        val summary = texts.firstOrNull { it.inQqSummary() && !extra(it) }
+        val highlight = texts.firstOrNull { it.inQqSummary() && extra(it) }
         val time = texts.firstOrNull { it.idName()?.contains("time") == true }
         val title = texts.firstOrNull { it.idName()?.contains("title") == true && it !== summary }
         val tag = texts.firstOrNull { it.label() in setOf("置顶", "Pinned") && it.parents().any { parent -> parent === card } }
@@ -204,8 +204,7 @@ internal class QqRows(private val runtime: QqRuntime) {
     private fun applySingle(view: View) {
         val spec = runtime.theme(view.context)?.model?.components?.listItem ?: return
         val text = QqReflect.call(view, "getText") as? CharSequence
-        val summary = view.hasParent("${QqFinders.NT}.chats.core.adapter.holder.RecentContactItemRightLayout") ||
-            view.hasParent("${QqFinders.NT}.chats.view.widget.SummaryLayout")
+        val summary = view.inQqSummary()
         val color = when {
             summary && extra(view, text?.toString()) -> spec.extraColor ?: spec.contentColor
             summary -> spec.contentColor
@@ -223,7 +222,7 @@ internal class QqRows(private val runtime: QqRuntime) {
 
     private fun applyTextSummary(view: View) {
         val text = view as? TextView ?: return
-        if (!text.hasParent("${QqFinders.NT}.chats.view.widget.SummaryLayout")) return
+        if (!text.inQqSummary()) return
         val spec = runtime.theme(view.context)?.model?.components?.listItem ?: return
         val value = if (extra(text)) spec.extraColor ?: spec.contentColor else spec.contentColor
         val current = text.textColors
@@ -389,4 +388,10 @@ internal fun ThemeModel.hasQqTimeBackground(): Boolean = when (val fill = compon
     // The shared glass base fills the timestamp with the palette surface. On QQ this is a rectangular chip.
     is Background.Color -> fill.color != color("surface")
     else -> true
+}
+
+
+internal fun View.inQqSummary(): Boolean = parents().any {
+    it.isType("${QqFinders.NT}.chats.view.widget.SummaryLayout") ||
+        it.isType("${QqFinders.NT}.chats.view.widget.GuildSummaryLayout")
 }

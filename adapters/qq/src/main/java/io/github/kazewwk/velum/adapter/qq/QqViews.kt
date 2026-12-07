@@ -124,13 +124,39 @@ internal class QqViewSignals(activity: Activity) {
     val chatTitle = type(QqPages.CHAT_TITLE) as? ViewGroup
     val homeList = type(QqPages.HOME_LIST) as? ViewGroup
     val homeTitle = type(QqPages.TOP_TITLE) as? ViewGroup
+    val homeAvatar = homeTitle?.tree()?.firstOrNull { it.idName() == "conversation_head" }
     private val homeRoot by lazy {
         (type("${QqFinders.MOBILE}.activity.recent.cur.DragFrameLayout")
             ?: type(QqPages.TAB_FRAME) ?: type(QqPages.TAB_HOST)) as? ViewGroup
     }
     private val listBackdrop = type(QqFinders.LIST_BG)
     private val twoLevel = type(QqFinders.TWO_LEVEL_HEADER) as? ViewGroup
-    val widget = type(QqFinders.SPLASH_WIDGET) as? ViewGroup
+    val activeSplash = views.filterIsInstance<ViewGroup>().firstOrNull {
+        it.isType(QqFinders.SPLASH_WIDGET) && it.visibleOnScreen() &&
+            it.parents().all { parent -> parent.alpha > 0f }
+    }
+    val contactsPager = type(QqFinders.CONTACTS_PAGER) as? ViewGroup
+    val contactsHeader = contactsPager?.parents()?.firstOrNull {
+        it.isType("${QqFinders.MOBILE}.activity.contacts.base.HeaderScrollView")
+    } as? ViewGroup
+    val contactTopCard = contactsHeader?.tree()?.firstOrNull { it.idName() == "b7z" }
+    private val contactsRefresh = contactsHeader?.parents()?.firstOrNull {
+        it.isType("${QqFinders.MOBILE}.activity.contacts.pullrefresh.CommonRefreshLayout")
+    }
+    // The full-page image is a sibling of the branch containing the refresh layout.
+    val contactBackdrops = contactsRefresh?.parents()?.drop(2)?.firstOrNull()?.tree()
+        ?.filterIsInstance<ImageView>()?.filter { it.idName() in setOf("p40", "b8b", "b8c") }?.toList().orEmpty()
+    val contactsList = contactsPager?.tree()?.firstOrNull {
+        it.visibleOnScreen() && (it.isType(RECYCLER_VIEW) || it is android.widget.AbsListView)
+    } as? ViewGroup
+    val secondaryList = views.filterIsInstance<ViewGroup>().firstOrNull {
+        it.isType(RECYCLER_VIEW) && it.visibleOnScreen()
+    }
+    val notificationList = views.filterIsInstance<ViewGroup>().firstOrNull(View::isQqNotificationList)
+    private val notificationBackdrop = (notificationList?.parent as? ViewGroup)?.let { root ->
+        (0 until root.childCount).map(root::getChildAt).firstOrNull { it.idName() == "gm7" }
+    }
+    val notificationContainer = (notificationBackdrop?.parent as? ViewGroup) ?: notificationList
     val inputIcons = views.firstOrNull {
         (it.isType(QqPages.INPUT_ICONS) || it.isType("${QqFinders.MOBILE}.activity.aio.panel.PanelIconLinearLayout")) && it.isShown
     } as? ViewGroup
@@ -164,7 +190,8 @@ internal class QqViewSignals(activity: Activity) {
             "main" -> homeList
             "chat" -> chatList
             "drawer" -> drawer?.tree()?.firstOrNull { it is ScrollView || it.isType("androidx.recyclerview.widget.RecyclerView") } as? ViewGroup
-            "contacts", "settings", "secondary" -> views.firstOrNull {
+            "contacts" -> contactsList ?: contactsPager
+            "settings", "secondary" -> views.firstOrNull {
                 it.isShown && (it is android.widget.AbsListView || it.isType("androidx.recyclerview.widget.RecyclerView"))
             } as? ViewGroup
             else -> null
@@ -176,7 +203,7 @@ internal class QqViewSignals(activity: Activity) {
             "contacts", "discover" -> homeRoot
             "chat" -> chatRoot?.parent as? ViewGroup ?: chatRoot
             "drawer" -> drawer
-            "splash" -> widget
+            "splash" -> activeSplash
             else -> null
         }
         return PageBindings(
@@ -196,7 +223,9 @@ internal class QqViewSignals(activity: Activity) {
                     (listOfNotNull(listBackdrop, homeTitle, homeTitleArea ?: homeTitle?.parent as? View) +
                         twoLevelBackgrounds(twoLevel)).distinct()
                 } else emptyList()
-                "chat" -> listOfNotNull(inputBar)
+                "chat" -> listOfNotNull(inputBar, notificationList, notificationBackdrop)
+                "contacts" -> listOfNotNull(contactsHeader, contactsPager) + contactBackdrops
+                "secondary" -> listOfNotNull(secondaryList)
                 "drawer" -> drawer?.tree()?.filter { it is android.widget.FrameLayout && it !== drawer &&
                     it.layoutParams?.width == ViewGroup.LayoutParams.MATCH_PARENT &&
                     it.layoutParams?.height == ViewGroup.LayoutParams.MATCH_PARENT }?.take(2)?.toList().orEmpty()
@@ -228,7 +257,11 @@ private fun qqScrollSource(view: View): ScrollSource = ScrollSource { emit ->
 }
 
 private fun chatMessageLists(root: ViewGroup): List<View> =
-    root.tree { it.isChatList() || it.isType(QqPages.MORE_PANEL) }.filter(View::isChatList).toList()
+    root.tree { it.isChatList() || it.isQqNotificationList() || it.isType(QqPages.MORE_PANEL) }
+        .filter(View::isChatList).toList()
+
+internal fun View.isQqNotificationList() =
+    isType(QqPages.NOTIFICATION_LIST) || isType(QqPages.NOTIFICATION_LIST_LEGACY)
 
 private fun View.messageViewport(): View =
     if (isType(QqPages.CHAT_LIST)) {

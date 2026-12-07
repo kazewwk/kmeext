@@ -1,0 +1,77 @@
+# Kmeer 3.14.4 到 QQ 9.3.90 的运行时外观对照
+
+Kmeer 的基线是 QQ 9.3.70（16410）。资料包 `docs/ADAPTATION_MAP.md` 和 `comparison/overlay/` 记录了 13 个 DEX 中 60 个类、82 个发生变化的方法，以及 21 份资源布局。此处按视觉接入点归并，依据布局、插入的 View 和发生改动的方法描述行为。QQ APK 仅用于查询资源结构与方法签名。
+
+目标 APK 为 `com.tencent.mobileqq` 9.3.90（17090），SHA-256 为 `638b2b6fe53b7c363b8f225e172259641b4af005a5410f4f3c010cbcb291563c`。本轮使用 AAPT2 37 的 `dump badging/resources/xmltree` 对照二进制资源，并用 Androguard 核对联系人绑定方法引用的布局 ID。使用桌面 DexKit 2.3.1 与 `:tools:finder-verify:verifyQq` 在 17090 和 16410 各复扫一次。两个版本均为 **86/86 唯一命中，0 项必需失败**。新增 finder 是 `RecyclerView.draw(Canvas)` 和 `ViewPager.draw(Canvas)`。实际布局运行行为仍以真机为准。
+
+布局名以下均相对 APK 内的 `r/i/`。9.3.90 重用了若干 9.3.70 短名，尤其 `ej4/cne/cmq/e5j/fzc`。运行时从类、当前页和绑定方法定位，数值资源 ID 仅用于验证。源码位置均在 `adapters/qq/src/main/java/io/github/kazewwk/velum/adapter/qq/`，测试同包。下表共 **33 个接入点**，其中 **已有 9、本轮新增或扩展 17、不移植 7**。另有 **8 组字段或渲染协作项**，与接入点计数重叠。
+
+## 首页、会话列表和二楼
+
+| 编号与状态 | Kmeer 在 9.3.70 的改法 | QQ 9.3.90 定位证据 | Velum 现状与本轮落点 | 测试 |
+|---|---|---|---|---|
+| H01 已有 · NTHomeBG | `ej4.xml` 在 `DragFrameLayout` 底部插入主页背景，二楼构造与绑定去掉原生底片。 | `ek2.xml` → `TabFrameLayout#3f3`、`DragFrameLayout#b9o`。DexKit 定位 `QQChatListTwoLevelHeader.<init>`、`MiniAppRefreshPart.ib`。 | `QqViews.kt:182` 的背景根覆盖标题、主列表和二楼。使用 `surfaces.main.background` 与已有二楼透明绑定。 | `QqHomeViewsTest` 共用背景及二楼底片。 |
+| H02 新增 · HomeMarginTop | `ej4.xml` 给首页头部留白，flan 按 `home_layout_mode` 选择屏宽关联或固定偏移。 | `ek2.xml` 的主页框架及 `cnx.xml` 的 `ClipSkinnableRecycleView#ob7`。 | 原先只有 `layout.main.headerHeight`；`QqKmeerLayout.kt:31` 接 `preset`，在首页或联系人原容器上计算绝对间距，主题已指定的高度与列表偏移仍可应用。 | `QqKmeerAdaptationTest` 两种 preset、原 padding 恢复。 |
+| H03 已有 · NTHomeView | `ej4.xml` 插入全屏控制 View，管理标题头像、搜索、主页和标签切换。 | `ek2.xml` 含 `ViewPager2` 和 `QQTabLayout#3f1`；`MainUIHelperApiImpl.updateTitleBar`、`MainFragment.onTabChanged` 均唯一命中。 | `QqAdapter.kt:265` 与 `QqChrome.kt:159` 原地绑定宿主标题、头像与标签。按字段可隐藏主页头像。 | `QqBindingTest` 的标签匹配，`QqKmeerAdaptationTest` 的可逆可见性。 |
+| H04 新增 · HomeBottomView | `ej4.xml` 隐藏旧底栏，铺自绘底栏与菜单。 | `QQTabLayout.setCurrentTab` 与 `QQTabHost.setCurrentTab`，新版布局 `ek2.xml`。 | `QqChrome.kt:159` 用 `components.tabBar` 和 `icons.tab.*` 给原有导航上样式，每次绑定只安装一次底栏背景。浮动外观沿用共享 BarStyler 的 drawable inset，控件仍由 QQ 布局。 | `QqBindingTest` 的新旧 Tab、语义图标与 Finder 校验。 |
+| H05 不移植 · getViewLists | `ej4/ej8.xml` 加入隐藏的布局导出控件。 | 单栏 `ek2.xml`；分栏 `ek6.xml` 的 `FragmentContainerView` 和右侧占位。 | 调试导出与主题显示无关，原运行时树识别足够。 | `QqHomeViewsTest` 验证视觉绑定使用合成树。 |
+| H06 新增 · NTHomeCutListView | `cne.xml` 外套折叠布局，折叠高度按 `5dp + cut_size × 80dp` 并带各模块修正。 | `cnx.xml` 的 `HongBaoSmartRefreshLayout#1i5` 下是 `ClipSkinnableRecycleView#ob7`。 | `QqKmeerLayout.kt:108` 以显式行数限制 RecyclerView 视口，保留原滚动、二楼容器和 Adapter。Kmeer 的折叠按钮、记忆状态及模块额外偏移尚未接入。 | `QqKmeerAdaptationTest` 折叠高度、滚动条和原布局恢复。 |
+| H07 新增 · FadingEdgeLayout | `cne/cmq.xml` 和 AIO 外套渐隐容器，用目标像素距离的 alpha 蒙版。 | 新 `qq.list.draw`、`qq.contacts.listDraw` 唯一命中 `RecyclerView.draw`、`ViewPager.draw`。首页 `cnx.xml`，联系人 `cn9.xml`。 | `QqKmeerLayout.kt:96` 只在当前绑定的 View 绘制时加图层蒙版。归一化距离用 dp，旧 `fad_*` 值用像素。页头裁切沿用 View 的 clip bounds。 | `QqKmeerAdaptationTest` 上下边缘像素与原背景、原裁切恢复。 |
+| H08 已有 · MessageListItem | `e5j.xml` 和 `ChatRecentContactItemLayout.m` 隐藏原行子 View 后加自绘会话行。 | 频道行 `e5t.xml`，`SwipeMenuLayout#oaw`、内容 `aua`。`ChatRecentContactItemLayout.m` 与 `RecentContactItemHolder.m/onRecycled` 命中。 | `QqRows.kt:36` 在原行原地绑定卡片、头像和置顶，回收前恢复。 | `QqBindingTest` Finder、时间戳与颜色恢复用例。 |
+| H09 已有 · Conversation 背景 | `Conversation.handleSuperThemeBg`、异步分支和 `initDynamicTheme` 删除若干宿主背景回写。 | `Conversation.handleSuperThemeBg/initDynamicTheme` 唯一；`ListViewBackgroundView` 的资源纹理 setter 为 `qq.main.listBg`。 | `QqPages.kt:76` 按背景容器做透明化与背景锁；窗口每次生成按当前皮肤模式决策。 | `QqHomeViewsTest` 二楼与背景恢复，`QqBindingTest` 宿主模式。 |
+| H10 新增 · NTMsgItemTool 文字 | `SingleLineTextView.setText`、`AnimationTextView.setText` 复制会话标题和摘要至自绘行，频道摘要另行识别。 | 两方法唯一；`e5t.xml` 中可见 `GuildSummaryLayout#j8_` 和继承的 `qqnt.classadapter.SingleLineTextView`。 | `QqRows.kt:204` 原地着色，给频道摘要与普通摘要同样的内容/前缀配色，标题保留独立色。 | `QqKmeerAdaptationTest` 普通标题与频道摘要的树边界。 |
+| H11 已有 · NTMsgItemTool 扩展文字 | `SingleLineTextView.setExtendText` 复制类型 0、1 的时间文字。 | `SingleLineTextView.setExtendText(String,int)`，原文字绘制路径另有 `ExtendText.draw` 与混合模式版本。 | `QqRows.kt:217` 保留宿主文本，换时间颜色或主题指定的时间背景。 | `QqBindingTest` 原色恢复，`QqHomeViewsTest` 时间戳底色。 |
+| H12 已有 · NTMsgItemTool 角标 | `QUIBadge.setRedNum/setGrayNum` 把未读数字写给自绘角标。 | 两个 setter 唯一，`e5t.xml` 有 `RollingTextView`。 | `QqRows.kt:238` 仅在会话行绘制作用域修改画笔，原计数与无障碍文本仍由 QQ 管理。 | `QqBindingTest` 画笔作用域与恢复。 |
+
+## 聊天、输入、启动和二级页
+
+| 编号与状态 | Kmeer 在 9.3.70 的改法 | QQ 9.3.90 定位证据 | Velum 现状与本轮落点 | 测试 |
+|---|---|---|---|---|
+| C01 新增 · NTAddBubbleObserver | `93/9v/ax0.xml` 加探针和 `You/My/Tips` 标记，通过 RecyclerView 装饰器识别。 | 三个 XML 仍是 `TemplateLayout`。三个 factory 分别是 `template.g/l/n.d`，返回对应的 x2j 模板。 | `QqBubbles.kt:63` 在返回的 View 私有记录模板身份，语音及提示保留独立路径，复用时重绑；模块专用的 RecyclerView ItemDecoration 间距等待槽位。 | `QqLiveChatTest` 独立渲染亲友双方与提示，`QqKmeerAdaptationTest` 模板身份。 |
+| C02 新增 · setDiyBubble / BubbleTextColor | `aio.utils.q.g` 用哨兵 Drawable 区分对方与自己，并写入相应文字状态色。 | `q.g`、`AIOBubbleSkinInfo.b.c(Drawable)`、颜色访问器和 `AIOBubbleMsgItemVB.handleUIState` 均命中。 | `QqBubbles.kt:30` 继续用 `components.bubble.self/peer`，直接用渲染 Drawable。去掉全局强设对方颜色的逻辑，保留每条消息对应状态色。 | `QqLiveChatTest` 用两种颜色证明 self 与 peer 无串色，快照更新覆盖当前行。 |
+| C03 已有 · setDiyVBubble | `AIOPttContentComponent.q3/g3` 改语音气泡、文字和转写背景。 | 17090 对应 `AIOPttContentComponent.r3/h3`，气泡内容可通过 `Q1` 取 View。 | `QqBubbles.kt:89` 用相同的 self/peer 渲染入口处理语音、时长和转写。 | `QqBindingTest` 语音 finder，`QqLiveChatTest` 共享气泡渲染入口。 |
+| C04 已有 · ChatBG | `9p.xml` 探针把背景插到 FitSystemWindow 容器后方。 | 同名 `9p.xml`，`aio.reserve1.b.onCreateView` 与 `FitSystemWindowVB` 类锚。 | `QqViews.kt:202` 与 `QqAdapter.kt:215` 共用已验证的聊天背景绑定、会话专属及彩蛋主题槽。 | `QqLiveChatTest` 直接检查背景像素。 |
+| C05 已有 · NTEditChatView | `9p.xml` 加探针，用原编辑与发送控件构造自绘输入栏。 | `9p.xml` 的宿主根、`AIOEditText`、快捷图标行和 `AIOInputSendBtn`。 | `QqViews.kt:269`、`QqChrome.kt:180` 与 `QqIcons.kt` 用原栏位和安全共同祖先绑背景、编辑提示和图标。 | `QqChatViewsTest` 安全边界和所有输入图标；`QqLiveChatTest` 快照重绑。 |
+| C06 新增 · AddEditChatHistory | `PanelContainer.onMeasure` 遇到转发历史就加 `QzsBG` 到父视图。 | `MultiForwardActivity` 页面类，AIO 的 `PanelContainer` 与公用容器 `aj.xml#ckj`。采用生命周期和窗口绑定，未新增测量 hook。 | `QqAdapter.kt:54` 让 `secondary` 在缺专用背景时使用转换器已有的 `surfaces.other.background`。 | `QqKmeerAdaptationTest` 转发页匹配、背景回退和显式覆盖。 |
+| C07 新增 · AddInputBarTokenResUtil | `qqnt.aio.at.a.l` 进而按 HSV 调整 @ 画笔，允许单独颜色。 | 参数含 `EditText` 的 `a.l(...)` 唯一命中。 | `QqKmeerMention.kt:12` 移植 HSV/alpha 规则，并在 `QqBubbles.kt` 只替换该方法返回的前景 span，保留宿主提及和其他 span。 | `QqKmeerAdaptationTest` 显式色、HSV 回退和 span 边界。 |
+| C08 新增 · AddNTSplash | 在 `SplashWidget.a()` 加全屏 `SplashBG`，把启动图绘制在上方。 | `SplashWidget.a/b` 与 `setSplashDrawable` 三个 finder 唯一。 | `QqViews.kt:134` 在宿主启动 View 实际可见时绑定 `surfaces.splash`，避免背后的首页提前抢占。复用现有图片覆盖与恢复。 | `QqKmeerAdaptationTest` 前景启动层，`QqBindingTest` 图片与登录按钮恢复。 |
+| C09 新增 · ChatQunTodo | `9e.xml` 注入探针，去宿主底片，按模块为待办容器设 padding。 | `9e.xml` 中 `AIONotificationScrollLayout#mki`、模糊 View `nfa`；`9c.xml` 为另一变体。Binder 为 `AIONotificationNewVB.handleUIState`。 | `QqViews.kt:154` 同时识别旧、新通知容器，与消息 RecyclerView 分离。保留原通知模糊的单 View 所有权规则；布局字段可设置独立边距。 | `QqKmeerAdaptationTest` 通知树隔离，`QqLiveChatTest` 通知模糊独立判断。 |
+| Q01 新增 · NTQzsEditView | `aj.xml` 探针识别“群助手设置”，插入二级背景，并隐藏该列表滚动条。 | `aj.xml#ckj` 通用根，`QUISecNavBar` 与“群助手设置”是当前页信号。 | `QqViews.kt:175` 识别群助手；`QqKmeerLayout.kt:108` 在该页内隐藏和恢复滚动条；`QqChrome.kt:201` 复用 `components.secondary.itemBackground`。 | `QqKmeerAdaptationTest` 群助手探针和滚动条恢复。 |
+
+## 联系人和侧栏
+
+| 编号与状态 | Kmeer 在 9.3.70 的改法 | QQ 9.3.90 定位证据 | Velum 现状与本轮落点 | 测试 |
+|---|---|---|---|---|
+| L01 新增 · LxrView | `cmq.xml` 插页头留白，隐藏原头图，Pager 外套渐隐。 | `cn9.xml` 与 `f2o.xml` 的 `HeaderScrollView#b8a`、`ContactsViewPager#b8d`。 | `QqViews.kt:138` 给联系人定位自己的列表与页头；`QqKmeerLayout.kt:108` 表现显式间距与渐隐，使用 `surfaces.contacts.background`；preset 生效且仅有默认表面色时共享首页背景。 | `QqKmeerAdaptationTest` 页头、Pager、实际子列表的边界。 |
+| L02 新增 · LxrTopCard | `cmq.xml` 为“新朋友”“群通知”加自绘卡片，隐藏旧入口。 | `cn9.xml` 的 `HeaderScrollView` 下入口 `b7z`，`f2o.xml` 是另一版联系人根。 | `QqChrome.kt:277` 原地给入口卡片设背景、标签设文字状态色；主题背景启用时清除确认过的装饰 ImageView。 | `QqKmeerAdaptationTest` 识别联系人专属树，`QqBindingTest` 还原宿主 Drawable。 |
+| L03 新增 · LxrGroupItem | `cms.xml` 调分组头颜色、背景和横向边距。 | `ContactsTroopAdapter.getGroupView` 引用 `hv/cna.xml`；`GroupListAdapter.getGroupView` 另引用 `hs/cn_.xml`。`hv/cna.xml` 的根和标签分别为 `group_item_layout`、`group_name`。 | `QqChrome.kt:298` 区分分组标题与顶卡，对 QQ 自绘的 `SingleLineTextView` 应用并恢复联系人文字色。 | `QqBindingTest` 状态色与恢复，联系人方法由两版快照校验。 |
+| L04 新增 · LxrItem | `cmv/h93.xml` 将好友与群条目画成卡片，原素材按模块移位。 | `GroupListFriend.a` 引用 `i2/cnd.xml`（`FriendItemLayout`）；`ContactsTroopAdapter.getChildView` 引用 `c1m/h_y/c1n/h_z.xml`。运行时分别取绑定方法返回的原行。 | `QqChrome.kt:298` 原行保留交互与结构，用共享 `components.card` 和联系人文字色着色。Kmeer 的逐模块 80dp 高度、头像偏移和独立联系人卡片字段待接。 | `QqBindingTest` 颜色状态和 finder，`QqKmeerAdaptationTest` 联系人树边界。 |
+| D01 新增 · NTSideBar | `fzc.xml` 加全屏自绘侧栏，读取原菜单与在线状态。 | `g0o.xml` 含 `QQSettingMeFloatingViewV3#v74`，`DrawerFrame.d` 与 `setBgViewVisibility` 已验证。 | `QqChrome.kt:316` 绑定原侧栏的资料卡、实际菜单组和固定页脚，使用 `surfaces.drawer.background` 与 `components.drawerPanel`；保留宿主侧栏状态、按钮与展开交互。 | `QqKmeerAdaptationTest` 资料/菜单分域、跳过空白组及固定页脚。 |
+
+## 明确不移植
+
+| 接入点 | 资料包位置与原因 |
+|---|---|
+| X01 · AntiRevoke | `MsgListUtil`、`BaseMsgRepo` 和撤回文案路径。读取或修改消息记录超出外观适配。 |
+| X02 · ChatMsgItemTips | `AioNavAnimView.L/x` 的消息提示复制与注入。仅保留此前已在原控件上的主题着色。 |
+| X03 · 8 个 Kmeer 管理 Activity | `ThemeManagerActivity`、`InstallActivity`、`ImportActivity`、`ThemeBuildActivity`、`ModActivity`、`AobaSetActivity`、`AobaLabActivity`、`AobaHelpActivity` 属于应用管理；Velum 有独立管理器。 |
+| X04 · MANAGE_EXTERNAL_STORAGE | 适配 Manifest 的全盘访问权限。运行时外观接线只读当前已解析的主题快照与资产。 |
+| X05 · Tinker 父类替换 | `TinkerApplication` 的类声明变化属于模块加载链。Velum 走现有运行时 hook 入口。 |
+| X06 · 签名绕过与重打包 | 适配输入的启动链和重新打包不属于界面美化。官方 APK 只用于离线定位。 |
+
+剩余原始方法差异可按 `comparison/overlay/method-index.csv` 和 [Kmeer 研究记录](kmeer.md) 的 H/C/L/N 分类追溯。其中同功能的原生背景 setter、x2j/XML 两条构造路径、重复的 padding 或资源赋值，归入上表对应接入点。自绘替代控件里附带的模块入口、文件导出及手势动作不作为兼容前提。
+
+## 字段与协作
+
+以 `core/kmeer/.../KmeerSlots.kt` 为已接槽位依据。原有背景、主副气泡、发送状态、好友入口、侧栏卡片和启动图仍走当前字段。适配器从合并后的 `ThemeView.json` 读取尚未进入本分支类型模型的可选布局值；缺值即沿用现有行为，已有已经发布的导入包不会凭空获得这些字段。
+
+| 分组 | 当前接线及等待方 |
+|---|---|
+| 1 · 首页/联系人布局 | 旧转换目标为 `layout.main.headerHeight/listInset/listOffset`。新接线读 `layout.main/contacts.preset`（兼容已传递的 `home_layout_mode`）、`headerClipTop` 与首页 `avatarVisible`；等待导入端发出 preset、独立联系人高度和模块选择。动态模块间距/第二幅顶部装饰位置仍需归一化。 |
+| 2 · 渐隐与折叠 | 读 `layout.<page>.listTopFade/listBottomFade`（dp），或同页 `fad_home_top/bottom`、`fad_chat_top/bottom`（px）。折叠读 `layout.main.collapsedRows` 或 `cut_size`。等待导入与管理器提供原偏好、展开态及不同模块修正；宿主本轮只应用静态视口。 |
+| 3 · 待办与联系人结构 | 宿主接通 `layout.chat.notificationInsets` 四边 dp。模块默认边距、独立联系人行/组底色和 80dp 行及头像偏移当前缺槽。 |
+| 4 · 输入与标题 | 读 `components.inputField.mentionColor`，兼容已经传递的同层 `chat_edit_at_text_color`，缺值可按原 Paint 派生。等待转换器加入槽位并确认自绘输入栏位置、标题链接色。 |
+| 5 · 背景渲染 | 背景现走各 `surfaces.*.background`。等待 FX 与 engine 接入 Kmeer 解码模糊、视频 `geometry/volumeSwitch`、首帧动画、多图布置和档位回退。缺少专门的联系人主题背景映射与副图放置。 |
+| 6 · 漂浮和彩蛋 | 保留当前粒子、关键词和彩蛋背景入口。等待 `particles.mode/spriteScale`、`specialEnabled/display`、关键词追加/覆盖在导入、运行时和渲染三层合并。 |
+| 7 · 气泡和文字 | 保留 self/peer、按压气泡、语音与提示 View。等待 `autoNinePatch`、扩展文字状态/链接色、`applyTo.voice`、专用灰条提示样式与头像分侧/消息行间距字段。 |
+| 8 · 侧栏与首页导航 | 当前使用 `drawerPanel.*` 和 `tabBar.*`。Kmeer 各模块菜单布局、悬浮底栏控件定位、`home_top_menu_at_right` 和进出场的具体平移/缩放缺少同义槽或共享布局支持。Kmeer 专属菜单项继续略过。 |

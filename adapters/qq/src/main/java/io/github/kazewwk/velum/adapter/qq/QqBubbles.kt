@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Paint
 import android.text.SpannableString
-import android.text.style.ForegroundColorSpan
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -18,10 +17,9 @@ import io.github.kazewwk.velum.theme.model.VisualState
 import java.util.WeakHashMap
 
 internal class QqBubbles(private val runtime: QqRuntime) {
-    private enum class Template { PEER, SELF, TIPS }
     private data class Rendered(val conversation: String?, val fingerprint: Int, val self: Boolean)
     private val ctx get() = runtime.ctx
-    private val templates = WeakHashMap<View, Template>()
+    private val templates = WeakHashMap<View, QqBubbleTemplate>()
     private val boundSides = WeakHashMap<View, Boolean>()
     private val defaultInfo = WeakHashMap<Any, Boolean>()
     private val formatted = WeakHashMap<View, Rendered>()
@@ -62,12 +60,12 @@ internal class QqBubbles(private val runtime: QqRuntime) {
             }
         }
 
-        for (template in Template.entries) {
+        for (template in QqBubbleTemplate.entries) {
             val key = "aio.template" + template.name.lowercase().replaceFirstChar(Char::uppercase)
             runtime.after(key, Feature.ADAPTATION) { _, result ->
                 val root = result as? View ?: return@after
                 templates[root] = template
-                if (template == Template.TIPS) {
+                if (template == QqBubbleTemplate.TIPS) {
                     root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
                         override fun onViewAttachedToWindow(v: View) = tip(v, false)
                         override fun onViewDetachedFromWindow(v: View) = restore(v)
@@ -91,7 +89,7 @@ internal class QqBubbles(private val runtime: QqRuntime) {
         runtime.after("bubble.ptt", Feature.BUBBLE) { call, _ ->
             val root = call.receiver?.let { runtime.method("bubble.pttView")?.invoke(it) } as? View ?: return@after
             val self = synchronized(defaultInfo) { defaultInfo[call.args.firstOrNull()] }
-                ?: template(root)?.let { it == Template.SELF } ?: return@after
+                ?: bubbleSide(template(root), null) ?: return@after
             val holder = root.parent as? View ?: root
             voiceSide[holder] = self
             val time = root.tree().filterIsInstance<TextView>().firstOrNull { it.text.any(Char::isDigit) }
@@ -103,17 +101,11 @@ internal class QqBubbles(private val runtime: QqRuntime) {
             val parent = root.parent as? View ?: return@after
             val translation = parent.tree().firstOrNull { it.javaClass.simpleName == "SelectableLinearLayout" } ?: return@after
             val activity = root.context.activity() ?: return@after
-            val self = template(parent)?.let { it == Template.SELF } ?: voiceSide[parent] ?: return@after
+            val self = bubbleSide(template(parent), voiceSide[parent]) ?: return@after
             val text = translation.tree().filterIsInstance<TextView>().firstOrNull()
             voiceSide[translation] = self
             ctx.style(activity, Feature.BUBBLE) { it.bubble.apply(translation, self, text) }
         }
-        runtime.hook("bubble.textColor", Feature.BUBBLE, HookCallbacks(after = { _, value ->
-            if (value !is Int) return@HookCallbacks value
-            val model = runtime.colorTheme() ?: return@HookCallbacks value
-            val color = model.components.bubble?.peer?.textColor?.normal ?: model.color("textOnBubblePeer")
-            color?.argb?.let { ColorMapper.replaceRgb(value, it) } ?: value
-        }))
         runtime.after("aio.navTip", Feature.COMPONENTS) { call, _ ->
             val root = call.receiver as? View ?: return@after
             val unread = (call.args.firstOrNull() as? Enum<*>)?.name == "STRONG" ||
@@ -154,39 +146,38 @@ internal class QqBubbles(private val runtime: QqRuntime) {
         runtime.hook("aio.mention", Feature.COMPONENTS, HookCallbacks(after = { call, value ->
             val text = value as? SpannableString ?: return@HookCallbacks value
             val input = call.args.getOrNull(5) as? TextView ?: return@HookCallbacks value
-            val rgb = runtime.theme(input.context)?.model?.color("link")?.argb ?: return@HookCallbacks value
-            asMention(text, rgb)
+            val rgb = runtime.theme(input.context)?.qqMentionColor(input.paint.color) ?: return@HookCallbacks value
+            recolorMention(text, rgb)
         }))
         val messageText = "${QqFinders.NT}.aio.widget.AIOMsgTextView"
         runtime.hook(runtime.named(messageText, "setText", CharSequence::class.java, TextView.BufferType::class.java),
             Feature.BACKGROUND, HookCallbacks(after = { call, result ->
                 val view = call.receiver as? TextView
-                if (view != null && template(view) != null) rendered(view, template(view) == Template.SELF)
+                if (view != null) bubbleSide(template(view), null)?.let { rendered(view, it) }
                 result
             }))
         val wave = "${QqFinders.AIO}.msglist.holder.component.ptt.PttAudioWaveView"
         runtime.hook(runtime.named(wave, "setProgressColor", Int::class.javaPrimitiveType!!), Feature.BUBBLE,
             HookCallbacks(before = { call ->
                 val view = call.receiver as? View ?: return@HookCallbacks
-                val self = template(view)?.let { it == Template.SELF }
-                    ?: view.parents().firstNotNullOfOrNull { voiceSide[it] } ?: return@HookCallbacks
+                val self = bubbleSide(template(view), view.parents().firstNotNullOfOrNull { voiceSide[it] }) ?: return@HookCallbacks
                 val bubble = runtime.theme(view.context)?.model?.components?.bubble
                 val rgb = (if (self) bubble?.self else bubble?.peer)?.textColor?.colorFor(view) ?: return@HookCallbacks
                 call.args[0] = ColorMapper.replaceRgb(call.args[0] as Int, rgb)
             }))
     }
 
-    private fun template(view: View): Template? = view.parents().firstNotNullOfOrNull { templates[it] }
+    private fun template(view: View): QqBubbleTemplate? = view.parents().firstNotNullOfOrNull { templates[it] }
 
     private fun bind(root: View, item: Any?) {
         val activity = root.context.activity() ?: return
         if (ctx.pages.page(activity).key != "chat") return
         val marker = template(root)
-        if (marker == Template.TIPS) {
+        if (marker == QqBubbleTemplate.TIPS) {
             tip(root, false)
             return
         }
-        val self = QqReflect.call(item, "isSelf") as? Boolean ?: marker?.let { it == Template.SELF } ?: return
+        val self = bubbleSide(marker, QqReflect.call(item, "isSelf") as? Boolean) ?: return
         boundSides[root] = self
         applyMessage(activity, root, self, notify = true)
     }
@@ -195,12 +186,12 @@ internal class QqBubbles(private val runtime: QqRuntime) {
         val activity = list?.context?.activity() ?: return
         for (view in list.tree()) {
             val template = templates[view]
-            val self = boundSides[view] ?: template?.let { it == Template.SELF }
+            val self = bubbleSide(template, boundSides[view])
             val voice = voiceSide[view]
-            if (self == null && voice == null && view !in typing) continue
+            if (self == null && voice == null && template != QqBubbleTemplate.TIPS && view !in typing) continue
             if (!view.visibleOnScreen()) continue
             when {
-                template == Template.TIPS || view in typing -> tip(view, typing[view] == true)
+                template == QqBubbleTemplate.TIPS || view in typing -> tip(view, typing[view] == true)
                 self != null -> applyMessage(activity, view, self, notify = false)
             }
             if (voice != null) {
@@ -262,16 +253,13 @@ internal class QqBubbles(private val runtime: QqRuntime) {
         }
     }
 
-    private fun asMention(text: SpannableString, color: Int): SpannableString {
-        val result = SpannableString(text)
-        val spans = result.getSpans(0, result.length, ForegroundColorSpan::class.java)
-        for (span in spans) {
-            val start = result.getSpanStart(span)
-            val end = result.getSpanEnd(span)
-            val flags = result.getSpanFlags(span)
-            result.removeSpan(span)
-            result.setSpan(ForegroundColorSpan(ColorMapper.replaceRgb(span.foregroundColor, color)), start, end, flags)
-        }
-        return result
-    }
+}
+
+internal enum class QqBubbleTemplate { PEER, SELF, TIPS }
+
+internal fun bubbleSide(template: QqBubbleTemplate?, hostSide: Boolean?): Boolean? = when (template) {
+    QqBubbleTemplate.TIPS -> null
+    QqBubbleTemplate.SELF -> hostSide ?: true
+    QqBubbleTemplate.PEER -> hostSide ?: false
+    null -> hostSide
 }
