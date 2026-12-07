@@ -14,11 +14,13 @@ import io.github.kazewwk.velum.engine.HookCallbacks
 import io.github.kazewwk.velum.theme.model.BubbleSetStyle
 import io.github.kazewwk.velum.theme.model.IconSpec
 import io.github.kazewwk.velum.theme.model.VisualState
+import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
 internal class QqBubbles(private val runtime: QqRuntime) {
     private data class Rendered(val conversation: String?, val fingerprint: Int, val self: Boolean)
     private val ctx get() = runtime.ctx
+    private val pressTargets = WeakHashMap<View, MutableSet<QqBubblePress>>()
     private val templates = WeakHashMap<View, QqBubbleTemplate>()
     private val boundSides = WeakHashMap<View, Boolean>()
     private val defaultInfo = WeakHashMap<Any, Boolean>()
@@ -27,6 +29,12 @@ internal class QqBubbles(private val runtime: QqRuntime) {
     private val voiceSide = WeakHashMap<View, Boolean>()
 
     fun install() {
+        val setPressed = View::class.java.getMethod("setPressed", Boolean::class.javaPrimitiveType)
+        runtime.hook(setPressed, Feature.BUBBLE, HookCallbacks(after = { call, result ->
+            val source = call.receiver as View
+            pressTargets[source]?.forEach { it.sync(source.isPressed) }
+            result
+        }))
         runtime.after("bubble.skinInfo", Feature.BUBBLE) { call, value ->
             if (value == null) return@after
             val context = call.args.firstOrNull() as? Context ?: return@after
@@ -89,12 +97,12 @@ internal class QqBubbles(private val runtime: QqRuntime) {
         runtime.after("bubble.ptt", Feature.BUBBLE) { call, _ ->
             val root = call.receiver?.let { runtime.method("bubble.pttView")?.invoke(it) } as? View ?: return@after
             val self = synchronized(defaultInfo) { defaultInfo[call.args.firstOrNull()] }
-                ?: bubbleSide(template(root), null) ?: return@after
+                ?: bubbleSide(template(root), root.parents().firstNotNullOfOrNull { boundSides[it] }) ?: return@after
             val holder = root.parent as? View ?: root
             voiceSide[holder] = self
             val time = root.tree().filterIsInstance<TextView>().firstOrNull { it.text.any(Char::isDigit) }
             val activity = root.context.activity() ?: return@after
-            ctx.style(activity, Feature.BUBBLE) { it.bubble.apply(holder, self, time) }
+            applyBubble(activity, holder, holder, self, time, voice = true)
         }
         runtime.after("bubble.pttText", Feature.BUBBLE) { call, _ ->
             val root = call.receiver?.let { runtime.method("bubble.pttView")?.invoke(it) } as? View ?: return@after
@@ -104,7 +112,7 @@ internal class QqBubbles(private val runtime: QqRuntime) {
             val self = bubbleSide(template(parent), voiceSide[parent]) ?: return@after
             val text = translation.tree().filterIsInstance<TextView>().firstOrNull()
             voiceSide[translation] = self
-            ctx.style(activity, Feature.BUBBLE) { it.bubble.apply(translation, self, text) }
+            applyBubble(activity, parent, translation, self, text, voice = true)
         }
         runtime.after("aio.navTip", Feature.COMPONENTS) { call, _ ->
             val root = call.receiver as? View ?: return@after
@@ -198,7 +206,7 @@ internal class QqBubbles(private val runtime: QqRuntime) {
                 val text = view.tree().filterIsInstance<TextView>().firstOrNull {
                     view.javaClass.simpleName == "SelectableLinearLayout" || it.text.any(Char::isDigit)
                 }
-                ctx.style(activity, Feature.BUBBLE) { it.bubble.apply(view, voice, text) }
+                applyBubble(activity, view.parent as? View ?: view, view, voice, text, voice = true)
             }
         }
         // Scroll-to-unread/new-message controls sit outside the message list.
@@ -212,14 +220,53 @@ internal class QqBubbles(private val runtime: QqRuntime) {
         val bubble = views.firstOrNull { it.javaClass.simpleName == "BubbleLayoutCompatPress" }
         val message = views.filterIsInstance<TextView>().firstOrNull { it.javaClass.simpleName == "AIOMsgTextView" }
         val reply = views.filterIsInstance<TextView>().firstOrNull { it.idName()?.contains("reply") == true }
-        if (bubble != null) ctx.style(activity, Feature.BUBBLE) { it.bubble.apply(bubble, self, message, reply) }
+        if (bubble != null) applyBubble(activity, root, bubble, self, message, reply)
         val nickname = views.filterIsInstance<TextView>().firstOrNull { it.javaClass.simpleName == "AIONickTextView" }
         val extra = views.filterIsInstance<TextView>().firstOrNull { it.idName()?.let { id -> "level" in id || "honor" in id } == true }
         if (nickname != null || extra != null) ctx.style(activity, Feature.COMPONENTS) { it.components.chatTitle(null, nickname, extra) }
         ctx.style(activity, Feature.AVATAR) { styler ->
-            views.filter { it.javaClass.simpleName.contains("AvatarContainer") }.forEach(styler.avatar::apply)
+            val layout = ctx.theme(activity)?.model?.layout?.get("chat")
+            val visible = (if (self) layout?.selfAvatarVisible else layout?.peerAvatarVisible) ?: layout?.avatarVisible
+            val containers = views.filter { it.javaClass.simpleName.contains("AvatarContainer") }
+            val avatars = views.filterIsInstance<android.widget.ImageView>().filter {
+                it.isQqAvatarImage() || (it.label() in setOf("头像", "avatar") &&
+                    it.parents().any { parent -> parent in containers })
+            }
+            avatars.forEach { avatar ->
+                styler.avatar.apply(avatar)
+                if (visible == false) styler.avatar.hide(avatar)
+            }
         }
         if (notify && message != null) rendered(message, self)
+    }
+
+    private fun applyBubble(activity: Activity, row: View, bubble: View, self: Boolean, text: TextView?,
+                            reply: TextView? = null, voice: Boolean = false) {
+        val set = ctx.theme(activity)?.model?.components?.bubble ?: return
+        if (voice && "voice" !in (set.applyTo ?: BubbleSetStyle.APPLY_TARGETS)) return
+        val spec = (if (self) set.self else set.peer) ?: return
+        ctx.style(activity, Feature.BUBBLE) { stylers ->
+            stylers.bubble.apply(bubble, self, text, reply)
+            spec.drawableInset?.let { stylers.insetBubble(bubble, it) }
+            if (spec.pressedImage != null || spec.image?.pressed != null) {
+                val source = bubblePressSource(row, bubble, text)
+                if (source !== bubble) {
+                    val press = QqBubblePress(bubble)
+                    val sourceRef = WeakReference(source)
+                    pressTargets.getOrPut(source, ::linkedSetOf).add(press)
+                    stylers.bubble.onRestore(bubble) {
+                        sourceRef.get()?.let { view ->
+                            pressTargets[view]?.let { states ->
+                                states.remove(press)
+                                if (states.isEmpty()) pressTargets.remove(view)
+                            }
+                        }
+                        press.restore()
+                    }
+                    press.sync(source.isPressed)
+                }
+            }
+        }
     }
 
     private fun tip(view: View, unread: Boolean) {
@@ -262,4 +309,28 @@ internal fun bubbleSide(template: QqBubbleTemplate?, hostSide: Boolean?): Boolea
     QqBubbleTemplate.SELF -> hostSide ?: true
     QqBubbleTemplate.PEER -> hostSide ?: false
     null -> hostSide
+}
+
+
+internal fun bubblePressSource(row: View, bubble: View, text: View?): View {
+    val chain = (text ?: bubble).parents().takeWhile { it !== row }.toList() + row
+    return chain.firstOrNull(View::isLongClickable) ?: chain.firstOrNull(View::isClickable) ?: bubble
+}
+
+internal class QqBubblePress(bubble: View) {
+    private val target = WeakReference(bubble)
+    private var original = bubble.isPressed
+    private var applied: Boolean? = null
+
+    fun sync(value: Boolean) {
+        val view = target.get() ?: return
+        if (view.isPressed == value) return
+        if (view.isPressed != applied) original = view.isPressed
+        applied = value
+        view.isPressed = value
+    }
+
+    fun restore() {
+        target.get()?.let { if (it.isPressed == applied) it.isPressed = original }
+    }
 }

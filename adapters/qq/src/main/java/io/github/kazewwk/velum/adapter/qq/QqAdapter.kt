@@ -20,6 +20,7 @@ import io.github.kazewwk.velum.engine.HookCallbacks
 import io.github.kazewwk.velum.engine.HookCall
 import io.github.kazewwk.velum.engine.HostAdapter
 import io.github.kazewwk.velum.engine.HostMode
+import io.github.kazewwk.velum.engine.PageAvatarSource
 import io.github.kazewwk.velum.engine.PageBindings
 import io.github.kazewwk.velum.engine.TransparencyPolicy
 import io.github.kazewwk.velum.engine.WindowStylers
@@ -28,7 +29,7 @@ import java.io.File
 import java.lang.reflect.Executable
 import java.util.WeakHashMap
 
-class QqAdapter : HostAdapter {
+class QqAdapter : HostAdapter, PageAvatarSource {
     override val packageName = QqFinders.PACKAGE
     override val pages = QqPages.rules
     override val transparency = QqPages.transparency
@@ -52,11 +53,11 @@ class QqAdapter : HostAdapter {
     }
 
     override fun surface(activity: Activity, page: String, theme: ThemeView, conversation: String?) =
-        when (page) {
+        theme.qqDefaultTransparency(page, when (page) {
             "contacts" -> theme.qqContactsSurface()
             "secondary" -> theme.qqSecondarySurface()
             else -> super.surface(activity, page, theme, conversation)
-        }
+        })
 
     override fun isDark(activity: Activity) =
         QqColors.nightTheme(activity.classLoader) ?: super.isDark(activity)
@@ -77,6 +78,9 @@ class QqAdapter : HostAdapter {
         HostMode.SUPER_THEME -> TransparencyPolicy.PREFER_VELUM
         HostMode.DEFAULT -> TransparencyPolicy.ALLOW
     }
+
+    override fun pageAvatars(activity: Activity, page: String): List<View> =
+        (runtime?.signals(activity) ?: QqViewSignals(activity)).pageAvatars(page)
 
     override fun pageBindings(activity: Activity, page: String): PageBindings =
         runtime?.windowBindings(activity, page) ?: QqViewSignals(activity).bindings(page)
@@ -133,6 +137,8 @@ internal class QqRuntime(private val adapter: QqAdapter) {
     ) {
         var signals: QqViewSignals? = null
         var theme: ThemeView? = null
+        var layoutTheme: ThemeView? = null
+        var layoutPage: String? = null
         var anchor: List<View?> = emptyList()
         var icons: List<io.github.kazewwk.velum.engine.IconTarget> = emptyList()
         var pending = false
@@ -197,7 +203,15 @@ internal class QqRuntime(private val adapter: QqAdapter) {
 
     fun windowBindings(activity: Activity, page: String): PageBindings {
         // WindowDecorator has restored its previous layout and is about to record the next one.
-        kmeerLayout.restore(activity)
+        val watch = watches[activity]
+        val theme = ctx.theme(activity)
+        if (watch?.layoutPage != page || watch.layoutTheme !== theme) {
+            kmeerLayout.restore(activity)
+            if (watch != null) {
+                watch.layoutPage = page
+                watch.layoutTheme = theme
+            }
+        }
         return bindings(activity, page)
     }
 
@@ -206,11 +220,11 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         val binding = signals(activity).bindings(page, theme?.model?.icons.orEmpty().keys,
             homeArtwork = page == "main" && hasHomeArtwork(activity), homeTitleArea = bootstrap.homeTitleArea(activity))
         // The Kmeer preset defines an absolute spacer. Keep the engine from also adding headerHeight.
-        return if (theme?.qqLayoutPreset(page) != null) binding.copy(listContainer = null, headerContainer = null)
+        return if (theme?.qqLayoutPreset(page) != null) binding.copy(listContainer = null)
         else binding
     }
 
-    private fun signals(activity: Activity) = watches[activity]?.signals ?: QqViewSignals(activity)
+    fun signals(activity: Activity) = watches[activity]?.signals ?: QqViewSignals(activity)
 
     fun styleChatPage(activity: Activity) {
         val signals = signals(activity)
@@ -223,7 +237,9 @@ internal class QqRuntime(private val adapter: QqAdapter) {
 
     fun hasHomeArtwork(activity: Activity): Boolean =
         ctx.features.allows(Feature.BACKGROUND) && ctx.features.allows(Feature.TRANSPARENCY) &&
-            allowsWallpaper(activity) && ctx.theme(activity)?.model?.hasHomeArtwork() == true
+            allowsWallpaper(activity) && ctx.theme(activity)?.let { theme ->
+                theme.model.hasHomeArtwork(adapter.surface(activity, "main", theme, null))
+            } == true
 
     fun themeChanged() {
         colorHooks.refresh()
@@ -276,7 +292,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         rows.restoreCustom(activity)
         bootstrap.restoreSplash(activity)
         bootstrap.restoreContacts(activity)
-        kmeerLayout.restore(activity)
+        kmeerLayout.restore(activity, releaseControls = true)
         colorHooks.restoreBlur(activity)
     }
 

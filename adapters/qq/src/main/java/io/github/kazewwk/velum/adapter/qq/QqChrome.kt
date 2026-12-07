@@ -36,11 +36,25 @@ internal class QqChrome(private val runtime: QqRuntime) {
     private val splash = QqDrawableOverrides()
     private val contactImages = QqDrawableOverrides()
     private val contactColors = QqRowColors()
+    private val overlays = QqSlotOverlays()
     private val homeTitleAreas = WeakHashMap<Activity, WeakReference<View>>()
     private val adjustedHomeDecorations = WeakHashMap<DecorationLayerView, Unit>()
     private var nextInputBarWarning = 0L
 
     fun install() {
+        runtime.hook(View::class.java.getMethod("performClick"), Feature.TOUCH, HookCallbacks(after = { call, result ->
+            val button = call.receiver as View
+            if (result == true && button.isType("${QqFinders.AIO}.input.AIOInputSendBtn") && button.isEnabled) {
+                val activity = button.context.activity()
+                if (activity != null && ctx.pages.page(activity).key == "chat") {
+                    val xy = IntArray(2)
+                    button.getLocationOnScreen(xy)
+                    ctx.touchBurst(activity, io.github.kazewwk.velum.theme.model.BurstTrigger.SEND,
+                        xy[0] + button.width / 2f, xy[1] + button.height / 2f)
+                }
+            }
+            result
+        }))
         for (key in listOf("main.listBg", "main.handleSuperThemeBg", "main.initDynamicTheme",
             "contacts.controller", "contacts.superBg", "contacts.skinBg", "contacts.themeChanged",
             "aio.root", "tab.legacy", "tab.modern", "tab.changed",
@@ -160,7 +174,17 @@ internal class QqChrome(private val runtime: QqRuntime) {
             signals.tab?.let { bar ->
                 val labels = bar.tree().filterIsInstance<TextView>().filter { QqPages.tab(it.label()) != null }.toList()
                 style(bar, Feature.BAR) {
-                    it.bars.tab(bar)
+                    val theme = runtime.theme(activity)
+                    val frame = qqFloatingTabBar(theme?.model?.layout?.get("main"))
+                        .takeIf { ctx.features.allows(Feature.LAYOUT) }
+                    if (frame == null) {
+                        it.bars.tabInNativeLayout(bar)
+                    } else {
+                        it.bars.restore(bar)
+                        val skin = theme?.model?.components?.tabBar
+                        it.background(bar, skin?.background, skin?.radius ?: 0f)
+                        placeQqTabBar(bar, frame, it)
+                    }
                     it.bars.tabItems(labels, emptyList())
                 }
             }
@@ -169,7 +193,19 @@ internal class QqChrome(private val runtime: QqRuntime) {
             }
         }
         when (page) {
-            "main" -> adjustHomeDecorations(activity, signals)
+            "main" -> {
+                val model = runtime.theme(activity)?.model
+                val search = signals.homeSearch
+                val searchStyle = model?.components?.searchBar
+                if (search != null && searchStyle != null) style(search) { it.searchBar(search, searchStyle) }
+                val title = homeTitleArea(activity) as? ViewGroup ?: signals.homeTitle
+                if (title != null && ctx.features.allows(Feature.LAYOUT)) {
+                    model?.layout?.get("main")?.menuAtRight?.let { end -> style(title, Feature.LAYOUT) {
+                        qqMoveTitleMenu(title, end, it)
+                    } }
+                }
+                adjustHomeDecorations(activity, signals)
+            }
             "chat" -> {
                 signals.chatTitle?.let { bar ->
                     title(bar)
@@ -180,7 +216,10 @@ internal class QqChrome(private val runtime: QqRuntime) {
                 }
                 val inputBar = signals.inputBar
                 if (inputBar != null) {
-                    style(inputBar, Feature.BAR) { it.bars.input(inputBar, signals.edit) }
+                    style(inputBar, Feature.BAR) { it.bars.input(inputBar, signals.edit, signals.send as? TextView) }
+                    val shortcuts = signals.inputIcons?.takeIf { it !== inputBar && it.parents().any { parent -> parent === inputBar } }
+                    val fill = runtime.theme(activity)?.model?.components?.inputBar?.buttonsBackground
+                    if (shortcuts != null && fill != null) style(shortcuts, Feature.BAR) { it.background(shortcuts, fill) }
                 } else if ((signals.edit?.visibleOnScreen() == true || signals.chatList?.visibleOnScreen() == true) &&
                     ctx.features.allows(Feature.BAR) &&
                     runtime.theme(activity)?.model?.components?.inputBar?.background != null
@@ -195,7 +234,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
                 signals.panel?.let { panel -> style(panel) { it.components.morePanel(panel) } }
             }
             "contacts" -> applyContacts(activity, signals)
-            "drawer" -> signals.drawer?.let(::drawer)
+            "drawer" -> signals.drawer?.let { drawer(it, signals.drawerList) }
             "settings", "secondary" -> {
                 for (row in signals.views) {
                     if (page == "settings" && !QqIcons.settingRow(row)) continue
@@ -276,7 +315,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
 
     private fun applyContacts(activity: Activity, signals: QqViewSignals) {
         val theme = runtime.theme(activity) ?: return restoreContacts(activity)
-        val surface = theme.qqContactsSurface()
+        val surface = theme.qqDefaultTransparency("contacts", theme.qqContactsSurface())
         val revealWallpaper = ctx.features.allows(Feature.BACKGROUND) && ctx.features.allows(Feature.TRANSPARENCY) &&
             surface.transparent == true && surface.background != null && surface.background != Background.None &&
             runtime.allowsWallpaper(activity)
@@ -297,9 +336,25 @@ internal class QqChrome(private val runtime: QqRuntime) {
 
     private fun contactRow(row: View, header: Boolean) {
         val activity = row.context.activity() ?: return
-        val spec = runtime.theme(activity)?.model?.components?.contacts ?: return
+        val model = runtime.theme(activity)?.model ?: return
+        val spec = model.components.contacts ?: return
+        val layout = model.layout["contacts"]
+        val module = model.layout["main"]?.kmeerModule
+        val rowHeight = layout?.contactRowHeight ?: 80f.takeIf { module != null }
+        val cardInset = layout?.contactCardInset ?: 15f.takeIf { module in setOf("usagi", "ocha", "breeze", "rrine") }
         style(row) { styler ->
-            if (header) styler.components.restore(row) else styler.components.card(row)
+            if (header) {
+                styler.components.restore(row)
+                val inset = layout?.contactGroupInset ?: 20f.takeIf { module != null }
+                if (inset != null && ctx.features.allows(Feature.LAYOUT)) qqContactGroupInset(row, inset, styler)
+            } else {
+                styler.components.card(row)
+                if (cardInset != null) model.components.card?.let { card ->
+                    styler.background(row, card.background, card.radius ?: 0f,
+                        io.github.kazewwk.velum.theme.model.Insets(cardInset, 0f, 0f, 0f))
+                }
+                if (rowHeight != null && ctx.features.allows(Feature.LAYOUT)) qqContactRowHeight(row, rowHeight, styler)
+            }
             for (view in row.tree()) {
                 when {
                     view is TextView -> styler.components.contactItem(view)
@@ -313,15 +368,16 @@ internal class QqChrome(private val runtime: QqRuntime) {
         }
     }
 
-    private fun drawer(root: ViewGroup) {
-        val content = root.tree().firstOrNull { it is android.widget.ScrollView } as? ViewGroup
+    private fun drawer(root: ViewGroup, content: ViewGroup?) {
         val labels = root.tree().filterIsInstance<TextView>().filter { it.isShown && it.text.isNotBlank() }.toList()
-        val parts = qqDrawerParts(content?.getChildAt(0) as? ViewGroup, labels)
+        val menu = if (content is android.widget.ScrollView) content.getChildAt(0) as? ViewGroup else content
+        val parts = qqDrawerParts(menu, labels)
+        val skin = runtime.theme(root.context)?.model?.components?.drawerPanel
         style(root) { styler ->
             parts.profile?.let { styler.components.drawerProfile(it, parts.nickname) }
             parts.groups.forEachIndexed { index, group ->
                 styler.components.drawerMenu(group, index)
-                val text = runtime.theme(root.context)?.model?.components?.drawerPanel?.menuTextColor
+                val text = skin?.menuTextColor
                 group.tree().filterIsInstance<TextView>().forEach { label ->
                     styler.components.customText(label, text, label.textColors) {
                         host, colors -> (host as TextView).setTextColor(colors)
@@ -329,6 +385,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
                 }
             }
             parts.footer?.let(styler.components::drawerBottom)
+            if (skin != null) styler.drawerDetails(root, parts, skin, overlays)
         }
     }
 

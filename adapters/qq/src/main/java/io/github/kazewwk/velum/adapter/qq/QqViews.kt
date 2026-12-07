@@ -6,7 +6,6 @@ import android.content.ContextWrapper
 import android.graphics.Rect
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewTreeObserver
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.ScrollView
@@ -118,19 +117,31 @@ internal class QqViewSignals(activity: Activity) {
     val drawer = views.firstOrNull {
         (it.isType(QqPages.DRAWER) || it.isType(QqPages.DRAWER_LEGACY)) && it.visibleOnScreen()
     } as? ViewGroup
-    val tab = (views.firstOrNull { it.isType(QqPages.TAB_LAYOUT) && it.isShown } ?: type(QqPages.TAB_HOST)) as? ViewGroup
+    val tab = (views.firstOrNull { it.isType(QqPages.TAB_LAYOUT) && it.isShown } ?: type(QqPages.TAB_LAYOUT) ?: type(QqPages.TAB_HOST)) as? ViewGroup
+    val send = views.firstOrNull { it.isType("${QqFinders.AIO}.input.AIOInputSendBtn") && it.isShown }
     val edit = views.firstOrNull { it is EditText && it.isType(QqPages.CHAT_EDIT) && it.isShown } as? EditText
     val chatRoot = views.firstOrNull { it.javaClass.name.startsWith(QqPages.CHAT_ROOT) && it.isShown } as? ViewGroup
     val chatTitle = type(QqPages.CHAT_TITLE) as? ViewGroup
     val homeList = type(QqPages.HOME_LIST) as? ViewGroup
+    val homeSearch = views.firstOrNull { it.isType(QqFinders.SEARCH_BAR) && it.isShown } as? ViewGroup
     val homeTitle = type(QqPages.TOP_TITLE) as? ViewGroup
     val homeAvatar = homeTitle?.tree()?.firstOrNull { it.idName() == "conversation_head" }
     private val homeRoot by lazy {
         (type("${QqFinders.MOBILE}.activity.recent.cur.DragFrameLayout")
             ?: type(QqPages.TAB_FRAME) ?: type(QqPages.TAB_HOST)) as? ViewGroup
     }
+    val drawerList = drawer?.tree()?.firstOrNull {
+        it is ScrollView || it.isType(RECYCLER_VIEW)
+    } as? ViewGroup
+    val drawerHeader = drawer?.tree()?.firstOrNull { it.isType(QqPages.DRAWER_STATUS) }?.parent as? ViewGroup
     private val listBackdrop = type(QqFinders.LIST_BG)
     private val twoLevel = type(QqFinders.TWO_LEVEL_HEADER) as? ViewGroup
+    val twoLevelOpen: Boolean
+        get() {
+            val root = content ?: return false
+            val area = twoLevel?.visibleBounds() ?: return false
+            return area.height() > root.height / 4
+        }
     val activeSplash = views.filterIsInstance<ViewGroup>().firstOrNull {
         it.isType(QqFinders.SPLASH_WIDGET) && it.visibleOnScreen() &&
             it.parents().all { parent -> parent.alpha > 0f }
@@ -173,6 +184,13 @@ internal class QqViewSignals(activity: Activity) {
     val secondaryNav = type(QqPages.SECONDARY_NAV)
     val isGroupAssistant = secondaryNav?.tree()?.any { it.label().contains("群助手设置") } == true
 
+    fun pageAvatars(page: String): List<View> = when (page) {
+        "main" -> listOfNotNull(homeAvatar)
+        "chat" -> chatTitle?.tree()?.filterIsInstance<ImageView>()?.filter(View::isQqAvatarImage)?.toList().orEmpty()
+        "drawer" -> drawer?.tree()?.filterIsInstance<ImageView>()?.filter(View::isQqAvatarImage)?.take(1)?.toList().orEmpty()
+        else -> emptyList()
+    }
+
     fun tabKey(fragment: String?): String? {
         val tag = (tab as? TabHost)?.currentTabTag ?: QqReflect.call(tab, "getCurrentTabTag") as? String
         return QqPages.tab(tag, fragment) ?: tab?.tree()?.filter { it.isSelected }?.firstNotNullOfOrNull {
@@ -189,7 +207,7 @@ internal class QqViewSignals(activity: Activity) {
         val list = when (page) {
             "main" -> homeList
             "chat" -> chatList
-            "drawer" -> drawer?.tree()?.firstOrNull { it is ScrollView || it.isType("androidx.recyclerview.widget.RecyclerView") } as? ViewGroup
+            "drawer" -> drawerList
             "contacts" -> contactsList ?: contactsPager
             "settings", "secondary" -> views.firstOrNull {
                 it.isShown && (it is android.widget.AbsListView || it.isType("androidx.recyclerview.widget.RecyclerView"))
@@ -210,12 +228,12 @@ internal class QqViewSignals(activity: Activity) {
             icons = QqIcons.page(this, page, configuredIcons),
             listContainer = list,
             headerContainer = when (page) {
-                "main" -> homeList
+                "main" -> homeTitleArea as? ViewGroup ?: homeTitle
                 "chat" -> chatTitle
-                "drawer" -> drawer?.tree()?.firstOrNull { it.isType(QqPages.DRAWER_STATUS) }?.parent as? ViewGroup
+                "drawer" -> drawerHeader
                 else -> null
             },
-            scroll = list?.let(::qqScrollSource),
+            scroll = list?.let { QqScrollSource(it, canStartAtBottom = page == "chat") },
             chatInput = edit.takeIf { page == "chat" },
             backgroundContainer = root?.takeIf { it.isAttachedToWindow },
             transparentViews = when (page) {
@@ -232,27 +250,6 @@ internal class QqViewSignals(activity: Activity) {
                 else -> emptyList()
             },
         )
-    }
-}
-
-private fun qqScrollSource(view: View): ScrollSource = ScrollSource { emit ->
-    val range = QqReflect.methods(view.javaClass, "computeVerticalScrollRange").firstOrNull { it.parameterCount == 0 }
-    val extent = QqReflect.methods(view.javaClass, "computeVerticalScrollExtent").firstOrNull { it.parameterCount == 0 }
-    val offset = QqReflect.methods(view.javaClass, "computeVerticalScrollOffset").firstOrNull { it.parameterCount == 0 }
-    fun position() {
-        val available = (range?.invoke(view) as? Int ?: 0) - (extent?.invoke(view) as? Int ?: 0)
-        emit(if (available <= 0) 0f else ((offset?.invoke(view) as? Int ?: view.scrollY).toFloat() / available).coerceIn(0f, 1f))
-    }
-    val scroll = ViewTreeObserver.OnScrollChangedListener(::position)
-    val layout = ViewTreeObserver.OnGlobalLayoutListener(::position)
-    val observer = view.viewTreeObserver
-    observer.addOnScrollChangedListener(scroll)
-    observer.addOnGlobalLayoutListener(layout)
-    position()
-    AutoCloseable {
-        val current = if (observer.isAlive) observer else view.viewTreeObserver
-        current.removeOnScrollChangedListener(scroll)
-        current.removeOnGlobalLayoutListener(layout)
     }
 }
 
@@ -287,13 +284,12 @@ internal fun chatInputBar(
     }?.takeIf { candidate -> candidate.parents().any { it === root } }
 }
 
-internal fun ThemeModel.hasHomeArtwork(): Boolean {
+internal fun ThemeModel.hasHomeArtwork(home: io.github.kazewwk.velum.theme.model.SurfaceStyle = surface("main")): Boolean {
     fun Background.containsArtwork(): Boolean = when (this) {
         is Background.Image, is Background.Animated, is Background.Video, is Background.Slideshow -> true
         is Background.Layers -> layers.any { it.containsArtwork() }
         else -> false
     }
-    val home = surface("main")
     val background = home.background ?: return false
     return home.transparent == true && background != Background.None &&
         (background.containsArtwork() || decorations["main"].orEmpty().isNotEmpty())
@@ -316,3 +312,8 @@ private fun twoLevelBackgrounds(panel: ViewGroup?): List<View> {
             params?.width == ViewGroup.LayoutParams.MATCH_PARENT && params.height == ViewGroup.LayoutParams.MATCH_PARENT
     }
 }
+
+
+internal fun View.isQqAvatarImage(): Boolean =
+    this is ImageView && (isType("${QqFinders.MOBILE}.proavatar.QQProAvatarView") ||
+        javaClass.simpleName.endsWith("AvatarImageView") || idName() in setOf("conversation_head", "avatar"))

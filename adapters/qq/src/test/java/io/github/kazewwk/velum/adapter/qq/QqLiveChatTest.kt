@@ -112,6 +112,39 @@ class QqLiveChatTest {
         assertEquals(Color.parseColor("#553311"), colorOf(tips))
     }
 
+    @Test fun longPressUsesTheRealNinePatchAndRecyclingClearsForwardedState() {
+        val bundle = bundle(4, "112233", "445566", "aabbcc", "123456", ninePatch = true)
+        val host = start(bundle)
+        val row = object : FrameLayout(host.activity) {
+            override fun dispatchSetPressed(pressed: Boolean) {}
+        }.apply { isLongClickable = true }
+        val bubble = BubbleLayoutCompatPress(host.activity)
+        host.list.addView(row, FrameLayout.LayoutParams(-1, 80))
+        row.addView(bubble, FrameLayout.LayoutParams(120, 80))
+        host.layout()
+        val hooks = host.backend.hooks.getValue(ROW_BIND)
+        val binder = RowBinder(row)
+        hooks.after!!.invoke(HookCall(binder, emptyArray()), null)
+        val image = Bitmap.createBitmap(120, 80, Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = Canvas(image)
+            bubble.draw(canvas)
+            assertEquals(Color.RED, image.getPixel(60, 40))
+            assertEquals(Color.TRANSPARENT, image.getPixel(1, 40))
+
+            row.isPressed = true
+            val press = View::class.java.getMethod("setPressed", Boolean::class.javaPrimitiveType)
+            host.backend.hooks.getValue(press).after!!.invoke(HookCall(row, arrayOf(true)), null)
+            assertTrue(bubble.isPressed)
+            bubble.draw(canvas)
+            assertEquals(Color.BLUE, image.getPixel(60, 40))
+
+            hooks.before!!.invoke(HookCall(binder, emptyArray()))
+            assertFalse(bubble.isPressed)
+            assertNull(bubble.background)
+        } finally { image.recycle() }
+    }
+
     @Test fun nativeBlurIsSuppressedOnlyOnTheWrapperWithAnInstalledStyle() {
         val host = start(bundle(1, "112233", "445566", "aabbcc", "123456"))
         assertTrue(wrapperHasReplacement(host.composer))
@@ -197,16 +230,23 @@ class QqLiveChatTest {
         return chat
     }
 
-    private fun bundle(version: Long, title: String, input: String, wallpaper: String, bubble: String): EngineSettings {
+    private fun bundle(version: Long, title: String, input: String, wallpaper: String, bubble: String,
+                       ninePatch: Boolean = false): EngineSettings {
         val themeDir = temp.newFolder("version-$version")
         themeDir.resolve("manifest.json").writeText(
             """{"format":1,"id":"test.qq","name":"QQ test","version":"1.0.0","kind":"base","targets":["qq"]}""",
         )
+        val fill = if (ninePatch) {
+            val dir = themeDir.resolve("assets").apply { mkdir() }
+            guidePatch(dir.resolve("peer.png"), Color.RED)
+            guidePatch(dir.resolve("peer-pressed.png"), Color.BLUE)
+            """"image":"assets/peer.png","pressedImage":"assets/peer-pressed.png","autoNinePatch":true,"drawableInset":[8,0,0,0]"""
+        } else """"background":"#$bubble","radius":0"""
         themeDir.resolve("theme.json").writeText("""
             {"surfaces":{"chat":{"background":"#$wallpaper","transparent":true}},
              "components":{"titleBar":{"background":"#$title"},"inputBar":{"background":"#$input"},
              "card":{"background":"#345678"},
-             "bubble":{"peer":{"background":"#$bubble","radius":0},"self":{"background":"#226699","radius":0}},
+             "bubble":{"peer":{$fill},"self":{"background":"#226699","radius":0}},
              "chatTips":{"newMessage":{"background":"#553311"}}}}
         """.trimIndent())
         val file = temp.root.resolve("b-$version.vbundle")
@@ -216,6 +256,19 @@ class QqLiveChatTest {
                 file.toPath(), bundleVersion = version)
         }
         return EngineSettings(bundle = file.name, bundleVersion = version)
+    }
+
+    private fun guidePatch(file: File, fill: Int) {
+        val size = 16
+        val image = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        try {
+            for (x in 1 until size - 1) for (y in 1 until size - 1) image.setPixel(x, y, fill)
+            for (i in 4..11) {
+                image.setPixel(i, 0, Color.BLACK)
+                image.setPixel(0, i, Color.BLACK)
+            }
+            file.outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        } finally { image.recycle() }
     }
 
     private class Chat(val activity: ChatActivity, val backend: Backend, val engine: EngineContext) {

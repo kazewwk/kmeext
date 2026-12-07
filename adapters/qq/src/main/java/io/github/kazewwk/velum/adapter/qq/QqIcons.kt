@@ -42,6 +42,7 @@ internal object QqIcons {
         "files" to "我的文件|文件|files", "favorites" to "我的收藏|收藏|favorites",
         "scan" to "扫一扫|scan", "checkIn" to "打卡|签到|check in", "checkedIn" to "已打卡|已签到|checked in",
         "back" to "返回|back", "avatarFrame" to "头像|我的头像|avatar",
+        "expand" to "展开|展开菜单|expand", "refresh" to "刷新|refresh",
     )
     private val contacts = labels("newFriend" to "新朋友|new friends", "groupNotice" to "群通知|group notifications")
     private val popup = labels(
@@ -111,7 +112,11 @@ internal object QqIcons {
                 addAll(inputTargets(signals.inputIcons, signals.views))
                 signals.panel?.let { addAll(find(it, "panel", panel)) }
             }
-            "drawer" -> signals.drawer?.let { addAll(find(it, "drawer", drawer)) }
+            "drawer" -> signals.drawer?.let { root ->
+                val icons = find(root, "drawer", drawer)
+                addAll(icons)
+                addAll(qqDrawerArrowTargets(root, icons))
+            }
             "contacts" -> signals.content?.let { content ->
                 val cards = find(content, "contacts", contacts)
                 addAll(cards)

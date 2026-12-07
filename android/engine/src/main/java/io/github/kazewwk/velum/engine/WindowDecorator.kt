@@ -11,6 +11,7 @@ import android.view.ViewTreeObserver
 import android.view.Window
 import android.widget.FrameLayout
 import android.widget.TextView
+import kotlin.math.roundToInt
 import io.github.kazewwk.velum.render.*
 import io.github.kazewwk.velum.theme.ThemeView
 import io.github.kazewwk.velum.theme.model.Background
@@ -54,7 +55,36 @@ class WindowStylers internal constructor(
     val bars: BarStyler,
     val components: ComponentStyler,
     val icons: IconStyler,
-)
+    private val visuals: VisualStyles,
+) {
+    /** Applies a theme slot to a host-specific view with the window's normal restore lifecycle. */
+    fun background(view: View, value: Background?, radius: Float = 0f,
+                   insets: io.github.kazewwk.velum.theme.model.Insets? = null) =
+        visuals.background(view, value, radius, insets)
+
+    fun drawable(view: View, value: Background?) = value?.let { visuals.drawable(view, it) }
+
+    fun backgroundDrawable(view: View, drawable: Drawable) = visuals.setDrawable(view, drawable)
+
+    fun onVisualRestore(view: View, key: String, action: (View) -> Unit) =
+        visuals.remember(view, key, action)
+
+    /** Drawable bounds only. Keep the bubble's text padding and its original stateful drawable. */
+    fun insetBubble(view: View, insets: io.github.kazewwk.velum.theme.model.Insets) {
+        if (!InstalledVisualBackground.isInstalled(view)) return
+        val original = view.background ?: return
+        val density = view.resources.displayMetrics.density
+        val wrapper = android.graphics.drawable.InsetDrawable(original,
+            (insets.left * density).roundToInt(), (insets.top * density).roundToInt(),
+            (insets.right * density).roundToInt(), (insets.bottom * density).roundToInt())
+        visuals.remember(view, "bubbleDrawableInset") {
+            if (it.background === wrapper) TransparencyController.setVisualBackground(it, original)
+        }
+        TransparencyController.setVisualBackground(view, wrapper)
+        // Reattach the wrapped drawable after View replaced its previous callback.
+        original.callback = wrapper
+    }
+}
 
 interface SpecialKeywordSource {
     fun keywordEdits(activity: Activity, conversation: String): Map<Int, SpecialKeywordEdit>
@@ -237,7 +267,7 @@ class WindowDecorator internal constructor(
         styles = visual
         visual.budget = gatedBudget()
         stylers = WindowStylers(BubbleStyler(visual, model), AvatarStyler(io.github.kazewwk.velum.render.AvatarStyler(renderAssets),
-            model.components.avatar, mapper), BarStyler(visual, model), ComponentStyler(visual, model), IconStyler(renderAssets))
+            model.components.avatar, mapper), BarStyler(visual, model), ComponentStyler(visual, model), IconStyler(renderAssets), visual)
         stylers?.let { safe.run(Feature.ADAPTATION) { adapter.stylePage(activity, page.key, it, gate) } }
         if (gate.allows(Feature.ICONS)) {
             val icons = IconStyler.mapping(model)
