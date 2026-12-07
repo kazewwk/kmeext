@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -201,7 +202,17 @@ fun VelumApp(
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(bottom = if (showBar) BottomBarSpace else Space.m),
-            )
+            ) { data ->
+                val colors = MaterialTheme.colorScheme
+                Snackbar(
+                    snackbarData = data,
+                    containerColor = colors.surfaceContainerHigh,
+                    contentColor = colors.onSurface,
+                    actionColor = colors.onSurface,
+                    actionContentColor = colors.onSurface,
+                    dismissActionContentColor = colors.onSurface,
+                )
+            }
         }
     }
 }

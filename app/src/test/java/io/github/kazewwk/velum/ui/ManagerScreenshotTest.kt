@@ -8,10 +8,14 @@ import android.net.Uri
 import android.view.Display
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -164,13 +168,27 @@ class ManagerScreenshotTest {
     }
 
     private fun importSuccess(dark: Boolean) {
+        lateinit var colors: ColorScheme
         content(dark) {
+            colors = MaterialTheme.colorScheme
             VelumApp(screenshotManager(importSucceeds = true), startDestination = TopDestination.Library.route,
                 animateBackground = false)
         }
         launchImport("file:///test/coast.zip")
-        waitForText("已导入“海岸微光”")
-        shoot("import-success-fixture", dark)
+        val message = "已导入“海岸微光”"
+        waitForText(message)
+        val image = shoot("import-success-fixture", dark)
+        val bounds = compose.onNodeWithText(message).assertIsDisplayed().fetchSemanticsNode().boundsInWindow
+        val width = bounds.width.toInt()
+        val pixels = image.getRGB(bounds.left.toInt(), bounds.top.toInt(), width, bounds.height.toInt(), null, 0, width)
+        val surface = colors.surfaceContainerHigh
+        val ink = colors.onSurface
+        assertTrue("Snackbar must render on the dialog surface", pixels.count { it == surface.toArgb() } > 100)
+        assertTrue("Snackbar must render text in the dialog foreground", pixels.count { it == ink.toArgb() } > 100)
+        val lighter = maxOf(surface.luminance(), ink.luminance())
+        val darker = minOf(surface.luminance(), ink.luminance())
+        val contrast = (lighter + 0.05) / (darker + 0.05)
+        assertTrue("Snackbar text contrast was $contrast", contrast >= 4.5)
     }
 
     private fun launchImport(uri: String) {
