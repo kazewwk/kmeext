@@ -78,27 +78,39 @@ internal class WechatViews(private val sourceName: (View) -> String?) {
     val tabKeys = listOf("tab.message", "tab.contacts", "tab.discover", "tab.me")
 
     fun title(root: View): View? {
-        val views = root.tree().toList()
-        return views.firstOrNull { it.isHostType(ACTION_BAR) && it.isShownWithin(root) }
-            ?: views.firstOrNull { it.isHostType(TOOLBAR) && it.isShownWithin(root) }
-    }
-
-    fun tabs(root: View) = root.tree().filterIsInstance<ViewGroup>().firstOrNull { it.isHostType(BOTTOM_TAB) }
-
-    fun tabItems(bar: ViewGroup): List<Triple<String, ImageView, TextView?>> {
-        val images = bar.tree().filterIsInstance<ImageView>().filter { it.isHostType(TAB_ICON) }.toList()
-        if (images.size != tabKeys.size) return emptyList()
-        return tabKeys.zip(images).map { (key, icon) ->
-            val label = generateSequence(icon.parent as? ViewGroup) { it.parent as? ViewGroup }
-                .takeWhile { it !== bar }
-                .mapNotNull { group ->
-                    group.tree().filterIsInstance<TextView>().firstOrNull { text ->
-                        text.text.any(Char::isLetter) && text.isShownWithin(group)
-                    }
-                }.firstOrNull()
-            Triple(key, icon, label)
+        val containers = root.tree().filter { it.isShownWithin(root) && it.isHostType(ACTION_BAR) }
+        for (container in containers) {
+            val toolbar = container.tree().drop(1).firstOrNull { it.isShownWithin(container) &&
+                (it.isHostType(TOOLBAR) || it.entryName() in setOf("action_bar", "action_context_bar") ||
+                    // The two children read by ActionBarContainer.onFinishInflate in 8.0.80.
+                    it.id == 0x7f0a00ce && it.entryName() == "ef" ||
+                    it.id == 0x7f0a00ee && it.entryName() == "f3")
+            }
+            if (toolbar != null) return toolbar
         }
+        return root.tree().firstOrNull { it.isHostType(TOOLBAR) && it.isShownWithin(root) }
     }
+
+    fun tabs(root: View) = root.tree().filterIsInstance<ViewGroup>().firstOrNull {
+        it.isHostType(BOTTOM_TAB) && it.isShownWithin(root)
+    }
+
+    data class TabItem(val index: Int, val container: View, val icon: ImageView, val label: TextView?) {
+        val page get() = WechatRules.tabPages[index]
+    }
+
+    fun tabItems(bar: ViewGroup): List<TabItem> = bar.tree().filterIsInstance<ImageView>()
+        .filter { it.isHostType(TAB_ICON) && it.isShownWithin(bar) }
+        .mapNotNull { icon ->
+            // LauncherUIBottomTabView tags each clickable item with the index passed to its click listener.
+            val item = generateSequence(icon.parent as? View) { it.parent as? View }.takeWhile { it !== bar }
+                .firstOrNull { it.isClickable && (it.tag as? Int) in tabKeys.indices } ?: return@mapNotNull null
+            val labels = item.tree().filterIsInstance<TextView>().filter { it.isShownWithin(item) }.toList()
+            val label = labels.firstOrNull { it.entryName() == "icon_tv" }
+                ?: labels.singleOrNull { it.text.any(Char::isLetter) }
+            TabItem(item.tag as Int, item, icon, label)
+        }
+        .groupBy(TabItem::index).values.mapNotNull { it.singleOrNull() }
 
     fun footer(root: View) = root.tree().filterIsInstance<ViewGroup>().firstOrNull {
         it.isHostType(CHAT_FOOTER) && it.isShownWithin(root)
@@ -110,36 +122,84 @@ internal class WechatViews(private val sourceName: (View) -> String?) {
         it !is EditText && (it.semanticName().contains("send") || it.text.toString() in setOf("发送", "Send", "傳送"))
     }
 
-    fun titleIcons(title: View, page: String): List<IconTarget> = title.tree().filterIsInstance<ImageView>().mapNotNull { view ->
-        val name = view.semanticName(sourceName(view))
-        val key = when {
-            name.matchesAny("back", "返回", "navigate up", "up_indicator") ->
-                if (page in WechatRules.tabPages) "titleBar.back" else "secondary.left"
-            name.matchesAny("search", "搜索", "搜尋") -> "titleBar.search"
-            name.matchesAny("add", "添加") ->
-                if (page in WechatRules.tabPages) "titleBar.add" else "secondary.right"
-            name.matchesAny("more", "更多") ->
-                if (page in WechatRules.tabPages) "titleBar.menu" else "secondary.right"
-            else -> null
-        }
-        key?.let { IconTarget(it, view) }
-    }.toList()
+    fun titleIcons(title: View, page: String): List<IconTarget> = title.tree().filterIsInstance<ImageView>()
+        .filter { it.isShownWithin(title) }
+        .mapNotNull { view ->
+            val identities = listOfNotNull(view.entryName(), sourceName(view))
+            val role = identifiedRole(identities, ::titleResource) { titleDescription(view.description()) }
+            val key = when (role) {
+                "back" -> if (page in WechatRules.tabPages || page == "chat") "titleBar.back" else "secondary.left"
+                "search" -> "titleBar.search".takeIf { page in WechatRules.tabPages || page == "chat" }
+                "add" -> "titleBar.add".takeIf { page in WechatRules.tabPages }
+                "menu" -> "titleBar.menu".takeIf { page in WechatRules.tabPages || page == "chat" }
+                else -> null
+            }
+            key?.let { IconTarget(it, view) }
+        }.toList()
 
-    fun inputIcons(footer: ViewGroup): List<IconTarget> = footer.tree().filterIsInstance<ImageView>().mapNotNull { view ->
-        val name = view.semanticName(sourceName(view))
-        val key = when {
-            name.matchesAny("panel_icon_pic", "album", "相册", "相簿") -> "input.album"
-            name.matchesAny("panel_icon_camera", "camera", "拍摄", "拍攝", "拍照") -> "input.camera"
-            name.matchesAny("panel_icon_luckymoney", "red packet", "红包", "紅包") -> "input.redPacket"
-            name.matchesAny("panel_icon_file_explorer", "file", "文件") -> "panel.file"
-            name.matchesAny("emoji", "smiley", "表情") -> "input.emoji"
-            name.matchesAny("voice", "keyboard", "语音", "語音", "键盘", "鍵盤") -> "input.voice"
-            name.matchesAny("more", "更多", "加号", "加號", "add") -> "input.more"
-            name.matchesAny("send", "发送", "傳送") -> "input.send"
-            else -> null
-        }
-        key?.let { IconTarget(it, view) }
-    }.toList()
+    fun inputIcons(footer: ViewGroup): List<IconTarget> = footer.tree().filterIsInstance<ImageView>()
+        .filter { it.isShownWithin(footer) }
+        .mapNotNull { view ->
+            // 8.0.80 initializes these exact ChatFooter button IDs, including when emoji switches to a keyboard.
+            val control = if (footer.isHostType(CHAT_FOOTER)) when (view.id to view.entryName()) {
+                0x7f0a0f5f to "bjz" -> "input.more"
+                0x7f0a10a5 to "bqr" -> "input.emoji"
+                else -> null
+            } else null
+            val role = control ?: identifiedRole(listOfNotNull(view.entryName(), sourceName(view)), ::inputResource) {
+                when (view.description()) {
+                    "相册", "相簿", "album" -> "input.album"
+                    "拍摄", "拍攝", "拍照", "camera" -> "input.camera"
+                    "红包", "紅包", "red packet" -> "input.redPacket"
+                    "文件", "file" -> "panel.file"
+                    "表情", "emoji", "smiley" -> "input.emoji"
+                    "语音", "語音", "voice" -> "input.voice"
+                    "更多", "加号", "加號", "more", "add" -> "input.more"
+                    "发送", "傳送", "send" -> "input.send"
+                    else -> null
+                }
+            }
+            role?.let { IconTarget(it, view) }
+        }.toList()
+
+    private fun identifiedRole(names: List<String>, resource: (String) -> String?, fallback: () -> String?): String? {
+        val roles = names.mapNotNull { resource(it.lowercase(Locale.ROOT)) }.distinct()
+        return if (roles.isEmpty()) fallback() else roles.singleOrNull()
+    }
+
+    private fun View.description() = contentDescription?.toString()?.trim()?.lowercase(Locale.ROOT)
+
+    private fun titleResource(name: String): String? = when {
+        name in setOf("back", "up", "up_indicator", "action_bar_up", "action_bar_back") ||
+            name.startsWith("actionbar_") && name.endsWith("_back") -> "back"
+        name in setOf("search", "action_bar_search", "icons_outlined_search") ||
+            name.startsWith("actionbar_") && name.endsWith("_search") -> "search"
+        name in setOf("action_bar_add", "icons_outlined_add") ||
+            name.startsWith("actionbar_") && name.endsWith("_add") -> "add"
+        name in setOf("actionbar_menu_list_icon", "action_bar_menu", "icons_outlined_more") ||
+            name.startsWith("actionbar_") && name.endsWith("_more") -> "menu"
+        else -> null
+    }
+
+    private fun titleDescription(name: String?): String? = when (name) {
+        "返回", "back", "navigate up" -> "back"
+        "搜索", "搜尋", "search" -> "search"
+        "添加", "新增", "add" -> "add"
+        "更多", "more", "聊天信息", "聊天資訊", "chat info" -> "menu"
+        else -> null
+    }
+
+    private fun inputResource(name: String): String? = when (name) {
+        "panel_icon_pic" -> "input.album"
+        "panel_icon_camera" -> "input.camera"
+        "panel_icon_luckymoney" -> "input.redPacket"
+        "panel_icon_file_explorer" -> "panel.file"
+        "chat_emoji_button", "chatting_setmode_smiley_btn", "icons_outlined_emoji" -> "input.emoji"
+        "chat_plus_btn", "chatting_attach_btn", "icons_outlined_add2", "icons_outlined_add_circle" -> "input.more"
+        "chat_left_side_audio_btn", "chatting_setmode_voice_btn", "icons_outlined_voice" -> "input.voice"
+        "chatting_send_btn", "icons_outlined_send" -> "input.send"
+        else -> null
+    }
 
     fun conversation(row: View): ConversationViews {
         val labels = row.tree().filterIsInstance<TextView>().filter {

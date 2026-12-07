@@ -2,11 +2,16 @@ package io.github.kazewwk.velum.engine
 
 import android.content.res.ColorStateList
 import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.view.View
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
+import android.view.WindowInsets
 import android.widget.ImageView
 import android.widget.TextView
 import io.github.kazewwk.velum.render.AvatarStyler as RenderAvatarStyler
 import io.github.kazewwk.velum.theme.model.*
+import kotlin.math.roundToInt
 
 class BubbleStyler internal constructor(private val styles: VisualStyles, private val theme: ThemeModel) {
     fun apply(view: View, self: Boolean, text: TextView? = null, reply: TextView? = null, links: TextView? = text) {
@@ -40,6 +45,11 @@ class BubbleStyler internal constructor(private val styles: VisualStyles, privat
 
     fun rememberTextColor(view: View, restore: (View) -> Unit) = styles.remember(view, "textColor", restore)
 
+    fun restoreHostBackground(view: View, drawable: android.graphics.drawable.Drawable?) {
+        styles.restore(view)
+        TransparencyController.setVisualBackground(view, drawable)
+    }
+
     fun restore(vararg views: View?) = views.filterNotNull().distinct().forEach(styles::restore)
 }
 
@@ -63,13 +73,33 @@ class BarStyler internal constructor(private val styles: VisualStyles, private v
         divider(divider, spec.divider)
     }
 
-    fun tab(view: View, label: TextView? = null, icon: View? = null) {
+    fun tab(view: View, label: TextView? = null, icon: View? = null) = tab(view, label, icon, nativeLayout = false)
+
+    /** Host-owned tabs can move the surface and its existing hit targets together. */
+    fun tabInNativeLayout(view: View) = tab(view, null, null, nativeLayout = true)
+
+    private fun tab(view: View, label: TextView?, icon: View?, nativeLayout: Boolean) {
         restore(view, label, icon)
         val spec = theme.components.tabBar ?: return
+        val floating = spec.style == TabBarStyleKind.FLOATING
+        val positioned = nativeLayout && floating && spec.background != null
+        if (positioned) {
+            val placement = FloatingTabPlacement(view, spec.margin ?: Insets(0f, 0f, 0f, 0f))
+            styles.remember(view, "floatingTab") { placement.close() }
+        }
+        if (nativeLayout && (positioned || spec.background?.forState(VisualState.NORMAL) is Background.MaterialFill)) {
+            view.setTag(THEMED_TAB_TAG, true)
+            styles.remember(view, "themedTab") { it.setTag(THEMED_TAB_TAG, null) }
+        }
         styles.background(view, spec.background, spec.radius ?: 0f,
-            spec.margin.takeIf { spec.style == TabBarStyleKind.FLOATING }, includeHost = true)
+            spec.margin.takeIf { floating && !positioned }, includeHost = true)
         styles.text(label, spec.labelColor)
         tint(icon, spec.iconTint)
+    }
+
+    companion object {
+        private const val THEMED_TAB_TAG = 0x76656c02
+        fun ownsTabBackground(view: View) = view.getTag(THEMED_TAB_TAG) == true
     }
 
     fun input(view: View, field: TextView? = null, send: TextView? = null, icon: View? = null) {
@@ -119,6 +149,82 @@ class BarStyler internal constructor(private val styles: VisualStyles, private v
 
     fun restore(vararg views: View?) = views.filterNotNull().distinct().forEach(styles::restore)
 }
+
+internal class FloatingTabPlacement(private val view: View, margins: Insets) : AutoCloseable {
+    private val density = view.resources.displayMetrics.density
+    private val params = view.layoutParams as? ViewGroup.MarginLayoutParams
+    private val left = params?.leftMargin ?: 0
+    private val right = params?.rightMargin ?: 0
+    private val start = params?.marginStart ?: 0
+    private val end = params?.marginEnd ?: 0
+    private val top = params?.topMargin ?: 0
+    private val relative = params?.isMarginRelative == true
+    private val originalTranslation = view.translationY
+    private val bottomGap = (margins.bottom * density).roundToInt()
+    private val location = IntArray(2)
+    private val observer = view.viewTreeObserver
+    private val listener = ViewTreeObserver.OnGlobalLayoutListener { position() }
+
+    init {
+        val leftGap = (margins.left * density).roundToInt()
+        val rightGap = (margins.right * density).roundToInt()
+        params?.let {
+            it.topMargin = top + (margins.top * density).roundToInt()
+            if (relative) {
+                val rtl = view.layoutDirection == View.LAYOUT_DIRECTION_RTL
+                it.marginStart = start + if (rtl) rightGap else leftGap
+                it.marginEnd = end + if (rtl) leftGap else rightGap
+            } else {
+                it.leftMargin = left + leftGap
+                it.rightMargin = right + rightGap
+            }
+            view.layoutParams = it
+        }
+        observer.addOnGlobalLayoutListener(listener)
+        position()
+    }
+
+    private fun position() {
+        val parent = view.parent as? ViewGroup ?: return
+        if (view.height == 0 || parent.height == 0) return
+        val decor = view.rootView
+        val inset = decor.rootWindowInsets?.let {
+            if (Build.VERSION.SDK_INT >= 30) it.getInsets(WindowInsets.Type.navigationBars()).bottom
+            else {
+                @Suppress("DEPRECATION")
+                it.stableInsetBottom
+            }
+        } ?: 0
+        decor.getLocationInWindow(location)
+        val safeBottom = location[1] + decor.height - inset
+        parent.getLocationInWindow(location)
+        val parentBottom = location[1] + parent.height - parent.paddingBottom
+        view.getLocationInWindow(location)
+        val nativeBottom = location[1] + view.height - (view.translationY - originalTranslation).roundToInt()
+        val delta = floatingTabOffset(nativeBottom, parentBottom, safeBottom, bottomGap)
+        view.translationY = originalTranslation + delta
+    }
+
+    override fun close() {
+        if (observer.isAlive) observer.removeOnGlobalLayoutListener(listener)
+        else view.viewTreeObserver.removeOnGlobalLayoutListener(listener)
+        view.translationY = originalTranslation
+        params?.takeIf { it === view.layoutParams }?.let {
+            it.topMargin = top
+            if (relative) {
+                it.marginStart = start
+                it.marginEnd = end
+            } else {
+                it.leftMargin = left
+                it.rightMargin = right
+            }
+            view.layoutParams = it
+        }
+    }
+}
+
+internal fun floatingTabOffset(nativeBottom: Int, parentBottom: Int, safeBottom: Int, bottomGap: Int): Int =
+    minOf(nativeBottom, parentBottom, safeBottom) - bottomGap - nativeBottom
 
 data class ConversationViews(
     val container: View,

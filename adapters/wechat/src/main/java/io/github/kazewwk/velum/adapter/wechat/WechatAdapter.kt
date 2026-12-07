@@ -45,14 +45,12 @@ class WechatAdapter : HostAdapter {
     override fun pageBindings(activity: Activity, page: String): PageBindings {
         val root = activity.window.decorView
         val title = views.title(root)
-        val bar = views.tabs(root)?.takeIf { page in WechatRules.tabPages }
         val footer = if (page == "chat") views.footer(root) else null
         val icons = title?.let { views.titleIcons(it, page) }.orEmpty() +
-            bar?.let(views::tabItems).orEmpty().map { (key, view, _) -> IconTarget(key, view) } +
             footer?.let(views::inputIcons).orEmpty()
         val list = root.tree().filterIsInstance<ViewGroup>().firstOrNull {
             it.isShownWithin(root) && when (page) {
-                "main" -> it.isHostType(CONVERSATIONS)
+                "main" -> it.isHostType(CONVERSATIONS) || it.isHostType(CONVERSATIONS_RECYCLER)
                 "chat" -> it.isHostType("$WECHAT.ui.chatting.view.MMChattingListView")
                 "contacts", "settings" -> it is android.widget.ListView || it.isHostType("androidx.recyclerview.widget.RecyclerView")
                 else -> false
@@ -70,15 +68,6 @@ class WechatAdapter : HostAdapter {
                 stylers.bars.titleItems(labels, title.tree().filterIsInstance<ImageView>().toList())
                 if (page == "chat") stylers.components.chatTitle(labels.firstOrNull(), labels.getOrNull(1), labels.getOrNull(2), restore = false)
             }
-            if (page in WechatRules.tabPages) views.tabs(root)?.let { bar ->
-                stylers.bars.tab(bar)
-                val items = views.tabItems(bar)
-                val labels = items.mapNotNull { it.third }.toSet()
-                stylers.bars.tabItems(labels.toList(), items.map { it.second })
-                if (features.allows(Feature.COMPONENTS)) bar.tree().filterIsInstance<TextView>()
-                    .filter { it !in labels && it.isShownWithin(bar) && it.text.any(Char::isDigit) }
-                    .forEach { stylers.components.badge(it, muted = false) }
-            }
             if (page == "chat") views.footer(root)?.let { footer ->
                 val edit = views.edit(footer)
                 stylers.bars.input(footer, edit, views.send(footer))
@@ -86,7 +75,7 @@ class WechatAdapter : HostAdapter {
                 if (edit != null) stylers.components.inputField(edit, restore = false)
             }
         }
-        host?.styleVisible(activity, page, stylers, features)
+        host?.styleAfterLayout(activity, page, stylers, features)
     }
 
     override fun surface(activity: Activity, page: String, theme: ThemeView, conversation: String?): SurfaceStyle {

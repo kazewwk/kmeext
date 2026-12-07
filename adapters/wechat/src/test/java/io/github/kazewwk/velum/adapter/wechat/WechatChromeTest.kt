@@ -1,0 +1,81 @@
+package io.github.kazewwk.velum.adapter.wechat
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.widget.FrameLayout
+import com.tencent.mm.ui.LauncherUIBottomTabView
+import com.tencent.mm.ui.TabIconView
+import io.github.kazewwk.velum.theme.model.AssetRef
+import io.github.kazewwk.velum.theme.model.IconSpec
+import io.github.kazewwk.velum.theme.model.StateValue
+import android.widget.ImageView
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class WechatChromeTest {
+    private val context get() = RuntimeEnvironment.getApplication()
+
+    @Test fun chatMoreUsesMenuAndInputResourcesOutrankMisleadingDescriptions() {
+        val toolbar = FrameLayout(context)
+        val footer = FrameLayout(context)
+        val menu = ImageView(context).apply { contentDescription = "更多" }
+        val emoji = ImageView(context).apply { contentDescription = "更多" }
+        val more = ImageView(context).apply { contentDescription = "表情" }
+        val ambiguous = ImageView(context).apply { contentDescription = "更多表情" }
+        toolbar.addView(menu)
+        listOf(emoji, more, ambiguous).forEach { footer.addView(it) }
+        val views = WechatViews { view ->
+            when (view) {
+                emoji -> "chatting_setmode_smiley_btn"
+                more -> "chat_plus_btn"
+                else -> null
+            }
+        }
+        assertEquals(listOf("titleBar.menu"), views.titleIcons(toolbar, "chat").map { it.key })
+        assertEquals(mapOf(emoji to "input.emoji", more to "input.more"), views.inputIcons(footer).associate { it.view to it.key })
+    }
+    @Test fun tabBindingsFollowClickableTagsEvenIfHostChangesChildOrder() {
+        val bar = LauncherUIBottomTabView(context)
+        val views = WechatViews { null }
+        val icons = (0..3).associateWith { TabIconView(context) }
+        for (index in listOf(2, 0, 3, 1)) {
+            bar.addView(FrameLayout(context).apply {
+                isClickable = true
+                tag = index
+                addView(icons.getValue(index))
+            })
+        }
+        bar.addView(TabIconView(context))
+        assertEquals(icons, views.tabItems(bar).associate { it.index to it.icon })
+        (icons.getValue(1).parent as FrameLayout).addView(TabIconView(context))
+        assertFalse(views.tabItems(bar).any { it.index == 1 })
+    }
+
+    @Test fun themedAndNativeTabDrawingAreMutuallyExclusive() {
+        val icon = TabIconView(context)
+        val nativeDrawable = ColorDrawable(Color.RED)
+        icon.setImageDrawable(nativeDrawable)
+        icon.layout(0, 0, 24, 24)
+        val canvas = Canvas(Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888))
+        val normal = IconSpec.Image(AssetRef("normal.png"))
+        val selected = IconSpec.Image(AssetRef("selected.png"))
+        val appearance = WechatTabIcon(IconSpec.States(StateValue(normal = normal, selected = selected)), null) { spec ->
+            if (spec === selected) ColorDrawable(Color.BLUE) else null
+        }
+        var native = 0
+        appearance.draw(icon, canvas, selected = false, iconsEnabled = true, barEnabled = true, { emptyList() }) { native++ }
+        appearance.draw(icon, canvas, selected = true, iconsEnabled = true, barEnabled = true, { emptyList() }) { native++ }
+        assertEquals(1, native)
+        assertSame(nativeDrawable, icon.drawable)
+        appearance.draw(icon, canvas, selected = true, iconsEnabled = false, barEnabled = true, { emptyList() }) { native++ }
+        assertEquals(2, native)
+    }
+}
