@@ -547,7 +547,18 @@ class QqRenderBenchTest {
                     host.awaitArtwork()
                     assertEquals("Published Lab overrides for $name", lab.normalized(), host.labOverrides)
                     when {
-                        name.startsWith("cut-") -> heights += checkNotNull(fixture.list).height
+                        name.startsWith("cut-") -> {
+                            val list = checkNotNull(fixture.list)
+                            heights += list.height
+                            val viewport = IntArray(2).also(list::getLocationInWindow)[1]
+                            val bottom = viewport + list.height
+                            val visible = fixture.rows.map { entry ->
+                                val top = IntArray(2).also(entry.row::getLocationInWindow)[1]
+                                top until top + entry.row.height
+                            }.filter { it.first in viewport until bottom }
+                            assertEquals("Whole conversation rows for $name", lab.fold?.cutSize, visible.size)
+                            assertTrue("Trailing conversation is clipped for $name", visible.all { it.last < bottom })
+                        }
                         name.startsWith("top-") -> offsets += checkNotNull(fixture.list).paddingTop
                         name.startsWith("assistant-fold-") -> secondaryHeights += checkNotNull(fixture.list).height
                     }

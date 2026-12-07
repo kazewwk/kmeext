@@ -204,24 +204,6 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
         val secondary = page == "secondary" && signals.isGroupAssistant
         val typed = theme?.model?.layout?.get(page)
         val enabled = theme != null && runtime.ctx.features.allows(Feature.LAYOUT)
-        val collapsedHeight = if (enabled && (page == "main" || secondary)) {
-            val themeHeight = typed?.let(::foldedHeightDp)?.let { (it * density).roundToInt() } ?: layout.collapsedHeightPx
-            val cutSize = lab.fold?.cutSize
-            val height = if (secondary) {
-                (80f * density * (cutSize ?: KmeerLab.DEFAULTS.fold?.cutSize ?: 5)).roundToInt()
-            } else if (cutSize != null || lab.fold?.initialFold != null && themeHeight == null) {
-                val rows = cutSize ?: KmeerLab.DEFAULTS.fold?.cutSize ?: 5
-                kmeerCollapsedHeight(rows, density) + ((typed?.foldControlHeight ?: 0f) * density).roundToInt()
-            } else themeHeight
-            val initial = if (secondary) lab.fold?.secondaryFold ?: true
-                else lab.fold?.initialFold ?: typed.qqFoldedByDefault()
-            controls.foldedHeight(activity, signals, theme, height, initial,
-                initialOverride = if (secondary) lab.fold?.secondaryFold else lab.fold?.initialFold,
-                secondary = secondary)
-        } else {
-            controls.removeFold(activity)
-            null
-        }
         val list = if (enabled) when (page) {
             "main" -> signals.homeList
             "contacts" -> signals.contactsPager ?: signals.contactsList
@@ -241,7 +223,10 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
             layouts.getOrPut(notification) { QqViewGeometry(notification) }.padding(notification,
                 Rect(padding[0], padding[1], padding[2], padding[3]))
         }
-        if (list == null) return
+        if (list == null) {
+            controls.removeFold(activity)
+            return
+        }
         if (page == "main" && spacer != null && typed != null && spacer.width > 0) {
             val view = checkNotNull(theme)
             val titleHeight = signals.homeTitle?.height?.takeIf { it > 0 } ?: (60f * density).roundToInt()
@@ -275,6 +260,24 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
             layouts.getOrPut(spacer) { QqViewGeometry(spacer) }.listPadding(
                 spacer, top.roundToInt() - topInRoot, ((spec?.listInset ?: 0f) * density).roundToInt(),
             )
+        }
+        val collapsedHeight = if (enabled && (page == "main" || secondary)) {
+            val themeHeight = typed?.let(::foldedHeightDp)?.let { (it * density).roundToInt() } ?: layout.collapsedHeightPx
+            val cutSize = lab.fold?.cutSize
+            val height = if (secondary) {
+                (80f * density * (cutSize ?: KmeerLab.DEFAULTS.fold?.cutSize ?: 5)).roundToInt()
+            } else if (cutSize != null || lab.fold?.initialFold != null && themeHeight == null) {
+                val rows = cutSize ?: KmeerLab.DEFAULTS.fold?.cutSize ?: 5
+                kmeerCollapsedHeight(rows, density) + ((typed?.foldControlHeight ?: 0f) * density).roundToInt()
+            } else themeHeight
+            val initial = if (secondary) lab.fold?.secondaryFold ?: true
+                else lab.fold?.initialFold ?: typed.qqFoldedByDefault()
+            controls.foldedHeight(activity, signals, theme, height, initial,
+                initialOverride = if (secondary) lab.fold?.secondaryFold else lab.fold?.initialFold,
+                secondary = secondary)
+        } else {
+            controls.removeFold(activity)
+            null
         }
         val hideScrollBar = secondary
         if (collapsedHeight != null || layouts[list] != null || hideScrollBar || spacer === list && preset != null) {
