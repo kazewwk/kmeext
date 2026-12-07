@@ -1,7 +1,7 @@
 # Kmeer 3.14.4（QQ 9.3.70）研究报告
 
 > 资料：Kmeer 兼容资料包 `kmeer-compatibility-kit-3.14.4-qq9.3.70`（适配版本 3.14.4，底包 QQ 9.3.70 / versionCode 16410，APK SHA-256 `e8c28713…e55c`）。只做静态阅读，没有安装或运行其中任何 APK、DEX、so 或脚本。
-> 许可：Kmeer 是闭源付费模块，作者已允许参考其内容与功能；主题素材另有作者授权条件。本文只用自己的话描述行为、结构、参数和位置，不含 Kmeer 或 QQ 的反编译代码，也不附任何素材。
+> 许可：Kmeer 是闭源付费模块，作者已允许 Velum 参考功能并随 APK 分发指定默认库素材。第三方主题素材遵守各自作者的授权条件。本文用自己的话描述行为、结构、参数与位置。
 > 证据写法（路径相对资料包根目录）：
 > - `M:<id>` = `comparison/overlay/methods/<dex>/<id>.diff.txt`（方法前后指令差异，id 见 `comparison/overlay/method-index.csv`）
 > - `X:<名>` = `comparison/overlay/xml/readable-diff/r/i/<名>.diff.txt`
@@ -589,7 +589,7 @@ finder 规则沿用 ENGINE §5：结构特征优先，未命中和多重命中�
   2. **模块值**：只保留 `a–z`，例如 `hana`。
   3. **校验数**：只保留 `0–9`，拼成整数。
   4. 查询顺序：先查当前主题的 AobaImage（按 id），再查内置库的 AobaImage（按 id + `kmmod`=模块值）。**校验数为偶数的资源还要通过一次与账户授权绑定的查询**（涉及 `k2` 等字段），不通过时返回随机字节，主题里有同名资源也一样。可见内置库属于付费授权内容。
-- **Velum 的立场**：不读取、不打包、不绕过内置库。导入的主题缺失某个资源时，回退到 Velum 底包对应槽位或保持宿主原样，并在导入报告里列出“依赖 Kmeer 内置库的槽位”。上面的名字规则只用于把 Kmeer 代码中的资源用途对应到 Velum 槽位，例如由 `chat_main_bg_sp` 得知彩蛋图槽位。
+- **Velum 的立场**：`themes/kmeer.compat.*` 的素材来自 Kmeer 适配 3.14.4 默认资源库，经 Kmeer 作者许可随 Velum 分发，著作权归原作者，不适用本仓库的 GPL-3.0。Velum 实现了 Kmeer 主题格式与效果的兼容。七个底包保全已知模块的具名素材，转换时按全局和分区宿主应用对应底包。生成时只访问 `AobaImage`，读取媒体列前跳过带账户关联值的行和 `tao_zi` 缓存，素材资格与查找校验数的奇偶无关。位于 `AobaData.k0` 和 `AobaString.k1` 的账户数据保持未经读取。许可细节见 [NOTICE](../../NOTICE.md)。
 
 ### 6.8 设置项语义与到 Velum 的映射
 

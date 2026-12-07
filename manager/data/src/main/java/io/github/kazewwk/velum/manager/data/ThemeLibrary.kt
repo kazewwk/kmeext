@@ -4,12 +4,11 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
-import io.github.kazewwk.velum.kmeer.CmoContainer
+import android.provider.OpenableColumns
 import io.github.kazewwk.velum.kmeer.KmeerConverter
 import io.github.kazewwk.velum.kmeer.KmeerFormatException
 import io.github.kazewwk.velum.kmeer.KmeerLibraryImporter
 import io.github.kazewwk.velum.kmeer.KmeerPngReader
-import io.github.kazewwk.velum.kmeer.KmeerTheme
 import io.github.kazewwk.velum.manager.api.ConversionReport
 import io.github.kazewwk.velum.manager.api.ImageRef
 import io.github.kazewwk.velum.manager.api.ImportResult
@@ -26,6 +25,8 @@ import io.github.kazewwk.velum.theme.PathRules
 import io.github.kazewwk.velum.theme.ReservedIdPolicy
 import io.github.kazewwk.velum.theme.SemVer
 import io.github.kazewwk.velum.theme.ThemeIssue
+import io.github.kazewwk.velum.theme.ThemeJson
+import io.github.kazewwk.velum.theme.ThemeResolver
 import io.github.kazewwk.velum.theme.ThemeKind as ManifestKind
 import io.github.kazewwk.velum.theme.ThemeExporter
 import io.github.kazewwk.velum.theme.ThemeManifest
@@ -46,7 +47,6 @@ import java.util.UUID
 
 internal const val DEFAULT_THEME = "velum.base.glass"
 private const val BUILT_IN_ASSETS = "velum-themes"
-private val builtInIds = listOf(DEFAULT_THEME, "velum.sub.sakura")
 private const val ARCHIVE_MAX = 270L * 1024 * 1024
 
 private val androidKmeerPngReader = KmeerPngReader { bytes, inspect ->
@@ -93,25 +93,75 @@ internal class DefaultThemeLibrary(
                     entry.objectAt("conversion")?.toConversionReport())
             }
         }
-        val packaged = context.assets.list(BUILT_IN_ASSETS).orEmpty().toSet()
-        for (id in builtInIds) {
-            val name = "$id.vtheme"
-            if (name in packaged) {
-                context.assets.open("$BUILT_IN_ASSETS/$name").use { input ->
-                    val result = withImportFile(input, ARCHIVE_MAX) { archive ->
-                        installThemes(listOf(InstallInput(archive, builtIn = true)))
-                    }
-                    when (result) {
-                        is ImportResult.Failure -> error(result.message)
-                        is ImportResult.MissingParent -> error("内置主题缺少父主题 ${result.parentId}")
-                        is ImportResult.Success -> Unit
-                    }
-                }
-            }
-        }
+        initializeBuiltIns()
+        migrateKmeerChildren()
         initialized = true
         imageRecords = records.toMap()
         _themes.value = records.values.map(InstalledTheme::summary)
+    }
+
+    private fun initializeBuiltIns() {
+        val packaged = context.assets.list(BUILT_IN_ASSETS).orEmpty().toSet()
+        if ("index.txt" !in packaged) return
+        val ids = context.assets.open("$BUILT_IN_ASSETS/index.txt").bufferedReader().useLines { entries ->
+            entries.map { entry ->
+                val (id, version) = entry.split('\t', limit = 2)
+                id to checkNotNull(SemVer.parseOrNull(version))
+            }.filter { (id, version) ->
+                !id.startsWith("kmeer.compat.") || (records[id]?.loaded?.version?.let { it < version } ?: true)
+            }.map { it.first }.toList()
+        }
+        if (ids.isEmpty()) return
+        val temporary = Files.createTempDirectory(root.toPath(), ".builtin-").toFile()
+        try {
+            val candidates = ids.map { id ->
+                val archive = File(temporary, "$id.vtheme")
+                context.assets.open("$BUILT_IN_ASSETS/${archive.name}").use { input ->
+                    archive.outputStream().use { input.copyBounded(it, ARCHIVE_MAX) }
+                }
+                val compat = id.startsWith("kmeer.compat.")
+                val conversion = if (compat) ThemeSource.open(archive.toPath()).use { source ->
+                    ThemeJson.parseObject(source.read(KMEER_REPORT), KMEER_REPORT).toKmeerReport()
+                } else null
+                InstallInput(archive, builtIn = true, conversion = conversion,
+                    origin = if (compat) ThemeOrigin.KMEER_COMPAT_BASE else ThemeOrigin.VELUM)
+            }
+            if (candidates.isNotEmpty()) when (val result = installThemes(candidates)) {
+                is ImportResult.Failure -> error(result.failure?.detail ?: result.message)
+                is ImportResult.MissingParent -> error("内置主题缺少父主题 ${result.parentId}")
+                is ImportResult.Success -> Unit
+            }
+        } finally {
+            temporary.deleteRecursively()
+        }
+    }
+
+    private fun migrateKmeerChildren() {
+        val oldThemes = records.values.filter {
+            it.origin == ThemeOrigin.KMEER && it.loaded.manifest.extends?.id == DEFAULT_THEME
+        }
+        if (oldThemes.isEmpty()) return
+        withConversionDirectory { output ->
+            for (theme in oldThemes) {
+                val report = File(theme.directory, KMEER_REPORT).readJson()
+                val manifest = File(theme.directory, LoadedTheme.MANIFEST).readJson()
+                val original = report?.text("hostModule") ?: manifest?.text("hostModule")
+                val parent = original?.let(KmeerConverter::compatibilityBase)
+                if (parent == null || manifest == null || records[parent]?.loaded?.manifest?.kind != ManifestKind.BASE) continue
+                val directory = File(output, theme.loaded.id)
+                check(theme.directory.copyRecursively(directory)) { "无法迁移 Kmeer 主题" }
+                File(directory, LoadedTheme.MANIFEST).writeJson(JsonObject(manifest + mapOf(
+                    "extends" to buildJsonObject { put("id", parent); put("version", "*") },
+                )))
+                if (report != null) {
+                    val notices = report.strings("notices").filterNot { DEFAULT_THEME in it } +
+                        "已迁移到 Kmeer 兼容底包 $parent。"
+                    File(directory, KMEER_REPORT).writeJson(JsonObject(report + ("notices" to jsonStrings(notices))))
+                }
+                installThemes(listOf(InstallInput(directory, origin = ThemeOrigin.KMEER,
+                    conversion = File(directory, KMEER_REPORT).readJson()?.toKmeerReport(), replaceSameVersion = true)))
+            }
+        }
     }
 
     fun repository(): InMemoryThemeRepository = synchronized(lock) {
@@ -124,6 +174,12 @@ internal class DefaultThemeLibrary(
             initialize()
             val installed = records[id] ?: return@synchronized null
             val manifest = installed.loaded.manifest
+            val conversion = installed.conversion
+            val details = if (installed.origin == ThemeOrigin.KMEER && manifest.extends?.id == DEFAULT_THEME) {
+                (conversion ?: ConversionReport(0, 0, 0, emptyList())).let {
+                    it.copy(notes = it.notes + KMEER_REIMPORT)
+                }
+            } else conversion
             val chain = generateSequence(installed) { current ->
                 current.loaded.manifest.extends?.let { records[it.id] }
             }.take(io.github.kazewwk.velum.theme.ThemeResolver.MAX_CHAIN).toList().asReversed()
@@ -132,27 +188,20 @@ internal class DefaultThemeLibrary(
             }.filter { AssetRefs.extension(it) in setOf("png", "jpeg", "jpg", "webp", "gif", "apng") }
             ThemeDetails(installed.summary(), manifest.description(), manifest.license, manifest.author?.url,
                 chain.map(InstalledTheme::summary), screenshots.map { ImageRef.ThemeAsset(id, it) }, installed.issues,
-                installed.conversion)
+                details)
         }
     }
 
     override suspend fun import(source: Uri, onProgress: (Float) -> Unit): ImportResult =
         importUri(source, ARCHIVE_MAX, onProgress) { archive ->
-            val path = archive.toPath()
-            val container = CmoContainer.readOrNull(path)
             val converter = KmeerConverter(androidKmeerPngReader)
-            if (container == null && !converter.isThemeArchive(path)) {
-                installThemes(listOf(InstallInput(archive)), onProgress)
-            } else {
-                withConversionDirectory { output ->
-                    val reports = if (container == null) converter.convertArchive(path, output.toPath()).values
-                        else listOf(converter.convert(KmeerTheme.read(container), output.toPath()))
+            withConversionDirectory { output ->
+                val reports = converter.convertImport(archive.toPath(), output.toPath())?.values
+                if (reports == null) installThemes(listOf(InstallInput(archive)), onProgress)
+                else {
                     val inputs = reports.map { report ->
                         val directory = if (reports.size == 1) output else File(output, report.themeId)
-                        val conversion = prepareKmeerTheme(directory, report) { id ->
-                            records[id]?.loaded?.manifest?.kind == ManifestKind.BASE
-                        }
-                        InstallInput(directory, origin = ThemeOrigin.KMEER, conversion = conversion)
+                        InstallInput(directory, origin = ThemeOrigin.KMEER, conversion = report.toManagerReport())
                     }
                     installThemes(inputs, onProgress)
                 }
@@ -160,16 +209,31 @@ internal class DefaultThemeLibrary(
         }
 
     override suspend fun importKmeerLibrary(source: Uri, onProgress: (Float) -> Unit): ImportResult =
-        importUri(source, KmeerLibraryImporter.MAX_ARCHIVE_BYTES, onProgress) { archive ->
-            withConversionDirectory { output ->
-                val bases = KmeerLibraryImporter(KmeerConverter(androidKmeerPngReader))
-                    .import(archive.toPath(), output.toPath())
-                installThemes(bases.values.map { report ->
-                    InstallInput(File(output, report.themeId), origin = ThemeOrigin.KMEER_COMPAT_BASE,
-                        conversion = report.toManagerReport())
-                }, onProgress)
-            }
+        importKmeerLibrary(source, onProgress, replaceSameVersion = false)
+
+    internal suspend fun importKmeerLibrary(
+        source: Uri, onProgress: (Float) -> Unit, replaceSameVersion: Boolean,
+    ): ImportResult = importUri(source, KmeerLibraryImporter.MAX_ARCHIVE_BYTES, onProgress) { archive ->
+        withConversionDirectory { output ->
+            val sourceName = context.displayName(source).orEmpty()
+            val bases = KmeerLibraryImporter(KmeerConverter(androidKmeerPngReader))
+                .import(archive.toPath(), output.toPath(), sourceName)
+            installThemes(bases.values.map { report ->
+                InstallInput(File(output, report.themeId), origin = ThemeOrigin.KMEER_COMPAT_BASE,
+                    conversion = report.toManagerReport(), replaceSameVersion = replaceSameVersion)
+            }, onProgress)
         }
+    }
+
+    private fun Context.displayName(source: Uri): String? = when (source.scheme) {
+        "file" -> source.lastPathSegment
+        "content" -> resultOf {
+            contentResolver.query(source, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+        }.getOrNull()
+        else -> null
+    }
 
     private suspend fun importUri(
         source: Uri, limit: Long, progress: (Float) -> Unit, process: (File) -> ImportResult,
@@ -184,10 +248,10 @@ internal class DefaultThemeLibrary(
                     withImportFile(input, limit, length, progress, process)
                 }
             }
-        }.getOrElse { ImportResult.Failure(it.message ?: "导入主题失败", emptyList()) }
+        }.getOrElse { (it as Exception).toImportFailure() }
     }
 
-    private fun withConversionDirectory(process: (File) -> ImportResult): ImportResult {
+    private fun <T> withConversionDirectory(process: (File) -> T): T {
         val temporary = Files.createTempDirectory(root.toPath(), ".convert-").toFile()
         try {
             return process(File(temporary, "output"))
@@ -222,6 +286,7 @@ internal class DefaultThemeLibrary(
         val builtIn: Boolean = false,
         val origin: ThemeOrigin = ThemeOrigin.VELUM,
         val conversion: ConversionReport? = null,
+        val replaceSameVersion: Boolean = false,
     )
 
     private fun installThemes(inputs: List<InstallInput>, progress: (Float) -> Unit = {}): ImportResult {
@@ -235,7 +300,18 @@ internal class DefaultThemeLibrary(
                 val path = input.file.toPath()
                 val repo = InMemoryThemeRepository(updated.values.map { it.loaded })
                 val policy = if (input.builtIn) ReservedIdPolicy.ALLOW else ReservedIdPolicy.REJECT
-                val result = ThemeValidator(repo, policy).validate(path)
+                val result = ThemeSource.open(path).use { source ->
+                    val loaded = LoadedTheme.load(source, policy)
+                    val global = loaded.manifest.extends
+                    if (global != null && repo.find(global.id, global.version) == null) {
+                        return ImportResult.MissingParent(global.id, global.version.text)
+                    }
+                    val missing = ThemeResolver.sectionParents(loaded).values.firstOrNull {
+                        repo.find(it)?.manifest?.kind != ManifestKind.BASE
+                    }
+                    if (missing != null) return ImportResult.MissingParent(missing, "*")
+                    ThemeValidator(repo, policy).validate(source)
+                }
                 val manifest = result.manifest
                 val issues = result.issues.map(ThemeIssue::toValidationIssue)
                 val parent = manifest?.extends
@@ -243,23 +319,30 @@ internal class DefaultThemeLibrary(
                     result.errors.singleOrNull()?.location in setOf("manifest.json:extends.id", "manifest.json:extends.version")) {
                     return ImportResult.MissingParent(parent.id, parent.version.text)
                 }
-                if (manifest == null || !result.isValid) return ImportResult.Failure("主题包校验失败", issues)
+                if (manifest == null || !result.isValid) return importFailure(ImportStage.VALIDATION,
+                    "主题包校验失败", issues.joinToString("\n") { "${it.location} ${it.message}" }, issues)
                 val previous = updated[manifest.id]
                 if (previous != null && !manifest.isNewerThan(previous.loaded.manifest)) {
+                    val sameVersion = manifest.version == previous.loaded.version
                     val sameCompatOrigin = input.origin == ThemeOrigin.KMEER_COMPAT_BASE && previous.origin == input.origin
-                    val refreshCompat = sameCompatOrigin && manifest.version == previous.loaded.version &&
-                        previous.conversion != input.conversion &&
-                        File(previous.directory, "conversion-report.json").readJson()?.containsKey("authorizationSkipped") != true
-                    if (input.builtIn || (sameCompatOrigin && !refreshCompat)) {
+                    val recoveringChild = sameVersion && input.origin == ThemeOrigin.KMEER && previous.origin == input.origin &&
+                        (previous.loaded.manifest.extends?.id == DEFAULT_THEME ||
+                            (previous.conversion?.needsDistributionZip == true && input.conversion?.needsDistributionZip == false))
+                    if (input.builtIn || (sameCompatOrigin && sameVersion && sameTheme(input.file, previous.loaded.source))) {
                         installed += previous
                         continue
                     }
-                    if (!refreshCompat) return ImportResult.Failure("已安装相同或更新版本的主题", issues)
+                    if (!recoveringChild && !(sameVersion && sameCompatOrigin && input.replaceSameVersion)) {
+                        val message = if (sameVersion && sameCompatOrigin) "同版本 Kmeer 底包内容不同，请明确选择替换"
+                            else "已安装相同或更新版本的主题"
+                        return importFailure(ImportStage.VERSION_CONFLICT, message, "${manifest.id} @ ${manifest.version}", issues)
+                    }
                 }
                 val directory = File(root, "${manifest.id}/${manifest.version}/${UUID.randomUUID()}")
                 created += directory
                 val size = installFiles(input.file, directory)
-                val candidate = InstalledTheme(LoadedTheme.load(directory.toPath()), directory, input.builtIn,
+                val builtIn = input.builtIn || (previous?.builtIn == true && input.origin == ThemeOrigin.KMEER_COMPAT_BASE)
+                val candidate = InstalledTheme(LoadedTheme.load(directory.toPath()), directory, builtIn,
                     System.currentTimeMillis(), size, issues.filter { it.severity == ValidationIssue.Severity.WARNING },
                     input.origin, input.conversion)
                 updated[manifest.id] = candidate
@@ -279,6 +362,25 @@ internal class DefaultThemeLibrary(
             if (!committed) created.forEach { it.removeGeneration() }
         }
     }
+
+    private fun sameTheme(candidate: File, installed: ThemeSource): Boolean =
+        ThemeSource.open(candidate.toPath()).use { source ->
+            val paths = source.list()
+            if (paths != installed.list()) return@use false
+            paths.all { path ->
+                if (path.endsWith(".json")) {
+                    ThemeJson.parse(source.read(path), path) == ThemeJson.parse(installed.read(path), path)
+                } else {
+                    source.size(path) == installed.size(path) && source.open(path).use { left ->
+                        installed.open(path).use { right -> left.sameBytes(right) }
+                    }
+                }
+            }
+        }
+
+    private fun dependencies(record: InstalledTheme): Set<String> =
+        ThemeResolver.sectionParents(record.loaded).values.toSet() +
+            listOfNotNull(record.loaded.manifest.extends?.id)
 
     private fun installFiles(input: File, directory: File): Long {
         if (input.isDirectory) {
@@ -304,7 +406,7 @@ internal class DefaultThemeLibrary(
         val visited = mutableSetOf(id)
         while (pending.isNotEmpty()) {
             val parent = pending.removeFirst()
-            for (child in updated.values.filter { it.loaded.manifest.extends?.id == parent }) {
+            for (child in updated.values.filter { parent in dependencies(it) }) {
                 if (!visited.add(child.loaded.id)) continue
                 val result = validator.validate(child.loaded.source)
                 check(result.isValid) { "升级会使子主题 ${child.loaded.manifest.name()} 失效：${result.errors.first().message}" }
@@ -338,7 +440,7 @@ internal class DefaultThemeLibrary(
             initialize()
             val record = records[id] ?: error("找不到主题 $id")
             check(!record.builtIn) { "内置主题不能删除" }
-            check(records.values.none { it.loaded.manifest.extends?.id == id }) { "有已安装主题继承此主题" }
+            check(records.values.none { id in dependencies(it) }) { "有已安装主题继承此主题" }
             save(records - id)
             record.directory.removeGeneration()
         }

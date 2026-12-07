@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "id": "kmeer.compat.ocha",
+  "name": "Kmeer ocha",
+  "version": "3.14.4",
+  "kind": "base",
+  "targets": [
+    "qq",
+    "wechat"
+  ],
+  "author": {
+    "name": "Kmeer"
+  },
+  "license": "Kmeer 作者许可，见 NOTICE.md",
+  "description": "Kmeer 适配 3.14.4 / QQ 9.3.70 默认资源库。assets/lolita SHA-256 ebe0cb904d77c5ffa87a92cb0a318f0532e1d9ad02f018bbe2fb1827dbf50f35"
+}
