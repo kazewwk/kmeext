@@ -60,7 +60,7 @@ class WechatScreenshotTest {
         ShadowChoreographer.setPaused(true)
         val phase = System.getenv("VELUM_WECHAT_SHOT_PHASE")
         assumeNotNull(phase)
-        return requireNotNull(phase).also { require(it == "before" || it == "after") }
+        return requireNotNull(phase).also { require(it in setOf("before", "after", "after-r2")) }
     }
 
     @Test fun sakura() = render("sakura", "velum.sub.sakura")
@@ -97,7 +97,7 @@ class WechatScreenshotTest {
                 if (!cold) window.publish(floating)
                 val action = if (cold) "floatingcold" else "floatinglive"
                 snapshot(decor, "main-sakura-$action-${mode(dark)}-$phase")
-                if (phase == "after") {
+                if (phase.startsWith("after")) {
                     assertTrue(BarStyler.ownsTabBackground(scene.tabs))
                     val location = IntArray(2)
                     scene.tabs.getLocationInWindow(location)
@@ -125,11 +125,31 @@ class WechatScreenshotTest {
                 assertEquals(HostTarget.WECHAT, window.selected().app)
                 assertEquals(dark, window.selected().dark)
                 snapshot(decor, "$page-$name-${mode(dark)}-$phase")
-                if (phase == "after") {
+                if (phase.startsWith("after")) {
                     assertEquals(oldTitleTop, windowTop(scene.title))
                     assertEquals(oldTitleHeight, scene.title.height)
                     assertTrue(TransparencyController.isLocked(scene.root))
                     if (page == "profile") assertNull(scene.title.background)
+                    if (phase == "after-r2") {
+                        @Suppress("DEPRECATION")
+                        val windowChrome = (scene.root.context as android.app.Activity).window
+                        @Suppress("DEPRECATION")
+                        assertEquals(0, windowChrome.navigationBarColor)
+                        @Suppress("DEPRECATION")
+                        assertEquals(0, windowChrome.statusBarColor)
+                        if (page == "profile") {
+                            val list = scene.root.findViewById<ViewGroup>(android.R.id.list)
+                            for (i in 0 until list.childCount) assertTrue(
+                                io.github.kazewwk.velum.engine.InstalledVisualBackground.isInstalled(list.getChildAt(i)))
+                        }
+                        if (page == "chat") {
+                            val quote = scene.root.findViewById<android.widget.TextView>(0x7f0a12c4)
+                            assertTrue(quote.layout.lineCount <= 2)
+                            assertEquals(0, quote.layout.getEllipsisCount(quote.layout.lineCount - 1))
+                            if (name == "miku") assertTrue(io.github.kazewwk.velum.engine.InstalledVisualBackground.isInstalled(
+                                (quote.parent as View).findViewById<View>(0x7f0a168b)))
+                        }
+                    }
                     if (page == "chat") {
                         tap(decor, scene.title.tree().first { it.contentDescription == "Back" })
                         assertTrue(scene.backClicked)

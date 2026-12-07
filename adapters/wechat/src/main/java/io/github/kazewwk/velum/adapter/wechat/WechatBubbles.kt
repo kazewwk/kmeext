@@ -45,6 +45,8 @@ internal class WechatBubbles(
 
     private class Binding(val self: Boolean) {
         var bubble: WeakReference<View>? = null
+        var sharedBackground: WeakReference<View>? = null
+        var quote: WeakReference<View>? = null
         var text = emptyList<WeakReference<View>>()
         var installed: Drawable? = null
         var attempted = false
@@ -106,23 +108,36 @@ internal class WechatBubbles(
         val holder = row.tag
         val container = runCatching { holder?.javaClass?.getMethod("getMainContainerView")?.invoke(holder) }
             .getOrNull() as? View
+        val quoteLabel = row.tree().firstOrNull { it.id in QUOTE_LABELS && it.isShownWithin(row) }
         val labels = row.tree().filter { it.isHostType(NEAT_TEXT) && it.isShownWithin(row) }.toList()
-        val body = labels.firstOrNull { container != null && it.isShownWithin(container) } ?: labels.firstOrNull()
+        val body = labels.firstOrNull { it.id == 0x7f0a168b }
+            ?: labels.firstOrNull { container != null && it.isShownWithin(container) && it !== quoteLabel }
+            ?: labels.firstOrNull { it !== quoteLabel }
         val file = row.tree().firstOrNull { it.id == 0x7f0a1677 && it.isShownWithin(row) }
-        val primary = body ?: file?.tree()?.firstOrNull { it.id == 0x7f0a69bd && it.isShownWithin(file) }
+        val alternative = row.tree().firstOrNull { it.id == 0x7f0a1659 && it is TextView && it.isShownWithin(row) }
+        val primary = body ?: alternative ?: file?.tree()?.firstOrNull { it.id == 0x7f0a69bd && it.isShownWithin(file) }
         if (primary == null) {
             diagnose("no visible message body or file title in bound row")
             return null
         }
-        val bubble = container?.takeIf { it.isShownWithin(row) && primary.isShownWithin(it) && it.background != null }
+        val native = container?.takeIf { it.isShownWithin(row) && primary.isShownWithin(it) && it.background != null }
             ?: generateSequence(primary) { it.parent as? View }
                 .takeWhile { it !== row }.firstOrNull { it.background != null }
+        val shared = native?.takeIf { file == null && quoteLabel?.isShownWithin(it) == true }
+        val bubble = if (shared != null) primary else native
+        val quote = quoteLabel?.let { label ->
+            generateSequence(label) { it.parent as? View }.takeWhile {
+                it !== row && !(primary.isShownWithin(it))
+            }.lastOrNull()
+        }
         val detail = bubble?.tree()?.filter { label ->
             label !== primary && label.isShownWithin(bubble) &&
                 (label.isHostType(NEAT_TEXT) || label is TextView && label.id in MESSAGE_DETAILS)
         }.orEmpty().toList()
         binding.text = (listOf(primary) + detail).map(::WeakReference)
         binding.bubble = bubble?.let(::WeakReference)
+        binding.sharedBackground = shared?.let(::WeakReference)
+        binding.quote = quote?.let(::WeakReference)
         if (bubble == null) diagnose("no background on message view or bubble container")
         return bubble
     }
@@ -141,8 +156,10 @@ internal class WechatBubbles(
         val binding = bindings[row] ?: return diagnose("row has no message binding")
         val bubble = binding.bubble?.get()?.takeIf { it.isShownWithin(row) } ?: locate(row, binding) ?: return
         val labels = binding.text.mapNotNull(WeakReference<View>::get)
+        val shared = binding.sharedBackground?.get()
+        val quote = binding.quote?.get()
         binding.attempted = true
-        styler.restore(bubble, *labels.toTypedArray())
+        styler.restore(bubble, shared, quote, *labels.toTypedArray())
 
         val bubbles = theme.model.components.bubble ?: return diagnose("snapshot has no bubble component")
         val spec = (if (binding.self) bubbles.self else bubbles.peer) ?: return diagnose("snapshot has no bubble for direction")
@@ -157,6 +174,7 @@ internal class WechatBubbles(
             } else if (spec.background !is Background.MaterialFill) diagnose("bubble drawable unavailable")
             return
         }
+        if (shared != null) styler.releaseSharedBubbleFill(shared)
         if (drawable.isStateful) bindPress(row, bubble, labels.firstOrNull(), binding, styler)
         val surface = theme.model.surface("chat").background?.forState(VisualState.NORMAL)
         val base = (surface as? Background.Color)?.color?.argb ?: theme.model.color("surface")?.argb
@@ -221,7 +239,8 @@ internal class WechatBubbles(
 
     fun restore(row: View, styler: BubbleStyler?) {
         val binding = bindings.remove(row) ?: return
-        (binding.owner?.get() ?: styler)?.restore(binding.bubble?.get(), *binding.text.mapNotNull(WeakReference<View>::get).toTypedArray())
+        (binding.owner?.get() ?: styler)?.restore(binding.bubble?.get(), binding.sharedBackground?.get(),
+            binding.quote?.get(), *binding.text.mapNotNull(WeakReference<View>::get).toTypedArray())
         binding.press?.close()
         binding.press = null
     }
@@ -295,7 +314,8 @@ internal class WechatBubbles(
 
     private companion object {
         // 3220 quote text, reply labels and file metadata within the message container.
-        val MESSAGE_DETAILS = setOf(0x7f0a1659, 0x7f0a12c4, 0x7f0a65da)
+        val QUOTE_LABELS = setOf(0x7f0a12c4, 0x7f0a12c3)
+        val MESSAGE_DETAILS = QUOTE_LABELS + 0x7f0a65da
     }
 
     /** Sample a clone so reading NinePatch or stateful fills leaves the live drawable untouched. */

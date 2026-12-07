@@ -88,8 +88,16 @@ internal class Wechat3220Scene(private val activity: LauncherUI, val page: Strin
             setPadding(dp(24), 0, 0, 0)
         }
         frosted.addView(status, sized(height = statusHeight))
-        val gestures = FrameLayout(activity).apply {
-            setBackgroundColor(chrome)
+        @Suppress("DEPRECATION")
+        activity.window.navigationBarColor = chrome
+        val gestures = object : FrameLayout(activity) {
+            override fun onDraw(canvas: Canvas) {
+                @Suppress("DEPRECATION")
+                canvas.drawColor(activity.window.navigationBarColor)
+                super.onDraw(canvas)
+            }
+        }.apply {
+            setWillNotDraw(false)
             addView(View(activity).apply { background = fill(secondary, 2f) },
                 sized(108, 4, Gravity.CENTER))
         }
@@ -221,8 +229,17 @@ internal class Wechat3220Scene(private val activity: LauncherUI, val page: Strin
             addView(icon("My QR code", "qr", secondary), sized(30, 30, Gravity.END, right = 42, top = 64))
             addView(icon("Profile details", "next", secondary), sized(26, 30, Gravity.END, right = 12, top = 64))
         }
-        addView(card, sized(height = 128))
-        addView(menu(listOf("Services", "Favorites", "Moments", "Stickers", "Settings")), sized(top = 136))
+        val preferences = LinearLayout(activity).apply {
+            id = android.R.id.list
+            orientation = LinearLayout.VERTICAL
+            addView(card, LinearLayout.LayoutParams(-1, dp(128)))
+            for ((index, entry) in listOf("Services", "Favorites", "Moments", "Stickers", "Settings").withIndex()) {
+                addView(menuRow(entry, index), LinearLayout.LayoutParams(-1, dp(56)).apply {
+                    if (index == 0 || index == 1 || index == 4) topMargin = dp(8)
+                })
+            }
+        }
+        addView(preferences, sized())
     }
 
     private fun chat() {
@@ -278,7 +295,7 @@ internal class Wechat3220Scene(private val activity: LauncherUI, val page: Strin
                         continued: Boolean = false, reply: String? = null, file: Boolean = false) {
         val row = FrameLayout(activity)
         val side = if (self) Gravity.END else Gravity.START
-        val height = if (reply != null || file) 76 else 43
+        val height = if (reply != null) 87 else if (file) 76 else 43
         if (!continued) row.addView(avatar(if (self) 2 else 0, 40),
             sized(40, 40, side, top = 1, left = if (self) 0 else 12, right = if (self) 12 else 0))
         val bubbleColor = if (self) color(if (dark) 0x2e7529 else 0x95ec69) else color(if (dark) 0x292929 else 0xffffff)
@@ -297,8 +314,14 @@ internal class Wechat3220Scene(private val activity: LauncherUI, val page: Strin
             }
             messageLabels += body
             addView(body, sized(height = 40))
-            if (reply != null) addView(label(reply, 12f, secondary).apply { id = 0x7f0a1659 },
-                sized(height = 27, gravity = Gravity.BOTTOM))
+            if (reply != null) addView(label(reply, 12f, secondary).apply {
+                id = 0x7f0a12c4
+                isSingleLine = false
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                background = fill(if (dark) color(0x343944) else color(0xe7ebf1), 6f)
+                setPadding(dp(8), 0, dp(8), 0)
+            }, sized(height = 39, gravity = Gravity.BOTTOM))
             setPadding(dp(12), dp(2), dp(12), dp(2))
         }
         bubble.background = fill(bubbleColor, 5f)

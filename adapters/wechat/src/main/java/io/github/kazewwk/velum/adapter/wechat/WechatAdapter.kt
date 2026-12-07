@@ -85,7 +85,9 @@ class WechatAdapter : HostAdapter, PageAvatarSource {
         val root = activity.window.decorView
         if (features.allows(Feature.BAR)) {
             views.title(root, page)?.let { title ->
-                stylers.bars.titleInNativeLayout(title)
+                val backing = stylers.wechatTitleBacking(title)
+                if (backing != null) views.titleContainers(title).forEach { stylers.background(it, Background.None) }
+                stylers.bars.titleInNativeLayout(title, backing)
                 val labels = title.tree().filterIsInstance<TextView>().filter { it.isShownWithin(title) }.toList()
                 stylers.bars.titleItems(labels, title.tree().filterIsInstance<ImageView>().toList())
                 if (page == "chat") stylers.components.chatTitle(labels.firstOrNull(), labels.getOrNull(1), labels.getOrNull(2), restore = false)

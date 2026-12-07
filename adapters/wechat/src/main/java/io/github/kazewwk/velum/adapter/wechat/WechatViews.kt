@@ -102,6 +102,16 @@ internal class WechatViews(private val sourceName: (View) -> String?) {
         }
     }
 
+    fun titleContainers(title: View): List<View> {
+        val path = generateSequence(title.parent as? View) { it.parent as? View }.toList()
+        val container = path.indexOfFirst { it.isHostType(ACTION_BAR) }
+        return if (container >= 0) path.take(container + 1) else emptyList()
+    }
+
+    fun profileList(root: View): ViewGroup? = root.tree().filterIsInstance<ViewGroup>().firstOrNull {
+        it.id == android.R.id.list && it.isShownWithin(root)
+    }
+
     fun backdropContainers(root: View, page: String, list: ViewGroup?): List<View> {
         val content = root.findViewById<ViewGroup>(android.R.id.content) ?: return emptyList()
         val anchor = when (page) {

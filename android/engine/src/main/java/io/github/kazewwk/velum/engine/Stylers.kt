@@ -1,7 +1,15 @@
 package io.github.kazewwk.velum.engine
 
 import android.content.res.ColorStateList
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.Rect
+import android.graphics.Shader
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.DrawableWrapper
 import android.os.Build
 import android.view.View
 import android.view.ViewGroup
@@ -60,6 +68,8 @@ class BubbleStyler internal constructor(private val styles: VisualStyles, privat
             else view.setPadding(start, top, end, bottom)
         }
     }
+
+    fun releaseSharedBubbleFill(view: View) = styles.background(view, Background.None)
 
     fun hostText(view: TextView, color: StateValue<ThemeColor>) = styles.text(view, color)
 
@@ -120,8 +130,29 @@ class BarStyler internal constructor(
     private val nativeBackdrop: (() -> BackgroundLayerView?)? = null,
 ) {
     private val nativeGlass = linkedMapOf<GlassDrawable, GlassTier>()
+    private var wechatSurface: Background.Color? = null
 
-    private fun nativeBackground(view: View, background: Background?, radius: Float = 0f) {
+    internal fun prepareWechatSurface(dark: Boolean) {
+        val token = theme.color("surface") ?: theme.color("background")
+        val rgb = token?.argb ?: if (dark) 0xff171b23.toInt() else 0xfff7f3f0.toInt()
+        wechatSurface = Background.Color(ThemeColor(rgb and 0xffffff or ((if (dark) 179 else 199) shl 24)))
+    }
+
+    private fun wechatBarBackground(requested: Background?, soften: Boolean = false): Background? {
+        val surface = wechatSurface ?: return requested
+        val glass = requested?.forState(VisualState.NORMAL) as? Background.MaterialFill
+        if (glass != null && glass.material.type != MaterialType.NONE) return glass
+        if (!soften) return surface
+        val clear = ThemeColor(surface.color.argb and 0xffffff)
+        return Background.Gradient(angle = 0f, stops = listOf(
+            GradientStop(StateValue(clear), 0f),
+            GradientStop(StateValue(surface.color), .17f),
+            GradientStop(StateValue(surface.color), .82f),
+            GradientStop(StateValue(clear), 1f),
+        ))
+    }
+
+    private fun nativeBackground(view: View, background: Background?, radius: Float = 0f, soften: Boolean = false) {
         val budget = styles.budget
         val material = background as? Background.MaterialFill
         if (material == null || budget == null) {
@@ -135,7 +166,8 @@ class BarStyler internal constructor(
         val glass = GlassDrawable(view, nativeBackdrop?.invoke(), maximum.spec, tier, CornerRadii(radius))
         nativeGlass[glass] = maximum.tier
         glass.applyBudget(budget.copy(glassTier = tier))
-        styles.setDrawable(view, glass) {
+        val drawable = if (soften) WechatChromeFeather(glass, 9 * view.resources.displayMetrics.density) else glass
+        styles.setDrawable(view, drawable) {
             nativeGlass.remove(glass)
             glass.close()
         }
@@ -158,9 +190,9 @@ class BarStyler internal constructor(
     }
 
     /** Use the window scene as the backdrop for an already positioned native toolbar. */
-    fun titleInNativeLayout(view: View) {
-        restore(view)
-        nativeBackground(view, theme.components.titleBar?.background)
+    fun titleInNativeLayout(view: View, backing: View? = null) {
+        if (backing != null) styles.background(view, Background.None) else restore(view)
+        nativeBackground(backing ?: view, wechatBarBackground(theme.components.titleBar?.background))
     }
 
     fun tab(view: View, label: TextView? = null, icon: View? = null) = tab(view, label, icon, nativeLayout = false)
@@ -171,7 +203,7 @@ class BarStyler internal constructor(
     /** WeChat paints a second opaque surface on the strip that owns the four hit targets. */
     fun tabInWechatLayout(view: View, strip: View?) {
         tabInNativeLayout(view)
-        val background = theme.components.tabBar?.background ?: return
+        val background = wechatBarBackground(theme.components.tabBar?.background) ?: return
         if (strip != null && background != Background.None &&
             (InstalledVisualBackground.isInstalled(view) || ownsTabBackground(view))
         ) styles.background(strip, Background.None)
@@ -179,11 +211,12 @@ class BarStyler internal constructor(
 
     private fun tab(view: View, label: TextView?, icon: View?, nativeLayout: Boolean) {
         restore(view, label, icon)
-        val spec = theme.components.tabBar ?: return
+        val spec = theme.components.tabBar ?: (if (wechatSurface != null && nativeLayout) TabBarStyle() else return)
         val floating = spec.style == TabBarStyleKind.FLOATING
-        val positioned = nativeLayout && floating && spec.background != null
+        val background = if (nativeLayout) wechatBarBackground(spec.background, soften = !floating) else spec.background
+        val positioned = nativeLayout && background != null && (floating || wechatSurface != null)
         if (positioned) {
-            val placement = FloatingTabPlacement(view, spec.margin ?: Insets(0f, 0f, 0f, 0f))
+            val placement = FloatingTabPlacement(view, spec.margin.takeIf { floating } ?: Insets(0f, 0f, 0f, 0f))
             styles.remember(view, "floatingTab") { placement.close() }
         }
         if (nativeLayout && (positioned || spec.background?.forState(VisualState.NORMAL) is Background.MaterialFill)) {
@@ -191,7 +224,8 @@ class BarStyler internal constructor(
             styles.remember(view, "themedTab") { it.setTag(THEMED_TAB_TAG, null) }
         }
         if (nativeLayout && nativeBackdrop != null) {
-            nativeBackground(view, spec.background, spec.radius ?: 0f)
+            nativeBackground(view, background, if (wechatSurface == null || floating) spec.radius ?: 0f else 0f,
+                soften = wechatSurface != null && !floating)
         } else {
             styles.background(view, spec.background, spec.radius ?: 0f,
                 spec.margin.takeIf { floating && !positioned }, includeHost = true)
@@ -207,12 +241,17 @@ class BarStyler internal constructor(
 
     fun input(view: View, field: TextView? = null, send: TextView? = null, icon: View? = null) {
         restore(view, field, send, icon)
-        val spec = theme.components.inputBar ?: return
-        if (nativeBackdrop != null) nativeBackground(view, spec.background)
-        else styles.background(view, spec.background, includeHost = true)
-        styles.background(field, spec.fieldBackground, spec.fieldRadius ?: 0f)
-        styles.text(field, spec.textColor)
-        styles.hint(field, spec.hintColor)
+        val spec = theme.components.inputBar ?: (if (wechatSurface != null) InputBarStyle() else return)
+        if (nativeBackdrop != null) {
+            nativeBackground(view, wechatBarBackground(spec.background, soften = true), soften = wechatSurface != null)
+            if (wechatSurface != null) {
+                val placement = FloatingTabPlacement(view, Insets(0f, 0f, 0f, 0f))
+                styles.remember(view, "wechatInputSafeArea") { placement.close() }
+            }
+        } else styles.background(view, spec.background, includeHost = true)
+        styles.background(field, spec.fieldBackground ?: wechatSurface, spec.fieldRadius ?: if (wechatSurface != null) 8f else 0f)
+        styles.text(field, spec.textColor ?: field?.takeIf { wechatSurface != null }?.let { StateValue(ThemeColor(it.currentTextColor)) })
+        styles.hint(field, spec.hintColor ?: field?.takeIf { wechatSurface != null }?.let { StateValue(ThemeColor(it.currentHintTextColor)) })
         tint(icon, spec.iconTint)
         styles.text(send, spec.sendButton?.textColor)
         styles.background(send, spec.sendButton?.background)
@@ -255,6 +294,26 @@ class BarStyler internal constructor(
     }
 
     fun restore(vararg views: View?) = views.filterNotNull().distinct().forEach(styles::restore)
+}
+
+/** Fade the exposed edges while keeping the declared glass and native hit targets. */
+private class WechatChromeFeather(glass: GlassDrawable, private val feather: Float) : DrawableWrapper(glass) {
+    private val mask = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
+
+    override fun onBoundsChange(bounds: Rect) {
+        super.onBoundsChange(bounds)
+        val edge = (feather / bounds.height().coerceAtLeast(1)).coerceAtMost(.45f)
+        mask.shader = LinearGradient(0f, bounds.top.toFloat(), 0f, (bounds.bottom.coerceAtLeast(bounds.top + 1)).toFloat(),
+            intArrayOf(0, -1, -1, 0), floatArrayOf(0f, edge, 1f - edge, 1f), Shader.TileMode.CLAMP)
+    }
+
+    override fun draw(canvas: Canvas) {
+        val b = bounds
+        val layer = canvas.saveLayer(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(), null)
+        super.draw(canvas)
+        canvas.drawRect(b, mask)
+        canvas.restoreToCount(layer)
+    }
 }
 
 internal class FloatingTabPlacement(private val view: View, margins: Insets) : AutoCloseable {
@@ -353,8 +412,9 @@ data class ConversationViews(
 }
 
 class ComponentStyler internal constructor(private val styles: VisualStyles, private val theme: ThemeModel) {
-    fun conversation(views: ConversationViews, muted: Boolean, pinned: Boolean) {
+    fun conversation(views: ConversationViews, muted: Boolean, pinned: Boolean, nativeSurface: (() -> Unit)? = null) {
         restore(*views.all().toTypedArray())
+        nativeSurface?.invoke()
         val spec = theme.components.listItem ?: return
         with(views) {
             val base = spec.card?.background ?: spec.background
@@ -363,7 +423,7 @@ class ComponentStyler internal constructor(private val styles: VisualStyles, pri
                 Background.Stateful(StateValue(base.forState(VisualState.NORMAL), Background.Color(pressed),
                     base.forState(VisualState.SELECTED), base.forState(VisualState.DISABLED)))
             } else base
-            styles.background(container, background, theme.tokens.radius["card"] ?: 0f, spec.card?.inset)
+            if (nativeSurface == null) styles.background(container, background, theme.tokens.radius["card"] ?: 0f, spec.card?.inset)
             styles.text(title, spec.titleColor)
             styles.text(subtitle, spec.subtitleColor)
             styles.text(time, spec.timeColor)

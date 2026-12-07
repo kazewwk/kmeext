@@ -4,7 +4,6 @@ import android.app.Activity
 import android.app.Dialog
 import android.content.res.ColorStateList
 import android.graphics.Canvas
-import android.graphics.drawable.ColorDrawable
 import android.graphics.Paint
 import android.os.Bundle
 import android.view.View
@@ -392,8 +391,19 @@ internal class WechatHooks(
             found.method(key)?.let { bind ->
                 val reused = if (page == "settings") 0 else 1
                 ctx.hook(bind, Feature.COMPONENTS, HookCallbacks(
-                    before = { call -> (call.args.getOrNull(reused) as? View)?.let { restoreRow(it, page) } },
-                    after = { _, result -> (result as? View)?.let { styleBoundRow(it, page) }; result },
+                    before = { call ->
+                        (call.args.getOrNull(reused) as? View)?.let { row ->
+                            restoreRow(row, if (page == "settings" &&
+                                row.activity()?.let { ctx.pages.page(it).key } == "profile") "profile" else page)
+                        }
+                    },
+                    after = { _, result ->
+                        (result as? View)?.let { row ->
+                            styleBoundRow(row, if (page == "settings" &&
+                                row.activity()?.let { ctx.pages.page(it).key } == "profile") "profile" else page)
+                        }
+                        result
+                    },
                 ))
             }
         }
@@ -466,7 +476,14 @@ internal class WechatHooks(
     private fun styleBoundRow(row: View, page: String) {
         val activity = row.context.activity() ?: return
         if (ctx.pages.page(activity).key != page) return
-        ctx.style(activity, Feature.COMPONENTS) { styleRow(row, page, it) }
+        ctx.style(activity, Feature.COMPONENTS) { styles ->
+            styleRow(row, page, styles)
+            if (styles.hasScene && page == "main" && !row.isLaidOut) row.doOnPreDraw {
+                if (ctx.pages.page(activity).key == page) ctx.style(activity, Feature.COMPONENTS) { current ->
+                    if (current === styles) styleRow(row, page, current)
+                }
+            }
+        }
     }
 
     private fun styleRowAvatars(row: View, activity: Activity, page: String, restore: Boolean = false) {
@@ -506,23 +523,40 @@ internal class WechatHooks(
     private fun styleRow(row: View, page: String, stylers: WindowStylers) {
         row.activity()?.let { styleRowAvatars(row, it, page) }
         val icons = views.rowIcons(row, page)
+        val theme = row.activity()?.let(ctx::theme)
         when (page) {
             "main" -> {
                 val items = views.conversation(row)
+                val surface = theme?.takeIf { stylers.hasScene }?.let { current -> { stylers.styleWechatRow(row, current) } }
                 stylers.components.conversation(items.copy(time = null), muted = icons.any { it.key == "list.muted" && it.view.isShownWithin(row) },
-                    pinned = items.pinnedTag != null || icons.any { it.key == "list.pinned" && it.view.isShownWithin(row) })
-                val theme = row.activity()?.let(ctx::theme)?.model
-                items.time?.let { time -> theme?.components?.listItem?.timeColor?.let { stylers.text(time, it) } }
-                if (stylers.hasScene && theme?.components?.listItem?.let { it.background ?: it.card?.background } == null &&
-                    row.background is ColorDrawable
-                ) stylers.background(row, Background.None)
+                    pinned = items.pinnedTag != null || icons.any { it.key == "list.pinned" && it.view.isShownWithin(row) },
+                    nativeSurface = surface)
+                items.time?.let { time ->
+                    val color = theme?.model?.components?.listItem?.timeColor ?: theme?.model?.tokens?.colors?.get("textSecondary")
+                    color?.let { stylers.text(time, it) }
+                }
+                if (surface != null) {
+                    if (theme.model.components.listItem?.titleColor == null) items.title?.let { label ->
+                        stylers.text(label, theme.model.tokens.colors["textPrimary"] ?: StateValue(ThemeColor(label.currentTextColor)))
+                    }
+                    if (theme.model.components.listItem?.subtitleColor == null) items.subtitle?.let { label ->
+                        stylers.text(label, theme.model.tokens.colors["textSecondary"] ?: StateValue(ThemeColor(label.currentTextColor)))
+                    }
+                }
                 styleConversationLabels(row, stylers)
             }
             "contacts" -> views.contactLabels(row).forEach(stylers.components::contactItem)
             "settings" -> stylers.components.settingsItem(row)
+            "profile" -> if (theme != null && stylers.hasScene) {
+                stylers.components.restore(row)
+                stylers.styleWechatRow(row, theme)
+                views.contactLabels(row).forEach { label ->
+                    val color = theme.model.tokens.colors["textPrimary"] ?: StateValue(ThemeColor(label.currentTextColor))
+                    stylers.text(label, color)
+                }
+            }
         }
-        val theme = row.context.activity()?.let(ctx::theme)?.model
-        if (theme != null && ctx.features.allows(Feature.ICONS)) icons.forEach { stylers.icons.apply(it, theme.icons) }
+        if (theme != null && ctx.features.allows(Feature.ICONS)) icons.forEach { stylers.icons.apply(it, theme.model.icons) }
     }
 
     private fun styleConversationLabels(row: View, stylers: WindowStylers) {
@@ -637,6 +671,15 @@ internal class WechatHooks(
             ctx.hooks.run(Feature.BUBBLE) { ctx.theme(activity)?.let { bubbles.restyle(root, stylers.bubble, it) } }
         }
         if (!features.allows(Feature.COMPONENTS)) return
+        if (page == "profile" && stylers.hasScene) root.tree().firstOrNull {
+            it.isHostType(PROFILE_UI) && it.isShownWithin(root)
+        }?.let { profile ->
+            val list = views.profileList(profile)
+            if (list != null) {
+                stylers.hideWechatListDivider(list)
+                for (index in 0 until list.childCount) styleRow(list.getChildAt(index), page, stylers)
+            }
+        }
         if (page in setOf("main", "contacts", "settings")) ctx.hooks.run(Feature.COMPONENTS) {
             root.tree().filterIsInstance<ViewGroup>().filter { candidate ->
                 candidate.isShownWithin(root) && when (page) {
@@ -644,6 +687,7 @@ internal class WechatHooks(
                     else -> candidate is ListView || candidate.isHostType(RECYCLER_VIEW)
                 }
             }.forEach { list ->
+                if (page == "main" && stylers.hasScene) stylers.hideWechatListDivider(list)
                 for (index in 0 until list.childCount) styleRow(list.getChildAt(index), page, stylers)
             }
             if (page == "contacts") root.tree().firstOrNull {

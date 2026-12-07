@@ -171,6 +171,48 @@ class WechatBubbleTest {
         assertSame(hostReplacement, body.background)
     }
 
+    @Test fun quoteKeepsItsNativeSurfaceWhileOnlyTheMessageReceivesTheBubble() {
+        val json = Json.parseToJsonElement("""{"components":{"bubble":{"peer":{"background":"#ffffff"}}}}""").jsonObject
+        val model = ThemeModel.parse(json)
+        val theme = ThemeView(HostTarget.WECHAT, false, json, model, emptyList(), emptyList())
+        val styler = BubbleFixture.styler(context, temporary.root, model)
+        val adapter = WechatBubbles(BubbleFixture.found(mapOf(
+            "chat.direction" to Message::class.java.getDeclaredField("sender"),
+        )))
+        val shared = ColorDrawable(Color.BLUE)
+        val quoteFill = ColorDrawable(Color.GRAY)
+        val body = MMNeat7extView(context).apply {
+            id = 0x7f0a168b
+            setPadding(7, 4, 6, 4)
+        }
+        val reply = android.widget.TextView(context).apply {
+            id = 0x7f0a12c4
+            text = "Original message"
+            background = quoteFill
+        }
+        val container = FrameLayout(context).apply {
+            background = shared
+            addView(body)
+            addView(reply)
+        }
+        val row = FrameLayout(context).apply {
+            tag = RowTag(container)
+            addView(container)
+        }
+
+        assertEquals(false, adapter.bind(row, Message(0)))
+        adapter.apply(row, styler, theme)
+        assertNotNull(body.background)
+        assertEquals(7, body.paddingLeft)
+        assertSame(quoteFill, reply.background)
+        assertNotSame(shared, container.background)
+
+        adapter.restore(row, styler)
+        assertNull(body.background)
+        assertSame(shared, container.background)
+        assertSame(quoteFill, reply.background)
+    }
+
     @Test fun logsOnlyWhenVerboseAndLimitsEachStageIndependently() {
         var enabled = false
         var now = 0L
