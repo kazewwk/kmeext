@@ -130,6 +130,7 @@ fun StudioScreen(initialCategory: StudioCategory = StudioCategory.BACKGROUND) {
     var pendingAsset by remember { mutableStateOf<((String) -> Unit)?>(null) }
     var pendingKind by remember { mutableStateOf(UserAssetKind.IMAGE) }
     var exportOpen by remember { mutableStateOf(false) }
+    var kmeerExportOpen by rememberSaveable { mutableStateOf(false) }
 
     // Jump the preview to the page that shows what the selected category edits.
     LaunchedEffect(category) {
@@ -193,6 +194,7 @@ fun StudioScreen(initialCategory: StudioCategory = StudioCategory.BACKGROUND) {
                 onPublish = { scope.launch { if (manager.scheme.publishNow().isSuccess) snackbar.showSnackbar(msgPublished) } },
                 onResetAll = state::resetAll,
                 onExport = { exportOpen = true },
+                onKmeerExport = { kmeerExportOpen = true },
             )
         }
         val previewPane: @Composable (Modifier) -> Unit = { mod ->
@@ -256,6 +258,10 @@ fun StudioScreen(initialCategory: StudioCategory = StudioCategory.BACKGROUND) {
             ninePatch = null
         })
     }
+    if (kmeerExportOpen) {
+        val exporter = remember(manager) { PendingKmeerExporter(manager) }
+        KmeerExportSheet(scheme.copy(overrides = state.overrides), exporter) { kmeerExportOpen = false }
+    }
     if (exportOpen) {
         ExportSubThemeDialog(onDismiss = { exportOpen = false }, onExport = { meta, uri ->
             exportOpen = false
@@ -289,6 +295,7 @@ private fun StudioToolbar(
     onPublish: () -> Unit,
     onResetAll: () -> Unit,
     onExport: () -> Unit,
+    onKmeerExport: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(horizontal = Space.m, vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {
@@ -302,6 +309,7 @@ private fun StudioToolbar(
             DropdownMenu(menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text(stringResource(R.string.studio_publish_now)) }, onClick = { menu = false; onPublish() })
                 DropdownMenuItem(text = { Text(stringResource(R.string.studio_export_sub)) }, onClick = { menu = false; onExport() })
+                DropdownMenuItem(text = { Text("导出为 Kmeer 主题") }, onClick = { menu = false; onKmeerExport() })
                 DropdownMenuItem(text = { Text(stringResource(R.string.studio_reset_all), color = Kmeext.colors.danger) }, onClick = { menu = false; onResetAll() })
             }
         }

@@ -3,6 +3,9 @@ package io.github.kazewwk.kmeext.manager.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import java.io.ByteArrayOutputStream
+import java.security.MessageDigest
+import io.github.kazewwk.kmeext.manager.api.KmeerScanEntry
 import android.net.Uri
 import android.provider.OpenableColumns
 import io.github.kazewwk.kmeext.kmeer.KmeerConverter
@@ -38,6 +41,8 @@ import io.github.kazewwk.kmeext.theme.source.ThemeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -95,11 +100,13 @@ internal class DefaultThemeLibrary(
     private val kmeerChanges = mutableMapOf<String, Long>()
     @Volatile private var imageRecords = emptyMap<String, InstalledTheme>()
     private var initialized = false
+    internal var isActiveTheme: (String) -> Boolean = { false }
+
 
     fun initialize() = synchronized(lock) {
         if (initialized) return@synchronized
         root.ensureDirectory()
-        indexFile.readJson()?.forEach { (id, metadata) ->
+        resultOf { indexFile.readJson() }.getOrNull()?.forEach { (id, metadata) ->
             val entry = metadata as? JsonObject ?: return@forEach
             val folder = entry.text("folder")
             val segments = folder?.split('/') ?: return@forEach
@@ -111,7 +118,7 @@ internal class DefaultThemeLibrary(
                 records[id] = InstalledTheme(loaded, directory, entry.flag("builtIn") == true,
                     entry.number("installedAtMillis") ?: 0, entry.number("sizeBytes") ?: 0, decodeIssues(entry),
                     ThemeOrigin.entries.firstOrNull { it.name == entry.text("origin") } ?: ThemeOrigin.KMEEXT,
-                    entry.objectAt("conversion")?.toConversionReport())
+                    entry.objectAt("conversion")?.toConversionReport(), entry.text("sourceHash"))
             }
         }
         initializeBuiltIns()
@@ -246,27 +253,96 @@ internal class DefaultThemeLibrary(
     }
 
     override suspend fun import(source: Uri, onProgress: (Float) -> Unit): ImportResult =
-        importUri(source, ARCHIVE_MAX, onProgress) { archive ->
-            val converter = KmeerConverter(androidKmeerPngReader)
-            withConversionDirectory { output ->
-                val reports = converter.convertImport(archive.toPath(), output.toPath(), repository())?.values
-                if (reports == null) installThemes(listOf(InstallInput(archive)), onProgress)
-                else {
-                    val inputs = reports.map { report ->
-                        val directory = if (reports.size == 1) output else File(output, report.themeId)
-                        InstallInput(directory, origin = ThemeOrigin.KMEER, conversion = report.toManagerReport())
+        importUri(source, ARCHIVE_MAX, onProgress) { archive, progress -> installThemeArchive(archive, progress) }
+
+    override suspend fun inspectKmeer(source: Uri, name: String, size: Long): KmeerScanEntry? =
+        withContext(Dispatchers.IO) {
+            resultOf {
+                initialize()
+                val jobContext = currentCoroutineContext()
+                context.readUri(source).use { input ->
+                    withImportFile(input, ARCHIVE_MAX, progress = { jobContext.ensureActive() }) { archive ->
+                        val hash = archive.sha256()
+                        withConversionDirectory { output ->
+                            val inputs = convertKmeer(archive, output, hash) ?: return@withConversionDirectory null
+                            val loaded = LoadedTheme.load(inputs.first().file.toPath(), ReservedIdPolicy.REJECT)
+                            val installed = synchronized(lock) {
+                                inputs.all { candidate ->
+                                    val manifest = LoadedTheme.load(candidate.file.toPath(), ReservedIdPolicy.REJECT).manifest
+                                    val record = records[manifest.id]
+                                    record != null && (record.sourceHash == hash ||
+                                        record.sourceHash == null && sameTheme(candidate.file, record.loaded.source))
+                                }
+                            }
+                            KmeerScanEntry(source, loaded.manifest.name(), loaded.manifest.author?.name, archive.length(),
+                                hash, loaded.manifest.cover?.let { previewPng(File(inputs.first().file, it)) },
+                                if (installed) KmeerScanEntry.Status.INSTALLED else KmeerScanEntry.Status.READY)
+                        }
                     }
-                    installThemes(inputs, onProgress)
                 }
+            }.getOrElse {
+                KmeerScanEntry(source, name, null, size, null, null, KmeerScanEntry.Status.DAMAGED)
             }
         }
+
+    override suspend fun installScanned(entry: KmeerScanEntry, onProgress: (Float) -> Unit): ImportResult =
+        importUri(entry.uri, ARCHIVE_MAX, onProgress) { archive, progress ->
+            val hash = archive.sha256()
+            require(entry.status == KmeerScanEntry.Status.READY && hash == entry.sha256) { "文件已更改，请重新扫描" }
+            installThemeArchive(archive, progress, hash, allowExisting = true)
+        }
+
+    private fun installThemeArchive(
+        archive: File, progress: (Float) -> Unit, hash: String = archive.sha256(), allowExisting: Boolean = false,
+    ): ImportResult = withConversionDirectory { output ->
+        val inputs = convertKmeer(archive, output, hash) ?: listOf(InstallInput(archive))
+        installThemes(inputs, progress, allowExisting)
+    }
+
+    private fun convertKmeer(archive: File, output: File, hash: String): List<InstallInput>? {
+        val reports = KmeerConverter(androidKmeerPngReader)
+            .convertImport(archive.toPath(), output.toPath(), repository())?.values ?: return null
+        return reports.map { report ->
+            val directory = if (reports.size == 1) output else File(output, report.themeId)
+            InstallInput(directory, origin = ThemeOrigin.KMEER, conversion = report.toManagerReport(), sourceHash = hash)
+        }
+    }
+
+    private fun File.sha256(): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        inputStream().buffered().use { input ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().toHexString()
+    }
+
+    private fun previewPng(file: File): ByteArray? {
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, options)
+        options.inSampleSize = 1
+        while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 200) options.inSampleSize *= 2
+        options.inJustDecodeBounds = false
+        val image = BitmapFactory.decodeFile(file.path, options) ?: return null
+        return try {
+            ByteArrayOutputStream().use { out ->
+                if (image.compress(Bitmap.CompressFormat.PNG, 100, out)) out.toByteArray() else null
+            }
+        } finally {
+            image.recycle()
+        }
+    }
 
     override suspend fun importKmeerLibrary(source: Uri, onProgress: (Float) -> Unit): ImportResult =
         importKmeerLibrary(source, onProgress, replaceSameVersion = false)
 
     internal suspend fun importKmeerLibrary(
         source: Uri, onProgress: (Float) -> Unit, replaceSameVersion: Boolean,
-    ): ImportResult = importUri(source, KmeerLibraryImporter.MAX_ARCHIVE_BYTES, onProgress) { archive ->
+    ): ImportResult = importUri(source, KmeerLibraryImporter.MAX_ARCHIVE_BYTES, onProgress) { archive, progress ->
         withConversionDirectory { output ->
             val sourceName = context.displayName(source).orEmpty()
             val bases = KmeerLibraryImporter(KmeerConverter(androidKmeerPngReader))
@@ -274,7 +350,7 @@ internal class DefaultThemeLibrary(
             installThemes(bases.values.map { report ->
                 InstallInput(File(output, report.themeId), origin = ThemeOrigin.KMEER_COMPAT_BASE,
                     conversion = report.toManagerReport(), replaceSameVersion = replaceSameVersion)
-            }, onProgress)
+            }, progress)
         }
     }
 
@@ -289,16 +365,21 @@ internal class DefaultThemeLibrary(
     }
 
     private suspend fun importUri(
-        source: Uri, limit: Long, progress: (Float) -> Unit, process: (File) -> ImportResult,
+        source: Uri, limit: Long, progress: (Float) -> Unit, process: (File, (Float) -> Unit) -> ImportResult,
     ): ImportResult = withContext(Dispatchers.IO) {
+        val jobContext = currentCoroutineContext()
+        val reportProgress: (Float) -> Unit = { value ->
+            if (value < 1f) jobContext.ensureActive()
+            progress(value)
+        }
         resultOf {
-            progress(0f)
+            reportProgress(0f)
             val length = context.contentResolver.openAssetFileDescriptor(source, "r")?.use { it.length }
                 ?.takeIf { it > 0 } ?: limit
             context.readUri(source).use { input ->
                 synchronized(lock) {
                     initialize()
-                    withImportFile(input, limit, length, progress, process)
+                    withImportFile(input, limit, length, reportProgress) { archive -> process(archive, reportProgress) }
                 }
             }
         }.getOrElse { (it as Exception).toImportFailure() }
@@ -313,13 +394,13 @@ internal class DefaultThemeLibrary(
         }
     }
 
-    private fun withImportFile(
+    private fun <T> withImportFile(
         input: InputStream,
         limit: Long,
         estimatedBytes: Long = limit,
         progress: (Float) -> Unit = {},
-        process: (File) -> ImportResult,
-    ): ImportResult {
+        process: (File) -> T,
+    ): T {
         val archive = File.createTempFile(".import-", ".kxtheme", root)
         try {
             archive.outputStream().use { output ->
@@ -340,14 +421,18 @@ internal class DefaultThemeLibrary(
         val origin: ThemeOrigin = ThemeOrigin.KMEEXT,
         val conversion: ConversionReport? = null,
         val replaceSameVersion: Boolean = false,
+        val sourceHash: String? = null,
     )
 
-    private fun installThemes(inputs: List<InstallInput>, progress: (Float) -> Unit = {}): ImportResult {
+    private fun installThemes(
+        inputs: List<InstallInput>, progress: (Float) -> Unit = {}, allowExisting: Boolean = false,
+    ): ImportResult {
         val updated = records.toMutableMap()
         val installed = mutableListOf<InstalledTheme>()
         val created = mutableListOf<File>()
         val replaced = mutableListOf<InstalledTheme>()
         var committed = false
+        var updatedHashes = false
         try {
             for (input in inputs) {
                 val path = input.file.toPath()
@@ -383,6 +468,15 @@ internal class DefaultThemeLibrary(
                     } else manifest.isNewerThan(installedManifest)
                 } ?: true
                 if (previous != null && !newer) {
+                    if (allowExisting && input.sourceHash != null && previous.origin == input.origin &&
+                        (input.sourceHash == previous.sourceHash ||
+                            previous.sourceHash == null && sameTheme(input.file, previous.loaded.source))) {
+                        val tagged = previous.copy(sourceHash = input.sourceHash)
+                        updated[manifest.id] = tagged
+                        updatedHashes = updatedHashes || tagged != previous
+                        installed += tagged
+                        continue
+                    }
                     val sameVersion = manifest.version == previous.loaded.version
                     val sameCompatOrigin = input.origin == ThemeOrigin.KMEER_COMPAT_BASE && previous.origin == input.origin
                     val recoveringChild = sameVersion && input.origin == ThemeOrigin.KMEER && previous.origin == input.origin &&
@@ -404,14 +498,14 @@ internal class DefaultThemeLibrary(
                 val builtIn = input.builtIn || (previous?.builtIn == true && input.origin == ThemeOrigin.KMEER_COMPAT_BASE)
                 val candidate = InstalledTheme(LoadedTheme.load(directory.toPath()), directory, builtIn,
                     System.currentTimeMillis(), size, issues.filter { it.severity == ValidationIssue.Severity.WARNING },
-                    input.origin, input.conversion)
+                    input.origin, input.conversion, input.sourceHash)
                 updated[manifest.id] = candidate
                 installed += candidate
                 if (previous != null) replaced += previous
             }
             for (previous in replaced) validateDependents(previous.loaded.id, updated)
             progress(.95f)
-            if (created.isNotEmpty()) {
+            if (created.isNotEmpty() || updatedHashes) {
                 val changed = replaced.map { it.loaded.id }.filter { id ->
                     updated[id]?.origin == ThemeOrigin.KMEER_COMPAT_BASE || updated[id]?.origin == ThemeOrigin.KMEER
                 }
@@ -508,10 +602,42 @@ internal class DefaultThemeLibrary(
         synchronized(lock) {
             initialize()
             val record = records[id] ?: error("找不到主题 $id")
+            check(!isActiveTheme(id)) { "正在使用的主题不能删除" }
             check(!record.builtIn) { "内置主题不能删除" }
             check(records.values.none { id in dependencies(it) }) { "有已安装主题继承此主题" }
             save(records - id)
             record.directory.removeGeneration()
+        }
+    }
+
+    override suspend fun rebuildIndex(): Result<Unit> = ioResult {
+        synchronized(lock) {
+            initialize()
+            val rebuilt = records.mapNotNull { (id, record) ->
+                resultOf { record.copy(loaded = LoadedTheme.load(record.directory.toPath())) }
+                    .getOrNull()?.takeIf { it.loaded.id == id }?.let { id to it }
+            }.toMap(linkedMapOf())
+            root.listFiles().orEmpty().filter { it.isDirectory && ThemeManifest.isValidId(it.name) }
+                .filterNot { it.name in rebuilt }.forEach { folder ->
+                    val recovered = folder.listFiles().orEmpty().filter { SemVer.parseOrNull(it.name) != null }
+                        .flatMap { it.listFiles().orEmpty().toList() }.mapNotNull { generation ->
+                            resultOf { LoadedTheme.load(generation.toPath(), ReservedIdPolicy.REJECT) }.getOrNull()
+                                ?.takeIf { it.id == folder.name }?.let { it to generation }
+                        }.maxWithOrNull(compareBy({ it.first.version }, { it.second.lastModified() }))
+                    if (recovered != null) {
+                        val (loaded, directory) = recovered
+                        val report = resultOf { File(directory, KMEER_REPORT).readJson()?.toKmeerReport() }.getOrNull()
+                        val origin = when {
+                            loaded.id.startsWith("kmeer.compat.") -> ThemeOrigin.KMEER_COMPAT_BASE
+                            report != null -> ThemeOrigin.KMEER
+                            else -> ThemeOrigin.KMEEXT
+                        }
+                        rebuilt[folder.name] = InstalledTheme(loaded, directory, false, directory.lastModified(),
+                            directory.walkTopDown().filter(File::isFile).sumOf(File::length), emptyList(), origin, report)
+                    }
+                }
+            save(rebuilt)
+            initializeBuiltIns()
         }
     }
 
@@ -534,6 +660,7 @@ internal class DefaultThemeLibrary(
                 put("installedAtMillis", record.installedAt)
                 put("sizeBytes", record.size)
                 put("origin", record.origin.name)
+                record.sourceHash?.let { put("sourceHash", it) }
                 record.conversion?.let { put("conversion", it.toJson()) }
                 put("issues", JsonArray(record.issues.map { issue ->
                     buildJsonObject {
@@ -561,6 +688,7 @@ internal class DefaultThemeLibrary(
         val issues: List<ValidationIssue>,
         val origin: ThemeOrigin,
         val conversion: ConversionReport?,
+        val sourceHash: String? = null,
     ) {
         fun summary(): ThemeSummary = with(loaded.manifest) {
             ThemeSummary(id, name(), author?.name, version.toString(), ThemeKind.valueOf(kind.name),

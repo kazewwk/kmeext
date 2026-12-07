@@ -12,6 +12,8 @@ import io.github.kazewwk.kmeext.manager.api.SchemeRepository
 import io.github.kazewwk.kmeext.manager.api.SubThemeExport
 import io.github.kazewwk.kmeext.manager.api.UserAssetKind
 import io.github.kazewwk.kmeext.manager.api.ValidationIssue
+import io.github.kazewwk.kmeext.manager.api.rotationCandidates
+import io.github.kazewwk.kmeext.manager.api.usesTheme
 import io.github.kazewwk.kmeext.theme.AssetLocation
 import io.github.kazewwk.kmeext.theme.BundleWriter
 import io.github.kazewwk.kmeext.theme.LoadedTheme
@@ -68,6 +70,7 @@ internal class DefaultSchemeRepository(
     private val previews = mutableMapOf<Pair<HostApp, Boolean>, ResolvedPreview>()
 
     init {
+        library.isActiveTheme = { id -> _active.value.let { it.baseId == id || it.layers.any { layer -> layer.themeId == id } } }
         observeLibrary(worker)
         startLiveSync(worker)
     }
@@ -130,15 +133,34 @@ internal class DefaultSchemeRepository(
     }
 
     override suspend fun useTheme(themeId: String): Result<Unit> = ioResult(io) {
-        synchronized(library.lock) {
-            val repo = library.repository()
-            val theme = repo.find(themeId) ?: error("找不到主题 $themeId")
-            val base = baseOf(theme, repo)
-            val layers = if (theme != base) listOf(MixLayer(theme.id)) else emptyList()
-            val new = _active.value.copy(name = theme.manifest.name(), baseId = base.id, layers = layers,
-                overrides = emptyJson, perConversation = emptyMap()).touched()
-            store(new, _liveSync.value, theme.id.takeIf { theme != base })
+        synchronized(library.lock) { selectTheme(themeId) }
+    }
+
+    private fun selectTheme(themeId: String) {
+        val repo = library.repository()
+        val theme = repo.find(themeId) ?: error("找不到主题 $themeId")
+        val base = baseOf(theme, repo)
+        val layers = if (theme != base) listOf(MixLayer(theme.id)) else emptyList()
+        val new = _active.value.copy(name = theme.manifest.name(), baseId = base.id, layers = layers,
+            overrides = emptyJson, perConversation = emptyMap()).touched()
+        store(new, _liveSync.value, theme.id.takeIf { theme != base })
+    }
+
+    suspend fun rotateTheme(): Result<Unit> {
+        val selected = ioResult(io) {
+            synchronized(library.lock) {
+                val rotation = kmeerLab.settings.value.withDefaults().rotation!!
+                if (rotation.enabled != true) return@synchronized false
+                library.initialize()
+                val current = _active.value
+                val candidates = rotationCandidates(library.themes.value, current, rotation.scope!!)
+                if (candidates.size < 3) return@synchronized false
+                val next = candidates.filterNot { current.usesTheme(it.id) }.randomOrNull() ?: return@synchronized false
+                selectTheme(next.id)
+                true
+            }
         }
+        return selected.fold({ if (it) publishNow() else Result.success(Unit) }, { Result.failure(it) })
     }
 
     override suspend fun update(transform: (Scheme) -> Scheme): Result<Scheme> = ioResult(io) {
@@ -298,6 +320,8 @@ internal class DefaultSchemeRepository(
         override fun open(path: String) = resultOf {
             entries[path]?.let { it.source.open(it.path) }
         }.getOrNull()
+
+        override fun size(path: String): Long? = entries[path]?.let { it.source.size(it.path) }
 
         override fun exists(path: String) = entries[path]?.let { it.source.exists(it.path) } ?: false
         override fun editorReference(path: String): String? = entries[path]?.toString()

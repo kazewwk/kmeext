@@ -172,13 +172,14 @@ fun <T> SegmentedRow(
     modifier: Modifier = Modifier,
     overridden: Boolean = false,
     onReset: (() -> Unit)? = null,
+    fillWidth: Boolean = false,
 ) {
     val colors = Kmeext.colors
     Column(modifier.fillMaxWidth().padding(vertical = Space.xxs), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         if (label != null) RowLabel(label, overridden, onReset, Modifier.defaultMinSize(minHeight = 32.dp))
         Row(
             Modifier
-                .horizontalScroll(rememberScrollState())
+                .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState()))
                 .clip(RoundedCornerShape(14.dp))
                 .background(colors.track)
                 .padding(3.dp),
@@ -190,14 +191,16 @@ fun <T> SegmentedRow(
                 Text(
                     c.label,
                     style = MaterialTheme.typography.labelLarge,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     color = if (isSel) colors.textPrimary else colors.textSecondary,
                     modifier = Modifier
+                        .then(if (fillWidth) Modifier.weight(1f) else Modifier)
                         .clip(RoundedCornerShape(11.dp))
                         .background(bg)
                         .semantics { this.selected = isSel }
                         .clickable(role = Role.RadioButton) { onSelect(c.value) }
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 40.dp)
-                        .padding(horizontal = Space.s, vertical = 10.dp),
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .padding(horizontal = Space.s, vertical = 14.dp),
                 )
             }
         }

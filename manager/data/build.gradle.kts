@@ -9,8 +9,11 @@ android {
     namespace = "io.github.kazewwk.kmeext.manager.data"
     compileSdk = 37
 
+    buildFeatures.buildConfig = true
+
     defaultConfig {
         minSdk = 27
+        buildConfigField("String", "GITHUB_REPOSITORY", "\"kazewwk/kmeext\"")
         consumerProguardFiles("consumer-rules.pro")
     }
 
@@ -31,6 +34,7 @@ dependencies {
     api(libs.kotlinx.coroutines.android)
     implementation(libs.libxposed.service)
     implementation(libs.dexkit)
+    implementation("androidx.work:work-runtime:2.11.0")
     testImplementation(libs.junit4)
     testImplementation(libs.robolectric)
     testImplementation(project(":android:engine"))

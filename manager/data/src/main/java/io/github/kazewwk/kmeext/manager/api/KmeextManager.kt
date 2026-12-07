@@ -240,6 +240,15 @@ interface ThemeLibrary {
     suspend fun importKmeerLibrary(source: Uri, onProgress: (Float) -> Unit = {}): ImportResult =
         ImportResult.Failure("当前版本还不支持从 Kmeer 适配包生成兼容底包", emptyList())
 
+    /** Inspect a candidate without altering the installed library. Null means unrelated ZIP. */
+    suspend fun inspectKmeer(source: Uri, name: String, size: Long): KmeerScanEntry? = null
+
+    /** Recheck the selected source content before committing an installation. */
+    suspend fun installScanned(entry: KmeerScanEntry, onProgress: (Float) -> Unit = {}): ImportResult =
+        import(entry.uri, onProgress)
+
+    suspend fun rebuildIndex(): Result<Unit> = Result.success(Unit)
+
     suspend fun export(id: String, target: Uri): Result<Unit>
 
     /** Built-in themes cannot be deleted. Deleting a theme other installed themes extend fails. */
@@ -284,6 +293,7 @@ data class ResolvedPreview(
 interface PreviewAssets {
     fun open(path: String): InputStream?
     fun exists(path: String): Boolean
+    fun size(path: String): Long? = null
     /** Source reference accepted by scheme overrides for a resolved preview asset. */
     fun editorReference(path: String): String? = null
 }

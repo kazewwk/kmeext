@@ -2,6 +2,8 @@ package io.github.kazewwk.kmeext.manager.data
 
 import android.net.Uri
 import io.github.kazewwk.kmeext.manager.api.ImportResult
+import io.github.kazewwk.kmeext.manager.api.KmeerScanEntry
+import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.manager.api.PublishState
 import io.github.kazewwk.kmeext.manager.api.ThemeKind
 import io.github.kazewwk.kmeext.manager.api.ThemeOrigin
@@ -74,6 +76,44 @@ class KmeerImportTest : ManagerTest() {
         }
         assertArrayEquals(kmeerPreview, reopened.openImage(checkNotNull(result.theme.cover))!!.use { it.readBytes() })
         assertEquals(schemeBefore, f.scheme.active.value.copy(updatedAtMillis = schemeBefore.updatedAtMillis))
+    }
+
+    @Test fun scanRecognizesSameBytesAfterRestartAndProtectsSelectedTheme() = runTest {
+        val f = fixture(backgroundScope)
+        val original = input("a.cmo.png", cmoFixture())
+        val duplicate = input("b.cmo.png", cmoFixture())
+        val corrupt = input("broken.cmo.png", "broken".toByteArray())
+        val candidate = checkNotNull(f.library.inspectKmeer(original, "a.cmo.png", 0))
+        assertEquals(KmeerScanEntry.Status.READY, candidate.status)
+        assertNotNull(candidate.previewPng)
+        assertEquals(KmeerScanEntry.Status.DAMAGED, f.library.inspectKmeer(corrupt, "broken.cmo.png", 6)?.status)
+        assertTrue(f.library.installScanned(candidate.copy(uri = corrupt)) is ImportResult.Failure)
+        val installed = f.library.installScanned(candidate).success().theme
+        val reopened = DefaultThemeLibrary(context, File(f.root, "themes"), f.userAssets)
+        val found = checkNotNull(reopened.inspectKmeer(duplicate, "b.cmo.png", 0))
+        assertEquals(KmeerScanEntry.Status.INSTALLED, found.status)
+        assertEquals(candidate.sha256, found.sha256)
+        f.scheme.useTheme(installed.id).getOrThrow()
+        assertEquals("正在使用的主题不能删除", f.library.delete(installed.id).exceptionOrNull()?.message)
+        f.library.rebuildIndex().getOrThrow()
+        assertEquals(installed, f.library.details(installed.id)?.summary)
+    }
+
+    @Test fun rotationRequiresThreeCandidatesAndPublishesNewScheme() = runTest {
+        val f = fixture(backgroundScope)
+        f.scheme.useTheme("kmeer.compat.scarlet").getOrThrow()
+        f.scheme.kmeerLab.update {
+            it.copy(rotation = KmeerLab.Rotation(true, 1, KmeerLab.Rotation.Scope.MODULE))
+        }.getOrThrow()
+        val before = f.scheme.active.value
+        f.scheme.rotateTheme().getOrThrow()
+        assertEquals(before, f.scheme.active.value)
+        f.scheme.kmeerLab.update {
+            it.copy(rotation = it.rotation?.copy(scope = KmeerLab.Rotation.Scope.ALL))
+        }.getOrThrow()
+        f.scheme.rotateTheme().getOrThrow()
+        assertNotEquals(before.baseId, f.scheme.active.value.baseId)
+        assertTrue(f.scheme.publish.value is PublishState.Published)
     }
 
     @Test fun adaptationUpgradesSevenBasesWhileSkippingAccountRowsAndCache() = runTest {
@@ -301,7 +341,13 @@ class KmeerImportTest : ManagerTest() {
             Triple("初音未来1.0（花翼）.zip", "kmeer.compat.hana", 2),
             Triple("魔理沙1.0（芙兰）.zip", "kmeer.compat.scarlet", 4),
         )) {
-            val child = library.import(Uri.fromFile(samples.resolve(filename))).success()
+            val source = samples.resolve(filename)
+            val uri = Uri.fromFile(source)
+            val candidate = checkNotNull(library.inspectKmeer(uri, filename, source.length()))
+            assertEquals(KmeerScanEntry.Status.READY, candidate.status)
+            assertTrue(candidate.name.any { it in '\u4e00'..'\u9fff' })
+            assertFalse(candidate.name.contains('\ufffd'))
+            val child = library.installScanned(candidate).success()
             val variants = listOf(child.theme) + child.alsoInstalled
             assertEquals(count, variants.size)
             assertTrue(variants.all { it.origin == ThemeOrigin.KMEER && it.parentId == base })
@@ -312,7 +358,10 @@ class KmeerImportTest : ManagerTest() {
                 val source = checkNotNull(repo.find(variant.id)).source
                 val report = ThemeJson.parseObject(source.read(KMEER_REPORT), KMEER_REPORT)
                 val counts = checkNotNull(report.objectAt("counts"))
-                val summary = checkNotNull(library.details(variant.id)?.conversion)
+                val details = checkNotNull(library.details(variant.id))
+                assertTrue(listOfNotNull(variant.name, variant.author, details.description).none { '\ufffd' in it })
+                assertTrue(listOfNotNull(variant.author, details.description).joinToString().any { it in '\u4e00'..'\u9fff' })
+                val summary = checkNotNull(details.conversion)
                 assertEquals(summary.mapped.toLong(), counts.number("mapped"))
                 assertEquals(summary.unmapped.toLong(), counts.number("unmapped"))
                 assertEquals(summary.ignored.toLong(), counts.number("ignored"))

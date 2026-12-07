@@ -131,7 +131,7 @@ fun ThemeDetailScreen(
 }
 
 @Composable
-private fun BackButton(onBack: () -> Unit, modifier: Modifier = Modifier) {
+internal fun BackButton(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val colors = Kmeext.colors
     Box(
         modifier

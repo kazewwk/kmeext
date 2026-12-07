@@ -571,4 +571,5 @@
     <string name="special_scope_sent">发出的消息</string>
     <string name="special_scope_any">全部</string>
     <string name="pages_special_case">区分大小写</string>
+    <string name="library_kmeer">Kmeer</string>
 </resources>
