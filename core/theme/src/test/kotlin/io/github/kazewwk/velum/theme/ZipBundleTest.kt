@@ -2,16 +2,19 @@ package io.github.kazewwk.velum.theme
 
 import io.github.kazewwk.velum.theme.model.Background
 import io.github.kazewwk.velum.theme.model.IconSpec
+import io.github.kazewwk.velum.theme.model.VisualState
 import io.github.kazewwk.velum.theme.source.DirectoryThemeSource
 import io.github.kazewwk.velum.theme.source.RandomAccessInput
 import io.github.kazewwk.velum.theme.source.ZipArchive
 import io.github.kazewwk.velum.theme.source.ZipLimits
 import io.github.kazewwk.velum.theme.source.ZipThemeSource
 import kotlinx.serialization.json.JsonPrimitive
+import org.junit.jupiter.api.Assertions.assertAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
 import java.io.RandomAccessFile
@@ -19,6 +22,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Instant
 import java.util.TimeZone
+import javax.imageio.ImageIO
 import kotlin.test.*
 
 class ZipBundleTest {
@@ -257,6 +261,7 @@ class ZipBundleTest {
                 val repo = InMemoryThemeRepository(listOf(base, leaf))
                 val validated = ThemeValidator(repo, ReservedIdPolicy.ALLOW).validate(leaf.source)
                 assertTrue(validated.isValid, validated.issues.toString())
+                assertTrue(validated.warnings.none { it.location.endsWith(".apply.font") }, validated.warnings.toString())
                 val resolved = ThemeResolver(repo).resolve(leaf)
                 val out = temp.resolve("$id.vbundle")
                 BundleWriter.write(resolved, out)
@@ -264,11 +269,71 @@ class ZipBundleTest {
                     assertEquals(resolved.sources, bundle.sources)
                     for (app in HostTarget.entries) for (dark in listOf(false, true)) {
                         val expected = resolved.view(app, dark).model
-                        val actual = bundle.view(app, dark).model
+                        val view = bundle.view(app, dark)
+                        val actual = view.model
                         assertEquals(expected.color("primary"), actual.color("primary"))
                         assertEquals(expected.layout, actual.layout)
                         assertEquals(expected.icons.keys, actual.icons.keys)
-                        val state = io.github.kazewwk.velum.theme.model.VisualState.PRESSED
+                        fun iconPath(key: String, state: VisualState = VisualState.NORMAL): String =
+                            assertIs<IconSpec.Image>(actual.icons.getValue(key).forState(state)).src.select(1280)!!
+                        fun image(path: String) = ImageIO.read(ByteArrayInputStream(bundle.readAsset(path)))
+                        val avatarPath = actual.components.avatar!!.frame!!.normal!!.select(1280)!!
+                        val avatarKeys = setOf("titleBar.avatarFrame", "drawer.avatarFrame", "settings.avatarFrame")
+                        assertAll("$id $app dark=$dark",
+                            {
+                                for (key in actual.icons.keys - avatarKeys) {
+                                    val png = image(iconPath(key))
+                                    assertEquals(96 to 96, png.width to png.height, key)
+                                }
+                            },
+                            {
+                                val plus = image(iconPath("input.more"))
+                                assertEquals(96 to 96, plus.width to plus.height)
+                                for ((x, y) in listOf(48 to 48, 27 to 48, 48 to 27)) {
+                                    assertEquals(255, plus.getRGB(x, y) ushr 24, "More must have plus arms")
+                                }
+                                assertEquals(0, plus.getRGB(27, 27) ushr 24)
+                            },
+                            {
+                                val tabs = actual.components.tabBar!!.icons
+                                val selectedPaths = tabs.values.map { it.selected!!.select(1280)!! }
+                                assertEquals(6, selectedPaths.distinct().size)
+                                for ((tab, refs) in tabs) {
+                                    val normal = refs.normal!!.select(1280)!!
+                                    val selected = refs.selected!!.select(1280)!!
+                                    assertNotEquals(normal, selected, "Selected tab uses an accent color")
+                                    assertEquals(normal, iconPath("tab.${tab.key}"))
+                                    assertEquals(selected, iconPath("tab.${tab.key}", VisualState.SELECTED))
+                                    val outline = image(normal)
+                                    val accent = image(selected)
+                                    for (y in 0 until 96) for (x in 0 until 96) {
+                                        assertEquals(outline.getRGB(x, y) ushr 24, accent.getRGB(x, y) ushr 24)
+                                    }
+                                }
+                            },
+                            {
+                                val enabled = image(iconPath("input.send"))
+                                val disabled = image(iconPath("input.send", VisualState.DISABLED))
+                                assertEquals(96 to 96, disabled.width to disabled.height)
+                                for (y in 0 until 96) for (x in 0 until 96) {
+                                    assertEquals(enabled.getRGB(x, y) ushr 24, disabled.getRGB(x, y) ushr 24)
+                                }
+                            },
+                            {
+                                val frame = image(avatarPath)
+                                assertEquals(384 to 384, frame.width to frame.height)
+                                assertEquals(0, frame.getRGB(192, 192) ushr 24, "transparent avatar opening")
+                                assertEquals(255, frame.getRGB(192, 24) ushr 24, "opaque ring")
+                                assertTrue((0 until 45).any { (frame.getRGB(192, it) ushr 24) in 1..254 })
+                                for (key in avatarKeys) assertEquals(avatarPath, iconPath(key))
+                            },
+                            {
+                                assertNull(actual.tokens.font, "Readable text uses the host typeface")
+                                assertTrue(view.rules.none { "font" in it.apply })
+                                assertTrue(bundle.assets.keys.none { it.endsWith(".ttf") || it.endsWith(".otf") })
+                            },
+                        )
+                        val state = VisualState.PRESSED
                         val original = expected.components.bubble!!.self!!.imageFor(state)!!.select(720)!!
                         val packed = actual.components.bubble!!.self!!.imageFor(state)!!.select(720)!!
                         assertContentEquals(resolved.asset(original)!!.read(), bundle.readAsset(packed))
