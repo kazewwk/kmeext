@@ -179,7 +179,9 @@ internal class QqRows(private val runtime: QqRuntime) {
         removePin(card)
         val hostPinIcon = children.filterIsInstance<ImageView>().any { it.label() in setOf("置顶", "Pinned") }
         val pinKey = if (isPinned) "list.pinned" else "list.unpinned"
-        val pinIcon = if (!hostPinIcon && ctx.features.allows(Feature.ICONS)) {
+        // Kmeer's ling row has a bound marker; do not synthesize that asset at the avatar edge.
+        val standaloneMark = model.layout["main"]?.kmeerModule != "rrine"
+        val pinIcon = if (standaloneMark && isPinned && !hostPinIcon && ctx.features.allows(Feature.ICONS)) {
             (model.icons[pinKey]?.forState(VisualState.NORMAL) as? IconSpec.Image)?.src?.let { runtime.image(card, it) }
         } else null
         val replacement = when {
@@ -207,6 +209,10 @@ internal class QqRows(private val runtime: QqRuntime) {
                 styler.components.customText(time, model.components.listItem?.timeColor, time.textColors) { label, colors ->
                     (label as TextView).setTextColor(colors)
                 }
+            }
+            if (tag != null && isPinned) {
+                val tagSurface = runtime.qqTitleSurfaceColor(tag, item?.tag?.background, theme.dark)
+                styler.qqReadableText(tag, item?.tag?.textColor, tagSurface)
             }
             if (rowSurface != null) {
                 title?.let { styler.qqReadableText(it, item?.titleColor, rowSurface) }

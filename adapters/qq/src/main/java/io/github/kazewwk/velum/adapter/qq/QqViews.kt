@@ -230,7 +230,7 @@ internal class QqViewSignals(activity: Activity) {
             else -> null
         }
         return PageBindings(
-            icons = QqIcons.page(this, page, configuredIcons),
+            icons = QqIcons.page(this, page, configuredIcons, kmeerModule),
             listContainer = list,
             headerContainer = when (page) {
                 "main" -> homeTitleArea as? ViewGroup ?: homeTitle
@@ -245,13 +245,11 @@ internal class QqViewSignals(activity: Activity) {
             backgroundContainer = root?.takeIf { it.isAttachedToWindow },
             transparentViews = when (page) {
                 "main" -> if (homeArtwork) {
-                    (listOfNotNull(listBackdrop, homeTitle, homeList) +
-                        homeList?.parents()?.drop(1)?.takeWhile { it !== root }.orEmpty() +
+                    (listOfNotNull(listBackdrop) + listOfNotNull(homeTitle, homeTitleArea, homeList)
+                        .flatMap { it.parents().takeWhile { parent -> parent !== root }.toList() } +
                         twoLevelBackgrounds(twoLevel)).distinct()
                 } else twoLevelBackgrounds(twoLevel)
-                "channel" -> listOfNotNull(channelRoot) + channelRoot?.tree()?.filter {
-                    it.javaClass.simpleName in setOf("GuildDragFrameLayout", "GuildRoundRectLayout")
-                }.orEmpty()
+                "channel" -> if (kmeerModule != null) channelBackdropViews(channelRoot) else listOfNotNull(channelRoot)
                 "chat" -> (listOfNotNull(chatRoot, notificationList, notificationBackdrop) +
                     chatList?.parents()?.takeWhile { it !== (root ?: content) }?.filterIsInstance<ViewGroup>().orEmpty()).distinct()
                 "contacts" -> listOfNotNull(contactsHeader, contactsPager) + contactBackdrops
@@ -337,6 +335,17 @@ private fun sharedHomeBackground(home: ViewGroup?, content: ViewGroup?, foregrou
     val branches = foreground.map { it.parents().drop(1).toSet() }
     return home.parents().takeWhile { it !== content }.filterIsInstance<ViewGroup>()
         .firstOrNull { parent -> branches.all { parent in it } } ?: content
+}
+
+/** dt5's full-height rail and content frame are behind the channel controls. */
+private fun channelBackdropViews(root: View?): List<View> {
+    root ?: return emptyList()
+    return root.tree().filter { view ->
+        if (view === root) return@filter true
+        if (view.javaClass.simpleName in setOf("GuildDragFrameLayout", "GuildRoundRectLayout")) return@filter true
+        view is ViewGroup && !view.isClickable && view.layoutParams?.height == ViewGroup.LayoutParams.MATCH_PARENT &&
+            view.parents().drop(1).take(2).any { it === root }
+    }.toList()
 }
 
 private fun twoLevelBackgrounds(panel: ViewGroup?): List<View> {

@@ -205,7 +205,7 @@ internal class VisualStyles(
         applyBackground(view, drawable, replacesNative)
     }
 
-    fun bubble(view: View, spec: BubbleSpec) {
+    fun bubble(view: View, spec: BubbleSpec, preserveHostPadding: Boolean = false) {
         val current = budget ?: return
         val result = factory.create(view, spec, wallpaper(), current.glassTier) ?: return
         bubbles += result
@@ -213,6 +213,7 @@ internal class VisualStyles(
         val physicalPadding = Rect(view.paddingLeft, view.paddingTop, view.paddingRight, view.paddingBottom)
         val relativePadding = if (view.isPaddingRelative) view.paddingStart to view.paddingEnd else null
         setDrawable(view, result.drawable) { bubbles.remove(result); result.close() }
+        if (preserveHostPadding) return
         with(result.padding) {
             if (spec.paddingDp != null || left != 0 || top != 0 || right != 0 || bottom != 0) {
                 if (physicalPadding != this) {

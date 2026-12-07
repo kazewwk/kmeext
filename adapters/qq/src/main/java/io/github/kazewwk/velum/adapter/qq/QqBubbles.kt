@@ -239,7 +239,7 @@ internal class QqBubbles(private val runtime: QqRuntime) {
             if (memberVoice[bubble] == true || row.parents().any { memberRows[it] == true } ||
                 bubble.tree().any(View::isQqMemberBubbleLayer)) return@style
             val nativeInsets = bubble.background?.opticalInsetsCompat(bubble.resources.displayMetrics.density)
-            stylers.bubble.apply(bubble, self, text, reply)
+            stylers.bubble.apply(bubble, self, text, reply, preserveHostPadding = true)
             val radius = if (ctx.theme(activity)?.model?.layout?.get("main")?.kmeerModule == null) 16f else null
             val insets = spec.drawableInset ?: nativeInsets
             if (radius != null) stylers.clipBubble(bubble, radius, insets)

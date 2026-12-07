@@ -14,7 +14,8 @@ import io.github.kazewwk.velum.theme.model.*
 import kotlin.math.roundToInt
 
 class BubbleStyler internal constructor(private val styles: VisualStyles, private val theme: ThemeModel) {
-    fun apply(view: View, self: Boolean, text: TextView? = null, reply: TextView? = null, links: TextView? = text) {
+    fun apply(view: View, self: Boolean, text: TextView? = null, reply: TextView? = null, links: TextView? = text,
+              preserveHostPadding: Boolean = false) {
         restore(view, text, reply, links)
         val set = theme.components.bubble ?: return
         val bubble = (if (self) set.self else set.peer) ?: return
@@ -24,7 +25,7 @@ class BubbleStyler internal constructor(private val styles: VisualStyles, privat
         ) {
             styles.background(view, bubble.background, bubble.radius ?: 18f)
         } else {
-            styles.mapper.bubble(bubble, budget)?.let { styles.bubble(view, it) }
+            styles.mapper.bubble(bubble, budget)?.let { styles.bubble(view, it, preserveHostPadding) }
         }
         val targets = set.applyTo ?: BubbleSetStyle.APPLY_TARGETS
         if ("text" in targets) styles.text(text, bubble.textColor)

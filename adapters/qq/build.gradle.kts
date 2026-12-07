@@ -33,6 +33,27 @@ dependencies {
 }
 
 
+// The module can restore Kmeer's default shortcuts even when an older converted bundle
+// replaced every inherited asset reference. Package only the six repository-owned slots.
+abstract class PackQqInputFallbacks : Sync() {
+    @get:OutputDirectory abstract val resourceDirectory: DirectoryProperty
+}
+
+val qqInputFallbacks = tasks.register<PackQqInputFallbacks>("packQqInputFallbacks") {
+    resourceDirectory.set(layout.buildDirectory.dir("generated/qq-input-resources"))
+    into(resourceDirectory)
+    for (module in listOf("amai", "breeze", "hana", "ocha", "rrine", "scarlet", "usagi")) {
+        from(rootProject.layout.projectDirectory.dir("themes/kmeer.compat.$module/assets/kmeer")) {
+            include("chat_input_ico_menuyy.qhd.png", "chat_input_ico_menuxc.qhd.png", "chat_input_ico_menuxj.qhd.png",
+                "chat_input_ico_menuhb.qhd.png", "chat_input_ico_menubq.qhd.png", "chat_input_ico_menugd.qhd.png")
+            into("velum-qq-input/$module")
+        }
+    }
+}
+androidComponents.onVariants { variant ->
+    variant.sources.resources?.addGeneratedSourceDirectory(qqInputFallbacks, PackQqInputFallbacks::resourceDirectory)
+}
+
 val qqSamples = providers.environmentVariable("VELUM_KMEER_SAMPLES").orNull
 val qqSampleOutput = layout.buildDirectory.dir("qq-kmeer-samples")
 val qqThemes = rootProject.layout.projectDirectory.dir("themes")
@@ -81,6 +102,8 @@ tasks.withType<Test>().configureEach {
         systemProperty("velum.qq.shotThemes", themes)
         systemProperty("velum.qq.shotPages", providers.gradleProperty("qqShotPages").orElse("").get())
         systemProperty("velum.qq.shotPhase", phase)
+        systemProperty("velum.qq.shotSuffix", providers.gradleProperty("qqShotSuffix").orElse("").get())
+        systemProperty("velum.qq.shotCases", providers.gradleProperty("qqShotCases").orElse("").get())
         systemProperty("velum.qq.shotDirectory", directory.absolutePath)
         maxHeapSize = "1g"
         outputs.cacheIf { false }

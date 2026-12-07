@@ -66,6 +66,29 @@ class WindowStylers internal constructor(
 
     fun backgroundDrawable(view: View, drawable: Drawable) = visuals.setDrawable(view, drawable)
 
+    /** Paint artwork on top of a bar fill while retaining its restore lifecycle. */
+    fun layerOnBackground(view: View, artwork: Drawable) {
+        val original = view.background
+        if (original == null) {
+            backgroundDrawable(view, artwork)
+            return
+        }
+        val combined = android.graphics.drawable.LayerDrawable(arrayOf(original, artwork))
+        combined.paddingMode = android.graphics.drawable.LayerDrawable.PADDING_MODE_STACK
+        val installed = InstalledVisualBackground.isInstalled(view)
+        visuals.remember(view, "layeredBackground") {
+            if (it.background === combined) {
+                TransparencyController.setVisualBackground(it, original)
+                if (installed) InstalledVisualBackground.mark(it, original)
+            }
+            InstalledVisualBackground.clear(it, combined)
+        }
+        TransparencyController.setVisualBackground(view, combined)
+        if (installed) InstalledVisualBackground.mark(view, combined)
+        original.callback = combined
+        artwork.callback = combined
+    }
+
     fun text(view: android.widget.TextView, colors: io.github.kazewwk.velum.theme.model.StateValue<io.github.kazewwk.velum.theme.model.ThemeColor>) =
         visuals.text(view, colors)
 

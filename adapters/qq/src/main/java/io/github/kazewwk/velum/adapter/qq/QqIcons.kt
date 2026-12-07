@@ -11,7 +11,7 @@ internal object QqIcons {
     private val input = labels(
         "voice" to "语音|语音消息|按住说话|voice",
         "album" to "相册|照片|图片|album",
-        "camera" to "拍照|相机|camera",
+        "camera" to "拍照|拍摄|相机|camera",
         "redPacket" to "红包|red packet",
         "emoji" to "表情|emoji",
         "more" to "更多|更多功能|展开更多功能|展开更多功能面板|more",
@@ -66,9 +66,10 @@ internal object QqIcons {
         "listening" to "正在听歌|听歌中|listening", "typing" to "对方正在输入|正在输入|typing",
     )
 
-    fun page(signals: QqViewSignals, page: String, configured: Set<String>): List<IconTarget> = buildList {
+    fun page(signals: QqViewSignals, page: String, configured: Set<String>, kmeerModule: String? = null): List<IconTarget> = buildList {
         if (page in setOf("main", "contacts", "discover", "channel")) {
-            val pane = signals.tab?.tree()?.toList().orEmpty()
+            // Kmeer's launcher assets target its three custom actions. QQ keeps four native glyphs.
+            val pane = signals.tab?.takeIf { kmeerModule == null }?.tree()?.toList().orEmpty()
             for (label in pane.filterIsInstance<TextView>()) {
                 val key = when (label.label()) {
                     "频道" -> if ("tab.channel" in configured) "channel" else "discover"
@@ -85,7 +86,8 @@ internal object QqIcons {
             }
             signals.homeTitle?.let { title ->
                 find(title, "titleBar", labels("logo" to "QQ",
-                    "search" to "搜索|search", "add" to "添加|更多功能|add")).let(::addAll)
+                    "search" to "搜索|search", "add" to "添加|更多功能|add"))
+                    .filterNot { it.key == "titleBar.add" && kmeerModule == "rrine" }.let(::addAll)
             }
         }
         when (page) {

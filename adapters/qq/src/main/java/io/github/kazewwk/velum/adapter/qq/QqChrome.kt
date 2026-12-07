@@ -169,8 +169,13 @@ internal class QqChrome(private val runtime: QqRuntime) {
                 style(bar, Feature.BAR) {
                     val theme = runtime.theme(activity) ?: return@style
                     val skin = theme.model.components.tabBar
-                    val surface = qqSurfaceColor(skin?.background, theme.dark)
-                    it.bars.tab(bar)
+                    val kmeer = theme.model.layout["main"]?.kmeerModule != null
+                    val surface = if (kmeer) theme.model.color("surface")?.argb ?: qqSurfaceColor(null, theme.dark)
+                        else qqSurfaceColor(skin?.background, theme.dark)
+                    if (kmeer) {
+                        it.bars.restore(bar)
+                        it.background(bar, Background.Color(io.github.kazewwk.velum.theme.model.ThemeColor(surface)))
+                    } else it.bars.tab(bar)
                     labels.forEach { label -> it.qqReadableText(label, skin?.labelColor, surface) }
                 }
             }
@@ -232,6 +237,9 @@ internal class QqChrome(private val runtime: QqRuntime) {
                         val field = theme.model.components.inputField
                         val bar = theme.model.components.inputBar
                         val background = field?.background ?: bar?.fieldBackground ?: return@style
+                        if (theme.model.layout["main"]?.kmeerModule == "hana" && field?.background != null) {
+                            inputArtwork.field(styler, signals, background)
+                        }
                         val surface = runtime.qqTitleSurfaceColor(input, background, theme.dark)
                         styler.qqReadableText(input, field?.textColor ?: bar?.textColor, surface)
                         styler.hint(input, qqReadableStates(field?.hintColor ?: bar?.hintColor,

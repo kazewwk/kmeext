@@ -184,17 +184,14 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
         if (list == null) return
         if (page == "main" && spacer != null && typed != null && spacer.width > 0) {
             val view = checkNotNull(theme)
-            val header = typed.headerHeight?.takeUnless { preset != null && it == if (preset == 0) 119f else 110f }
             val titleHeight = signals.homeTitle?.height?.takeIf { it > 0 } ?: (60f * density).roundToInt()
-            val actualTopArtwork = runtime.hasHomeArtwork(activity) &&
-                view.model.decorationsFor("main").any { decoration ->
-                    decoration.anchor.vertical < 0 && decoration.src.normal?.let { runtime.image(spacer, it) } != null
-                }
-            val requested = ((header ?: 0f) * density).roundToInt()
-            val gap = if (actualTopArtwork) (requested - titleHeight).coerceAtLeast(0) else 0
-            val adjust = ((typed.listOffset ?: 0f) * density).roundToInt().coerceIn(0, titleHeight)
+            val top = qqHomeContentTop(typed, spacer.width, density)
+            val gap = if (runtime.hasHomeArtwork(activity) && runtime.homeArtReachesTop(spacer, view.model.surface("main").background)) {
+                (top - titleHeight).coerceAtLeast(0)
+            } else 0
+            val adjust = ((typed.listOffset ?: 0f) * density).roundToInt()
             val binding = layouts.getOrPut(spacer) { QqViewGeometry(spacer) }
-            binding.listPadding(spacer, maxOf(gap, adjust), ((typed.listInset ?: 0f) * density).roundToInt())
+            binding.listPadding(spacer, (gap + adjust).coerceAtLeast(0), ((typed.listInset ?: 0f) * density).roundToInt())
         } else if (preset != null && spacer != null && spacer.width > 0) {
             val spec = theme?.model?.layout?.get(page)
             val width = signals.content?.width?.takeIf { it > 0 } ?: spacer.width
@@ -261,6 +258,40 @@ internal fun kmeerHeaderSpace(preset: Int, page: String, width: Int, density: Fl
         if (preset == 0) 80f * density + width / 2.5f else 168f * density
     } else {
         if (preset == 0) 50f * density + width / 2.5f else 185f * density
+    }
+
+/** HomeMarginTop contributes the themed spacer; the NT controller supplies the page offset. */
+internal fun qqHomeContentTop(layout: io.github.kazewwk.velum.theme.model.LayoutSpec, width: Int, density: Float): Int {
+    val height = layout.headerHeight
+    val mode = layout.preset ?: 0
+    val dp = when (layout.kmeerModule) {
+        "hana" -> 80f + (height ?: 160f)
+        "amai" -> 90f + (height ?: 190f)
+        "breeze" -> 65f + (height ?: 10f)
+        "scarlet" -> {
+            val top = if (mode == 0) 60f + width / density / 2.5f else 185f
+            top + (height?.takeUnless { it == if (mode == 0) 119f else 110f } ?: 60f)
+        }
+        else -> height ?: 0f
+    }
+    return (dp * density).roundToInt()
+}
+
+private fun QqRuntime.homeArtReachesTop(view: View, fill: Background?): Boolean =
+    when (val bg = fill?.forState(io.github.kazewwk.velum.theme.model.VisualState.NORMAL)) {
+        is Background.Layers -> bg.layers.asReversed().takeWhile { layer ->
+            layer !is Background.Color || layer.color.argb ushr 24 < 255
+        }.any { homeArtReachesTop(view, it) }
+        is Background.Image -> bg.src.normal?.let { image(view, it)?.bitmap }?.let { bitmap ->
+            if (bg.scale == ScaleMode.SCROLL && bg.anchor == ScrollAnchor.BOTTOM) {
+                val hostHeight = (view.rootView.height).coerceAtLeast(view.height)
+                bitmap.height * view.width.toLong() >= bitmap.width * hostHeight.toLong()
+            } else true
+        } == true
+        is Background.Video -> bg.src.normal?.let { ref -> assets()?.let { it.render.path(it.resolve(ref)) } } != null
+        is Background.Animated -> bg.src.normal?.let { image(view, it) } != null
+        is Background.Slideshow -> bg.items.any { it.normal?.let { frame -> image(view, frame) } != null }
+        else -> false
     }
 
 internal fun qqContactHeaderSpace(module: String?, preset: Int, width: Int, density: Float): Float =

@@ -106,3 +106,13 @@ NT 首页按 `5dp + 80dp × cut_size` 计算折叠视口，茶模块增加 40dp 
 截图右栏是根据 Smali 及资源装配的静态参考。上下页切换、传感器漂浮与视频连续帧为真机项目，静态参考能显示的是壁纸、初始位置、控件样式和可用的 poster。QQ 的导航所有权、会员装扮、对比度回退及无独立头图时的留白限制是预期的画面差异。甜物语和璃音自绘聊天卡的近不透明前置图 `chat_card_fg` 也不盖在 QQ 消息上。QQ 宿主 APK、第三方样本与 PNG 留在本地工作目录之外或未跟踪的 `.collab/` 中。
 
 运行 `:adapters:qq:testDebugUnitTest --tests '*QqRenderBenchTest' -PqqShotPhase=after` 输出到 `.collab/shots/qq/`。设置 `VELUM_KMEER_SAMPLES` 以包含发行样本，传 `-PqqKmeerReferenceDir=<staging 路径>` 读取原始素材。用 `-PqqShotThemes=rrine,miku-static` 可只检查指定主题。基线用同一测试台在 `cfd3eb8` 运行，参数为 `-PqqShotPhase=before`。
+
+## QQ 9.3.90 第二轮图像复审
+
+- 气泡裁字在 `7c6aa6d` 稳定复现。初音首条文字需要 68px，可见区只有 43px。共享工厂把 NinePatch 的内容边距写进已量测的 QQ 气泡。QQ 现在保留宿主内容边距，仅换背景与 Drawable 边界，短句、长句和语音条共用此规则。
+- 花翼的 `HomeMarginTop.m1090` 使用默认 160dp 或 `home_top_height`。 `C1967.m4123` 有 70dp 模块位移和 10dp 基础位移。初音文件给出 200dp。芙兰 `NTHomeBG.m1112` Smali 中的 `119dp + width/8` 是下部背景卡的起点，会话位置另由 NT 控制器计算。QQ 仅在壁纸可解码并能画到顶部时留空间，同时清理标题和时间线到背景根之间的容器底色。真机旧版 #FFF5F5 的具体 Drawable 实例仍需在设备上确认。
+- Kmeer 补丁 `ej4.xml` 将 QQTabLayout 置为 0×0，`HomeBottomView` 接管导航。右栏按 `RunnableC0007.m89` 与 `HomeBottomView` 画稳态。花翼/涩味清茶为 76dp 展开入口，右/底边分别为 40/40dp、25/40dp。璃音为 80dp、右/底各 40dp。芙兰为底部居中 80dp、底距 30dp。甜物语为 60dp 高横条，侧距和底距 35dp。青空为右侧 180×82dp 双槽，侧/底各 25dp。兔子为 80dp 高横条，侧距 15dp、底距 20dp。Kmeer 这套入口只有消息、联系人、空间及模块菜单等动作。Velum 保留 17090 的四标签通栏和原生尺寸图标，使用主题表面色和可读的标签，延续 P0 导航验收。
+- `C1950.m4100/m4097` 读六个快捷槽，`m4109` 读 `chat_edit_bg`。初音 Realm 中六个快捷图标缺媒体，Kmeer `m3914` 使用彩色底包。旧 Velum 转换把 ZIP 中六张 250×250 灰色散图作为覆盖。QQ 对整套旧花翼灰图恢复底包，对缺失槽单独补底包图。相机别名包含 QQ 实际“拍摄”。花翼将 `chat_edit_bg` 画到编辑和发送区的连续底形，保留 QQ 的位置、点击和原输入行材质。发送图沿 `m4100` 的方形位显示，原生 60×36dp 控件内显示上限 36dp，Kmeer 的花翼 mode 0 方形控件为 40dp。
+- 花翼 `MessageListItem.m1110 → m1104` 读取 `home_item_topico_text/textcolor/bg`。 `setTop` 的调用把“取消置顶”反相传入，置顶时走显示标签分支。初音原始值为 `MIKU` 与 `#FF99DAF0`，右栏改用真实样本值。Velum 低对比时调整字色。
+- 璃音 `MessageListItem.m1110` 的 14dp 图标位在标题行内。之前适配器把 `list.unpinned` 独立画到行左缘，产生橙点。现取消该悬浮绘制。 `C1967.m4120` 右部资源是消息盒子，`home_menubtn_ico` 是 `m4121` 的另一模块入口。Velum 保留 QQ 原生添加按钮及动作，右栏显示 Kmeer 消息盒子。按本轮验收要求，璃音折叠按钮用主题色居中显示在列表下方。
+- 频道 `dt5` 的全高背景面板纳入透明绑定，保留频道项及底栏。右栏的频道内容仍是相同的合成宿主结构。动画背景的连续帧、QQ 实际 Blur 和真机入口还需设备复核。

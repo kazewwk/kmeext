@@ -14,11 +14,14 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.InsetDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
 import io.github.kazewwk.velum.render.NinePatchFactory
 import io.github.kazewwk.velum.theme.ResolvedTheme
 import io.github.kazewwk.velum.theme.ThemeView
@@ -62,6 +65,14 @@ internal class KmeerRenderReference(
                 if (group !== page.root && group !== page.tab) group.background = null
             }
         }
+        if (screen == "channel") {
+            // The 17090 channel list is a host pane. Give its neutral fixture labels the
+            // same readable base ink as the reference's light surface.
+            page.root.tree().filterIsInstance<TextView>()
+                .filter { label -> label.parents().none { it === page.tab } }
+                .forEach { it.setTextColor(0xff202124.toInt()) }
+        }
+        if (screen != "drawer" && page.tab.parent != null) homeBottom()
         val backdrop = model.surface(key).background
             ?: model.surface("main").background.takeIf { key in setOf("contacts", "discover") }
         val keyPrefix = when (key) {
@@ -81,6 +92,12 @@ internal class KmeerRenderReference(
         (page.title?.parent as? View)?.background = null
         page.panel?.tree()?.filterIsInstance<ViewGroup>()?.forEach { it.background = null }
         page.title?.setTextColor(model.components.titleBar?.textColor?.normal?.argb ?: page.ink)
+        val module = model.layout["main"]?.kmeerModule
+        if (module == "rrine") {
+            val titleAction = (page.title?.parent as? View)?.tree()?.filterIsInstance<ImageView>()
+                ?.firstOrNull { it.contentDescription == "添加" }
+            rawDrawable("home_msgbox_ico")?.let { titleAction?.setImageDrawable(it) }
+        }
         val item = model.components.listItem
         for (row in page.rows) {
             val name = if (row.pinned) "home_item_bg_top" else "home_item_bg_untop"
@@ -88,25 +105,51 @@ internal class KmeerRenderReference(
                 else item?.card?.background ?: item?.background)
             row.fill.setPadding(0, 0, 0, 0)
             item?.titleColor?.normal?.argb?.let(row.name::setTextColor)
+            if (row.pinned) {
+                val tag = row.fill.tree().filterIsInstance<TextView>().firstOrNull { it.text == "置顶" }
+                if (tag != null) {
+                    original?.setting("home_item_topico_text")?.takeIf(String::isNotBlank)?.let { tag.text = it }
+                    original?.setting("home_item_topico_textcolor")?.let(::parseColor)?.let(tag::setTextColor)
+                    val color = original?.setting("home_item_topico_bg")?.let(::parseColor)
+                    if (color != null) tag.background = page.rounded(color, 5)
+                }
+            }
+            if (module == "rrine") {
+                val mark = rawDrawable(if (row.pinned) "home_item_ico_top" else "home_item_ico_untop")
+                val size = page.dp(14)
+                mark?.setBounds(0, 0, size, size)
+                row.name.setCompoundDrawablesRelative(mark, null, null, null)
+                row.name.compoundDrawablePadding = page.dp(2)
+            }
             val frame = bitmap(model.components.avatar?.frame?.normal)
             if (frame != null && frame.getPixel(frame.width / 2, frame.height / 2) ushr 24 < 32) {
                 row.avatar.foreground = BitmapDrawable(page.activity.resources, frame)
             }
         }
         val layout = model.layout["main"]
-        val extra = original?.setting("home_top_height")?.toFloatOrNull() ?: layout?.headerHeight ?: when (layout?.kmeerModule) {
-            "hana" -> 160f
-            "amai" -> 190f
-            "scarlet" -> if (layout.preset == 0) width / density / 2.5f + 50f else 185f
-            else -> 0f
-        }
+        val homeHeight = original?.setting("home_top_height")?.toFloatOrNull() ?: layout?.headerHeight
+        val extra = when (layout?.kmeerModule) {
+            "hana" -> 80f + (homeHeight ?: 160f)
+            "amai" -> 90f + (homeHeight ?: 190f)
+            "breeze" -> 65f + (homeHeight ?: 10f)
+            "scarlet" -> {
+                // NTHomeBG also positions the lower card at 119dp + width/8 (mode 0);
+                // C1967 has a separate list offset.
+                val offset = if (layout.preset == 1) 185f else 60f + width / density / 2.5f
+                offset + (homeHeight?.takeUnless { it == 119f || it == 110f } ?: 60f)
+            }
+            else -> homeHeight ?: 0f
+        }.takeIf { model.surface("main").background?.let { it != Background.None } == true } ?: 0f
         if (extra > 0f) {
-            list.setPadding(0, (extra * density - page.dp(60)).toInt().coerceAtLeast(0), 0, 0)
+            val flanOffset = if (module == "scarlet") original?.setting("flan_home_list_h_fix")?.toFloatOrNull() else null
+            val offset = flanOffset ?: layout?.listOffset ?: 0f
+            val margin = original?.setting("home_lr_margin")?.toFloatOrNull() ?: layout?.listInset ?: 0f
+            val side = (margin * density).toInt()
+            list.setPadding(side, ((extra + offset) * density - page.dp(60)).toInt().coerceAtLeast(0), side, 0)
             list.clipToPadding = false
         }
         // NT home initialization folds rabbit, tea and ling unless h_fold is false.
         // Tea has a 40dp control strip in addition to its five rows and the tail.
-        val module = layout?.kmeerModule
         if (module in setOf("usagi", "ocha", "rrine")) {
             val strip = if (module == "ocha") 40 else 0
             list.layoutParams = list.layoutParams.apply { height = page.dp(strip + 5 + 5 * 80) }
@@ -129,6 +172,61 @@ internal class KmeerRenderReference(
         }
     }
 
+    // ej4 gives QQTabLayout 0×0 here. Draw HomeBottomView's resting state.
+    private fun homeBottom() {
+        val module = model.layout["main"]?.kmeerModule ?: return
+        val panel = page.tab.parent as? FrameLayout ?: return
+        val popup = when (module) {
+            "hana", "ocha" -> 76
+            "rrine", "scarlet" -> 80
+            else -> 0
+        }
+        page.tab.visibility = View.INVISIBLE
+        if (popup > 0) {
+            val opener = rawDrawable(if (module == "scarlet") "home_popmenu_ico_open" else "home_tab_ico_open")
+                ?: icon("tab.expand", VisualState.NORMAL)
+            val control = ImageView(page.activity).apply {
+                setImageDrawable(opener)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                contentDescription = "展开底栏"
+            }
+            panel.addView(control, FrameLayout.LayoutParams(page.dp(popup), page.dp(popup),
+                Gravity.BOTTOM or if (module == "scarlet") Gravity.CENTER_HORIZONTAL else Gravity.END).apply {
+                rightMargin = page.dp(when (module) { "ocha" -> 25; "scarlet" -> 0; else -> 40 })
+                bottomMargin = page.dp(if (module == "scarlet") 30 else 40)
+            })
+            return
+        }
+        val row = LinearLayout(page.activity).apply {
+            gravity = Gravity.CENTER
+            background = rawDrawable(when (module) {
+                "amai" -> "home_tab_bg_sweet"
+                "breeze" -> "home_tab_bg_ccon"
+                else -> "home_tab_bg"
+            }) ?: drawable(model.components.tabBar?.background)
+        }
+        val height = when (module) { "amai" -> 60; "breeze" -> 82; else -> 80 }
+        val side = when (module) { "amai" -> 35; "breeze" -> 25; else -> 15 }
+        val bottom = when (module) { "amai" -> 35; "breeze" -> 25; else -> 20 }
+        panel.addView(row, FrameLayout.LayoutParams(if (module == "breeze") page.dp(180) else -1, page.dp(height),
+            Gravity.BOTTOM or Gravity.END).apply {
+            setMargins(page.dp(side), 0, page.dp(side), page.dp(bottom))
+        })
+        val buttons = listOf("xx" to "message", "lxr" to "contacts", "kj" to "discover")
+        for ((slot, key) in if (module == "breeze") buttons.filter { it.first != "lxr" } else buttons) {
+            val target = FrameLayout(page.activity)
+            val button = ImageView(page.activity).apply {
+                setImageDrawable(rawDrawable("home_tab_ico_$slot") ?: icon("tab.$key", VisualState.NORMAL))
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }
+            val size = page.dp(if (module == "breeze") 60 else 50)
+            target.addView(button, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
+            row.addView(target, LinearLayout.LayoutParams(0, -1, 1f))
+        }
+    }
+
+    private fun parseColor(value: String) = runCatching { android.graphics.Color.parseColor(value) }.getOrNull()
+
     private fun chat() {
         page.chatRoot?.tree()?.filterIsInstance<ViewGroup>()?.filter {
             it === page.chatRoot || it.javaClass.name == "androidx.recyclerview.widget.RecyclerView"
@@ -138,6 +236,21 @@ internal class KmeerRenderReference(
         model.components.chatTitle?.textColor?.normal?.argb?.let { page.title?.setTextColor(it) }
         val input = model.components.inputBar
         page.composer?.background = drawable(input?.background)
+        val editor = page.editor
+        if (editor != null) {
+            val field = rawDrawable("chat_edit_bg") ?: drawable(model.components.inputField?.background ?: input?.fieldBackground)
+            if (field != null && model.layout["main"]?.kmeerModule == "hana") {
+                page.composer?.apply {
+                    background = InsetDrawable(field, page.dp(16), page.dp(7), page.dp(16), page.dp(6))
+                    setPadding(0, 0, 0, 0)
+                }
+                editor.background = null
+            } else if (field != null) {
+                editor.background = field
+            }
+            editor.setPadding(page.dp(13), 0, page.dp(12), 0)
+            original?.setting("chat_edit_hint_text")?.let { editor.hint = it }
+        }
         page.shortcuts?.background = rawDrawable("chat_input_ico_menu_bg")
             ?: drawable(input?.buttonsBackground ?: input?.background)
         val key = listOf("voice" to "menuyy", "album" to "menuxc", "camera" to "menuxj",
@@ -151,7 +264,7 @@ internal class KmeerRenderReference(
         page.send?.let { send ->
             (rawDrawable(if (send.isEnabled) "chat_input_ico_send" else "chat_input_ico_sendun")
                 ?: icon("input.send", if (send.isEnabled) VisualState.NORMAL else VisualState.DISABLED))?.let {
-                send.background = it
+                send.background = QqGlyphDrawable(it, 0, square = model.layout["main"]?.kmeerModule == "hana")
                 send.setTextColor(android.graphics.Color.TRANSPARENT)
             }
         }

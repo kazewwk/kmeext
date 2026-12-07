@@ -66,6 +66,7 @@ class QqRenderBenchTest {
     private val themes = generateSequence(File(".").canonicalFile) { it.parentFile }
         .map { it.resolve("themes") }.first(File::isDirectory)
     private val phase = System.getProperty("velum.qq.shotPhase")
+    private val suffix = System.getProperty("velum.qq.shotSuffix").orEmpty()
     private val bases = listOf("amai", "breeze", "hana", "ocha", "rrine", "scarlet", "usagi")
     private val homeScreens = listOf("home", "contacts", "discover", "channel")
     private val allScreens = homeScreens + listOf("home-half", "home-open", "chat-disabled", "chat-enabled", "drawer")
@@ -95,11 +96,52 @@ class QqRenderBenchTest {
                         if ("无漂浮" in original) "miku-static" else "miku-floating"
                     } else {
                         val variant = Regex("动态([123])").find(original)?.groupValues?.get(1)
-                        if (variant == null) "marisa-static" else "marisa-motion$variant"
+                        if (variant == null) "marisa-static" else if (suffix == "r2") "marisa-dynamic$variant" else "marisa-motion$variant"
                     }
                     ShotTheme(label, original, resolver.resolve(theme))
                 })
             } finally { candidates.forEach { it.source.close() } }
+        }
+    }
+
+    @Test fun mikuNinePatchesKeepEveryMessageLineVisible() {
+        val folder = System.getProperty("velum.qq.samplesConverted")?.let(::File)?.resolve("hana")
+        assumeTrue("Set VELUM_KMEER_SAMPLES to exercise the Miku NinePatch", folder != null)
+        withThemes { loaded ->
+            val samples = checkNotNull(folder).listFiles(File::isDirectory).orEmpty().map { LoadedTheme.load(it.toPath()) }
+            try {
+                val miku = samples.single { "无漂浮" in it.manifest.name.get() }
+                val theme = ThemeResolver(InMemoryThemeRepository(loaded + samples)).resolve(miku)
+                Host(temp.root, theme).use { host ->
+                    val chat = host.show("chat-enabled", false)
+                    for (message in chat.messages) {
+                        val text = message.text
+                        val layout = checkNotNull(text.layout)
+                        val required = text.compoundPaddingTop + layout.height + text.compoundPaddingBottom
+                        val visible = android.graphics.Rect()
+                        assertTrue("${text.text} has no visible area", text.getLocalVisibleRect(visible))
+                        assertTrue("${text.text}: needs ${required}px but only ${visible.height()}px are visible",
+                            visible.top == 0 && visible.bottom == text.height && visible.height() >= required)
+                        assertTrue("${text.text} is taller than the available bubble content",
+                            message.bubble.height - message.bubble.paddingTop - message.bubble.paddingBottom >= required)
+                    }
+                    val icons = checkNotNull(chat.shortcuts).tree().filterIsInstance<android.widget.ImageView>().toList()
+                    assertEquals(6, icons.size)
+                    for (icon in icons) {
+                        val bitmap = (icon.drawable.current as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                        assertTrue("${icon.contentDescription} needs a colorful base-theme glyph", bitmap != null &&
+                            (0 until bitmap.width step 5).any { x ->
+                                (0 until bitmap.height step 5).any { y ->
+                                    val pixel = bitmap.getPixel(x, y)
+                                    Color.alpha(pixel) == 255 && (Color.red(pixel) != Color.green(pixel) ||
+                                        Color.green(pixel) != Color.blue(pixel))
+                                }
+                            })
+                    }
+                    assertTrue("chat_edit_bg must span the editor and send control",
+                        chat.composer?.background is android.graphics.drawable.LayerDrawable)
+                }
+            } finally { samples.forEach { it.source.close() } }
         }
     }
 
@@ -120,7 +162,15 @@ class QqRenderBenchTest {
                             val content = host.activity.findViewById<View>(android.R.id.content)
                             val unfold = content.tree().filterIsInstance<Button>().single { it.text == "展开会话" }
                             assertTrue("fold button must be visible", unfold.visibleOnScreen())
-                            val collapsed = checkNotNull(fixture.list).height
+                            val list = checkNotNull(fixture.list)
+                            val collapsed = list.height
+                            assertTrue(unfold.height >= fixture.dp(48))
+                            assertEquals(1, unfold.lineCount)
+                            val buttonBounds = android.graphics.Rect()
+                            val listBounds = android.graphics.Rect()
+                            assertTrue(unfold.getGlobalVisibleRect(buttonBounds))
+                            assertTrue(list.getGlobalVisibleRect(listBounds))
+                            assertTrue("fold button must stay below every row", buttonBounds.top >= listBounds.bottom)
                             assertTrue(unfold.performClick())
                             host.awaitArtwork()
                             assertTrue("tap must expand QQ's native list", checkNotNull(fixture.list).height > collapsed)
@@ -158,6 +208,7 @@ class QqRenderBenchTest {
     private fun capture(themes: List<ShotTheme>) {
         val filters = System.getProperty("velum.qq.shotThemes").orEmpty().split(',').filter { it.isNotBlank() }
         val pageFilters = System.getProperty("velum.qq.shotPages").orEmpty().split(',').filter { it.isNotBlank() }
+        val cases = System.getProperty("velum.qq.shotCases").orEmpty().split(',').filter { it.isNotBlank() }
         val pages = allScreens.filter { pageFilters.isEmpty() || it in pageFilters }
         val selected = themes.filter { filters.isEmpty() || it.label in filters }
         if (selected.isEmpty()) return
@@ -172,6 +223,9 @@ class QqRenderBenchTest {
                 for (dark in listOf(false, true)) {
                     RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
                     for (screen in pages) {
+                        val mode = if (dark) "dark" else "light"
+                        val key = "$screen-$label-$mode"
+                        if (cases.isNotEmpty() && key !in cases) continue
                         host.show(screen, dark)
                         host.awaitArtwork()
                         val content = host.activity.findViewById<View>(android.R.id.content)
@@ -179,8 +233,8 @@ class QqRenderBenchTest {
                             KmeerRenderReference(theme, theme.view(HostTarget.QQ, dark), it, source).assemble(screen)
                             host.layout(it.root, content.width, content.height)
                         } else null
-                        val mode = if (dark) "dark" else "light"
-                        save(output.resolve("$screen-$label-$mode-$phase.png"), content, reference?.root)
+                        val postfix = suffix.takeIf { it.isNotEmpty() }?.let { "-$it" }.orEmpty()
+                        save(output.resolve("$key-$phase$postfix.png"), content, reference?.root)
                     }
                 }
             }
