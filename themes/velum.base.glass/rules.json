@@ -19,8 +19,7 @@
         "textColor": "@color/textPrimary",
         "tint": "@color/icon",
         "radius": 16,
-        "elevation": 0,
-        "font": "@font/title"
+        "elevation": 0
       }
     }
   ]
