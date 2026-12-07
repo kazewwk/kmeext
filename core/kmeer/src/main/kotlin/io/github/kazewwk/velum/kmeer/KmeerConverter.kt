@@ -5,6 +5,7 @@ import io.github.kazewwk.velum.theme.LoadedTheme
 import io.github.kazewwk.velum.theme.ReservedIdPolicy
 import io.github.kazewwk.velum.theme.ThemeExporter
 import io.github.kazewwk.velum.theme.ThemeJson
+import io.github.kazewwk.velum.theme.ThemeResolver
 import io.github.kazewwk.velum.theme.ThemeValidator
 import io.github.kazewwk.velum.kmeer.ConversionStatus.*
 import io.github.kazewwk.velum.kmeer.KmeerSlots.Kind.*
@@ -25,107 +26,146 @@ import kotlin.io.path.ExperimentalPathApi
 class KmeerConverter(private val pngReader: KmeerPngReader) {
     constructor() : this(DesktopKmeerPngReader)
 
+    companion object {
+        fun compatibilityBase(host: String): String? =
+            KmeerSlots.module(host)?.let { "kmeer.compat.$it" }
+    }
+
     fun convert(input: Path, output: Path, baseDir: Path? = null): ConversionReport =
-        convert(KmeerTheme.read(input), output, baseDir)
+        convert(atStage(KmeerImportStage.CMO) { KmeerTheme.read(input) }, output, baseDir)
 
     /** Identifies a distribution ZIP by its entries while preserving native Velum archives. */
-    fun isThemeArchive(input: Path): Boolean = KmeerThemeArchive.recognizes(input)
+    fun isThemeArchive(input: Path): Boolean = try {
+        KmeerThemeArchive.openOrNull(input)?.use { true } ?: false
+    } catch (_: KmeerFormatException) {
+        false
+    }
 
-    fun convertArchive(input: Path, output: Path, baseDir: Path? = null): Map<String, ConversionReport> =
-        KmeerThemeArchive.open(input).use { archive ->
-            if (archive.members.size == 1) {
-                val member = archive.members.single()
-                mapOf(member to convert(archive.read(member), output, baseDir))
-            } else {
-                checkFormat(!output.fileName.toString().endsWith(".vtheme")) {
-                    "A ZIP with multiple Kmeer variants needs an output directory"
+    /** Manager entry point. A native Velum archive is left to the native installer. */
+    fun convertImport(input: Path, output: Path): Map<String, ConversionReport>? {
+        val header = atStage(KmeerImportStage.RECOGNITION) {
+            Files.newInputStream(input).buffered().use { stream ->
+                val bytes = ByteArray(8)
+                var size = 0
+                while (size < bytes.size) {
+                    val count = stream.read(bytes, size, bytes.size - size)
+                    if (count < 0) break
+                    size += count
                 }
-                withOutput(output, allowPack = false) { root ->
-                    val usedIds = mutableSetOf<String>()
-                    archive.members.associateWith { member ->
-                        val theme = archive.read(member)
-                        val defaultId = themeId(theme)
-                        val id = if (usedIds.add(defaultId)) defaultId
-                            else "$defaultId.${KmeerAssets.hash(member.toByteArray()).take(12)}"
-                        convert(theme, root.resolve(id), baseDir, id)
-                    }
-                }
+                bytes.copyOf(size)
             }
         }
+        if (PngStructure.matches(header)) return mapOf(input.fileName.toString() to convert(input, output))
+        if (header.size < 4 || header[0] != 'P'.code.toByte() || header[1] != 'K'.code.toByte()) {
+            throw KmeerFormatException("Expected ZIP or CMO PNG", stage = KmeerImportStage.RECOGNITION)
+        }
+        return KmeerThemeArchive.openOrNull(input)?.use { convertArchive(it, output, null) }
+    }
+
+    fun convertArchive(input: Path, output: Path, baseDir: Path? = null): Map<String, ConversionReport> =
+        KmeerThemeArchive.open(input).use { convertArchive(it, output, baseDir) }
+
+    private fun convertArchive(
+        archive: KmeerThemeArchive, output: Path, baseDir: Path?,
+    ): Map<String, ConversionReport> {
+        fun convertMember(member: String, theme: KmeerTheme, target: Path, id: String): ConversionReport =
+            atStage(KmeerImportStage.MEDIA, archive.entryOrdinal(member), member) {
+                convert(theme, target, baseDir, id, distributionZip = true)
+            }
+
+        if (archive.members.size == 1) {
+            val member = archive.members.single()
+            val theme = archive.read(member)
+            return mapOf(member to convertMember(member, theme, output, themeId(theme)))
+        }
+        checkFormat(!output.fileName.toString().endsWith(".vtheme")) {
+            "A ZIP with multiple Kmeer variants needs an output directory"
+        }
+        return withOutput(output, allowPack = false) { root ->
+            val usedIds = mutableSetOf<String>()
+            archive.members.associateWith { member ->
+                val theme = archive.read(member)
+                val defaultId = themeId(theme)
+                val id = if (usedIds.add(defaultId)) defaultId
+                    else "$defaultId.${KmeerAssets.hash(member.toByteArray()).take(12)}"
+                convertMember(member, theme, root.resolve(id), id)
+            }
+        }
+    }
 
     fun convert(theme: KmeerTheme, output: Path, baseDir: Path? = null): ConversionReport =
-        convert(theme, output, baseDir, themeId(theme))
+        atStage(KmeerImportStage.MEDIA) { convert(theme, output, baseDir, themeId(theme)) }
 
-    private fun convert(theme: KmeerTheme, output: Path, baseDir: Path?, id: String): ConversionReport {
+    private fun convert(
+        theme: KmeerTheme, output: Path, baseDir: Path?, id: String, distributionZip: Boolean = false,
+    ): ConversionReport {
         val base = KmeerSlots.baseId(theme.info.hostModule)
         return withOutput(output) { stage ->
-            val report = write(theme, stage, id, base)
+            val report = write(theme, stage, id, base, distributionZip = distributionZip)
             baseDir?.let { validateAgainstBase(stage, it, base) }
             report
         }
     }
 
     internal fun writeBase(
-        theme: KmeerTheme, directory: Path, module: String, skipped: List<ConversionEntry>,
-    ): ConversionReport = write(theme, directory, "kmeer.compat.$module", null, skipped)
+        theme: KmeerTheme, directory: Path, module: String, source: KmeerLibrarySource,
+        originals: Map<String, KmeerResource>, skipped: List<ConversionEntry>,
+    ): ConversionReport = write(theme, directory, "kmeer.compat.$module", null, source, originals, skipped)
 
     private fun write(
-        theme: KmeerTheme, directory: Path, id: String, base: String?, skipped: List<ConversionEntry> = emptyList(),
+        theme: KmeerTheme, directory: Path, id: String, base: String?, source: KmeerLibrarySource? = null,
+        originals: Map<String, KmeerResource> = emptyMap(), skipped: List<ConversionEntry> = emptyList(),
+        distributionZip: Boolean = false,
     ): ConversionReport {
         val assets = KmeerAssets(directory, pngReader)
-        val conversion = StyleConversion(theme, assets)
-        val style = conversion.convert()
+        if (source != null) {
+            writeJson(directory.resolve("kmeer-resources.json"), assets.preserve(originals, theme.resources))
+        }
+        val conversion = StyleConversion(theme, assets, defaultLibrary = source != null)
+        val qq = conversion.convert()
+        val style = buildJsonObject {
+            put("apps", buildJsonObject {
+                put("qq", qq)
+                put("wechat", wechatStyle(qq))
+            })
+        }
         val cover = theme.cover?.let(assets::cover)
         val manifest = buildJsonObject {
             put("format", 1)
             put("id", id)
             put("name", theme.info.name)
-            put("version", "1.0.0")
+            put("version", source?.version ?: "1.0.0")
             put("kind", if (base == null) "base" else "sub")
             if (base != null) put("extends", buildJsonObject { put("id", base); put("version", "*") })
-            put("targets", JsonArray(listOf(JsonPrimitive("qq"))))
+            put("targets", JsonArray(listOf(JsonPrimitive("qq"), JsonPrimitive("wechat"))))
             theme.info.author?.let { put("author", buildJsonObject { put("name", it) }) }
-            theme.info.description?.let { put("description", it) }
+            if (source != null) {
+                put("license", "Kmeer 作者许可，见 NOTICE.md")
+                val qqVersion = source.qq?.let { " / QQ $it" }.orEmpty()
+                put("description", "Kmeer 适配 ${source.version}$qqVersion 默认资源库。assets/lolita SHA-256 ${source.fingerprint}")
+            } else theme.info.description?.let { put("description", it) }
             cover?.let { put("cover", it) }
         }
-        val suggestions = base?.let { mixSuggestions(theme.info, id, it) }?.takeIf { theme.info.hostOverrides.isNotEmpty() }
         val notices = buildList {
-            if (base == "velum.base.glass") add("Unknown or unspecified Kmeer host module; using velum.base.glass")
-            val accountRequired = skipped.filter { it.reasonCode == KmeerLibraryAccess.ACCOUNT_REQUIRED.reasonCode }
-            if (accountRequired.isNotEmpty()) {
-                add("已跳过 ${accountRequired.size} 项需要 Kmeer 账户授权的资源：${accountRequired.joinToString("、") { it.id }}")
+            if (base != null && KmeerSlots.module(theme.info.hostModule) == null) {
+                add("未知 Kmeer 宿主模块 ${theme.info.hostModule}，使用 kmeer.compat.usagi。")
             }
+            for ((section, host) in theme.info.hostOverrides) {
+                if (KmeerSlots.module(host) == null) add("未知 Kmeer 分区宿主 $section=$host，该分区使用全局宿主。")
+            }
+            val accountRows = skipped.count { it.reasonCode == KmeerLibraryAccess.ACCOUNT_LINKED.reasonCode }
+            if (accountRows > 0) add("已跳过 $accountRows 条账户关联行。")
         }
-        val report = conversion.report(id, notices, skipped)
+        val report = conversion.report(id, notices, skipped, originals, base != null && !distributionZip)
         writeJson(directory.resolve("manifest.json"), manifest)
         writeJson(directory.resolve("theme.json"), style, conversion.comments)
         writeJson(directory.resolve("conversion-report.json"), report.toJson())
-        suggestions?.let { writeJson(directory.resolve("mix-suggestions.json"), it) }
+        if (base != null) {
+            val parents = theme.info.hostOverrides.filterValues { KmeerSlots.module(it) != null }
+                .mapValues { JsonPrimitive(KmeerSlots.baseId(it.value)) }.filterValues { it.content != base }
+            if (parents.isNotEmpty()) writeJson(directory.resolve(ThemeResolver.SECTION_PARENTS), JsonObject(parents))
+        }
         return report
-    }
-
-    private fun mixSuggestions(info: KmeerThemeInfo, id: String, base: String): JsonObject = buildJsonObject {
-        put("format", 1)
-        put("name", info.name)
-        put("base", base)
-        info.hostModule?.let { put("hostModule", it) }
-        put("subTheme", id)
-        put("hostOverrides", JsonArray(info.hostOverrides.map { (surface, host) ->
-            buildJsonObject {
-                put("surface", surface)
-                put("hostModule", host)
-                put("theme", KmeerSlots.baseId(host))
-                val paths = mutableListOf("surfaces.$surface", "layout.$surface", "decorations.$surface")
-                paths += when (surface) {
-                    "main" -> listOf("components.listItem", "components.tabBar", "components.popupMenu", "icons.tab.*", "icons.list.*", "icons.popup.*")
-                    "chat" -> listOf("components.bubble", "components.chatTitle", "components.chatTips", "components.inputBar",
-                        "components.inputField", "components.messageMenu", "components.morePanel", "icons.chatStatus.*",
-                        "icons.input.*", "icons.panel.*", "icons.chatTips.*")
-                    else -> listOf("components.drawerPanel", "icons.drawer.*")
-                }
-                put("include", JsonArray(paths.map(::JsonPrimitive)))
-            }
-        }))
     }
 
     private fun validateAgainstBase(theme: Path, path: Path, base: String) {
@@ -151,6 +191,28 @@ class KmeerConverter(private val pngReader: KmeerPngReader) {
             .joinToString("\u0000")
         return "kmeer.sub." + KmeerAssets.hash(material.toByteArray()).take(24)
     }
+}
+
+private fun wechatStyle(qq: JsonObject): JsonObject = buildJsonObject {
+    val surfaces = (qq["surfaces"] as? JsonObject).orEmpty()
+    val backgrounds = surfaces.filterKeys { it == "main" || it == "chat" }.mapNotNull { (name, style) ->
+        (style as? JsonObject)?.get("background")?.let { name to JsonObject(mapOf("background" to it)) }
+    }.toMap()
+    if (backgrounds.isNotEmpty()) put("surfaces", JsonObject(backgrounds))
+
+    val components = (qq["components"] as? JsonObject).orEmpty()
+    val common = components.filterKeys { it in setOf("bubble", "avatar", "chatTitle") }.toMutableMap()
+    val listText = (components["listItem"] as? JsonObject).orEmpty().filterKeys {
+        it in setOf("titleColor", "timeColor", "contentColor", "extraColor")
+    }
+    if (listText.isNotEmpty()) common["listItem"] = JsonObject(listText)
+    if (common.isNotEmpty()) put("components", JsonObject(common))
+    qq["tokens"]?.let { put("tokens", it) }
+
+    val particles = ((qq["effects"] as? JsonObject)?.get("particles") as? JsonArray).orEmpty().filter { effect ->
+        ((effect as JsonObject)["surfaces"] as JsonArray).any { it == JsonPrimitive("main") || it == JsonPrimitive("chat") }
+    }
+    if (particles.isNotEmpty()) put("effects", buildJsonObject { put("particles", JsonArray(particles)) })
 }
 
 internal fun writeJson(path: Path, value: JsonObject, comments: List<String> = emptyList()) {
@@ -186,10 +248,13 @@ internal fun <T> withOutput(output: Path, allowPack: Boolean = true, write: (Pat
     }
 }
 
-private class StyleConversion(private val theme: KmeerTheme, private val assets: KmeerAssets) {
+private class StyleConversion(
+    private val theme: KmeerTheme, private val assets: KmeerAssets, private val defaultLibrary: Boolean,
+) {
     private val entries = linkedMapOf<Pair<String, String>, ConversionEntry>()
     private val design = linkedMapOf<String, JsonElement>()
     val comments = mutableListOf<String>()
+    private var missingLooseMedia = false
 
     private fun detail(id: String, source: String, status: ConversionStatus, reason: String, path: String? = null) {
         val key = source to id
@@ -207,8 +272,26 @@ private class StyleConversion(private val theme: KmeerTheme, private val assets:
 
     private fun hasMedia(id: String): Boolean = id in theme.resources || id in theme.looseMedia
 
-    fun report(id: String, notices: List<String>, skipped: List<ConversionEntry>): ConversionReport =
-        ConversionReport(id, (entries.values + skipped).sortedWith(compareBy({ it.source }, { it.id })), notices)
+    fun report(
+        id: String, notices: List<String>, skipped: List<ConversionEntry>,
+        originals: Map<String, KmeerResource>, singleFile: Boolean,
+    ): ConversionReport {
+        val items = entries.values.map { entry ->
+            if (entry.source == "resource" && entry.id in originals && entry.status != MAPPED) {
+                entry.copy(reason = "${entry.reason}; original retained in kmeer-resources.json",
+                    reasonCode = "kmeer_preserved")
+            } else entry
+        }
+        val recorded = entries.keys.filter { it.first == "resource" }.mapTo(hashSetOf()) { it.second }
+        val segments = originals.keys.filter { it !in recorded }.map {
+            ConversionEntry(it, "resource", IGNORED, "Original video segment retained in kmeer-resources.json",
+                reasonCode = "kmeer_preserved")
+        }
+        val needsZip = singleFile && missingLooseMedia
+        return ConversionReport(id, (items + segments + skipped).sortedWith(compareBy({ it.source }, { it.id })),
+            notices + if (needsZip) listOf("请导入主题发行 ZIP 以获得完整素材") else emptyList(),
+            needsZip, theme.info.hostModule, theme.info.hostOverrides)
+    }
 
     fun convert(): JsonObject {
         convertBackgrounds()
@@ -226,7 +309,7 @@ private class StyleConversion(private val theme: KmeerTheme, private val assets:
         }
         if (particles.isNotEmpty()) put("effects.particles", JsonArray(particles))
 
-        val order = (KmeerSlots.rules.keys + theme.resources.keys + theme.settings.keys).distinct()
+        val order = (listOf("home_item_bg_untop") + KmeerSlots.rules.keys + theme.resources.keys + theme.settings.keys).distinct()
         for (id in order) {
             val rule = KmeerSlots.rule(id) ?: continue
             val path = rule.path
@@ -247,13 +330,14 @@ private class StyleConversion(private val theme: KmeerTheme, private val assets:
                     scalar(id, path, bounded?.let(::JsonPrimitive),
                         if (number == bounded) "Converted to dp" else "Clamped to the safe Velum dp range")
                 }
-                COLOR -> raw(id)?.let {
+                COLOR -> if (id != "nick_text_color") raw(id)?.let {
                     scalar(id, path, KmeerValues.color(it)?.let(::JsonPrimitive), "Normalized ARGB color")
-                }
+                } else Unit
                 TEXT -> raw(id)?.let { scalar(id, path, JsonPrimitive(it), "Preserved text") }
                 IMAGE, FILL, ICON -> direct(id, rule)
             }
         }
+        completeCommonStyles()
         val status = raw("other_bar_font_color")
         if (status != null) {
             scalar("other_bar_font_color", "surfaces.other.statusBar.icons", when (status.trim()) {
@@ -270,26 +354,61 @@ private class StyleConversion(private val theme: KmeerTheme, private val assets:
             } else {
                 val rule = KmeerSlots.rule(id)
                 val reason = when {
-                    rule == null -> "No Velum slot for this Kmeer identifier"
-                    KmeerThemeArchive.isMediaFilename(value) ->
-                        "No matching embedded or uniquely named loose media was available"
+                    rule == null -> KmeerSlots.unmappedResource(id)
+                    KmeerThemeArchive.isMediaFilename(value) -> {
+                        if (("setting" to id) !in entries) {
+                            missingLooseMedia = true
+                        }
+                        "No matching embedded or uniquely named loose media for ${value.trim()}; inherits the base slot if available"
+                    }
                     else -> "No embedded asset or supported value for this setting"
                 }
                 setting(id, UNMAPPED, reason, rule?.path)
             }
         }
         for (id in theme.resources.keys) {
-            resource(id, UNMAPPED, "No Velum asset slot for this Kmeer identifier", KmeerSlots.rule(id)?.path)
+            resource(id, UNMAPPED, KmeerSlots.unmappedResource(id), KmeerSlots.rule(id)?.path)
         }
         return JsonObject(design)
+    }
+
+    private fun completeCommonStyles() {
+        val id = "nick_text_color"
+        val path = "components.chatTitle.nickname"
+        val explicit = raw(id)?.let(KmeerValues::color)
+        val titleColor = raw("chat_title_bg")?.let(KmeerValues::color)
+            ?: raw("chat_titlebar_bg")?.let(KmeerValues::color)
+        val artColor = listOf("chat_title_bg", "chat_titlebar_bg", "chat_title0_bg").firstNotNullOfOrNull { key ->
+            val bytes = theme.resources[key]?.preferred(KmeerDensity.QHD) ?: theme.looseMedia[key]?.bytes
+            bytes?.let(assets::titleBackgroundColor)
+        }
+        val readable = (artColor ?: titleColor)?.let(KmeerValues::contrastingText)
+            ?: "#FF202124".takeIf { defaultLibrary }
+        when {
+            explicit != null -> scalar(id, path, JsonPrimitive(explicit), "Normalized ARGB color")
+            readable != null -> {
+                put(path, JsonPrimitive(readable))
+                if (get(listOf("components", "chatTitle", "textColor")) == null) {
+                    put("components.chatTitle.textColor", JsonPrimitive(readable))
+                }
+                setting(id, MAPPED, "Unset nickname color; chose WCAG contrast against the title background", path)
+            }
+            else -> setting(id, IGNORED, "Unset nickname color; inherited the compatibility base default", path)
+        }
+
+        (get(listOf("icons", "titleBar.avatarFrame")) ?: get(listOf("icons", "drawer.avatarFrame")))
+            ?.let { put("components.avatar.frame", it) }
+        val accent = raw("home_item_tipsbg_sl")?.let(KmeerValues::color)
+        val text = raw("home_item_title_textcolor")?.let(KmeerValues::color)
+        accent?.let { put("tokens.color.accent", JsonPrimitive(it)) }
+        text?.let { put("tokens.color.textPrimary", JsonPrimitive(it)) }
     }
 
     private fun direct(id: String, rule: KmeerSlots.Rule) {
         if (id !in theme.resources && id !in theme.settings) return
         val path = when {
             rule.kind == ICON -> "icons.${rule.path}"
-            id == "home_card_bg" && hasMedia("chat_card_bg") -> "components.listItem.card.background"
-            id == "chat_titlebar_bg" || id == "chat_title_bg" -> "apps.qq.${rule.path}"
+            id == "home_card_bg" -> "components.listItem.card.background"
             else -> rule.path
         }
         val parts = if (rule.kind == ICON) {
@@ -307,7 +426,8 @@ private class StyleConversion(private val theme: KmeerTheme, private val assets:
         val image = media(id, path)
         if (image != null) {
             put(parts, image.json)
-            if (image.plainImage && path.startsWith("components.bubble.") && path.endsWith(".image")) {
+            if (image.plainImage && path.startsWith("components.bubble.") &&
+                (path.endsWith(".image") || path.endsWith(".pressedImage"))) {
                 put(path.substringBeforeLast('.') + ".insets", JsonArray(List(4) { JsonPrimitive(1) }))
             }
         } else if (rule.kind == FILL && raw(id) != null) {
@@ -322,7 +442,7 @@ private class StyleConversion(private val theme: KmeerTheme, private val assets:
     private fun media(id: String, path: String, video: Boolean = false): KmeerAssets.Reference? {
         val loose = theme.looseMedia[id].takeUnless { id in theme.resources }
         val input = theme.resources[id] ?: loose?.let { KmeerResource(mapOf(KmeerDensity.QHD to it.bytes)) } ?: return null
-        val converted = assets.write(input, video)
+        val converted = atStage(KmeerImportStage.MEDIA, loose?.ordinal, loose?.member) { assets.write(input, video) }
         if (loose != null) {
             if (converted == null) setting(id, UNMAPPED, "Unsupported loose media at this destination", path)
             else setting(id, MAPPED, "Imported loose ZIP media: ${loose.member}", path)
@@ -443,15 +563,21 @@ private class StyleConversion(private val theme: KmeerTheme, private val assets:
                 }
             }
             val decoration = "decorations.$surface"
-            media("${id}_top_bg_card", decoration)?.let { art ->
-                put(decoration, JsonArray(listOf(buildJsonObject {
+            val artId = when {
+                id == "home" && !hasMedia("home_top_bg_card") -> "home_top_card_bg"
+                else -> "${id}_top_bg_card"
+            }
+            val designs = listOf(artId to "back", "${id}_head_fg" to "front").mapNotNull { (resourceId, layer) ->
+                val art = media(resourceId, decoration) ?: return@mapNotNull null
+                buildJsonObject {
                     put("src", art.json)
                     put("anchor", "top")
-                    put("layer", "back")
+                    put("layer", layer)
                     height?.let { put("height", it) }
                     put("fadeOnScroll", id == "home")
-                })))
+                }
             }
+            if (designs.isNotEmpty()) put(decoration, JsonArray(designs))
         }
         val tab = "home_tab_ico_open"
         if (hasMedia(tab)) {
@@ -469,8 +595,9 @@ private class StyleConversion(private val theme: KmeerTheme, private val assets:
             val colorId = "side_menu_bg_$i"
             val target = "$path.$i"
             val color = raw(colorId)?.let(KmeerValues::color)?.let(::JsonPrimitive)
-            val artId = listOf(colorId, "side_center_bg_menu", "side_bottom_bg_up")[i]
-            val image = media(artId, target)?.json ?: if (artId != colorId) media(colorId, target)?.json else null
+            val artIds = listOf(listOf(colorId), listOf("side_center_bg_menu", colorId),
+                listOf("side_bottom_bg_up", colorId))[i] + listOf("side_card_bg_${i + 1}", "side_bar_card_${i + 1}")
+            val image = artIds.firstNotNullOfOrNull { media(it, target) }?.json
             if (color != null) setting(colorId, MAPPED, "Normalized drawer group color", target)
             val background = if (color != null && image != null) layers(color, image) else image ?: color
             if (background != null) put(target, background)

@@ -1,20 +1,19 @@
 package io.github.kazewwk.velum.kmeer
 
+import io.github.kazewwk.velum.theme.source.RandomAccessInput
+import io.github.kazewwk.velum.theme.source.ZipArchive
+import io.github.kazewwk.velum.theme.source.ZipEntryInfo
+import io.github.kazewwk.velum.theme.source.ZipLimits
 import java.io.Closeable
 import java.nio.charset.Charset
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.zip.ZipEntry
-import java.util.zip.ZipException
-import java.util.zip.ZipFile
 
-data class KmeerLooseMedia(val member: String, val bytes: ByteArray)
+data class KmeerLooseMedia(val member: String, val bytes: ByteArray, val ordinal: Int? = null)
 
-/** Reads CMO files and the media they name directly from a theme distribution ZIP. */
-internal class KmeerThemeArchive private constructor(
-    private val zip: ZipFile,
-    private val entries: Map<String, ZipEntry>,
-) : Closeable {
+/** Reads selected members directly; nested archives and unused metadata stay unopened. */
+internal class KmeerThemeArchive private constructor(private val zip: ZipArchive) : Closeable {
+    private val entries = zip.files.filter { safeMember(it.name) }.associateBy { it.name }
     val members: List<String> = entries.keys.filter(::isContainer).sorted()
     private val mediaByName = entries.keys.filter { isMediaFilename(it) && it !in members }
         .groupBy { it.substringAfterLast('/') }
@@ -23,8 +22,10 @@ internal class KmeerThemeArchive private constructor(
     private var decodedSize = 0L
 
     fun read(member: String): KmeerTheme {
-        checkFormat(member in members) { "Not a Kmeer container in the ZIP: $member" }
-        val theme = KmeerTheme.read(CmoContainer.parse(readMember(member, MAX_INPUT)))
+        val entry = entries.getValue(member)
+        val theme = atStage(KmeerImportStage.CMO, entry.ordinal, entry.name) {
+            KmeerTheme.read(CmoContainer.parse(readMember(entry, MAX_INPUT)))
+        }
         val parent = member.substringBeforeLast('/', "")
         val loose = buildMap {
             for ((id, value) in theme.settings) {
@@ -32,7 +33,10 @@ internal class KmeerThemeArchive private constructor(
                 if (id in theme.resources || kind == null || kind in TEXT_KINDS || !isMediaFilename(value)) continue
                 val matchingMember = resolve(parent, value) ?: continue
                 val media = looseCache.getOrPut(matchingMember) {
-                    KmeerLooseMedia(matchingMember, readMember(matchingMember, MAX_ASSET))
+                    val asset = this@KmeerThemeArchive.entries.getValue(matchingMember)
+                    atStage(KmeerImportStage.MEDIA, asset.ordinal, asset.name) {
+                        KmeerLooseMedia(asset.name, readMember(asset, MAX_ASSET), asset.ordinal)
+                    }
                 }
                 put(id, media)
             }
@@ -40,23 +44,28 @@ internal class KmeerThemeArchive private constructor(
         return theme.copy(looseMedia = loose)
     }
 
+    fun entryOrdinal(member: String): Int = entries.getValue(member).ordinal
+
     private fun resolve(parent: String, name: String): String? {
-        if (!safeMember(name)) return null
-        val parentPath = if (parent.isEmpty()) name else "$parent/$name"
-        val candidates = mediaByName[name.substringAfterLast('/')].orEmpty()
+        val normalized = name.trim().replace('\\', '/')
+        if (!safeMember(normalized)) return null
+        val parentPath = if (parent.isEmpty()) normalized else "$parent/$normalized"
+        val candidates = mediaByName[normalized.substringAfterLast('/')].orEmpty()
         if (parentPath in candidates) return parentPath
-        if ('/' in name) return name.takeIf { it in candidates }
+        if ('/' in normalized) return normalized.takeIf { it in candidates }
         val nearby = if (parent.isEmpty()) candidates else candidates.filter { it.startsWith("$parent/") }
         return if (nearby.isEmpty()) candidates.singleOrNull() else nearby.singleOrNull()
     }
 
-    private fun readMember(member: String, limit: Int): ByteArray {
-        val entry = entries.getValue(member)
-        if (accountedMembers.add(member)) {
-            checkFormat(entry.size in 0..(MAX_INPUT - decodedSize)) { "Selected theme ZIP members exceed 256 MiB" }
-            decodedSize += entry.size
+    private fun readMember(entry: ZipEntryInfo, limit: Int): ByteArray {
+        checkFormat(entry.declaredSize <= limit && entry.compressedSize <= limit) {
+            "ZIP member exceeds ${limit / MIB} MiB"
         }
-        return zip.readChecked(entry, limit)
+        if (accountedMembers.add(entry.name)) {
+            checkFormat(entry.declaredSize <= MAX_INPUT - decodedSize) { "Selected theme ZIP members exceed 256 MiB" }
+            decodedSize += entry.declaredSize
+        }
+        return zip.read(entry)
     }
 
     override fun close() = zip.close()
@@ -65,48 +74,36 @@ internal class KmeerThemeArchive private constructor(
         private val TEXT_KINDS = setOf(KmeerSlots.Kind.TEXT, KmeerSlots.Kind.DP, KmeerSlots.Kind.COLOR, KmeerSlots.Kind.OMIT)
         private val MEDIA_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp", "gif", "mp4", "webm")
 
-        fun recognizes(path: Path): Boolean = try {
-            openZip(path).use { zip ->
-                zip.getEntry("manifest.json")?.isDirectory != false &&
-                    zip.entries().asSequence().any { !it.isDirectory && safeMember(it.name) && isContainer(it.name) }
+        fun openOrNull(path: Path): KmeerThemeArchive? {
+            val zip = openKmeerZip(path)
+            val archive = KmeerThemeArchive(zip)
+            if (zip.entry("manifest.json")?.isDirectory == false || archive.members.isEmpty()) {
+                archive.close()
+                return null
             }
-        } catch (_: KmeerFormatException) {
-            false
-        } catch (_: ZipException) {
-            false
+            return archive
         }
 
-        fun open(path: Path): KmeerThemeArchive {
-            checkFormat(Files.size(path) <= MAX_INPUT) { "Theme ZIP exceeds 256 MiB" }
-            val zip = openZip(path)
-            try {
-                val entries = linkedMapOf<String, ZipEntry>()
-                for (entry in zip.entries()) {
-                    val name = entry.name
-                    if (entry.isDirectory || !safeMember(name)) continue
-                    checkFormat(entries.put(name, entry) == null) { "Duplicate theme ZIP member: $name" }
-                }
-                return KmeerThemeArchive(zip, entries).also {
-                    checkFormat(it.members.isNotEmpty()) { "Theme ZIP contains no .cmo.png members" }
-                }
-            } catch (e: Exception) {
-                zip.close()
-                throw e
-            }
-        }
-
-        private fun openZip(path: Path): ZipFile {
-            checkZipDirectory(path)
-            return ZipFile(path.toFile(), Charset.forName("GB18030"))
-        }
+        fun open(path: Path): KmeerThemeArchive = openOrNull(path)
+            ?: throw KmeerFormatException("Theme ZIP contains no .cmo.png members", stage = KmeerImportStage.RECOGNITION)
 
         private fun isContainer(name: String): Boolean = name.endsWith(".cmo.png", ignoreCase = true)
 
-        private fun safeMember(name: String): Boolean =
+        internal fun safeMember(name: String): Boolean =
             '\\' !in name && ':' !in name && '\u0000' !in name &&
                 name.split('/').none { it.isEmpty() || it == "." || it == ".." }
 
         fun isMediaFilename(name: String): Boolean =
-            name.substringAfterLast('.', "").lowercase() in MEDIA_EXTENSIONS
+            name.trim().substringAfterLast('.', "").lowercase() in MEDIA_EXTENSIONS
     }
 }
+
+internal fun openKmeerZip(path: Path, maxBytes: Long = MAX_INPUT.toLong()): ZipArchive =
+    atStage(KmeerImportStage.DIRECTORY) {
+        checkFormat(Files.size(path) <= maxBytes) { "ZIP exceeds ${maxBytes / MIB} MiB" }
+        ZipArchive.open(
+            RandomAccessInput.of(path),
+            ZipLimits(maxEntryBytes = maxBytes, maxRatio = 2000, maxDirectoryBytes = MIB.toLong()),
+            legacyNameCharset = Charset.forName("GB18030"),
+        )
+    }

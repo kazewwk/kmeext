@@ -11,16 +11,31 @@ internal object KmeerSlots {
         "flan" to "scarlet", "ccon" to "breeze", "ling" to "rrine",
     )
 
-    fun baseId(host: String?): String {
-        val module = modules[host] ?: host?.takeIf { it in modules.values }
-        return if (module == null) "velum.base.glass" else "kmeer.compat.$module"
+    fun module(host: String?): String? {
+        val name = host?.trim()?.lowercase().orEmpty()
+        return if (name.isEmpty()) "usagi" else modules[name] ?: name.takeIf { it in modules.values }
     }
+
+    fun baseId(host: String?): String = "kmeer.compat.${module(host) ?: "usagi"}"
 
     fun rule(id: String): Rule? = rules[id] ?: when {
         id.startsWith('#') -> Rule(Kind.CUSTOM, "theme.json comments")
         id.startsWith("setting_item_ico_") && id.removePrefix("setting_item_ico_").matches(Regex("[a-z][a-z0-9_]{0,63}")) ->
             Rule(Kind.ICON, "settings.item.${id.removePrefix("setting_item_ico_")}")
         else -> null
+    }
+
+    fun unmappedResource(id: String): String = when {
+        id.startsWith("home_search_bg_") -> "Needs a QQ search-bar background slot with left, center and right pieces"
+        id == "home_item_bg_top" -> "Needs a QQ pinned-conversation row background distinct from normal rows"
+        id.startsWith("toast_") -> "Needs Kmeer-style toast backgrounds and icons"
+        id.startsWith("side_") -> "Needs a more specific QQ drawer layer or action slot"
+        id.startsWith("help_") || id.startsWith("mod_") || id.startsWith("theme_") ->
+            "Needs a corresponding Kmeer help, module picker or theme-management view"
+        id.startsWith("scan_") -> "Needs a QQ scan-page component slot"
+        id.startsWith("float_") -> "Needs a separately configurable Kmeer floating-effect sprite slot"
+        id.endsWith("_fg") || id.endsWith("_bg_2") -> "Needs an independent foreground or secondary background layer"
+        else -> "No Velum asset slot for this Kmeer identifier"
     }
 
     val rules = buildMap {
@@ -44,7 +59,9 @@ internal object KmeerSlots {
             "chat_main_bg_sp" to "surfaces.chat.special", "chat_main_bg_sp.mode" to "surfaces.chat.special",
             "chat_sp_bg_key" to "surfaces.chat.special", "home_layout_mode" to "layout.main.headerHeight",
             "side_layout_mode" to "layout.drawer.headerHeight", "other_bar_font_color" to "surfaces.other.statusBar.icons",
-            "home_top_bg_card" to "decorations.main", "side_top_bg_card" to "decorations.drawer",
+            "home_top_bg_card" to "decorations.main", "home_top_card_bg" to "decorations.main",
+            "home_head_fg" to "decorations.main", "side_top_bg_card" to "decorations.drawer",
+            "side_head_fg" to "decorations.drawer",
             "home_tab_ico_open" to "components.tabBar.style",
         )
         add(Kind.DP,
@@ -92,6 +109,12 @@ internal object KmeerSlots {
             "setting_item_bg" to "components.settingsPage.itemBackground",
             "dialog_bg" to "components.dialog.background", "dialog_line" to "components.dialog.divider",
             "home_tab_bg" to "components.tabBar.background",
+            "home_item_bg_untop" to "components.listItem.card.background",
+            "home_tab_bg_ccon" to "components.tabBar.background",
+            "home_topmenu_bg_ccon" to "components.popupMenu.background",
+            "side_bar_bg_top" to "components.drawerPanel.profileCard",
+            "chat_input_card_bg" to "components.inputBar.background",
+            "chat_title0_bg" to "components.titleBar.background",
         )
         for ((source, action) in mapOf("sc" to "delete", "wd" to "markUnread", "zd" to "pin")) {
             add(Kind.FILL, "home_item_menu${source}_bg" to "components.listItem.swipe.$action.background")
@@ -101,6 +124,9 @@ internal object KmeerSlots {
         add(Kind.CUSTOM,
             "side_center_bg_menu" to "components.drawerPanel.menuBackgrounds.1",
             "side_bottom_bg_up" to "components.drawerPanel.menuBackgrounds.2")
+        for (i in 1..3) add(Kind.CUSTOM,
+            "side_card_bg_$i" to "components.drawerPanel.menuBackgrounds.${i - 1}",
+            "side_bar_card_$i" to "components.drawerPanel.menuBackgrounds.${i - 1}")
         for (i in 1..4) add(Kind.FILL, "dialog_button_$i" to "components.dialog.buttons.${i - 1}")
 
         icons("home_top_ico_", "titleBar", "logo" to "logo", "user" to "avatarFrame", "search" to "search")
@@ -126,7 +152,9 @@ internal object KmeerSlots {
         icons("setting_top_ico_", "settings", "left" to "arrow", "headbg" to "avatarFrame")
         icons("setting_item_ico_", "settings.item", "right" to "arrow", "set" to "settings", "help" to "help",
             "lab" to "lab", "qrcode" to "qrCode")
-        add(Kind.ICON, "home_head_ico_frame" to "titleBar.avatarFrame", "dialog_close" to "dialog.close")
+        add(Kind.ICON, "home_head_ico_frame" to "titleBar.avatarFrame", "dialog_close" to "dialog.close",
+            "home_menubtn_ico" to "titleBar.add", "home_tab_ico_search" to "titleBar.search",
+            "side_top_ico_set" to "drawer.settings", "side_top_ico_scan" to "drawer.scan")
 
         for (key in listOf("xx", "lxr", "kj", "mod", "set", "open")) {
             put("home_popmenu_ico_$key", Rule(Kind.OMIT, "icons.popup.*", "Kmeer popup action has no equivalent host plus-menu entry"))

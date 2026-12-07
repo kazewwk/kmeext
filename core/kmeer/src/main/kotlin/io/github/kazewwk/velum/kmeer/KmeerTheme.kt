@@ -62,7 +62,7 @@ data class KmeerTheme(
             var cover = preview
             val strings = realm.table("AobaString")
             for (row in strings.rows()) {
-                if ("k1" in strings.columnNames && row.binary("k1", 16) != null) continue
+                if ("k1" in strings.columnNames && row.hasBinary("k1")) continue
                 val id = row.string("id", 1024) ?: continue
                 if (id == "style_cover" && preview != null) continue
                 val content = row.string("content", if (id == "style_cover") ENCODED_LIMIT else 64 * 1024) ?: continue
@@ -80,7 +80,7 @@ data class KmeerTheme(
             }
             val imageTable = realm.table("AobaImage")
             val resources = readResources(imageTable, imageTable.rows().mapNotNull { row ->
-                if ("k2" in imageTable.columnNames && row.binary("k2", 16) != null) null
+                if ("k2" in imageTable.columnNames && row.hasBinary("k2")) null
                 else row.string("id", 1024)?.let { it to row }
             })
             return KmeerTheme(schema, info, resources, settings, cover)
@@ -131,6 +131,7 @@ internal fun readResources(
     table: MiniRealmReader.Table,
     rows: Sequence<Pair<String, MiniRealmReader.Row>>,
     budget: ResourceBudget = ResourceBudget(),
+    originals: MutableMap<String, KmeerResource>? = null,
 ): Map<String, KmeerResource> {
     val images = linkedMapOf<String, ImageFields>()
     for ((id, row) in rows) {
@@ -177,6 +178,11 @@ internal fun readResources(
                 }
             }
         })
+    }
+    if (originals != null) {
+        images.filterValues { it.resource.variants.isNotEmpty() }
+            .forEach { (id, fields) -> originals[id] = fields.resource }
+        // The segment rows remain in the index as original bytes. The assembled video is used for slots.
     }
     return (images.filterKeys { it !in used }.mapValues { it.value.resource } + videos)
         .filterValues { it.variants.isNotEmpty() }

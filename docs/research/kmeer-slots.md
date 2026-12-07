@@ -106,6 +106,19 @@
 | `ring_1` / `ring_10000` / `ring_10001` / `ring_10002` | 来电铃声媒体 | — | ⛔ 非视觉内容（THEME_FORMAT 3.10） |
 | `#`、`#1`、以 `#` 开头的说明 | 作者注释 | JSON 注释（`//`） | ✅ |
 
+## 兼容底包与微信视图
+
+| Kmeer 素材或设置 | 生成的微信槽位 |
+| --- | --- |
+| `home_main_bg_1`、`chat_main_bg_1` 与对应视频、模式和海报 | `surfaces.main.background`、`surfaces.chat.background` |
+| `home_float_img`、`chat_float_img` | `effects.particles`，按主页或聊天页投放 |
+| `bubble*`（对方、自己、按下态及文本色） | `components.bubble.peer`、`components.bubble.self` |
+| 首页或抽屉头像框 | `components.avatar.frame` |
+| 主页角标主色、会话标题主文本色 | `tokens.color.accent`、`tokens.color.textPrimary` |
+| 昵称、聊天标题、列表标题、时间和预览文字 | `components.chatTitle`、`components.listItem` 的对应颜色 |
+
+QQ 底包还将 `home_top_card_bg` 与 `home_head_fg` 接入主页装饰，`home_item_bg_untop` 接入普通会话卡片，`home_menubtn_ico` 接入首页加号入口，`side_bar_bg_top` 接入抽屉资料卡，`side_card_bg_1–3` 与 `side_bar_card_1–3` 接入抽屉菜单组。各包的 `conversion-report.json` 逐条记录保全而尚未能显示的 ID。三段式搜索背景需要专属搜索栏背景槽位，置顶行独立背景需要按置顶状态选材，抽屉单个动作背景和前景等需要更细的槽位。
+
 ## Velum 额外提供、Kmeer 没有的能力
 
 毛玻璃与液态玻璃材质（四档降级）、渐变与动画渐变背景、幻灯片与侧滑换图、多层背景、视差动态壁纸、八种粒子预设与触摸迸发、页面过渡、头像形状与描边、字体替换、按会话背景、深色模式子对象、同一主题同时驱动 QQ 与微信、底包继承与按部位混搭、规则选择器、可视化编辑与实时预览。

@@ -1,6 +1,9 @@
 package io.github.kazewwk.velum.kmeer
 
+import io.github.kazewwk.velum.theme.model.ThemeColor
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.nio.file.Files
@@ -33,7 +36,54 @@ internal enum class Media(val extension: String) {
 internal class KmeerAssets(private val root: Path, private val pngReader: KmeerPngReader) {
     data class Reference(val json: JsonElement, val plainImage: Boolean, val skippedDensities: Int)
     private val written = hashSetOf<String>()
+    private val originalPaths = mutableMapOf<Pair<String, String>, String>()
     private var total = 0L
+
+    fun preserve(resources: Map<String, KmeerResource>, assembled: Map<String, KmeerResource>): JsonObject {
+        return buildJsonObject {
+            for ((id, resource) in resources.toSortedMap()) {
+                put(id, buildJsonObject {
+                    for ((density, bytes) in resource.variants) {
+                        val kind = Media.detect(bytes)
+                        val segment = id.substringAfterLast('.').toIntOrNull() != null &&
+                            assembled[id.substringBeforeLast('.')]?.variants?.values?.any { Media.detect(it)?.video == true } == true
+                        checkFormat(kind != null || segment) { "Unsupported default-library media: $id/${density.field}" }
+                        val png = if (kind == Media.PNG) inspectPng(bytes) else null
+                        val extension = when {
+                            png != null && (png.ninePatch || isSourceNinePatch(bytes, png)) -> "9.png"
+                            else -> kind?.extension ?: "bin"
+                        }
+                        val path = originalPaths.getOrPut(hash(bytes) to extension) {
+                            "assets/kmeer/$id.${density.field}.$extension".also { writeFile(it, bytes) }
+                        }
+                        put(density.field, buildJsonObject {
+                            put("file", path)
+                            put("npTc", png?.ninePatch == true)
+                        })
+                    }
+                })
+            }
+        }
+    }
+
+    private fun inspectPng(bytes: ByteArray): PngStructure = PngStructure.read(bytes).also {
+        checkFormat(it.end == bytes.size) { "Unexpected data after asset PNG IEND" }
+    }
+
+    fun titleBackgroundColor(bytes: ByteArray): String? {
+        if (Media.detect(bytes) != Media.PNG) return null
+        val png = inspectPng(bytes)
+        if (png.width.toLong() * png.height > 16L * MIB) return null
+        var color: String? = null
+        pngReader.read(bytes) { pixel ->
+            val samples = (1..3).flatMap { y ->
+                (1..3).map { x -> ThemeColor(pixel(png.width * x / 4, png.height * y / 4)) }
+            }.filter { it.alpha == 255 }
+            if (samples.size >= 5) color = samples.sortedBy(KmeerValues::luminance)[samples.size / 2].toHex()
+            color != null
+        }
+        return color
+    }
 
     fun write(resource: KmeerResource, video: Boolean): Reference? {
         var plainImage = false
@@ -41,14 +91,14 @@ internal class KmeerAssets(private val root: Path, private val pngReader: KmeerP
             for ((density, bytes) in resource.variants) {
                 val media = Media.detect(bytes)?.takeIf { it.video == video } ?: continue
                 val ninePatch = if (media == Media.PNG) {
-                    val png = PngStructure.read(bytes)
-                    checkFormat(png.end == bytes.size) { "Unexpected data after asset PNG IEND" }
+                    val png = inspectPng(bytes)
                     png.ninePatch || isSourceNinePatch(bytes, png)
                 } else false
                 if (!video && !ninePatch) plainImage = true
                 val extension = if (ninePatch) "9.png" else media.extension
-                val path = "assets/${hash(bytes)}.$extension"
-                if (written.add(path)) writeFile(path, bytes)
+                val digest = hash(bytes)
+                val path = originalPaths[digest to extension] ?: "assets/$digest.$extension"
+                writeFile(path, bytes)
                 put(density.field, JsonPrimitive(path))
             }
         }
@@ -64,6 +114,7 @@ internal class KmeerAssets(private val root: Path, private val pngReader: KmeerP
     }
 
     private fun writeFile(path: String, bytes: ByteArray) {
+        if (!written.add(path)) return
         checkFormat(bytes.size <= MAX_ASSET) { "Asset exceeds 64 MiB" }
         total += bytes.size
         checkFormat(total <= MAX_INPUT && written.size <= 4_080) { "Converted theme exceeds size or entry limit" }

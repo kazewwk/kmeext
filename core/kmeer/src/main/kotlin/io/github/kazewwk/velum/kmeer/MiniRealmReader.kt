@@ -129,7 +129,7 @@ class MiniRealmReader(private val bytes: ByteArray) {
 
         fun string(name: String, limit: Int = MAX_ASSET): String? = field(name, 2).string(index, limit)
         fun integer(name: String): Long? = field(name, 0).integer(index)
-        internal fun hasBinary(name: String): Boolean = !field(name, 4).isNull(index)
+        internal fun hasBinary(name: String): Boolean = field(name, 4).hasBytes(index)
         fun binary(name: String, limit: Int = MAX_ASSET): ByteArray? = field(name, 4).binary(index, limit)
     }
 
@@ -166,8 +166,8 @@ class MiniRealmReader(private val bytes: ByteArray) {
             return values.value(index + 1).takeUnless { it == sentinel }
         }
 
-        fun isNull(index: Int): Boolean = (blob ?: throw KmeerFormatException("Invalid Realm binary column"))
-            .isNull(index)
+        fun hasBytes(index: Int): Boolean = (blob ?: throw KmeerFormatException("Invalid Realm binary column"))
+            .hasBytes(index)
 
         fun binary(index: Int, limit: Int): ByteArray? = (blob ?: throw KmeerFormatException("Invalid Realm binary column"))
             .read(index)?.binary(limit)
@@ -186,7 +186,19 @@ class MiniRealmReader(private val bytes: ByteArray) {
             }
         }
 
-        fun isNull(index: Int): Boolean = if (large) values.ref(index) == 0L else nulls!!.value(index) != 0L
+        fun hasBytes(index: Int): Boolean {
+            if (large) {
+                val ref = values.ref(index)
+                if (ref == 0L) return false
+                val part = node(ref)
+                return part.context || part.count > 0
+            }
+            if (nulls!!.value(index) != 0L) return false
+            val start = if (index == 0) 0L else ends!!.value(index - 1)
+            val end = ends!!.value(index)
+            checkFormat(start in 0..end && end <= blob!!.count) { "Invalid Realm blob offsets" }
+            return end > start
+        }
 
         fun read(index: Int): Slices? {
             if (large) {

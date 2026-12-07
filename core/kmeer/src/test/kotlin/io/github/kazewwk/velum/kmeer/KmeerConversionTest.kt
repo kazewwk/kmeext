@@ -100,7 +100,21 @@ class KmeerConversionTest {
             assertEquals("kmeer.compat.$module", KmeerSlots.baseId(host))
             assertEquals("kmeer.compat.$module", KmeerSlots.baseId(module))
         }
-        assertEquals("velum.base.glass", KmeerSlots.baseId("another"))
+        assertEquals("kmeer.compat.usagi", KmeerSlots.baseId(" "))
+        assertNull(KmeerConverter.compatibilityBase("another"))
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = ["#f8f8f8;#FF000000", "#222222;#FFFFFFFF", "#777777;#FF000000"], delimiter = ';')
+    fun unsetNicknameUsesAReadableTitleColor(background: String, expected: String) {
+        val theme = KmeerTheme(4, KmeerThemeInfo("title", hostModule = "flower"), emptyMap(),
+            mapOf("chat_title_bg" to background, "nick_text_color" to "#"))
+        val directory = temporary.resolve("nickname")
+        KmeerConverter().convert(theme, directory)
+        val style = ThemeJson.parseObject(Files.readAllBytes(directory.resolve("theme.json")), "theme.json")
+        for (app in listOf("qq", "wechat")) {
+            assertEquals(JsonPrimitive(expected), style.at("apps", app, "components", "chatTitle", "nickname"))
+        }
     }
 
     @Test
@@ -127,7 +141,13 @@ class KmeerConversionTest {
             cover = simple)
         val directory = temporary.resolve("theme")
         val report = KmeerConverter().convert(theme, directory)
-        val style = ThemeJson.parseObject(Files.readAllBytes(directory.resolve("theme.json")), "theme.json")
+        val full = ThemeJson.parseObject(Files.readAllBytes(directory.resolve("theme.json")), "theme.json")
+        val style = full.at("apps", "qq").jsonObject
+        val wechat = full.at("apps", "wechat").jsonObject
+        assertEquals(style.at("surfaces", "main", "background"), wechat.at("surfaces", "main", "background"))
+        assertEquals(style.at("components", "bubble"), wechat.at("components", "bubble"))
+        assertNull((wechat["effects"] as? JsonObject)?.get("particles"))
+        assertNull(wechat["layout"])
         val video = style.at("surfaces", "main", "background").jsonObject
         assertEquals(JsonPrimitive("video"), video["type"])
         assertEquals(JsonPrimitive("bottom"), video["align"])
@@ -151,8 +171,8 @@ class KmeerConversionTest {
         assertEquals(ConversionStatus.IGNORED, report.entries.single { it.id == "ring_1" }.status)
         assertTrue(report.entries.all { it.reason.isNotBlank() })
         assertEquals(report.toJson(), ThemeJson.parse(Files.readString(directory.resolve("conversion-report.json")), "report"))
-        val mixes = ThemeJson.parse(Files.readString(directory.resolve("mix-suggestions.json")), "mix").jsonObject
-        assertEquals("kmeer.compat.scarlet", mixes.at("hostOverrides").jsonArray.single().jsonObject["theme"]?.jsonPrimitive?.content)
+        val parents = ThemeJson.parse(Files.readString(directory.resolve("kmeer-parents.json")), "parents").jsonObject
+        assertEquals(JsonPrimitive("kmeer.compat.scarlet"), parents["drawer"])
         assertFalse(Files.exists(temporary.resolve("outside")))
     }
 
@@ -167,7 +187,7 @@ class KmeerConversionTest {
         KmeerConverter().convert(theme, out)
         val loaded = LoadedTheme.load(out)
         try {
-            val ref = loaded.theme.at("components", "bubble", "self", "image", "hd").jsonPrimitive.content
+            val ref = loaded.theme.at("apps", "qq", "components", "bubble", "self", "image", "hd").jsonPrimitive.content
             assertTrue(ref.endsWith(".9.png"))
             assertContentEquals(compiled, Files.readAllBytes(out.resolve(ref)))
         } finally {
@@ -183,7 +203,7 @@ class KmeerConversionTest {
         val opened = LoadedTheme.load(destination)
         try {
             assertTrue(opened.source.exists("conversion-report.json"))
-            assertEquals("velum.base.glass", opened.manifest.extends?.id)
+            assertEquals("kmeer.compat.usagi", opened.manifest.extends?.id)
         } finally {
             opened.source.close()
         }

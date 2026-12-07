@@ -8,6 +8,8 @@ import java.io.Closeable
 import java.io.EOFException
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
+import java.nio.charset.Charset
+import java.nio.charset.CharacterCodingException
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption
 import java.util.zip.CRC32
@@ -63,6 +65,7 @@ data class ZipLimits(
     val maxEntryBytes: Long = 64L shl 20,
     val maxTotalBytes: Long = 256L shl 20,
     val maxRatio: Int = 100,
+    val maxDirectoryBytes: Long = Long.MAX_VALUE,
 ) {
     companion object {
         val THEME = ZipLimits()
@@ -82,6 +85,7 @@ class ZipEntryInfo internal constructor(
     /** 条目数据（压缩后）在 ZIP 文件内的起始偏移。 */
     val dataOffset: Long,
     val isDirectory: Boolean,
+    val ordinal: Int,
 ) {
     val isStored: Boolean get() = method == METHOD_STORED
 
@@ -90,6 +94,10 @@ class ZipEntryInfo internal constructor(
         const val METHOD_DEFLATED = 8
     }
 }
+
+/** A malformed central-directory record, identified by its 1-based position. */
+class ZipDirectoryException(val ordinal: Int, cause: ThemeFormatException) :
+    ThemeFormatException("中央目录第 ${ordinal} 条：${cause.reason}", cause.entry, cause)
 
 /**
  * 自行解析中央目录与本地文件头的 ZIP 读取器。
@@ -113,9 +121,15 @@ class ZipArchive private constructor(
 
     /** 读出条目的完整解压内容。 */
     fun read(entry: ZipEntryInfo): ByteArray {
-        val out = ByteArrayOutputStream(minOf(entry.declaredSize, 1L shl 20).toInt().coerceAtLeast(16))
-        stream(entry, null) { b, off, len -> out.write(b, off, len) }
-        return out.toByteArray()
+        if (entry.declaredSize > Int.MAX_VALUE) throw ThemeFormatException("条目过大，无法读入内存", entry.name)
+        val bytes = ByteArray(entry.declaredSize.toInt())
+        var offset = 0
+        stream(entry, null) { chunk, start, length ->
+            if (length > bytes.size - offset) throw ThemeFormatException("实际解压大小超过 ZIP 头声明", entry.name)
+            chunk.copyInto(bytes, offset, start, start + length)
+            offset += length
+        }
+        return bytes
     }
 
     /**
@@ -245,9 +259,13 @@ class ZipArchive private constructor(
         private const val SIG_ZIP64_LOCATOR = 0x07064b50L
 
         /** 打开并解析目录结构（不解压）；出错时关闭 [input] 并抛 [ThemeFormatException]。 */
-        fun open(input: RandomAccessInput, limits: ZipLimits = ZipLimits.THEME): ZipArchive {
+        fun open(
+            input: RandomAccessInput,
+            limits: ZipLimits = ZipLimits.THEME,
+            legacyNameCharset: Charset? = null,
+        ): ZipArchive {
             try {
-                return ZipArchive(input, parse(input, limits), limits)
+                return ZipArchive(input, parse(input, limits, legacyNameCharset), limits)
             } catch (e: Throwable) {
                 input.close()
                 when (e) {
@@ -264,7 +282,7 @@ class ZipArchive private constructor(
         private fun u32(b: ByteArray, p: Int): Long =
             (u16(b, p).toLong()) or (u16(b, p + 2).toLong() shl 16)
 
-        private fun parse(input: RandomAccessInput, limits: ZipLimits): List<ZipEntryInfo> {
+        private fun parse(input: RandomAccessInput, limits: ZipLimits, legacyNameCharset: Charset?): List<ZipEntryInfo> {
             val size = input.size
             if (size < 22) throw ThemeFormatException("不是有效的 ZIP 文件（太短）")
             val tailLen = minOf(size, 22L + 0xFFFF).toInt()
@@ -295,77 +313,92 @@ class ZipArchive private constructor(
             if (totalEntries > limits.maxEntries) {
                 throw ThemeFormatException("条目数 $totalEntries 超过上限 ${limits.maxEntries}")
             }
+            if (cdSize > limits.maxDirectoryBytes) throw ThemeFormatException("中央目录超过大小上限")
             if (cdOffset + cdSize > eocdPos) throw ThemeFormatException("中央目录位置无效")
 
             val result = ArrayList<ZipEntryInfo>(totalEntries)
             val names = HashSet<String>()
             val end = cdOffset + cdSize
             var position = cdOffset
-            while (position < end) {
-                if (result.size >= limits.maxEntries) {
-                    throw ThemeFormatException("条目数超过上限 ${limits.maxEntries}")
-                }
-                if (end - position < 46) throw ThemeFormatException("中央目录损坏")
-                val header = input.read(position, 46)
-                if (u32(header, 0) != SIG_CENTRAL) throw ThemeFormatException("中央目录损坏")
-                val flags = u16(header, 8)
-                val method = u16(header, 10)
-                val crc = u32(header, 16)
-                val csize = u32(header, 20)
-                val usize = u32(header, 24)
-                val nameLen = u16(header, 28)
-                val extraLen = u16(header, 30)
-                val commentLen = u16(header, 32)
-                val disk = u16(header, 34)
-                val localOffset = u32(header, 42)
-                val next = position + 46 + nameLen + extraLen + commentLen
-                if (next > end) throw ThemeFormatException("中央目录损坏")
-                val nameBytes = input.read(position + 46, nameLen)
-                val rawName = String(nameBytes, Charsets.UTF_8)
-                position = next
+            try {
+                while (position < end) {
+                    if (result.size >= limits.maxEntries) {
+                        throw ThemeFormatException("条目数超过上限 ${limits.maxEntries}")
+                    }
+                    if (end - position < 46) throw ThemeFormatException("中央目录损坏")
+                    val header = input.read(position, 46)
+                    if (u32(header, 0) != SIG_CENTRAL) throw ThemeFormatException("中央目录损坏")
+                    val flags = u16(header, 8)
+                    val method = u16(header, 10)
+                    val crc = u32(header, 16)
+                    val csize = u32(header, 20)
+                    val usize = u32(header, 24)
+                    val nameLen = u16(header, 28)
+                    val extraLen = u16(header, 30)
+                    val commentLen = u16(header, 32)
+                    val disk = u16(header, 34)
+                    val localOffset = u32(header, 42)
+                    val next = position + 46 + nameLen + extraLen + commentLen
+                    if (next > end) throw ThemeFormatException("中央目录损坏")
+                    val nameBytes = input.read(position + 46, nameLen)
+                    if (legacyNameCharset == null && nameBytes.any { it < 0 }) {
+                        throw ThemeFormatException("路径包含非 ASCII 字符", String(nameBytes, Charsets.UTF_8))
+                    }
+                    val charset = if (flags and 0x800 != 0) Charsets.UTF_8 else legacyNameCharset ?: Charsets.UTF_8
+                    val rawName = try {
+                        charset.newDecoder().decode(ByteBuffer.wrap(nameBytes)).toString()
+                    } catch (e: CharacterCodingException) {
+                        throw ThemeFormatException("ZIP 条目名无法按 ${charset.name()} 解码", cause = e)
+                    }
+                    position = next
 
-                if (nameBytes.any { it < 0 }) throw ThemeFormatException("路径包含非 ASCII 字符", rawName)
-                val isDir = rawName.endsWith("/")
-                val checkName = if (isDir) rawName.dropLast(1) else rawName
-                PathRules.check(checkName)?.let { throw ThemeFormatException(it, rawName) }
-                if (disk != 0) throw ThemeFormatException("不支持分卷 ZIP 条目", rawName)
-                if (!names.add(rawName)) throw ThemeFormatException("条目重复", rawName)
-                if (flags and 0x1 != 0) throw ThemeFormatException("不支持加密条目", rawName)
-                if (method != ZipEntryInfo.METHOD_STORED && method != ZipEntryInfo.METHOD_DEFLATED) {
-                    throw ThemeFormatException("不支持的压缩方式 $method", rawName)
-                }
-                if (csize == 0xFFFFFFFFL || usize == 0xFFFFFFFFL || localOffset == 0xFFFFFFFFL) {
-                    throw ThemeFormatException("不支持 ZIP64 条目", rawName)
-                }
-                if (method == ZipEntryInfo.METHOD_STORED && csize != usize) {
-                    throw ThemeFormatException("STORED 条目的压缩大小与解压大小不一致", rawName)
-                }
-                if (isDir && usize != 0L) throw ThemeFormatException("目录条目不应包含数据", rawName)
-                if (usize > limits.maxEntryBytes) {
-                    throw ThemeFormatException("条目声明大小超过 ${limits.maxEntryBytes shr 20} MiB 上限", rawName)
-                }
+                    val isDir = rawName.endsWith("/")
+                    val checkName = if (isDir) rawName.dropLast(1) else rawName
+                    if (legacyNameCharset == null) {
+                        PathRules.check(checkName)?.let { throw ThemeFormatException(it, rawName) }
+                    }
+                    if (disk != 0) throw ThemeFormatException("不支持分卷 ZIP 条目", rawName)
+                    if (!names.add(rawName)) throw ThemeFormatException("条目重复", rawName)
+                    if (flags and 0x1 != 0) throw ThemeFormatException("不支持加密条目", rawName)
+                    if (method != ZipEntryInfo.METHOD_STORED && method != ZipEntryInfo.METHOD_DEFLATED) {
+                        throw ThemeFormatException("不支持的压缩方式 $method", rawName)
+                    }
+                    if (csize == 0xFFFFFFFFL || usize == 0xFFFFFFFFL || localOffset == 0xFFFFFFFFL) {
+                        throw ThemeFormatException("不支持 ZIP64 条目", rawName)
+                    }
+                    if (method == ZipEntryInfo.METHOD_STORED && csize != usize) {
+                        throw ThemeFormatException("STORED 条目的压缩大小与解压大小不一致", rawName)
+                    }
+                    if (isDir && usize != 0L) throw ThemeFormatException("目录条目不应包含数据", rawName)
+                    if (usize > limits.maxEntryBytes) {
+                        throw ThemeFormatException("条目声明大小超过 ${limits.maxEntryBytes shr 20} MiB 上限", rawName)
+                    }
 
-                // 本地文件头
-                if (localOffset + 30 > cdOffset) throw ThemeFormatException("本地文件头位置越界", rawName)
-                val lh = input.read(localOffset, 30)
-                if (u32(lh, 0) != SIG_LOCAL) throw ThemeFormatException("本地文件头签名错误", rawName)
-                val lNameLen = u16(lh, 26)
-                val lExtraLen = u16(lh, 28)
-                val lMethod = u16(lh, 8)
-                if (lMethod != method || flags != u16(lh, 6)) {
-                    throw ThemeFormatException("本地文件头与中央目录的方式或标记不一致", rawName)
+                    // 本地文件头
+                    if (localOffset + 30 > cdOffset) throw ThemeFormatException("本地文件头位置越界", rawName)
+                    val lh = input.read(localOffset, 30)
+                    if (u32(lh, 0) != SIG_LOCAL) throw ThemeFormatException("本地文件头签名错误", rawName)
+                    val lNameLen = u16(lh, 26)
+                    val lExtraLen = u16(lh, 28)
+                    val lMethod = u16(lh, 8)
+                    if (lMethod != method || flags != u16(lh, 6)) {
+                        throw ThemeFormatException("本地文件头与中央目录的方式或标记不一致", rawName)
+                    }
+                    if (flags and 0x08 == 0 && (u32(lh, 14) != crc || u32(lh, 18) != csize || u32(lh, 22) != usize)) {
+                        throw ThemeFormatException("本地文件头与中央目录的大小或 CRC 不一致", rawName)
+                    }
+                    if (localOffset + 30 + lNameLen > cdOffset) throw ThemeFormatException("本地文件头位置越界", rawName)
+                    val lName = input.read(localOffset + 30, lNameLen)
+                    if (!lName.contentEquals(nameBytes)) {
+                        throw ThemeFormatException("本地文件头与中央目录的条目名不一致", rawName)
+                    }
+                    val dataOffset = localOffset + 30 + lNameLen + lExtraLen
+                    if (dataOffset + csize > cdOffset) throw ThemeFormatException("条目数据越界", rawName)
+                    result += ZipEntryInfo(rawName, method, flags, crc, csize, usize, localOffset, dataOffset, isDir, result.size + 1)
                 }
-                if (flags and 0x08 == 0 && (u32(lh, 14) != crc || u32(lh, 18) != csize || u32(lh, 22) != usize)) {
-                    throw ThemeFormatException("本地文件头与中央目录的大小或 CRC 不一致", rawName)
-                }
-                if (localOffset + 30 + lNameLen > cdOffset) throw ThemeFormatException("本地文件头位置越界", rawName)
-                val lName = input.read(localOffset + 30, lNameLen)
-                if (!lName.contentEquals(nameBytes)) {
-                    throw ThemeFormatException("本地文件头与中央目录的条目名不一致", rawName)
-                }
-                val dataOffset = localOffset + 30 + lNameLen + lExtraLen
-                if (dataOffset + csize > cdOffset) throw ThemeFormatException("条目数据越界", rawName)
-                result += ZipEntryInfo(rawName, method, flags, crc, csize, usize, localOffset, dataOffset, isDir)
+            } catch (e: ThemeFormatException) {
+                if (legacyNameCharset == null) throw e
+                throw ZipDirectoryException(result.size + 1, e)
             }
             if (result.size != totalEntries) throw ThemeFormatException("中央目录条目数与结尾记录不一致")
 
@@ -374,7 +407,9 @@ class ZipArchive private constructor(
             for (k in 1 until sorted.size) {
                 val prev = sorted[k - 1]
                 if (prev.dataOffset + prev.compressedSize > sorted[k].localHeaderOffset) {
-                    throw ThemeFormatException("条目数据互相重叠（疑似 ZIP 炸弹）", sorted[k].name)
+                    val error = ThemeFormatException("条目数据互相重叠（疑似 ZIP 炸弹）", sorted[k].name)
+                    if (legacyNameCharset != null) throw ZipDirectoryException(sorted[k].ordinal, error)
+                    throw error
                 }
             }
             return result
