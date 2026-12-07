@@ -1,0 +1,127 @@
+package io.github.kazewwk.kmeext.kmeer
+
+import io.github.kazewwk.kmeext.theme.LoadedTheme
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.io.ByteArrayOutputStream
+import java.nio.charset.Charset
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+
+class KmeerDiyProjectTest {
+    @TempDir
+    lateinit var temporary: Path
+
+    @Test
+    fun readsKmeerRootAndDensityDirectoriesWithGb18030FilenamesAndIni() {
+        val png = samplePng()
+        val cover = samplePng(true)
+        val project = fixture(Charset.forName("GB18030"), png, mapOf(
+            "主题信息.ini" to "主题名称=雾雨魔理沙\r\n作者=林间𠀀\r\n宿主模块=flan\r\n资源简介=第一行<换行>第二行",
+            "索引.ini" to "home_top_ico_logo=兰花图标.png\r\nchat_edit_hint_text=请发消息=继续",
+            "封面.png" to cover,
+            "资源/兰花图标.png" to cover,
+            "资源/hd/兰花图标.png" to png,
+            "资源/2k/兰花图标.png" to cover,
+        ))
+        val theme = KmeerDiyProject.read(project)
+        assertEquals(KmeerThemeInfo("雾雨魔理沙", "林间𠀀", "flan", description = "第一行\n第二行"), theme.info)
+        assertContentEquals(png, theme.preview)
+        assertContentEquals(cover, theme.cover)
+        assertEquals(mapOf("chat_edit_hint_text" to "请发消息=继续"), theme.settings)
+        val icon = theme.resources.getValue("home_top_ico_logo")
+        assertEquals(setOf(KmeerDensity.HD, KmeerDensity.QHD), icon.variants.keys)
+        assertContentEquals(png, icon.variants[KmeerDensity.HD])
+        assertContentEquals(cover, icon.variants[KmeerDensity.QHD])
+    }
+
+    @Test
+    fun diyToKmeextAndBackPreservesEditableSource() {
+        val png = samplePng()
+        val cover = samplePng(true)
+        val original = KmeerTheme(4, KmeerThemeInfo("花翼方案", "作者", "flower", description = "中文说明\n第二行"),
+            mapOf("home_top_ico_logo" to KmeerResource(mapOf(KmeerDensity.FHD to png))),
+            mapOf("home_item_topico_text" to "置顶"), cover, preview = png)
+        val project = temporary.resolve("工程.cmoera.png")
+        Files.newOutputStream(project).use { KmeerDiyProject.write(original, it) }
+        val installed = temporary.resolve("installed.kxtheme")
+        KmeerConverter().convert(KmeerDiyProject.read(project), installed)
+        val pkg = LoadedTheme.load(installed)
+        val plan = pkg.source.use { KmeerExportMapping.from(pkg) }
+        Files.newOutputStream(project).use { KmeerDiyProject.write(plan.theme, it) }
+
+        val next = KmeerDiyProject.read(project)
+        assertEquals(original.info, next.info)
+        assertEquals(original.settings, next.settings)
+        assertContentEquals(original.exportInfoIni(), next.exportInfoIni())
+        assertContentEquals(png, next.preview)
+        assertContentEquals(cover, next.cover)
+        assertEquals(original.resources.keys, plan.checklist.resourceIds)
+        assertContentEquals(png, next.resources.getValue("home_top_ico_logo").variants.getValue(KmeerDensity.FHD))
+    }
+
+    @Test
+    fun strictUtf8WinsUnlessItFailsAndBomDoesNotPermitFallback() {
+        val text = "主题名称=初音未来\n作者=暝决\n"
+        assertEquals(text, text.toByteArray().kmeerText())
+        assertEquals(text, ("\uFEFF" + text).toByteArray().kmeerText())
+        assertEquals(text, text.toByteArray(Charset.forName("GB18030")).kmeerText())
+        assertEquals("©", byteArrayOf(0xc2.toByte(), 0xa9.toByte()).kmeerText())
+        assertFailsWith<KmeerFormatException> { byteArrayOf(0x81.toByte()).kmeerText() }
+        assertFailsWith<KmeerFormatException> {
+            byteArrayOf(0xef.toByte(), 0xbb.toByte(), 0xbf.toByte(), 0xc4.toByte(), 0xe3.toByte()).kmeerText()
+        }
+    }
+
+    @Test
+    fun exportsNativeSlotsAndListsUnsupportedEffects() {
+        val folder = Files.createDirectory(temporary.resolve("native"))
+        Files.writeString(folder.resolve("manifest.json"), """
+            {"format":1,"id":"user.native","name":"原生样式","version":"1.0.0","kind":"base","targets":["qq"]}
+        """.trimIndent())
+        Files.writeString(folder.resolve("theme.json"), """
+            {
+                "apps": {
+                    "qq": {
+                        "surfaces": {"chat":{"background":{"type":"image","src":"assets/chat.png","scale":"stretch"}}},
+                        "components": {
+                            "bubble": {"self":{"image":{"hd":"assets/chat.png","qhd":"assets/chat.png"},
+                                "textColor":{"normal":"#FF112233","pressed":"#FF445566"}}},
+                            "inputField":{"hintText":"发条消息"}
+                        },
+                        "effects": {"touch":{"ripple":{"radius":12}}},
+                        "dark":{"effects":{"touch":{"ripple":{"radius":8}}}}
+                    }
+                }
+            }
+        """.trimIndent())
+        val png = samplePng()
+        Files.write(Files.createDirectory(folder.resolve("assets")).resolve("chat.png"), png)
+        val loaded = LoadedTheme.load(folder)
+        val mapped = loaded.source.use { KmeerExportMapping.from(loaded) }
+        assertEquals(setOf("bubble_my", "chat_main_bg_1"), mapped.checklist.resourceIds)
+        assertContentEquals(png, mapped.theme.resources.getValue("bubble_my").variants.getValue(KmeerDensity.HD))
+        assertEquals("#FF112233", mapped.theme.settings.getValue("bubble_text_color_my"))
+        assertEquals("发条消息", mapped.theme.settings.getValue("chat_edit_hint_text"))
+        assertEquals("3", mapped.theme.settings.getValue("chat_main_bg_1.mode"))
+        val paths = mapped.checklist.omissions.map { it.path }.toSet()
+        assertEquals(setOf("components.bubble.self.textColor.pressed", "effects.touch.ripple.radius", "dark"), paths)
+    }
+
+    private fun fixture(charset: Charset, png: ByteArray, entries: Map<String, Any>): Path {
+        val zip = ByteArrayOutputStream()
+        ZipOutputStream(zip, charset).use { file ->
+            for ((name, data) in entries) {
+                file.putNextEntry(ZipEntry(name))
+                file.write(if (data is String) data.toByteArray(charset) else data as ByteArray)
+                file.closeEntry()
+            }
+        }
+        return Files.write(temporary.resolve("fixture.cmoera.png"), png + zip.toByteArray())
+    }
+}

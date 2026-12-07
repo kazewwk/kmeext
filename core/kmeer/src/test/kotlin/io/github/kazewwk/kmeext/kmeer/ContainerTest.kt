@@ -9,6 +9,7 @@ import java.io.ByteArrayOutputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.file.Files
 import java.nio.file.Path
 import java.util.zip.CRC32
 import javax.crypto.Cipher
@@ -120,7 +121,13 @@ class ContainerTest {
     fun decryptsAuthenticatedRealmThroughCmo() {
         val page = realmPage()
         val encrypted = encryptPages(listOf(page))
-        assertContentEquals(page, CmoContainer.parse(container(encrypted = encrypted)).decryptRealm())
+        val sealed = container(encrypted = encrypted)
+        val inMemory = CmoContainer.parse(sealed)
+        assertContentEquals(page, inMemory.decryptRealm())
+        val file = Files.write(temporary.resolve("streamed.cmo.png"), sealed)
+        val (preview, realm) = CmoContainer.readPayload(file)
+        assertContentEquals(inMemory.preview, preview)
+        assertContentEquals(page, realm)
     }
 
     @Test

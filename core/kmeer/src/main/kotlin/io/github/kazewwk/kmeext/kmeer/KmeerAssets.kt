@@ -84,6 +84,40 @@ internal class KmeerAssets(private val root: Path, private val pngReader: KmeerP
         checkFormat(it.end == bytes.size) { "Unexpected data after asset PNG IEND" }
     }
 
+    fun preserveSource(theme: KmeerTheme, cover: String?) {
+        val source = buildJsonObject {
+            put("resources", buildJsonObject {
+                val media = theme.looseMedia.mapValues { (_, loose) ->
+                    KmeerResource(mapOf(KmeerDensity.QHD to loose.bytes))
+                } + theme.resources
+                for ((id, resource) in media) put(id, buildJsonObject {
+                    for ((density, bytes) in resource.variants) {
+                        val kind = Media.detect(bytes)
+                        val png = if (kind == Media.PNG) inspectPng(bytes) else null
+                        val extension = when {
+                            png != null && (png.ninePatch || isSourceNinePatch(bytes, png)) -> "9.png"
+                            else -> kind?.extension ?: "bin"
+                        }
+                        val digest = hash(bytes)
+                        val path = originalPaths[digest to extension] ?: "assets/$digest.$extension"
+                        writeFile(path, bytes)
+                        put(density.field, path)
+                    }
+                })
+            })
+            put("settings", JsonObject(theme.settings.mapValues { JsonPrimitive(it.value) }))
+            theme.preview?.let {
+                val path = if (cover != null && theme.cover?.contentEquals(it) == true) cover else {
+                    "preview/kmeer-preview.png".also { preview -> writeFile(preview, it) }
+                }
+                put("preview", path)
+            }
+        }
+        // Store the source settings as UTF-8 text so their separate Realm limit applies.
+        writeFile(KMEER_SOURCE, source.toString().toByteArray(Charsets.UTF_8))
+        writeFile(KMEER_SOURCE_INFO, theme.infoIni ?: theme.info.encode())
+    }
+
     fun sample(bytes: ByteArray): KmeerImageSample? = pngReader.sample(bytes)
 
     fun isAvatarFrame(bytes: ByteArray): Boolean {
@@ -213,3 +247,6 @@ fun sampleKmeerImage(width: Int, height: Int, pixel: (Int, Int) -> Int): KmeerIm
     fun average(sum: Long) = ((sum + weight / 2) / weight).toInt()
     return KmeerImageSample(luminance / weight, ThemeColor.argb(255, average(red), average(green), average(blue)))
 }
+
+internal const val KMEER_SOURCE = "kmeer/source.txt"
+internal const val KMEER_SOURCE_INFO = "kmeer/info.ini"

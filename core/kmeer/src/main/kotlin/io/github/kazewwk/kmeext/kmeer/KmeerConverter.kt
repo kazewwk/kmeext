@@ -33,7 +33,7 @@ class KmeerConverter(private val pngReader: KmeerPngReader) {
 
     companion object {
         // The origin version stays the adaptation version; this orders revisions of the conversion.
-        const val CONVERSION_REVISION = 4L
+        const val CONVERSION_REVISION = 5L
         private const val LIBRARY_CONVERSION_REVISION = 6L
 
         fun compatibilityBase(host: String): String? =
@@ -151,6 +151,7 @@ class KmeerConverter(private val pngReader: KmeerPngReader) {
             })
         }
         val cover = theme.cover?.let(assets::cover)
+        if (source == null) assets.preserveSource(theme, cover)
         val manifest = buildJsonObject {
             put("format", 1)
             put("id", id)

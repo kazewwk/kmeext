@@ -10,6 +10,19 @@ data class KmeerThemeInfo(
     val hostOverrides: Map<String, String> = emptyMap(),
     val description: String? = null,
 ) {
+    internal fun encode(): ByteArray = buildString {
+        fun field(key: String, value: String?) {
+            if (value != null) appendLine("$key=${value.replace("\r\n", "\n").replace('\r', '\n').replace("\n", "<换行>")}")
+        }
+        field("主题名称", name)
+        field("作者", author)
+        field("宿主模块", hostModule)
+        field("主页宿主", hostOverrides["main"])
+        field("聊天宿主", hostOverrides["chat"])
+        field("侧栏宿主", hostOverrides["drawer"])
+        field("资源简介", description)
+    }.toByteArray(Charsets.UTF_8)
+
     companion object {
         fun parse(text: String): KmeerThemeInfo {
             val fields = text.removePrefix("\uFEFF").lineSequence().mapNotNull { line ->
@@ -46,9 +59,16 @@ data class KmeerTheme(
     val settings: Map<String, String>,
     val cover: ByteArray? = null,
     val looseMedia: Map<String, KmeerLooseMedia> = emptyMap(),
+    val preview: ByteArray? = cover,
+    val infoIni: ByteArray? = null,
 ) {
+    fun exportInfoIni(): ByteArray = infoIni?.kmeerText()?.toByteArray(Charsets.UTF_8) ?: info.encode()
+
     companion object {
-        fun read(path: Path): KmeerTheme = read(CmoContainer.read(path))
+        fun read(path: Path): KmeerTheme {
+            val (preview, realm) = CmoContainer.readPayload(path)
+            return readRealm(MiniRealmReader(realm), preview)
+        }
 
         fun read(container: CmoContainer): KmeerTheme =
             readRealm(MiniRealmReader(container.decryptRealm()), container.preview)
@@ -60,14 +80,18 @@ data class KmeerTheme(
             var settingChars = 0L
             var info = KmeerThemeInfo.parse("")
             var cover = preview
+            var infoIni: ByteArray? = null
             val strings = realm.table("AobaString")
             for (row in strings.rows()) {
                 if ("k1" in strings.columnNames && row.hasBinary("k1")) continue
                 val id = row.string("id", 1024) ?: continue
-                if (id == "style_cover" && preview != null) continue
                 val content = row.string("content", if (id == "style_cover") ENCODED_LIMIT else 64 * 1024) ?: continue
                 when (id) {
-                    "style_info" -> info = KmeerThemeInfo.parse(KmeerStringCodec.decode(content).utf8())
+                    "style_info" -> {
+                        val ini = KmeerStringCodec.decode(content)
+                        infoIni = ini
+                        info = KmeerThemeInfo.parse(ini.kmeerText())
+                    }
                     "style_cover" -> cover = KmeerStringCodec.decode(content).also {
                         checkFormat(PngStructure.read(it).end == it.size) { "Trailing data in Kmeer cover" }
                     }
@@ -83,7 +107,7 @@ data class KmeerTheme(
                 if ("k2" in imageTable.columnNames && row.hasBinary("k2")) null
                 else row.string("id", 1024)?.let { it to row }
             })
-            return KmeerTheme(schema, info, resources, settings, cover)
+            return KmeerTheme(schema, info, resources, settings, cover, preview = preview ?: cover, infoIni = infoIni)
         }
     }
 }
@@ -133,8 +157,14 @@ internal fun readResources(
     budget: ResourceBudget = ResourceBudget(),
     originals: MutableMap<String, KmeerResource>? = null,
 ): Map<String, KmeerResource> {
-    val images = linkedMapOf<String, ImageFields>()
+    val index = linkedMapOf<String, MiniRealmReader.Row>()
     for ((id, row) in rows) {
+        checkFormat(index.put(id, row) == null) { "Duplicate Kmeer resource $id" }
+    }
+
+    val decoded = mutableMapOf<String, ImageFields>()
+    fun image(id: String): ImageFields = decoded.getOrPut(id) {
+        val row = index.getValue(id)
         val variants = linkedMapOf<KmeerDensity, ByteArray>()
         val counts = linkedMapOf<KmeerDensity, Int>()
         for (density in KmeerDensity.entries) {
@@ -146,25 +176,31 @@ internal fun readResources(
                 checkFormat(count in 1..256) { "Invalid Kmeer segment count $count for $id" }
                 counts[density] = count
             } else {
-                val decoded = data ?: text?.takeIf { it.isNotEmpty() }?.let(KmeerStringCodec::decode)
-                if (decoded != null) {
-                    budget.charge(decoded.size.toLong())
-                    variants[density] = decoded
+                val bytes = data ?: text?.takeIf { it.isNotEmpty() }?.let(KmeerStringCodec::decode)
+                if (bytes != null) {
+                    budget.charge(bytes.size.toLong())
+                    variants[density] = bytes
                 }
             }
         }
-        checkFormat(images.put(id, ImageFields(KmeerResource(variants), counts)) == null) {
-            "Duplicate Kmeer resource $id"
-        }
+        ImageFields(KmeerResource(variants), counts)
     }
 
     val used = hashSetOf<String>()
-    val videos = images.filterValues { it.counts.isNotEmpty() }.mapValues { (id, fields) ->
-        KmeerResource(fields.resource.variants + fields.counts.mapValues { (density, count) ->
-            val parts = List(count) { index ->
-                val name = "$id.$index"
-                used.add(name)
-                images[name]?.resource?.preferred(density)
+    val videos = linkedMapOf<String, KmeerResource>()
+    // Assemble one video before loading unrelated artwork. Imported themes only need the
+    // final media; the compatibility library additionally retains the original segment rows.
+    for (id in index.keys) {
+        if (!id.endsWith("_anim_bg")) continue
+        val fields = image(id)
+        if (fields.counts.isEmpty()) continue
+        val segments = hashSetOf<String>()
+        val assembled = fields.counts.mapValues { (density, count) ->
+            val parts = List(count) { part ->
+                val name = "$id.$part"
+                segments.add(name)
+                val segment = decoded[name] ?: if (name in index) image(name) else null
+                segment?.resource?.preferred(density)
                     ?: throw KmeerFormatException("Missing Kmeer video segment $name for ${density.field}")
             }
             val size = parts.sumOf { it.size.toLong() }
@@ -177,13 +213,19 @@ internal fun readResources(
                     offset += part.size
                 }
             }
-        })
+        }
+        if (originals == null) segments.forEach(decoded::remove)
+        used.addAll(segments)
+        videos[id] = KmeerResource(fields.resource.variants + assembled)
     }
-    if (originals != null) {
-        images.filterValues { it.resource.variants.isNotEmpty() }
-            .forEach { (id, fields) -> originals[id] = fields.resource }
-        // The segment rows remain in the index as original bytes. The assembled video is used for slots.
+    return buildMap {
+        for (id in index.keys) {
+            if (originals == null && id in used) continue
+            val resource = image(id).resource
+            if (resource.variants.isEmpty()) continue
+            originals?.put(id, resource)
+            if (id !in used) put(id, resource)
+        }
+        putAll(videos)
     }
-    return (images.filterKeys { it !in used }.mapValues { it.value.resource } + videos)
-        .filterValues { it.variants.isNotEmpty() }
 }

@@ -24,7 +24,8 @@ internal class KmeerThemeArchive private constructor(private val zip: ZipArchive
     fun read(member: String): KmeerTheme {
         val entry = entries.getValue(member)
         val theme = atStage(KmeerImportStage.CMO, entry.ordinal, entry.name) {
-            KmeerTheme.read(CmoContainer.parse(readMember(entry, MAX_INPUT)))
+            val (preview, realm) = decryptMember(entry)
+            KmeerTheme.readRealm(MiniRealmReader(realm), preview)
         }
         val parent = member.substringBeforeLast('/', "")
         val loose = buildMap {
@@ -55,6 +56,12 @@ internal class KmeerThemeArchive private constructor(private val zip: ZipArchive
         if ('/' in normalized) return normalized.takeIf { it in candidates }
         val nearby = if (parent.isEmpty()) candidates else candidates.filter { it.startsWith("$parent/") }
         return if (nearby.isEmpty()) candidates.singleOrNull() else nearby.singleOrNull()
+    }
+
+    private fun decryptMember(entry: ZipEntryInfo): Pair<ByteArray, ByteArray> {
+        // Keep the encrypted member buffer out of the frame that decodes Realm resources.
+        val container = CmoContainer.parse(readMember(entry, MAX_INPUT))
+        return container.preview to container.decryptRealm()
     }
 
     private fun readMember(entry: ZipEntryInfo, limit: Int): ByteArray {

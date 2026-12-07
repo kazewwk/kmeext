@@ -6,6 +6,7 @@ Kmeext 以 GPL-3.0-or-later 发布。下表列出参考或引用的项目及其�
 | --- | --- | --- |
 | [libxposed/api](https://github.com/libxposed/api) | Apache-2.0 | 依赖库 |
 | [libxposed/service](https://github.com/libxposed/service) | Apache-2.0 | 依赖库 |
+| [Realm Java SDK 10.19.0](https://github.com/realm/realm-java/tree/v10.19.0)（含 Realm Core） | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) | 管理器写入 Kmeer 主题文件 |
 | [LuckyPray/DexKit](https://github.com/LuckyPray/DexKit) | Apache-2.0 | 依赖库 |
 | [HaperWu/ModernQQ](https://github.com/HaperWu/ModernQQ) | GPL-3.0 | 参考实现 |
 | [Johnny520/wcx](https://github.com/Johnny520/wcx) | GPL-3.0 | 参考实现 |
@@ -17,6 +18,8 @@ Kmeext 以 GPL-3.0-or-later 发布。下表列出参考或引用的项目及其�
 | [HaperWu/qqmoremd](https://github.com/HaperWu/qqmoremd) | 未声明 | 仅研究思路，不复制代码 |
 | [cinit/QAuxiliary](https://github.com/cinit/QAuxiliary) | GPL-3.0 附加 EULA | 仅研究思路，不复制代码 |
 | Kmeer 主题系统 | 闭源，Kmeer 作者许可移植部分代码及分发指定素材 | 主题格式与效果兼容导入，以及兼容底包 |
+
+Realm Java SDK 的 [Apache-2.0 许可文本](manager/kmeer-export/LICENSE.realm) 随源码分发。
 
 逐文件的引用记录在 `docs/research/provenance.md`。
 

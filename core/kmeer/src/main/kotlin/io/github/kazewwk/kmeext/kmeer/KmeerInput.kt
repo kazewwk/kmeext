@@ -2,6 +2,8 @@ package io.github.kazewwk.kmeext.kmeer
 
 import java.io.DataInputStream
 import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.Charset
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -62,3 +64,18 @@ internal fun ByteArray.utf8(offset: Int = 0, size: Int = this.size): String =
     } catch (e: java.nio.charset.CharacterCodingException) {
         throw KmeerFormatException("Invalid UTF-8 in Kmeer data", e)
     }
+
+/** INI payloads have no charset field. A UTF-8 BOM is authoritative. */
+internal fun ByteArray.kmeerText(): String {
+    val bom = size >= 3 && this[0] == 0xef.toByte() && this[1] == 0xbb.toByte() && this[2] == 0xbf.toByte()
+    if (bom) return utf8(3, size - 3)
+    return try {
+        Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(this)).toString()
+    } catch (_: CharacterCodingException) {
+        try {
+            Charset.forName("GB18030").newDecoder().decode(ByteBuffer.wrap(this)).toString()
+        } catch (e: CharacterCodingException) {
+            throw KmeerFormatException("Invalid UTF-8 or GB18030 in Kmeer text", e)
+        }
+    }
+}

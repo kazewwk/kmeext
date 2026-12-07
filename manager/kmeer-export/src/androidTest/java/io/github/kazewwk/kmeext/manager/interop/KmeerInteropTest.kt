@@ -1,0 +1,211 @@
+package io.github.kazewwk.kmeext.manager.interop
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.kazewwk.kmeext.kmeer.CmoContainer
+import io.github.kazewwk.kmeext.kmeer.KmeerDensity
+import io.github.kazewwk.kmeext.kmeer.KmeerDiyProject
+import io.github.kazewwk.kmeext.kmeer.KmeerExportMapping
+import io.github.kazewwk.kmeext.kmeer.KmeerResource
+import io.github.kazewwk.kmeext.kmeer.KmeerStringCodec
+import io.github.kazewwk.kmeext.kmeer.KmeerTheme
+import io.github.kazewwk.kmeext.kmeer.KmeerThemeInfo
+import io.github.kazewwk.kmeext.kmeer.MiniRealmReader
+import io.github.kazewwk.kmeext.manager.api.HostApp
+import io.github.kazewwk.kmeext.manager.api.ImportResult
+import io.github.kazewwk.kmeext.manager.api.KmeextManagerProvider
+import io.github.kazewwk.kmeext.theme.LoadedTheme
+import io.realm.DynamicRealm
+import io.realm.RealmFieldType
+import io.realm.RealmList
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.file.Files
+import java.security.MessageDigest
+import java.security.SecureRandom
+
+class KmeerInteropTest {
+    private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Test
+    fun sdkWritesSchema4AndKmeextReadsVersion23() {
+        temporary { directory ->
+            val png = png(0xff244675.toInt())
+            val video = ByteArray(5_200_005) { ((it % 31) + 32).toByte() }
+            val theme = KmeerTheme(4, KmeerThemeInfo("联调主题", "中文作者", "flower", description = "第一行\n第二行"),
+                mapOf("bubble" to KmeerResource(mapOf(KmeerDensity.HD to png, KmeerDensity.FHD to png, KmeerDensity.QHD to png)),
+                    "chat_anim_bg" to KmeerResource(mapOf(KmeerDensity.QHD to video))),
+                mapOf("home_item_topico_text" to "置顶"), png)
+            val key = ByteArray(64).also(SecureRandom()::nextBytes)
+            val realm = File(directory, "test.realm").toPath()
+            KmeerRealmWriter.write(context, realm, key, theme)
+
+            DynamicRealm.getInstance(KmeerRealmWriter.configuration(realm, key)).use { db ->
+                assertEquals(4L, db.version)
+                assertEquals(setOf("AobaImage", "AobaString", "AobaData"), db.schema.all.map { it.className }.toSet())
+                for ((name, fields) in mapOf(
+                    "AobaImage" to mapOf("id" to RealmFieldType.STRING, "kmmod" to RealmFieldType.STRING,
+                        "hd" to RealmFieldType.STRING, "fhd" to RealmFieldType.STRING, "qhd" to RealmFieldType.STRING,
+                        "hdData" to RealmFieldType.BINARY, "fhdData" to RealmFieldType.BINARY,
+                        "qhdData" to RealmFieldType.BINARY, "k2" to RealmFieldType.BINARY),
+                    "AobaString" to mapOf("id" to RealmFieldType.STRING, "content" to RealmFieldType.STRING,
+                        "k1" to RealmFieldType.BINARY),
+                    "AobaData" to mapOf("id" to RealmFieldType.STRING, "content" to RealmFieldType.STRING_LIST,
+                        "k0" to RealmFieldType.BINARY),
+                )) {
+                    val schema = requireNotNull(db.schema.get(name))
+                    assertEquals(fields.keys, schema.fieldNames)
+                    assertFalse(schema.hasPrimaryKey())
+                    for ((field, type) in fields) {
+                        assertEquals(type, schema.getFieldType(field))
+                        if (type != RealmFieldType.STRING_LIST) assertTrue("$name.$field", schema.isNullable(field))
+                    }
+                }
+                db.beginTransaction()
+                try {
+                    val row = db.createObject("AobaData")
+                    val values = RealmList<String>()
+                    values.add(null)
+                    row.setList("content", values)
+                    assertEquals(listOf<String?>(null), row.getList("content", String::class.java).toList())
+                } finally {
+                    db.cancelTransaction()
+                }
+                assertEquals(3L, db.where("AobaString").count())
+                assertEquals(4L, db.where("AobaImage").count())
+                val strings = db.where("AobaString").findAll().associate { it.getString("id") to it.getString("content") }
+                assertArrayEquals(png, KmeerStringCodec.decode(strings.getValue("style_cover")!!))
+                assertEquals("置顶", strings["home_item_topico_text"])
+                assertEquals("2", db.where("AobaImage").equalTo("id", "chat_anim_bg").findFirst()!!.getString("qhd"))
+                assertArrayEquals(png, db.where("AobaImage").equalTo("id", "bubble").findFirst()!!.getBlob("hdData"))
+            }
+            val bytes = ByteArrayOutputStream().also { CmoContainer.write(png, key, realm, it) }.toByteArray()
+            val cmo = CmoContainer.parse(bytes)
+            val mini = MiniRealmReader(cmo.decryptRealm())
+            assertEquals(23, mini.formatVersion)
+            assertEquals(4L, mini.schemaVersion)
+            assertArrayEquals(png, cmo.preview)
+            assertEquals(signature(theme), signature(KmeerTheme.read(cmo)))
+        }
+    }
+
+    @Test
+    fun diyPublishesEditableSchemeToStudio() = runBlocking {
+        temporary { directory ->
+            val manager = KmeextManagerProvider.get(context)
+            val theme = KmeerTheme(4, KmeerThemeInfo("联调 DIY 工程", "工程作者", "flower", description = "第一行\n第二行"),
+                mapOf("home_main_bg_1" to KmeerResource(mapOf(KmeerDensity.QHD to png(0xff123456.toInt())))),
+                mapOf("home_item_topico_text" to "置顶=常用"), png(0xff876543.toInt()),
+                preview = png(0xff223344.toInt()))
+            val file = File(directory, "工程.cmoera.png")
+            file.outputStream().use { KmeerDiyProject.write(theme, it) }
+            val importer = DefaultKmeerDiyImporter(context, manager)
+            val project = importer.importProject(Uri.fromFile(file)).getOrThrow()
+            assertEquals(theme.info.name, project.name)
+            assertTrue(project.overrides.toString().contains("user-assets/"))
+            val updated = manager.scheme.update {
+                it.copy(name = project.name, baseId = project.moduleId, layers = emptyList(), overrides = project.overrides)
+            }.getOrThrow()
+            assertEquals(project.moduleId, updated.baseId)
+            assertTrue(manager.scheme.preview(HostApp.QQ, false).theme.toString().contains("置顶=常用"))
+            val result = importer.install(Uri.fromFile(file))
+            assertTrue(result.installation.toString(), result.installation is ImportResult.Success)
+            val scheme = requireNotNull(result.scheme)
+            assertEquals(theme.info.name, scheme.name)
+            assertEquals("kmeer.compat.hana", scheme.baseId)
+            assertEquals(scheme.baseId, manager.scheme.update { scheme }.getOrThrow().baseId)
+            val preview = manager.scheme.preview(HostApp.QQ, false)
+            assertTrue(preview.theme.toString().contains("置顶=常用"))
+            val check = file.outputStream().use { DefaultKmeerExporter(context, manager).exportDiy(scheme.layers.single().themeId, it) }
+            assertEquals(theme.resources.keys, check.resourceIds)
+            val roundTrip = KmeerDiyProject.read(file.toPath())
+            assertEquals(signature(theme), signature(roundTrip))
+        }
+    }
+
+    @Test
+    fun realThemesRetainEveryOriginalIdAndAssetThroughSdk() = runBlocking {
+        val sampleDir = InstrumentationRegistry.getArguments().getString("interopSamples")
+        assumeTrue("Pass interopSamples with the six original .cmo.png files", sampleDir != null)
+        val samples = File(requireNotNull(sampleDir)).listFiles { file -> file.name.endsWith(".cmo.png") }
+            .orEmpty().sortedBy { it.name }
+        assertEquals(6, samples.size)
+        for (sample in samples) temporary { directory ->
+            val manager = KmeextManagerProvider.get(context)
+            val expected = signature(KmeerTheme.read(sample.toPath()))
+            val result = manager.themes.import(Uri.fromFile(sample))
+            assertTrue(result.toString(), result is ImportResult.Success)
+            val id = (result as ImportResult.Success).theme.id
+            val packed = File(directory, "installed.kxtheme")
+            manager.themes.export(id, Uri.fromFile(packed)).getOrThrow()
+            val installed = LoadedTheme.load(packed.toPath())
+            val before = installed.source.use { signature(KmeerExportMapping.from(installed).theme) }
+            val output = File(directory, "export.cmo.png")
+            val checklist = output.outputStream().use { DefaultKmeerExporter(context, manager).export(id, it) }
+            assertEquals(expected, before)
+            assertEquals(expected.resources.keys, checklist.resourceIds)
+            assertEquals(expected.settings.keys, checklist.settingIds)
+            assertEquals(expected, signature(KmeerTheme.read(output.toPath())))
+            sdkReopensExport(output, File(directory, "reopened.realm"), expected)
+            println("${sample.name}: ${checklist.resourceIds.size} resources, ${checklist.settingIds.size} settings")
+        }
+    }
+
+    private fun sdkReopensExport(file: File, realm: File, expected: Signature) {
+        val key = CmoContainer.read(file.toPath()).let { container ->
+            realm.writeBytes(container.encryptedRealm)
+            container.key
+        }
+        DynamicRealm.getInstance(KmeerRealmWriter.configuration(realm.toPath(), key)).use { db ->
+            assertEquals(4L, db.version)
+            val settings = db.where("AobaString").findAll().associate { it.getString("id") to it.getString("content") }
+            assertEquals(expected.settings, settings - "style_info" - "style_cover")
+            assertEquals(expected.ini, KmeerStringCodec.decode(requireNotNull(settings["style_info"])).toString(Charsets.UTF_8))
+            val ids = db.where("AobaImage").findAll().mapTo(mutableSetOf()) { requireNotNull(it.getString("id")) }
+            assertEquals(expected.resources.keys, ids.filterNot { id ->
+                id.substringBeforeLast('.').endsWith("_anim_bg") && id.substringAfterLast('.').toIntOrNull() != null
+            }.toSet())
+        }
+    }
+
+    private fun png(color: Int): ByteArray {
+        val bitmap = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(color)
+        return ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            .toByteArray().also { bitmap.recycle() }
+    }
+
+    private data class Signature(
+        val info: KmeerThemeInfo,
+        val settings: Map<String, String>,
+        val resources: Map<String, Map<KmeerDensity, String>>,
+        val cover: String?,
+        val preview: String?,
+        val ini: String,
+    )
+
+    private fun signature(theme: KmeerTheme): Signature {
+        fun hash(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).contentToString()
+        return Signature(theme.info, theme.settings, theme.resources.mapValues { (_, resource) -> resource.variants.mapValues { hash(it.value) } },
+            theme.cover?.let(::hash), theme.preview?.let(::hash), theme.exportInfoIni().toString(Charsets.UTF_8))
+    }
+
+    private inline fun temporary(action: (File) -> Unit) {
+        val directory = Files.createTempDirectory(context.cacheDir.toPath(), "interop-test-").toFile()
+        try {
+            action(directory)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+}

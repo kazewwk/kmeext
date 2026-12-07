@@ -80,6 +80,23 @@ class KmeerSamplesTest {
         assertEquals(settings, theme.settings.size)
         assertEquals(videos, theme.resources.values.count { Media.detect(it.variants.values.first())?.video == true })
         assertNotNull(theme.cover)
+        assertEquals(
+            if (host == "flower") "初音未来1.0[$variant]" else "魔理沙[$variant]1.0",
+            theme.info.name,
+        )
+        assertEquals("bilibili@暝决", theme.info.author)
+        val description = assertNotNull(theme.info.description)
+        assertTrue(description.contains(if (host == "flower") "她好美" else "雾雨魔理沙"))
+        val ini = assertNotNull(theme.infoIni).kmeerText()
+        assertTrue(ini.contains("主题名称=${theme.info.name}"))
+        assertTrue(ini.contains("作者=bilibili@暝决"))
+        assertTrue(ini.contains("资源简介="))
+        assertTrue('�' !in ini)
+        for ((id, loose) in theme.looseMedia) {
+            assertEquals(theme.settings.getValue(id).substringAfterLast('/').substringAfterLast('\\'),
+                loose.member.substringAfterLast('/'))
+            assertTrue('�' !in loose.member)
+        }
         val knownVideos = mapOf(
             "home_anim_bg" to "47c59aab8ea699b42aa413df8e06a1fa42b5c05aeac24c69eb499a9f0123ff90",
             "chat_anim_bg" to "5668155059fc56fde3133d5bbe44c3a78e35e4ffe2a384f3714432a58e813d3e",
@@ -97,7 +114,24 @@ class KmeerSamplesTest {
             assertTrue(result.isValid, result.errors.joinToString())
             assertEquals(KmeerSlots.baseId(host), result.manifest?.extends?.id)
             LoadedTheme.load(target).source.use { source ->
-                val resolved = ThemeResolver(repo).resolve(LoadedTheme.load(source))
+                val loadedTheme = LoadedTheme.load(source)
+                val export = KmeerExportMapping.from(loadedTheme)
+                val original = theme.looseMedia.mapValues { (_, loose) ->
+                    KmeerResource(mapOf(KmeerDensity.QHD to loose.bytes))
+                } + theme.resources
+                assertEquals(theme.settings, export.theme.settings)
+                assertEquals(theme.info, export.theme.info)
+                assertContentEquals(theme.infoIni, export.theme.infoIni)
+                assertContentEquals(theme.preview, export.theme.preview)
+                assertContentEquals(theme.cover, export.theme.cover)
+                assertEquals(original.keys, export.checklist.resourceIds)
+                assertTrue(export.checklist.omissions.isEmpty(), export.checklist.omissions.toString())
+                for ((id, resource) in original) {
+                    val written = export.theme.resources.getValue(id).variants
+                    assertEquals(resource.variants.keys, written.keys, id)
+                    for ((density, bytes) in resource.variants) assertContentEquals(bytes, written.getValue(density), id)
+                }
+                val resolved = ThemeResolver(repo).resolve(loadedTheme)
                 for (app in HostTarget.entries) {
                     val light = resolved.view(app)
                     val darkView = resolved.view(app, true)

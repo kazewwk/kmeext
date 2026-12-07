@@ -76,6 +76,7 @@ android {
 
 dependencies {
     implementation(project(":manager:data"))
+    implementation(project(":manager:kmeer-export"))
     implementation(project(":android:render"))
     implementation(project(":android:engine"))
     implementation(project(":adapters:qq"))
