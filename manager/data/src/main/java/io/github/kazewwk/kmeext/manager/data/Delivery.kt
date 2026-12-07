@@ -3,6 +3,7 @@ package io.github.kazewwk.kmeext.manager.data
 import android.util.Log
 import android.os.ParcelFileDescriptor
 import io.github.kazewwk.kmeext.manager.api.HostApp
+import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.ThemeJson
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -42,7 +43,11 @@ internal class Delivery(
 
     private fun requireModern() = remote() ?: error("框架远程配置服务未连接")
 
-    fun publishBundle(build: (Long, File) -> Unit): PublishedBundle = synchronized(bundleLock) {
+    fun publishedKmeerLab(): String = synchronized(lock) {
+        local.text(PUBLISHED_KMEER_LAB) ?: "{}"
+    }
+
+    fun publishBundle(kmeerLab: KmeerLab = KmeerLab(), build: (Long, File) -> Unit): PublishedBundle = synchronized(bundleLock) {
         val service = if (legacy) null else requireModern()
         val version = synchronized(lock) {
             val remoteVersion = (service?.preferences()?.get("bundleVersion") as? Number)?.toLong() ?: 0
@@ -78,7 +83,8 @@ internal class Delivery(
                 val previous = local.text("bundle")?.takeIf { it in remoteFiles } ?: remoteCurrent
                 val values = mapOf("bundle" to name, "bundleVersion" to version, "bundleSha256" to pending.sha256())
                 deliver(service, "bundle", name, pending, values, BUNDLE_NAME, remoteCurrent,
-                    mapOf("previousBundle" to previous, "bundlePublishedAt" to at))
+                    mapOf("previousBundle" to previous, "bundlePublishedAt" to at,
+                        PUBLISHED_KMEER_LAB to kmeerLab.toHostJson().toString()))
                 PublishedBundle(version, at, File(directory, name).length())
             }
         } finally {
@@ -161,7 +167,7 @@ internal class Delivery(
             val service = if (legacy) null else requireModern()
             val values = BUNDLE_KEYS.associateWith { null } + ("cleanupSeq" to nextSequence("cleanupSeq", service))
             service?.commit(values)
-            updateLocal(values + mapOf("previousBundle" to null, "bundlePublishedAt" to null))
+            updateLocal(values + mapOf("previousBundle" to null, "bundlePublishedAt" to null, PUBLISHED_KMEER_LAB to null))
             pruneLocal(BUNDLE_NAME, emptySet())
             deleteRemoteFiles(service, BUNDLE_NAME, emptySet())
         }
@@ -275,6 +281,7 @@ internal class Delivery(
     private fun bundleGenerationOrZero(name: String) = bundleGeneration(name) ?: 0L
 
     companion object {
+        private const val PUBLISHED_KMEER_LAB = "publishedKmeerLab"
         private val BUNDLE_KEYS = listOf("bundle", "bundleVersion", "bundleSha256")
         private val BUNDLE_NAME = Regex("kmeext-b-([0-9]+)\\.kxbundle")
         fun adaptKey(app: HostApp) = "adapt.${app.packageName}"

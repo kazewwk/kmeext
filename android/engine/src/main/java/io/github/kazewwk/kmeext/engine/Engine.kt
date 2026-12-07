@@ -53,6 +53,8 @@ class EngineContext internal constructor(
 ) {
     private var hookRegistration: MutableList<AutoCloseable>? = null
 
+    val kmeerLab: KmeerLabView get() = themes.current?.kmeerLabView ?: KmeerLabView.DEFAULT
+
     fun theme(activity: Activity): ThemeView? = window(activity)?.themeView()
     fun decorate(activity: Activity) = refresh(activity)
     fun foregroundActivity(): Activity? = foreground()

@@ -32,6 +32,8 @@ import io.github.kazewwk.kmeext.manager.api.ThemeSummary
 import io.github.kazewwk.kmeext.manager.api.UserAssetKind
 import io.github.kazewwk.kmeext.manager.api.ValidationIssue
 import io.github.kazewwk.kmeext.manager.api.KmeextManager
+import io.github.kazewwk.kmeext.manager.api.KmeerLabRepository
+import io.github.kazewwk.kmeext.theme.KmeerLab
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -127,7 +129,24 @@ class FakeKmeextManager(
         override fun openImage(ref: ImageRef): InputStream? = null
     }
 
-    override val scheme = object : SchemeRepository {
+    private val labSettings = MutableStateFlow(KmeerLab())
+    private val labPending = MutableStateFlow(false)
+    private var publishedLab = KmeerLab().toHostJson()
+
+    override val kmeerLab = object : KmeerLabRepository {
+        override val settings = labSettings.asStateFlow()
+        override val pendingPublish = labPending.asStateFlow()
+
+        override suspend fun update(transform: (KmeerLab) -> KmeerLab): Result<KmeerLab> {
+            val next = transform(labSettings.value).normalized()
+            labSettings.value = next
+            if (scheme.liveSync.value) scheme.publishNow()
+            else labPending.value = next.toHostJson() != publishedLab
+            return Result.success(next)
+        }
+    }
+
+    override val scheme: SchemeRepository = object : SchemeRepository {
         private val flow = MutableStateFlow(
             Scheme(
                 name = "樱花 · 玻璃",
@@ -159,8 +178,15 @@ class FakeKmeextManager(
             return Result.success(flow.value)
         }
         override suspend fun importUserAsset(source: Uri, kind: UserAssetKind) = Result.success("user-assets/demo")
-        override suspend fun publishNow() = Result.success(Unit)
-        override suspend fun setLiveSync(enabled: Boolean) { live.value = enabled }
+        override suspend fun publishNow(): Result<Unit> {
+            publishedLab = labSettings.value.toHostJson()
+            labPending.value = false
+            return Result.success(Unit)
+        }
+        override suspend fun setLiveSync(enabled: Boolean) {
+            live.value = enabled
+            if (enabled) publishNow()
+        }
         override suspend fun exportAsSubTheme(meta: SubThemeExport, target: Uri) = Result.success(Unit)
     }
 

@@ -10,6 +10,7 @@ import io.github.kazewwk.kmeext.manager.api.KmeextManager
 import io.github.kazewwk.kmeext.manager.api.FrameworkRepository
 import io.github.kazewwk.kmeext.manager.api.HostApp
 import io.github.kazewwk.kmeext.manager.api.HostRepository
+import io.github.kazewwk.kmeext.manager.api.KmeerLabRepository
 import io.github.kazewwk.kmeext.manager.api.LogRepository
 import io.github.kazewwk.kmeext.manager.api.SchemeRepository
 import io.github.kazewwk.kmeext.manager.api.SettingsRepository
@@ -53,6 +54,7 @@ class DefaultKmeextManager internal constructor(
     override val themes: ThemeLibrary get() = library
     private val schemes = DefaultSchemeRepository(context, storage.root, library, userAssets, storage.delivery, worker)
     override val scheme: SchemeRepository get() = schemes
+    override val kmeerLab: KmeerLabRepository get() = schemes.kmeerLab
     private val recovery = FrameworkRecovery(legacy, frameworkRepository, storage.delivery, schemes::publishNow) {
         HostApp.entries.filterTo(linkedSetOf()) { app ->
             try {
@@ -89,7 +91,12 @@ class DefaultKmeextManager internal constructor(
         })
         worker.launch { refresh() }
         if (!legacy) worker.launch {
-            frameworkRepository.remote.collect { if (it != null) checkDelivery() }
+            frameworkRepository.remote.collect { service ->
+                if (service != null) {
+                    checkDelivery()
+                    if (!frameworkScopeCleared.value) schemes.publishPendingLab()
+                }
+            }
         }
     }
 
