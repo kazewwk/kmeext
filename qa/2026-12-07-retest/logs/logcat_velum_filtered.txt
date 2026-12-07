@@ -1,0 +1,28 @@
+# 2026-12-07 复测 logcat 摘录（CI 47812282582 velum-modern-debug，Vector v2.2）
+# 录制：part4 12-07 19:40:37–20:34:34，part5 21:03:31–22:04:05（中间暂停）。缓冲区 main,system,crash,events。
+# 完整 logcat 约 43MB，含聊天与联系人信息，未提交。
+
+## 1. tag=Velum 的全部行（宿主进程内 framework.log 转发）
+12-07 20:25:40.080 25475 25475 W Velum   : io.github.kazewwk.velum: Velum QQ skipped styling the chat input bar because its bounds could not be verified
+12-07 20:27:05.026 25475 25475 W Velum   : io.github.kazewwk.velum: Velum QQ skipped styling the chat input bar because its bounds could not be verified
+12-07 20:28:17.927 25475 25475 W Velum   : io.github.kazewwk.velum: Velum QQ skipped styling the chat input bar because its bounds could not be verified
+12-07 20:29:26.854  7172  7172 W Velum   : io.github.kazewwk.velum: Velum QQ skipped styling the chat input bar because its bounds could not be verified
+12-07 20:33:07.812  7172 10907 W Velum   : io.github.kazewwk.velum: Velum theme: resolved.json:views.qq.light:components.bubble.self.background.type 缺少必需字段
+12-07 20:33:07.817  7172 10907 W Velum   : io.github.kazewwk.velum: Velum theme: resolved.json:views.qq.dark:components.bubble.self.background.type 缺少必需字段
+12-07 20:33:07.950  7172  7172 W Velum   : io.github.kazewwk.velum: Velum QQ skipped styling the chat input bar because its bounds could not be verified
+12-07 20:34:30.829  7172  7172 W Velum   : io.github.kazewwk.velum: Velum QQ skipped styling the chat input bar because its bounds could not be verified
+12-07 21:39:26.970 31687 31687 W Velum   : io.github.kazewwk.velum: Velum QQ skipped styling the chat input bar because its bounds could not be verified
+12-07 21:40:54.888 31687 31687 W Velum   : io.github.kazewwk.velum: Velum QQ skipped styling the chat input bar because its bounds could not be verified
+12-07 21:52:28.817 31228 31228 W Velum   : io.github.kazewwk.velum: Velum QQ skipped styling the chat input bar because its bounds could not be verified
+12-07 21:58:51.353 24721 24721 W Velum   : io.github.kazewwk.velum: Velum QQ skipped styling the chat input bar because its bounds could not be verified
+
+## 2. FATAL EXCEPTION 计数
+logcat_part4_retest.txt: 0
+logcat_part5_retest.txt: 0
+
+## 3. 'Failed to find provider info' 计数（其他应用的 authority 已合并，不列包名）
+logcat_part4_retest.txt: 总计 80；velum 相关 0；com.mockrun.app.hook.provider（作用于微信的另一模块，12-06 报告已提及）21；其余 59 次来自 4 个与本测试无关的 authority
+logcat_part5_retest.txt: 总计 5321；velum 相关 0；com.mockrun.app.hook.provider（作用于微信的另一模块，12-06 报告已提及）5303；其余 18 次来自 7 个与本测试无关的 authority
+
+## 4. 含 velum 的 provider/receiver/权限报错
+报错 0 行。关键词命中的 19 行都是 20:21 覆盖安装 CI APK 时系统发出的 PACKAGE_FULLY_REMOVED / NEW_INSTALL 广播日志，不是错误。

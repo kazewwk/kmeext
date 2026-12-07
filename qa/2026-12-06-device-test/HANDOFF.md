@@ -10,17 +10,20 @@
 - 改 QQ/微信自身的设置（比如 QQ 的深色模式）前先问用户。
 - 截图里有隐私，不要提交到公开仓库。
 
-## 手机当前状态（2026-12-07 续测结束时，已按用户要求恢复原状）
+## 手机当前状态（2026-12-07 22:04，CI 47812282582 复测结束）
 
-- Velum 0.1.0 modern-debug **已安装，在 Vector 里已禁用**（`modules ls` 显示 disabled），作用域仍是 `com.tencent.mobileqq/0` 和 `com.tencent.mm/0`。**下次重启后作用域和 RemotePreferences 可能被清空**（REPORT N3），恢复测试时先 `scope ls`，必要时 `scope add` 并重新推送。
-- QQ 和微信已强停后重新打开，确认是原生外观。宿主的 `files/.velum/` 已删除。
-- 管理器里选中的主题仍是 Kmeer 导入的 “初音未来1.0[有漂浮]”（`kmeer.sub.6056485e854431ca1447962b`），继承 `velum.base.glass`。工作室已 “清除全部修改”，最后推送 generation 21。
-- 管理器设置：实时同步关，详细日志关，功能开关全开，画质 “自动”，帧率 60。
-- 系统深色模式是 **yes**（原状态）。
-- “Gemini娘优化”（`dev.gemini.scenes`）的作用域已按用户要求去掉微信。`com.mockrun.app` 仍作用于微信，未动。
-- 手机里留有测试文件：`/sdcard/Download/` 下的初音主题 zip 和 `.cmo.png`，以及 `/sdcard/_vt.png`。
+最新一轮复测见 [`../2026-12-07-retest/`](../2026-12-07-retest/)。
 
-（12-06 暂停时的状态：Velum 已禁用，最后推送 bundle #6。12-07 00:32 在禁用状态下重启后，作用域和 RemotePreferences 被清空，见 REPORT N3。）
+- 已覆盖安装 CI 47812282582 的 Velum 0.1.0 modern-debug，**在 Vector 里已停用**，作用域仍是 `com.tencent.mobileqq/0` 和 `com.tencent.mm/0`。
+- 停用前执行了“设置 → 诊断 → 清理宿主残留”：QQ、微信里的 `cache/velum/` 和 `files/.velum/` 都不存在，RemotePreferences 只剩设置键和 `cleanupSeq=1`。冷启动均为原生外观，QQ 停在“消息”页。
+- 管理器选中 “初音未来1.0[无漂浮]”（`kmeer.sub.65615cfe8d009b05b386cb2a`，底包 `kmeer.compat.hana`）。实时同步关，主动查询关，工作室已清除全部修改，最后推送 generation 37。
+- Vector 模块目录仍有 `b-36.vbundle`、`b-37.vbundle`。
+- 系统深色模式 **yes**（原状态）。`com.mockrun.app` 仍作用于微信，未动。
+- `/sdcard/Download/` 下有初音主题 zip 和 `.cmo.png`，`/sdcard/_vt.png` 已删。
+
+恢复测试：先 `modules enable`，再在管理器里“使用”一个主题并推送（清理后宿主没有 bundle）。
+
+（更早的状态：12-06 暂停时 Velum 已禁用，最后推送 bundle #6；12-07 00:32 在禁用状态下重启后作用域和 RemotePreferences 被清空，见 REPORT N3。）
 
 ## 恢复测试
 
@@ -45,7 +48,8 @@ Stop-App com.tencent.mobileqq; Stop-App com.tencent.mm
 - QQ 主列表的行会因置顶、刷新和下拉而移位，点进聊天前先截图确认。点到空会话会误判，12-07 就踩过一次。
 - 冷启动 QQ 后，第一张截图可能拍到小程序下拉面板的过渡画面，隔 2 秒再拍。
 - **安全模式**：每次宿主启动后，**至少等 15 秒再强停**，否则 `files/.velum/boot` 不会被清除，连续 3 次就会进入 DISABLED，宿主静默无主题。QQ 在后台容易被 ROM 冻结杀掉（`Sync transaction while frozen`），同样会累计计数（REPORT 问题 2）。QQ 冷启动没主题时，先看 `su -c "cat /data/data/com.tencent.mobileqq/files/.velum/boot"`，内容是 `resetSeq failures 1`。
-- Velum 日志走 `framework.log(WARN,"Velum",…)`，写进 Vector 的 `/data/adb/lspd/log/modules_*.log`。“详细日志”只控制 `RenderLog.d`。管理器的日志页依赖 provider，在 HMA 下是空的。
+- Velum 日志走 `framework.log(WARN,"Velum",…)`。12-06 时写进 Vector 的 `/data/adb/lspd/log/modules_*.log`；cfd3eb8 这版的告警出现在 logcat（`grep " W Velum "`），modules 日志里只有加载记录。“详细日志”只控制 `RenderLog.d`。管理器日志页在 HMA 下为空，打开“主动查询”后仍为空（12-07 复测）。
+- QQ 在后台常被 ROM 冻结（`am isfrozen com.tencent.mobileqq`）。冻结期间收不到 RemotePreferences 变更，清理残留、实时同步都要等它回到前台才生效。
 - logcat 建议后台长录：`adb logcat -v threadtime -b main,system,crash,events > logcat.txt`。adb 中途断开过一次，录制需要重启。
 - 不要拍 `/sdcard` 截图后忘了删：`/sdcard/_vt.png`。
 

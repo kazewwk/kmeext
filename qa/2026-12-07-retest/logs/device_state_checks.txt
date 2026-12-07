@@ -1,0 +1,50 @@
+# 2026-12-07 复测：冻结冷启动、主动查询、清理残留的原始输出（手机时间）
+
+## A. 冻结后冷启动（清单 3），21:46:52–21:47:25，主题“樱花”，generation 35
+脚本：每轮 `am freeze --sticky com.tencent.mobileqq` → `am isfrozen` → `kill -9 <pid>` → 等宿主被拉起 → 打印 cache/velum/0 和 boot 标记。
+
+cycle 1 pid=31687 frozen=true after=29016
+  cache/velum/0: adaptation.json
+cycle 2 pid=29016 frozen=false after=30066     (kill: No such process，QQ 已自行重启)
+  boot: "0 0 1 29016 1796651284455 0"     cache/velum/0: adaptation.json boot
+cycle 3 pid=30066 frozen=(could not find process) after=
+  boot: "0 0 1 30066 1796651294323 0"     cache/velum/0: adaptation.json boot
+
+之后手动冷启动 QQ（pid 31228）：
+- 主题正常加载（首页和聊天页截图与冻结前一致）。
+- 前台约 15 秒后 boot 标记被清除。
+- 框架日志和 logcat 都没有降级记录，没有弹 Toast。
+- 对比 12-06：同样连续 3 次冻结杀进程，旧版会进入 DISABLED（REPORT 问题 2）。
+
+## B. 主动查询宿主状态（试验），清单 4
+开关打开后，管理器首页显示：
+- QQ 9.3.90：定位 86/86
+- 微信 8.0.80：定位 37/39，未定位 2 项：“会话列表行（复用布局）”“多任务动态背景”
+- “日志”页一直为空（开关打开、宿主在前台时也一样）
+HMA 配置未改动。宿主侧未出现 velum 相关的 provider/receiver 报错。
+
+## C. 清理宿主残留（清单 7），22:02
+清理前：
+  com.tencent.mobileqq  cache/velum/0/（adaptation.json）  files/.velum 不存在
+  com.tencent.mm        cache/velum/0/（adaptation.json）  files/.velum 不存在
+确认对话框文案：“停用 Velum 前执行一次，QQ/微信运行时会自行删除 Velum 的缓存。当前主题会撤下，实时同步会关闭。重新推送主题后可继续使用。”
+
+点“清理”后立即：
+  RemotePreferences(group velum)：features, pauseOnPowerSave, fpsCap, quality, verbose, cleanupSeq
+    （bundle / bundleVersion / bundleSha256 已删除，cleanupSeq=1）
+  manager pointers.json：{"frameworkHostScope":"com.tencent.mobileqq,com.tencent.mm","quality":"AUTO","fpsCap":60,
+    "pauseOnPowerSave":true,"features":"","verbose":false,"hostQueryEnabled":false,"cleanupSeq":1}
+  scheme.json：liveSync=false
+  com.tencent.mm        cache/velum/ 不存在（微信在运行，立即自删）
+  com.tencent.mobileqq  cache/velum/0/ 仍在。`am isfrozen com.tencent.mobileqq` = true（ROM 把后台 QQ 冻结了）
+切 QQ 到前台 6 秒后：
+  com.tencent.mobileqq  cache/velum/ 不存在，files/.velum 不存在；QQ 当场撤下主题，恢复原生外观
+未清理（不在宿主内）：
+  /data/adb/lspd/modules/0/io.github.kazewwk.velum/files/b-36.vbundle（0.5 MB）、b-37.vbundle（15 MB）
+
+## D. 停用（22:03）
+  `cli modules disable io.github.kazewwk.velum` → Disabled
+  `modules ls`：io.github.kazewwk.velum 10438 disabled / 1010438 disabled
+  作用域保留：com.tencent.mm/0、com.tencent.mobileqq/0
+  强停 QQ、微信后冷启动：都是原生外观；QQ 停在“消息”页；两边 cache/velum 与 files/.velum 均不存在
+  系统深色模式：yes（未改动）

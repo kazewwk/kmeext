@@ -1,0 +1,13 @@
+# 复测：CI 47812282582（cfd3eb8）· 2026-12-07
+
+按 issue #1 回帖里的 7 项清单复测修复版。
+
+| 文件 | 内容 |
+|---|---|
+| [`REPORT.md`](REPORT.md) | 结论速览、需优先修的问题（P0 璃音频道页困住用户、P1 微信 Kmeer 不生效、初音头像框盖头像、S1）、逐项记录、手机当前状态、待补 |
+| [`logs/logcat_velum_filtered.txt`](logs/logcat_velum_filtered.txt) | 本轮全部 `W Velum` 行、崩溃计数、provider 报错计数 |
+| [`logs/device_state_checks.txt`](logs/device_state_checks.txt) | 冻结冷启动、主动查询、清理残留、停用的原始输出 |
+
+环境、坑和坐标沿用 [`../2026-12-06-device-test/HANDOFF.md`](../2026-12-06-device-test/HANDOFF.md)。
+
+没有提交：完整 logcat、截图（含聊天、联系人、号码）、Kmeer 主题文件及其转换报告和 bundle（作者要求不二传）。
