@@ -30,6 +30,7 @@ class KmeerConverter(private val pngReader: KmeerPngReader) {
     companion object {
         // The origin version stays the adaptation version; this orders revisions of the conversion.
         const val CONVERSION_REVISION = 2L
+        private const val LIBRARY_CONVERSION_REVISION = 3L
 
         fun compatibilityBase(host: String): String? =
             KmeerSlots.module(host)?.let { "kmeer.compat.$it" }
@@ -139,7 +140,7 @@ class KmeerConverter(private val pngReader: KmeerPngReader) {
             put("id", id)
             put("name", theme.info.name)
             put("version", source?.version ?: "1.0.0")
-            put("versionCode", CONVERSION_REVISION)
+            put("versionCode", if (source == null) CONVERSION_REVISION else LIBRARY_CONVERSION_REVISION)
             put("kind", if (base == null) "base" else "sub")
             if (base != null) put("extends", buildJsonObject { put("id", base); put("version", "*") })
             put("targets", JsonArray(listOf(JsonPrimitive("qq"), JsonPrimitive("wechat"))))

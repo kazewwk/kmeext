@@ -55,13 +55,16 @@ class KmeerLibraryImporter(private val converter: KmeerConverter) {
         val envelope = readEnvelope(input)
         val source = KmeerLibrarySource.from(sourceName, KmeerAssets.hash(envelope))
         val themes = readModules(envelope)
+        val shared = themes.getValue(KmeerSlots.modules.getValue("rabbit")).original
         return withOutput(output, allowPack = false) { root ->
-            themes.mapValues { (module, library) ->
+            KmeerSlots.modules.entries.associate { (host, module) ->
+                val library = themes.getValue(module)
+                val theme = library.theme.copy(cover = selectLibraryCover(host, library.original, shared))
                 val directory = Files.createDirectory(root.resolve("kmeer.compat.$module"))
-                val report = converter.writeBase(library.theme, directory, module, source, library.original, library.skipped)
+                val report = converter.writeBase(theme, directory, module, source, library.original, library.skipped)
                 val result = ThemeValidator().validate(directory)
                 checkFormat(result.isValid) { "Invalid compatibility base $module: ${result.errors.joinToString()}" }
-                report
+                module to report
             }
         }
     }
@@ -86,6 +89,18 @@ class KmeerLibraryImporter(private val converter: KmeerConverter) {
     companion object {
         const val MAX_ARCHIVE_BYTES = 0xffff_ffffL
         private val NAMED = Regex("[a-z][a-z0-9_./-]{1,99}")
+    }
+}
+
+internal fun selectLibraryCover(
+    host: String, resources: Map<String, KmeerResource>, shared: Map<String, KmeerResource>,
+): ByteArray? {
+    fun image(resource: KmeerResource?): ByteArray? = listOf(KmeerDensity.QHD, KmeerDensity.FHD, KmeerDensity.HD)
+        .firstNotNullOfOrNull { resource?.variants?.get(it)?.takeIf { bytes -> Media.detect(bytes)?.kind == MediaKind.IMAGE } }
+
+    return listOf("theme_card_bg", "theme_top_bg", "mod_card_ico").firstNotNullOfOrNull { slot ->
+        val id = "${slot}_$host"
+        image(resources[id]) ?: image(shared[id])
     }
 }
 

@@ -59,10 +59,8 @@ def rounded(color, width=48, height=32, radius=9, nine_patch=False):
     return png(width, height, paint)
 
 
-def backdrop(w, h, dark=False, rosy=False):
+def backdrop(w, h, dark=False):
     palette = (
-        ((53, 29, 65), (136, 75, 116), (73, 87, 148)) if dark and rosy else
-        ((255, 194, 216), (255, 228, 235), (197, 199, 254)) if rosy else
         ((16, 27, 58), (39, 66, 104), (68, 48, 103)) if dark else
         ((177, 220, 250), (223, 249, 248), (211, 203, 252))
     )
@@ -76,6 +74,23 @@ def backdrop(w, h, dark=False, rosy=False):
                     for a, b, c in zip(*palette))
         ring = 0.275 < math.hypot(u - 0.71, (v - 0.39) * 0.53) < 0.288
         return (*((min(255, c + 13) for c in rgb) if ring else rgb), 255)
+
+    return png(w, h, paint)
+
+
+def bloom(w, h):
+    center = ((w - 1) / 2, (h - 1) / 2)
+    radii = (w * 0.46, h * 0.46)
+    inner = (230, 148, 216)
+    outer = (181, 155, 252)
+
+    def paint(x, y):
+        radius = math.hypot((x - center[0]) / radii[0], (y - center[1]) / radii[1])
+        if radius >= 1:
+            return CLEAR
+        alpha = round(176 * (1 - radius * radius) ** 2)
+        rgb = tuple(round(a + (b - a) * radius) for a, b in zip(inner, outer))
+        return (*rgb, alpha)
 
     return png(w, h, paint)
 
@@ -210,7 +225,7 @@ def generate():
                 ("peer", "normal"): (255, 233, 241, 255), ("peer", "pressed"): (252, 188, 212, 255),
             }[(side, state)]
             save(SAKURA, f"bubbles/{side}-{state}.9.png", rounded(color, nine_patch=True))
-    save(SAKURA, "bg/bloom.png", backdrop(240, 156, rosy=True))
+    save(SAKURA, "bg/bloom.png", bloom(240, 156))
     save(SAKURA, "fx/petal.png", petal((238, 125, 175), angle=0.38))
     save(SAKURA, "deco/branch.png", ribbon(rosy=True))
 

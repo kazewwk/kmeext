@@ -49,6 +49,18 @@ class KmeerConversionTest {
     }
 
     @Test
+    fun libraryCoverPrefersCardThenTopThenModuleIcon() {
+        val card = samplePng()
+        val top = samplePng(sourceNinePatch = true)
+        val shared = mapOf("theme_card_bg_flower" to image(card))
+        val local = mapOf("theme_top_bg_flower" to image(top), "mod_card_ico_flower" to image(card))
+        assertContentEquals(card, selectLibraryCover("flower", local, shared))
+        assertContentEquals(top, selectLibraryCover("flower", local, emptyMap()))
+        assertContentEquals(card, selectLibraryCover("flower", local - "theme_top_bg_flower", emptyMap()))
+        assertNull(selectLibraryCover("rabbit", local, shared))
+    }
+
+    @Test
     fun themeInfoPreservesOverridesAndMultilineDescription() {
         val info = KmeerThemeInfo.parse("\uFEFF主题名称=名字=a\r\n作者=作者\r\n宿主模块=flower\n主页宿主=flan\n聊天宿主=rabbit\n侧栏宿主=tea\n资源简介=甲<换行>乙")
         assertEquals("名字=a", info.name)
