@@ -12,6 +12,7 @@ import android.view.ViewTreeObserver
 import android.widget.ImageView
 import io.github.kazewwk.velum.engine.EngineContext
 import io.github.kazewwk.velum.engine.Feature
+import io.github.kazewwk.velum.engine.FeatureGate
 import io.github.kazewwk.velum.engine.FinderResults
 import io.github.kazewwk.velum.engine.FinderSpec
 import io.github.kazewwk.velum.engine.FinderType
@@ -21,6 +22,7 @@ import io.github.kazewwk.velum.engine.HostAdapter
 import io.github.kazewwk.velum.engine.HostMode
 import io.github.kazewwk.velum.engine.PageBindings
 import io.github.kazewwk.velum.engine.TransparencyPolicy
+import io.github.kazewwk.velum.engine.WindowStylers
 import io.github.kazewwk.velum.theme.ThemeView
 import java.io.File
 import java.lang.reflect.Executable
@@ -91,6 +93,10 @@ class QqAdapter : HostAdapter {
         active.install(ctx, found)
     }
 
+    override fun stylePage(activity: Activity, page: String, stylers: WindowStylers, features: FeatureGate) {
+        if (page == "chat") runtime?.styleChatPage(activity)
+    }
+
     override fun onThemeChanged(ctx: EngineContext) {
         runtime?.themeChanged()
     }
@@ -112,7 +118,11 @@ internal class QqRuntime(private val adapter: QqAdapter) {
     private val colorHooks = QqColors.Hooks(this)
     private var loadAssets: QqAssets? = null
 
-    private class Watch(val decor: View, val listener: ViewTreeObserver.OnGlobalLayoutListener) {
+    private class Watch(
+        val decor: View,
+        val listener: ViewTreeObserver.OnGlobalLayoutListener,
+        val preDraw: ViewTreeObserver.OnPreDrawListener,
+    ) {
         var signals: QqViewSignals? = null
         var theme: ThemeView? = null
         var anchor: List<View?> = emptyList()
@@ -176,8 +186,24 @@ internal class QqRuntime(private val adapter: QqAdapter) {
     fun image(view: View, asset: io.github.kazewwk.velum.theme.model.AssetRef): BitmapDrawable? =
         assets()?.let { images -> images.render.bitmap(images.resolve(asset))?.let { BitmapDrawable(view.resources, it) } }
 
-    fun bindings(activity: Activity, page: String) =
-        (watches[activity]?.signals ?: QqViewSignals(activity)).bindings(page, ctx.theme(activity)?.model?.icons.orEmpty().keys)
+    fun bindings(activity: Activity, page: String): PageBindings {
+        val model = ctx.theme(activity)?.model
+        return signals(activity).bindings(page, model?.icons.orEmpty().keys,
+            homeArtwork = page == "main" && hasHomeArtwork(activity), homeTitleArea = bootstrap.homeTitleArea(activity))
+    }
+
+    private fun signals(activity: Activity) = watches[activity]?.signals ?: QqViewSignals(activity)
+
+    fun styleChatPage(activity: Activity) {
+        val signals = signals(activity)
+        bootstrap.apply(activity, "chat", signals)
+        bubbles.rebindVisible(signals.chatList)
+    }
+
+    fun hasHomeArtwork(activity: Activity): Boolean =
+        ctx.features.allows(Feature.BACKGROUND) && ctx.features.allows(Feature.TRANSPARENCY) &&
+            adapter.transparencyPolicy(adapter.hostMode(activity)) != TransparencyPolicy.DISABLE &&
+            ctx.theme(activity)?.model?.hasHomeArtwork() == true
 
     fun themeChanged() {
         colorHooks.refresh()
@@ -211,14 +237,21 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         if (activity in watches || activity.packageName != adapter.packageName) return
         val decor = activity.window.decorView
         val listener = ViewTreeObserver.OnGlobalLayoutListener { schedule(activity) }
-        watches[activity] = Watch(decor, listener)
+        val preDraw = ViewTreeObserver.OnPreDrawListener {
+            // Glass installation finishes asynchronously after its first capture.
+            watches[activity]?.signals?.let { ctx.hooks.run(Feature.ADAPTATION) { colorHooks.syncBlur(activity, it) } }
+            true
+        }
+        watches[activity] = Watch(decor, listener, preDraw)
         decor.viewTreeObserver.addOnGlobalLayoutListener(listener)
+        decor.viewTreeObserver.addOnPreDrawListener(preDraw)
         schedule(activity)
     }
 
     private fun detach(activity: Activity) {
         val watch = watches.remove(activity) ?: return
         watch.decor.viewTreeObserver.removeOnGlobalLayoutListener(watch.listener)
+        watch.decor.viewTreeObserver.removeOnPreDrawListener(watch.preDraw)
         rows.restoreCustom(activity)
         bootstrap.restoreSplash(activity)
         colorHooks.restoreBlur(activity)
@@ -258,8 +291,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         if (tracked == previous && changed) ctx.decorate(activity)
         watch.theme = ctx.theme(activity)
         if (changed || tracked != previous) {
-            bootstrap.apply(activity, tracked.key, signals)
-            colorHooks.syncBlur(activity, signals)
+            if (tracked.key != "chat") bootstrap.apply(activity, tracked.key, signals)
             signals.homeList?.takeIf { tracked.key == "main" }?.tree {
                 it.isType(QqFinders.SWIPE)
             }?.filter { it.isType(QqFinders.SWIPE) }?.forEach(rows::apply)

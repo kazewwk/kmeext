@@ -303,7 +303,7 @@ class GlassDrawable(
     }
 
     override fun draw(canvas: Canvas) {
-        if (dest.isEmpty || globalAlpha == 0) return
+        if (closed || dest.isEmpty || globalAlpha == 0) return
         val save = canvas.save()
         var sampled = false
         try {

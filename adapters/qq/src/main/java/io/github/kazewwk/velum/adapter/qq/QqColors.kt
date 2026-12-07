@@ -15,6 +15,7 @@ import io.github.kazewwk.velum.engine.ColorMapSpec
 import io.github.kazewwk.velum.engine.ColorMapper
 import io.github.kazewwk.velum.engine.Feature
 import io.github.kazewwk.velum.engine.HookCallbacks
+import io.github.kazewwk.velum.engine.InstalledVisualBackground
 import io.github.kazewwk.velum.theme.model.ThemeModel
 import org.json.JSONObject
 import java.util.Locale
@@ -132,13 +133,13 @@ internal object QqColors {
             runtime.hook("skin.blur", Feature.GLASS, HookCallbacks(before = { call ->
                 val view = call.receiver as? View ?: return@HookCallbacks
                 val requested = call.args[0] as? Boolean ?: return@HookCallbacks
-                val suppress = requested && useVelumBlur(view)
+                val suppress = requested && wrapperHasReplacement(view)
                 blur[view] = BlurState(requested, suppress)
                 if (suppress) call.args[0] = false
             }))
             runtime.hook("aio.notifyBlur", Feature.GLASS, HookCallbacks(before = { call ->
                 val view = call.receiver as? View ?: return@HookCallbacks
-                if (useVelumBlur(view)) call.returnEarly(null)
+                if (InstalledVisualBackground.isInstalled(view)) call.returnEarly(null)
             }))
         }
 
@@ -148,10 +149,10 @@ internal object QqColors {
                 return
             }
             val member = runtime.method("skin.blur") ?: return
-            for (view in signals.views.filter { it.isType(QqFinders.BLUR) }) {
+            for (view in signals.blurWrappers) {
                 val state = blur[view] ?: (runtime.method("skin.blurEnabled")?.invoke(view) as? Boolean)
-                    ?.let { BlurState(it, false) } ?: continue
-                val suppress = state.requested && useVelumBlur(view)
+                    ?.let { BlurState(it, false).also { state -> blur[view] = state } } ?: continue
+                val suppress = state.requested && wrapperHasReplacement(view)
                 if (state.suppressed != suppress) {
                     ctx.backend.invokeOriginal(member, view, arrayOf(state.requested && !suppress))
                     blur[view] = state.copy(suppressed = suppress)
@@ -170,19 +171,6 @@ internal object QqColors {
                     }
                 }
             }
-        }
-
-        private fun useVelumBlur(view: View): Boolean {
-            val activity = view.context.activity() ?: return false
-            val page = ctx.pages.page(activity)
-            if (page.excluded || page.key !in setOf("main", "contacts", "discover", "chat")) return false
-            val model = ctx.theme(activity)?.model ?: return false
-            if (page.key == "chat") {
-                return model.components.titleBar?.background != null || model.components.inputBar?.background != null ||
-                    ctx.features.allows(Feature.TRANSPARENCY) && model.surface("chat").transparent == true
-            }
-            return model.components.tabBar?.background != null ||
-                ctx.features.allows(Feature.TRANSPARENCY) && model.surface(page.key).transparent == true
         }
 
         fun refresh() {
@@ -231,3 +219,7 @@ internal object QqColors {
         return copy
     }
 }
+
+
+internal fun wrapperHasReplacement(view: View): Boolean =
+    view.isType(QqFinders.BLUR) && InstalledVisualBackground.isInstalled(view)

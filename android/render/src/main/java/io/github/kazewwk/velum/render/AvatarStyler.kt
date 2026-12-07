@@ -1,6 +1,7 @@
 package io.github.kazewwk.velum.render
 
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.Outline
@@ -10,6 +11,7 @@ import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.view.View
@@ -150,7 +152,17 @@ class AvatarStyler(private val assets: RenderAssets) {
             strokeWidth = (spec.borderWidthDp * density).coerceAtLeast(0f)
             color = spec.borderColor
         }
-        private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val bitmapShader = frame?.let {
+            // Request mipmaps for minification and linear filtering for the frame's transformed edges.
+            it.setHasMipMap(true)
+            BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+                if (Build.VERSION.SDK_INT >= 33) setFilterMode(BitmapShader.FILTER_MODE_LINEAR)
+            }
+        }
+        private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            shader = bitmapShader
+        }
+        private val frameMatrix = Matrix()
         private val path = Path()
         private val frameBounds = RectF()
         private val area = RectF()
@@ -164,6 +176,10 @@ class AvatarStyler(private val assets: RenderAssets) {
             frameBounds.set(area)
             val inset = spec.frameInsetDp * density
             frameBounds.inset(inset, inset)
+            if (frame != null && !frameBounds.isEmpty) {
+                ImagePlacement.matrix(frameMatrix, frameBounds, frame.width, frame.height)
+                bitmapShader?.setLocalMatrix(frameMatrix)
+            }
             val half = stroke.strokeWidth / 2f
             area.inset(half, half)
             if (spec.shape == AvatarShape.SQUIRCLE && Build.VERSION.SDK_INT >= 33) squircle(path, area.left, area.top, area.right, area.bottom)
@@ -183,7 +199,7 @@ class AvatarStyler(private val assets: RenderAssets) {
                     canvas.drawRoundRect(area, radius, radius, stroke)
                 }
             }
-            if (frame != null && !frameBounds.isEmpty) canvas.drawBitmap(frame, null, frameBounds, bitmapPaint)
+            if (bitmapShader != null && !frameBounds.isEmpty) canvas.drawRect(frameBounds, bitmapPaint)
             canvas.restoreToCount(saved)
         }
 

@@ -13,7 +13,9 @@ import android.widget.TextView
 import io.github.kazewwk.velum.engine.ConversationViews
 import io.github.kazewwk.velum.engine.Feature
 import io.github.kazewwk.velum.engine.HookCallbacks
+import io.github.kazewwk.velum.theme.model.Background
 import io.github.kazewwk.velum.theme.model.IconSpec
+import io.github.kazewwk.velum.theme.model.ThemeModel
 import io.github.kazewwk.velum.theme.model.StateValue
 import io.github.kazewwk.velum.theme.model.VisualState
 import io.github.kazewwk.velum.theme.model.ThemeColor
@@ -117,7 +119,9 @@ internal class QqRows(private val runtime: QqRuntime) {
         val badge = texts.firstOrNull { it.javaClass.simpleName.contains("Badge") }
         val avatars = children.filter { it is ImageView && (it.javaClass.simpleName.contains("Avatar") ||
             it.parents().any { p -> p.javaClass.simpleName.endsWith("RecentAvatarViewWrapper") }) }
-        val rowViews = ConversationViews(card, title = title, time = time, content = summary, extra = highlight, badge = badge,
+        val themedTimeBackground = model.hasQqTimeBackground()
+        val rowViews = ConversationViews(card, title = title, time = time.takeIf { themedTimeBackground },
+            content = summary, extra = highlight, badge = badge,
             pinnedTag = tag, delete = texts.firstOrNull { it.label() in setOf("删除", "Delete") },
             markUnread = texts.firstOrNull { it.label() in setOf("标为未读", "标记未读", "未读", "Mark unread") },
             pin = texts.firstOrNull { it.label() in setOf("置顶", "取消置顶", "Pin", "Unpin") && it !== tag })
@@ -129,6 +133,12 @@ internal class QqRows(private val runtime: QqRuntime) {
         } else null
         ctx.style(activity, Feature.COMPONENTS) { styler ->
             styler.components.conversation(rowViews, badge != null && muted[badge] == true, isPinned)
+            if (time != null && !themedTimeBackground) {
+                styler.components.restore(time)
+                styler.components.customText(time, model.components.listItem?.timeColor, time.textColors) { label, colors ->
+                    (label as TextView).setTextColor(colors)
+                }
+            }
             if (isPinned && tag == null) {
                 val spec = model.components.listItem?.tag
                 val label = spec?.text?.get() ?: if (spec != null) {
@@ -147,7 +157,7 @@ internal class QqRows(private val runtime: QqRuntime) {
             children.filter { it.isType(QqFinders.SINGLE_LINE) }.forEach { single ->
                 applySingle(single)
                 for (index in 0..1) applyTime(single, index)
-                val bg = styler.components.timeBackgroundDrawable(single)
+                val bg = if (themedTimeBackground) styler.components.timeBackgroundDrawable(single) else null
                 if (bg == null) timeBacks.remove(single) else timeBacks[single] = bg
             }
         }
@@ -371,4 +381,12 @@ internal class QqRowColors {
             else -> QqReflect.call(view, "setTextColor", colors)
         }
     }
+}
+
+
+internal fun ThemeModel.hasQqTimeBackground(): Boolean = when (val fill = components.listItem?.timeBackground) {
+    null, Background.None -> false
+    // The shared glass base fills the timestamp with the palette surface. On QQ this is a rectangular chip.
+    is Background.Color -> fill.color != color("surface")
+    else -> true
 }

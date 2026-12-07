@@ -3,6 +3,7 @@ package io.github.kazewwk.velum.adapter.qq
 import android.app.Activity
 import android.app.Dialog
 import android.graphics.drawable.Drawable
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -11,21 +12,33 @@ import android.widget.PopupWindow
 import android.widget.TextView
 import io.github.kazewwk.velum.engine.Feature
 import io.github.kazewwk.velum.engine.HookCallbacks
+import io.github.kazewwk.velum.engine.OverlayLayer
+import io.github.kazewwk.velum.engine.SpecMapper
 import io.github.kazewwk.velum.engine.WindowStylers
+import io.github.kazewwk.velum.render.DecorationLayerView
 import io.github.kazewwk.velum.render.StateDrawableFactory
 import io.github.kazewwk.velum.render.VisualStates
 import io.github.kazewwk.velum.theme.model.AssetRef
+import io.github.kazewwk.velum.theme.model.Background
+import io.github.kazewwk.velum.theme.model.Decoration
+import io.github.kazewwk.velum.theme.model.ParticleLayer
 import io.github.kazewwk.velum.theme.model.StateValue
+import io.github.kazewwk.velum.theme.model.ThemeModel
+import io.github.kazewwk.velum.theme.model.VisualState
+import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
 internal class QqChrome(private val runtime: QqRuntime) {
     private val ctx get() = runtime.ctx
     private val splash = QqDrawableOverrides()
+    private val homeTitleAreas = WeakHashMap<Activity, WeakReference<View>>()
+    private val adjustedHomeDecorations = WeakHashMap<DecorationLayerView, Unit>()
+    private var nextInputBarWarning = 0L
 
     fun install() {
         for (key in listOf("main.listBg", "main.handleSuperThemeBg", "main.initDynamicTheme",
             "contacts.controller", "contacts.superBg", "contacts.skinBg", "contacts.themeChanged",
-            "list.twoLevel", "aio.root", "aio.notification", "tab.legacy", "tab.modern", "tab.changed",
+            "aio.root", "aio.notification", "tab.legacy", "tab.modern", "tab.changed",
             "drawer.scale", "drawer.position", "aio.sessionResume", "aio.sessionIntent")) {
             runtime.after(key, Feature.ADAPTATION) { call, result ->
                 val view = call.receiver as? View ?: result as? View
@@ -33,20 +46,24 @@ internal class QqChrome(private val runtime: QqRuntime) {
                 runtime.schedule(activity, key !in setOf("drawer.scale", "drawer.position", "main.listBg"))
             }
         }
+        runtime.after("list.twoLevel", Feature.TRANSPARENCY) { call, _ ->
+            val panel = call.args.firstOrNull() as? View ?: return@after
+            runtime.schedule(panel.context, true)
+        }
         runtime.constructor("list.twoLevelCreate")?.let {
             runtime.hook(it, Feature.TRANSPARENCY, HookCallbacks(after = { call, result ->
-                runtime.schedule((call.receiver as? View)?.context)
+                runtime.schedule((call.receiver as? View)?.context, true)
                 result
             }))
         }
         runtime.after("main.titleBar", Feature.BAR) { call, _ ->
-            (call.args.getOrNull(1) as? View)?.let { title(it) }
+            (call.args.getOrNull(1) as? View)?.let { homeTitle(it, rememberArea = true) }
         }
         for (name in listOf("clearStatusBarBg", "onPostThemeChanged", "setStatusInfoGuideBg")) {
             runtime.after("main.$name", Feature.BAR) { call, _ ->
                 val area = QqReflect.read(call.receiver, "mTitleArea") as? View ?: return@after
                 val divider = QqReflect.read(call.receiver, "mStatusTitleDivider") as? View
-                title(area, divider)
+                homeTitle(area, divider, rememberArea = true)
                 val guide = QqReflect.read(call.receiver, "mStatusInfoGuide") as? View
                 if (guide != null) style(guide) { it.components.card(guide) }
             }
@@ -54,7 +71,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
         for (name in listOf("refreshTip", "refreshTipLegacy")) {
             runtime.after("main.$name", Feature.BAR) { call, _ ->
                 val root = call.receiver as? View ?: return@after
-                title(root)
+                homeTitle(root)
             }
         }
         runtime.after("list.littleEar", Feature.COMPONENTS) { _, value ->
@@ -120,7 +137,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
             val hostBackground = runtime.method("splash.backgroundImage")?.invoke(widget) as? ImageView
             if (hostBackground != null) {
                 val useVelum = ctx.features.allows(Feature.BACKGROUND) &&
-                    spec?.background != null && spec.background != io.github.kazewwk.velum.theme.model.Background.None
+                    spec?.background != null && spec.background != Background.None
                 val replacement = if (useVelum) android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT) else null
                 splash.override(hostBackground, replacement, true)
             }
@@ -129,7 +146,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
         restoreSplash(activity)
         if (ctx.pages.page(activity).excluded) return
         if (page in setOf("main", "contacts", "discover")) {
-            signals.homeTitle?.parent?.let { (it as? View)?.let(::title) }
+            (signals.homeTitle?.parent as? View)?.let { homeTitle(it) }
             signals.tab?.let { bar ->
                 style(bar, Feature.BAR) { it.bars.tab(bar) }
                 bar.tree().filterIsInstance<TextView>().filter { QqPages.tab(it.label()) != null }.forEach { label ->
@@ -141,6 +158,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
             }
         }
         when (page) {
+            "main" -> adjustHomeDecorations(activity, signals)
             "chat" -> {
                 signals.chatTitle?.let { bar ->
                     title(bar)
@@ -149,11 +167,19 @@ internal class QqChrome(private val runtime: QqRuntime) {
                         .maxByOrNull { it.textSize }
                     if (label != null) style(bar) { it.components.chatTitle(label, null, null) }
                 }
-                val iconParents = signals.inputIcons?.parents()?.take(5)?.toSet().orEmpty()
-                val inputBar = signals.edit?.parents()?.drop(1)?.take(4)?.firstOrNull {
-                    it in iconParents && it !== signals.chatRoot && it !== signals.content
-                } ?: signals.edit?.parent as? View ?: signals.inputIcons
-                if (inputBar != null) style(inputBar, Feature.BAR) { it.bars.input(inputBar, signals.edit) }
+                val inputBar = signals.inputBar
+                if (inputBar != null) {
+                    style(inputBar, Feature.BAR) { it.bars.input(inputBar, signals.edit) }
+                } else if ((signals.edit?.visibleOnScreen() == true || signals.chatList?.visibleOnScreen() == true) &&
+                    ctx.features.allows(Feature.BAR) &&
+                    runtime.theme(activity)?.model?.components?.inputBar?.background != null
+                ) {
+                    val now = SystemClock.uptimeMillis()
+                    if (now >= nextInputBarWarning) {
+                        nextInputBarWarning = now + 60_000
+                        ctx.backend.log("Velum QQ skipped styling the chat input bar because its bounds could not be verified")
+                    }
+                }
                 signals.edit?.let { input -> style(input) { it.components.inputField(input, restore = false) } }
                 signals.panel?.let { panel -> style(panel) { it.components.morePanel(panel) } }
             }
@@ -178,6 +204,19 @@ internal class QqChrome(private val runtime: QqRuntime) {
         }
     }
 
+    private fun adjustHomeDecorations(activity: Activity, signals: QqViewSignals) {
+        if (!ctx.features.allows(Feature.DECORATIONS) || !runtime.hasHomeArtwork(activity)) return
+        val parent = runtime.bindings(activity, "main").backgroundContainer ?: signals.content
+        val back = parent?.getChildAt(0) as? OverlayLayer ?: return
+        val layer = (0 until back.childCount).map(back::getChildAt).filterIsInstance<DecorationLayerView>().singleOrNull()
+            ?: return
+        if (layer in adjustedHomeDecorations) return
+        val decorations = runtime.theme(activity)?.model?.homeBackdropDecorations() ?: return
+        val assets = runtime.assets() ?: return
+        layer.setDecorations(decorations.mapNotNull(SpecMapper(assets.resolve)::decoration))
+        adjustedHomeDecorations[layer] = Unit
+    }
+
     private fun applyLogin(activity: Activity, signals: QqViewSignals) {
         val spec = runtime.assets()?.snapshot?.view(QqColors.nightTheme(activity.classLoader) == true)
             ?.model?.surface("splash")?.loginButton
@@ -197,11 +236,31 @@ internal class QqChrome(private val runtime: QqRuntime) {
             style.selected?.let { runtime.image(view, it) }, style.disabled?.let { runtime.image(view, it) }))
     }
 
+    fun homeTitleArea(activity: Activity): View? =
+        homeTitleAreas[activity]?.get()?.takeIf { it.isAttachedToWindow }
+
+    private fun homeTitle(view: View, divider: View? = null, rememberArea: Boolean = false) {
+        val activity = runtime.activity(view.context) ?: return
+        if (rememberArea && homeTitleAreas[activity]?.get() !== view) {
+            homeTitleAreas[activity] = WeakReference(view)
+            runtime.schedule(activity)
+        }
+        if (ctx.pages.page(activity).key == "main" && runtime.hasHomeArtwork(activity)) {
+            val labels = view.tree().filterIsInstance<TextView>().filter { it.text.isNotEmpty() }.take(8).toList()
+            style(view, Feature.BAR) {
+                it.bars.restore(view, divider)
+                it.bars.titleItems(labels, emptyList())
+            }
+        } else {
+            title(view, divider)
+        }
+    }
+
     private fun title(view: View, divider: View? = null) {
         val labels = view.tree().filterIsInstance<TextView>().filter { it.text.isNotEmpty() }.take(8).toList()
         style(view, Feature.BAR) { styler ->
             styler.bars.title(view, labels.firstOrNull(), divider = divider)
-            labels.drop(1).forEach { styler.bars.title(view, it, divider = divider) }
+            styler.bars.titleItems(labels.drop(1), emptyList())
         }
     }
 
@@ -302,4 +361,26 @@ internal class QqDrawableOverrides {
             if (relative) view.setPaddingRelative(left, top, right, bottom) else view.setPadding(left, top, right, bottom)
         }
     }
+}
+
+
+/** Packaged asset paths preserve the content digest, even for art inherited from a base theme. */
+private val glassSampleDecorations = setOf(
+    "a/e3c8878a5a21989e4251d87c640d988361c3506cef6f376f6f13c488d8480b93.png",
+    "a/d32ec9f501046fe8e086796e66f9c3d95861c8136cd7a2ba9ace78acb52fa6cd.png",
+)
+
+internal fun ThemeModel.homeBackdropDecorations(): List<Decoration>? {
+    val background = surface("main").background?.forState(VisualState.NORMAL)
+    // A dedicated wallpaper carries its own art. Keep the sample theme's layered composition.
+    if (background !is Background.Image && background !is Background.Video &&
+        background !is Background.Animated && background !is Background.Slideshow
+    ) return null
+    val main = decorations["main"].orEmpty().filter { it.layer == ParticleLayer.BACK }
+    val retained = main.filterNot { item ->
+        val paths = item.src.normal?.paths.orEmpty()
+        paths.isNotEmpty() && glassSampleDecorations.containsAll(paths)
+    }
+    if (retained.size == main.size) return null
+    return decorations["global"].orEmpty().filter { it.layer == ParticleLayer.BACK } + retained
 }

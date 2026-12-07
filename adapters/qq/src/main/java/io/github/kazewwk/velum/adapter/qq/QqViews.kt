@@ -17,6 +17,8 @@ import io.github.kazewwk.velum.engine.IconTarget
 import io.github.kazewwk.velum.engine.OverlayLayer
 import io.github.kazewwk.velum.engine.PageBindings
 import io.github.kazewwk.velum.engine.ScrollSource
+import io.github.kazewwk.velum.theme.model.Background
+import io.github.kazewwk.velum.theme.model.ThemeModel
 import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
@@ -84,7 +86,14 @@ internal fun View.tree(skip: (View) -> Boolean = { false }): Sequence<View> = se
     }
 }
 
-internal fun View.visibleOnScreen() = isShown && width > 0 && height > 0 && getGlobalVisibleRect(Rect())
+internal fun View.visibleOnScreen() = visibleBounds() != null
+
+private fun View.visibleBounds(): Rect? =
+    if (isShown && width > 0 && height > 0) Rect().takeIf(::getGlobalVisibleRect) else null
+
+private const val RECYCLER_VIEW = "androidx.recyclerview.widget.RecyclerView"
+
+private fun View.isChatList() = isType(QqPages.CHAT_LIST) || isType(RECYCLER_VIEW)
 
 internal fun View.label(): String = contentDescription?.toString()?.trim()?.takeIf(String::isNotEmpty)
     ?: (this as? TextView)?.text?.toString()?.trim().orEmpty()
@@ -112,15 +121,29 @@ internal class QqViewSignals(activity: Activity) {
     val tab = (views.firstOrNull { it.isType(QqPages.TAB_LAYOUT) && it.isShown } ?: type(QqPages.TAB_HOST)) as? ViewGroup
     val edit = views.firstOrNull { it is EditText && it.isType(QqPages.CHAT_EDIT) && it.isShown } as? EditText
     val chatRoot = views.firstOrNull { it.javaClass.name.startsWith(QqPages.CHAT_ROOT) && it.isShown } as? ViewGroup
-    val chatList = type(QqPages.CHAT_LIST) as? ViewGroup
     val chatTitle = type(QqPages.CHAT_TITLE) as? ViewGroup
     val homeList = type(QqPages.HOME_LIST) as? ViewGroup
     val homeTitle = type(QqPages.TOP_TITLE) as? ViewGroup
+    private val homeRoot by lazy {
+        (type("${QqFinders.MOBILE}.activity.recent.cur.DragFrameLayout")
+            ?: type(QqPages.TAB_FRAME) ?: type(QqPages.TAB_HOST)) as? ViewGroup
+    }
+    private val listBackdrop = type(QqFinders.LIST_BG)
+    private val twoLevel = type(QqFinders.TWO_LEVEL_HEADER) as? ViewGroup
     val widget = type(QqFinders.SPLASH_WIDGET) as? ViewGroup
     val inputIcons = views.firstOrNull {
         (it.isType(QqPages.INPUT_ICONS) || it.isType("${QqFinders.MOBILE}.activity.aio.panel.PanelIconLinearLayout")) && it.isShown
     } as? ViewGroup
     val panel = type(QqPages.MORE_PANEL) as? ViewGroup
+    private val chatContainer = chatRoot ?: content
+    private val messageLists by lazy { chatContainer?.let(::chatMessageLists).orEmpty() }
+    val chatList by lazy {
+        val visible = messageLists.filter(View::visibleOnScreen)
+        val list = visible.firstOrNull { it.isType(QqPages.CHAT_LIST) } ?: visible.firstOrNull()
+        (list?.messageViewport() ?: list) as? ViewGroup
+    }
+    val inputBar by lazy { chatInputBar(chatContainer, edit, inputIcons, messageLists) }
+    val blurWrappers by lazy { views.filter { it.isType(QqFinders.BLUR) } }
     val secondaryNav = type(QqPages.SECONDARY_NAV)
     val isGroupAssistant = secondaryNav?.tree()?.any { it.label().contains("群助手设置") } == true
 
@@ -131,11 +154,15 @@ internal class QqViewSignals(activity: Activity) {
         }
     }
 
-    fun bindings(page: String, configuredIcons: Set<String> = emptySet()): PageBindings {
+    fun bindings(
+        page: String,
+        configuredIcons: Set<String> = emptySet(),
+        homeArtwork: Boolean = false,
+        homeTitleArea: View? = null,
+    ): PageBindings {
         val list = when (page) {
             "main" -> homeList
-            "chat" -> chatList?.tree()?.firstOrNull { it.isType("androidx.recyclerview.widget.RecyclerView") } as? ViewGroup
-                ?: chatList
+            "chat" -> chatList
             "drawer" -> drawer?.tree()?.firstOrNull { it is ScrollView || it.isType("androidx.recyclerview.widget.RecyclerView") } as? ViewGroup
             "contacts", "settings", "secondary" -> views.firstOrNull {
                 it.isShown && (it is android.widget.AbsListView || it.isType("androidx.recyclerview.widget.RecyclerView"))
@@ -143,8 +170,10 @@ internal class QqViewSignals(activity: Activity) {
             else -> null
         }
         val root = when (page) {
-            "main", "contacts", "discover" -> (type("${QqFinders.MOBILE}.activity.recent.cur.DragFrameLayout")
-                ?: type(QqPages.TAB_FRAME) ?: type(QqPages.TAB_HOST)) as? ViewGroup
+            "main" -> if (homeArtwork) {
+                sharedHomeBackground(homeRoot, content, listOfNotNull(homeList, homeTitleArea ?: homeTitle, twoLevel))
+            } else homeRoot
+            "contacts", "discover" -> homeRoot
             "chat" -> chatRoot?.parent as? ViewGroup ?: chatRoot
             "drawer" -> drawer
             "splash" -> widget
@@ -163,7 +192,11 @@ internal class QqViewSignals(activity: Activity) {
             chatInput = edit.takeIf { page == "chat" },
             backgroundContainer = root?.takeIf { it.isAttachedToWindow },
             transparentViews = when (page) {
-                "chat" -> inputIcons?.parents()?.drop(1)?.take(4)?.toList().orEmpty()
+                "main" -> if (homeArtwork) {
+                    (listOfNotNull(listBackdrop, homeTitle, homeTitleArea ?: homeTitle?.parent as? View) +
+                        twoLevelBackgrounds(twoLevel)).distinct()
+                } else emptyList()
+                "chat" -> listOfNotNull(inputBar)
                 "drawer" -> drawer?.tree()?.filter { it is android.widget.FrameLayout && it !== drawer &&
                     it.layoutParams?.width == ViewGroup.LayoutParams.MATCH_PARENT &&
                     it.layoutParams?.height == ViewGroup.LayoutParams.MATCH_PARENT }?.take(2)?.toList().orEmpty()
@@ -191,5 +224,62 @@ private fun qqScrollSource(view: View): ScrollSource = ScrollSource { emit ->
         val current = if (observer.isAlive) observer else view.viewTreeObserver
         current.removeOnScrollChangedListener(scroll)
         current.removeOnGlobalLayoutListener(layout)
+    }
+}
+
+private fun chatMessageLists(root: ViewGroup): List<View> =
+    root.tree { it.isChatList() || it.isType(QqPages.MORE_PANEL) }.filter(View::isChatList).toList()
+
+private fun View.messageViewport(): View =
+    if (isType(QqPages.CHAT_LIST)) {
+        tree().firstOrNull { it.isType(RECYCLER_VIEW) && it.visibleOnScreen() } ?: this
+    } else this
+
+internal fun chatInputBar(
+    root: ViewGroup?,
+    edit: EditText?,
+    icons: ViewGroup?,
+    messageLists: List<View> = root?.let(::chatMessageLists).orEmpty(),
+): View? {
+    if (root == null || root.height == 0 || edit == null || icons == null) return null
+    val messages = messageLists.mapNotNull { it.messageViewport().visibleBounds() }
+    if (messages.isEmpty()) return null
+
+    val iconAncestors = icons.parents().drop(1).toSet()
+    // Ancestors come nearest-first. A qualified ancestor contains all smaller candidates.
+    return edit.parents().drop(1).takeWhile { it !== root }.firstOrNull { candidate ->
+        if (candidate !in iconAncestors || candidate.height * 100L > root.height * 35L) return@firstOrNull false
+        val bounds = candidate.visibleBounds() ?: return@firstOrNull false
+        messages.none { Rect.intersects(bounds, it) } && candidate.tree().none(View::isChatList)
+    }?.takeIf { candidate -> candidate.parents().any { it === root } }
+}
+
+internal fun ThemeModel.hasHomeArtwork(): Boolean {
+    fun Background.containsArtwork(): Boolean = when (this) {
+        is Background.Image, is Background.Animated, is Background.Video, is Background.Slideshow -> true
+        is Background.Layers -> layers.any { it.containsArtwork() }
+        else -> false
+    }
+    val home = surface("main")
+    val background = home.background ?: return false
+    return home.transparent == true && background != Background.None &&
+        (background.containsArtwork() || decorations["main"].orEmpty().isNotEmpty())
+}
+
+private fun sharedHomeBackground(home: ViewGroup?, content: ViewGroup?, foreground: List<View>): ViewGroup? {
+    if (home == null) return content
+    val branches = foreground.map { it.parents().drop(1).toSet() }
+    return home.parents().takeWhile { it !== content }.filterIsInstance<ViewGroup>()
+        .firstOrNull { parent -> branches.all { parent in it } } ?: content
+}
+
+private fun twoLevelBackgrounds(panel: ViewGroup?): List<View> {
+    panel ?: return emptyList()
+    // QQ sets the background on the header and its full-size underlay and refresh content roots.
+    return listOf(panel) + (0 until panel.childCount).map(panel::getChildAt).filter { child ->
+        val params = child.layoutParams
+        child.isType("${QqFinders.NT}.chats.view.ConversationPullRefreshHeaderView") ||
+            child.isType("${QqFinders.NT}.chats.view.AnimRefreshHeaderView") ||
+            params?.width == ViewGroup.LayoutParams.MATCH_PARENT && params.height == ViewGroup.LayoutParams.MATCH_PARENT
     }
 }

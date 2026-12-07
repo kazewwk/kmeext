@@ -34,6 +34,19 @@ internal fun StateValue<ThemeColor>.colorList(fallback: Int? = null): ColorState
     return StateDrawableFactory.colors(VisualStates(base, pressed?.argb, selected?.argb, disabled?.argb))
 }
 
+/** Reports a replacement background that is currently installed on this exact view. */
+object InstalledVisualBackground {
+    private const val TAG = 0x76656c02
+
+    fun isInstalled(view: View): Boolean = view.getTag(TAG)?.let { it === view.background } == true
+
+    internal fun mark(view: View, drawable: Drawable) = view.setTag(TAG, drawable)
+
+    internal fun clear(view: View, drawable: Drawable) {
+        if (view.getTag(TAG) === drawable) view.setTag(TAG, null)
+    }
+}
+
 /** Records only properties that a styler owns. A new binding first restores the previous binding. */
 internal class VisualStyles(
     val assets: RenderAssets,
@@ -132,7 +145,8 @@ internal class VisualStyles(
         val density = view.resources.displayMetrics.density
         val inset = insets?.let { Rect((it.left * density).roundToInt(), (it.top * density).roundToInt(),
             (it.right * density).roundToInt(), (it.bottom * density).roundToInt()) }
-        setDrawable(view, inset?.let { InsetCardDrawable(drawable, it) } ?: drawable)
+        setDrawable(view, inset?.let { InsetCardDrawable(drawable, it) } ?: drawable,
+            replacesNative = effective != Background.None)
     }
 
     fun drawable(view: View, value: Background, radius: Float = 0f): Drawable? {
@@ -163,13 +177,28 @@ internal class VisualStyles(
             create(VisualState.DISABLED)))
     }
 
-    fun setDrawable(view: View, drawable: Drawable, cleanup: ((View) -> Unit)? = null) {
+    private fun restoreBackground(view: View) {
+        changes[view]?.remove("background")?.invoke(view)
+    }
+
+    private fun trackBackground(view: View, drawable: Drawable, cleanup: ((View) -> Unit)?) {
+        restoreBackground(view)
         val original = view.background
         remember(view, "background") {
             cleanup?.invoke(it)
-            TransparencyController.setVisualBackground(it, original)
+            InstalledVisualBackground.clear(it, drawable)
+            if (it.background === drawable) TransparencyController.setVisualBackground(it, original)
         }
+    }
+
+    private fun applyBackground(view: View, drawable: Drawable, replacesNative: Boolean = true) {
         TransparencyController.setVisualBackground(view, drawable)
+        if (replacesNative && view.background === drawable) InstalledVisualBackground.mark(view, drawable)
+    }
+
+    fun setDrawable(view: View, drawable: Drawable, replacesNative: Boolean = true, cleanup: ((View) -> Unit)? = null) {
+        trackBackground(view, drawable, cleanup)
+        applyBackground(view, drawable, replacesNative)
     }
 
     fun bubble(view: View, spec: BubbleSpec) {
@@ -195,9 +224,6 @@ internal class VisualStyles(
     }
 
     private fun installGlass(view: View, glass: GlassDrawable, value: RenderBudget, maxTier: GlassTier) {
-        glasses[glass] = maxTier
-        glass.applyBudget(value)
-        val original = view.background
         val sizing = View.OnLayoutChangeListener { changed, _, _, _, _, _, _, _, _ ->
             glass.setBounds(0, 0, changed.width, changed.height)
         }
@@ -205,26 +231,35 @@ internal class VisualStyles(
             target.overlay.remove(glass)
             target.removeOnLayoutChangeListener(sizing)
         }
-        remember(view, "background") {
+        trackBackground(view, glass) {
             detach(it)
             glasses.remove(glass)
             glass.close()
-            TransparencyController.setVisualBackground(it, original)
         }
-        if (value.glassTier == GlassTier.L0) {
-            TransparencyController.setVisualBackground(view, glass)
-            return
-        }
-        glass.setBounds(0, 0, view.width, view.height)
-        view.addOnLayoutChangeListener(sizing)
-        view.overlay.add(glass)
         fun install() {
-            detach(view)
-            TransparencyController.setVisualBackground(view, glass)
+            try {
+                detach(view)
+                applyBackground(view, glass)
+                if (view.background !== glass) restoreBackground(view)
+            } catch (error: Exception) {
+                restoreBackground(view)
+                failed(error)
+            }
         }
-        glass.startHandshake(::install) {
-            glasses[glass] = GlassTier.L0
-            glass.applyBudget(value.copy(glassTier = GlassTier.L0))
+        try {
+            glasses[glass] = maxTier
+            glass.applyBudget(value)
+            if (value.glassTier == GlassTier.L0) {
+                install()
+                return
+            }
+            glass.setBounds(0, 0, view.width, view.height)
+            view.addOnLayoutChangeListener(sizing)
+            view.overlay.add(glass)
+            glass.startHandshake(::install) { restoreBackground(view) }
+        } catch (error: Exception) {
+            restoreBackground(view)
+            failed(error)
         }
     }
 }
