@@ -20,6 +20,28 @@ internal object WechatChatRenderCheck {
         var peerPadding = false
         for ((row, self) in scene.messages) {
             val labels = row.tree().filter { it is MMNeat7extView || it is TextView }.toList()
+            val quote = labels.firstOrNull { it.id == 0x7f0a12c4 }
+            val content = labels.firstOrNull { it.background is WechatBubbleSurface }
+            if (quote != null && content != null) {
+                val surface = content.background as WechatBubbleSurface
+                if (surface.bounds.isEmpty) surface.setBounds(0, 0, content.width, content.height)
+                val area = surface.visibleBounds
+                if (area.isEmpty) continue
+                val rowPixels = Bitmap.createBitmap(content.width, 1, Bitmap.Config.ARGB_8888)
+                val edge = try {
+                    val canvas = Canvas(rowPixels)
+                    canvas.translate(0f, -area.centerY().toFloat())
+                    surface.draw(canvas)
+                    if (self) (rowPixels.width - 1 downTo 0).first { Color.alpha(rowPixels.getPixel(it, 0)) >= 128 } + 1
+                    else (0 until rowPixels.width).first { Color.alpha(rowPixels.getPixel(it, 0)) >= 128 }
+                } finally {
+                    rowPixels.recycle()
+                }
+                val expected = windowPosition(content)[0] + edge
+                val actual = windowPosition(quote)[0] + if (self) quote.width else 0
+                assertTrue("Quote edge differs from the visible patch: expected $expected, got $actual",
+                    kotlin.math.abs(expected - actual) <= scene.dp(1))
+            }
             for (label in labels) {
                 val bubble = generateSequence(label) { it.parent as? View }
                     .firstOrNull { it.background is WechatBubbleSurface }

@@ -43,6 +43,9 @@ class RenderAssets(context: Context, val source: AssetSource, private val cache:
     internal fun patch(path: String): Bitmap? =
         cache.getOrPut("$namespace/patch/$path") { loader.decodePatch(path) }
 
+    internal fun darkPatch(path: String, image: Bitmap, guides: NinePatchGuides, color: Int): Bitmap =
+        checkNotNull(cache.getOrPut("$namespace/dark-patch/$color/$path") { darkBubblePatch(image, guides, color) })
+
     internal fun bitmap(
         path: String, width: Int, height: Int, mode: FitMode, blurPx: Float, blurMode: BlurMode = BlurMode.DISPLAY,
     ): Bitmap? {

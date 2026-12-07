@@ -476,7 +476,7 @@ class WindowDecorator internal constructor(
         val visual = VisualStyles(renderAssets, mapper, backdrop, { safe.failed(Feature.GLASS.key, it) })
         styles = visual
         visual.budget = gatedBudget()
-        stylers = WindowStylers(BubbleStyler(visual, model), AvatarStyler(io.github.kazewwk.kmeext.render.AvatarStyler(renderAssets),
+        stylers = WindowStylers(BubbleStyler(visual, model, theme!!.dark), AvatarStyler(io.github.kazewwk.kmeext.render.AvatarStyler(renderAssets),
             model.components.avatar, mapper), BarStyler(visual, model, backdrop.takeIf { wechat }),
             ComponentStyler(visual, model), IconStyler(renderAssets), visual)
             .also {

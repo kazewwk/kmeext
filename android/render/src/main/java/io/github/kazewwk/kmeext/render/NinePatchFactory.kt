@@ -15,14 +15,20 @@ object NinePatchFactory {
 
     fun create(
         bitmap: Bitmap, uncompiled: Boolean = false, insets: Rect? = null, autoNinePatch: Boolean = false,
+        recolor: ((Bitmap, NinePatchGuides) -> Bitmap)? = null,
     ): NinePatchDrawable? {
+        fun painted(original: Bitmap, chunk: ByteArray, guides: NinePatchGuides): NinePatchDrawable {
+            val image = recolor?.invoke(original, guides) ?: original
+            val colors = if (image === original) chunk else buildChunk(image.width, image.height, guides)
+            return make(image, colors, guides.padding)
+        }
         val compiled = bitmap.ninePatchChunk
         if (compiled != null && NinePatch.isNinePatchChunk(compiled)) {
             val guides = parseChunk(compiled)
             if (guides != null && validDivs(guides.xDivs, bitmap.width) && validDivs(guides.yDivs, bitmap.height) &&
                 validPadding(guides.padding, bitmap.width, bitmap.height) &&
                 compiled[3].toInt() == segments(guides.xDivs, bitmap.width) * segments(guides.yDivs, bitmap.height)) {
-                return make(bitmap, compiled, guides.padding)
+                return painted(bitmap, compiled, guides)
             }
             if (!autoNinePatch) return null
         }
@@ -44,7 +50,7 @@ object NinePatchFactory {
                 guides = NinePatchGuides(intArrayOf(fixed.left, image.width - fixed.right),
                     intArrayOf(fixed.top, image.height - fixed.bottom), Rect(fixed))
             }
-            make(image, buildChunk(image.width, image.height, guides), guides.padding)
+            painted(image, buildChunk(image.width, image.height, guides), guides)
         } catch (e: IllegalArgumentException) {
             RenderLog.w("Invalid NinePatch guides", e)
             null

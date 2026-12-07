@@ -28,6 +28,26 @@ class NinePatchFactoryTest {
             if (contentY) for (y in 2..5) setPixel(11, y, Color.BLACK)
         }
 
+    @Test fun darkBodyRecolorsConnectedArtworkWithoutPaintingOverTheOrnament() {
+        val image = android.graphics.Bitmap.createBitmap(12, 12, android.graphics.Bitmap.Config.ARGB_8888)
+        image.eraseColor(0xffe6eff8.toInt())
+        for (y in 1..3) for (x in 8..10) image.setPixel(x, y, 0xff17ac9a.toInt())
+        image.setPixel(9, 2, 0xffe6eff8.toInt()) // A pale detail inside the coloured ornament.
+        image.setPixel(0, 0, 0)
+        val tone = 0xff252b42.toInt()
+        val patch = darkBubblePatch(image, NinePatchGuides(intArrayOf(5, 7), intArrayOf(5, 7),
+            android.graphics.Rect(2, 2, 2, 2)), tone)
+        try {
+            org.junit.Assert.assertEquals(tone, patch.getPixel(6, 6))
+            org.junit.Assert.assertEquals(image.getPixel(8, 1), patch.getPixel(8, 1))
+            org.junit.Assert.assertEquals(image.getPixel(9, 2), patch.getPixel(9, 2))
+            org.junit.Assert.assertEquals(0, patch.getPixel(0, 0))
+        } finally {
+            image.recycle()
+            patch.recycle()
+        }
+    }
+
     @Test fun convertsBorderCoordinatesToExclusiveDivs() {
         val result = NinePatchFactory.readBorder(source())!!
         assertArrayEquals(intArrayOf(1, 4, 6, 9), result.xDivs)

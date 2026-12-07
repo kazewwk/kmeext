@@ -390,6 +390,7 @@ internal class Wechat3220Scene(
         chatRow(log, true, "Layout notes.pdf", 203, file = true)
         chatRow(log, false, "Thanks! See you at the studio.", 255)
         if (tallChat) {
+            chatRow(log, true, "Here's the final copy.", 220, reply = "Mira: The reference is ready.")
             for ((index, text) in listOf("I added the references.", "See you at noon.", "The colors are ready.",
                 "I'll bring the printouts.", "Great, thanks!").withIndex()) {
                 chatRow(log, index % 2 == 0, text, 226)

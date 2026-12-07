@@ -9,6 +9,7 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.os.SystemClock
 import android.view.View
+import android.view.ViewGroup
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import io.github.kazewwk.kmeext.engine.BubbleStyler
@@ -213,17 +214,67 @@ internal class WechatBubbles(
             else -> sample(drawable)
         }
         val background = sample?.let { ColorUtils.compositeColors(it, opaqueBase) } ?: opaqueBase
-        val textBed = background.takeIf { authored != null }
-        styler.placeWechatBubble(row, bubble, drawable, margin.wechatInsets(spec.drawableInset), authored, textBed)
+        val patchBackdrop = background.takeIf { authored != null }
+        styler.placeWechatBubble(row, bubble, drawable, margin.wechatInsets(spec.drawableInset), authored)
+        if (quote != null && shared != null) alignQuote(row, bubble, quote, binding.self, styler)
         binding.installed = bubble.background
         if (bubble.background?.isStateful == true) bindPress(row, bubble, labels.firstOrNull(), binding, styler)
         val targets = bubbles.applyTo ?: setOf("text", "reply", "link")
         labels.forEachIndexed { index, label ->
             if ((if (index == 0 || label.id == 0x7f0a65da) "text" else "reply") in targets) {
-                recolor(label, background, spec.textColor, styler, textBed)
+                recolor(label, background, spec.textColor, styler, patchBackdrop)
             }
         }
         if ("link" in targets) labels.firstOrNull()?.let { links(it, spec.linkColor, styler) }
+    }
+
+    private fun alignQuote(row: View, bubble: View, quote: View, self: Boolean, styler: BubbleStyler) {
+        if (quote.parent !== bubble.parent) return
+        val params = quote.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+        val left = params.leftMargin
+        val right = params.rightMargin
+        val start = params.marginStart
+        val end = params.marginEnd
+        val relative = params.isMarginRelative
+        val rtl = quote.layoutDirection == View.LAYOUT_DIRECTION_RTL
+        val patchPosition = IntArray(2)
+        val quotePosition = IntArray(2)
+        fun align() {
+            if (!bubble.isLaidOut || !quote.isLaidOut || quote.layoutParams !== params ||
+                !quote.isShownWithin(row)) return
+            val surface = bubble.background as? WechatBubbleSurface ?: return
+            if (surface.bounds.isEmpty) surface.setBounds(0, 0, bubble.width, bubble.height)
+            val edge = surface.paintedHorizontalEdges() ?: return
+            bubble.getLocationInWindow(patchPosition)
+            quote.getLocationInWindow(quotePosition)
+            val offset = if (self) quotePosition[0] + quote.width - patchPosition[0] - edge.last
+                else patchPosition[0] + edge.first - quotePosition[0]
+            if (offset == 0) return
+            if (!relative) {
+                if (self) params.rightMargin += offset else params.leftMargin += offset
+            } else {
+                if (self != rtl) params.marginEnd += offset else params.marginStart += offset
+            }
+            quote.requestLayout()
+        }
+        val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> align() }
+        row.addOnLayoutChangeListener(listener)
+        quote.addOnLayoutChangeListener(listener)
+        styler.restoreWechatBubbleGeometry(quote) {
+            row.removeOnLayoutChangeListener(listener)
+            quote.removeOnLayoutChangeListener(listener)
+            if (quote.layoutParams === params) {
+                if (relative) {
+                    params.marginStart = start
+                    params.marginEnd = end
+                } else {
+                    params.leftMargin = left
+                    params.rightMargin = right
+                }
+                quote.requestLayout()
+            }
+        }
+        align()
     }
 
     private fun bindPress(row: View, bubble: View, text: View?, binding: Binding, styler: BubbleStyler) {

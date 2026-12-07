@@ -22,7 +22,7 @@ final class BubbleFixture {
         VisualStyles styles = new VisualStyles(new RenderAssets(context, new DirectoryAssetSource(dir), new BitmapCache(1024 * 1024)),
             new SpecMapper(), () -> null, error -> { throw new AssertionError(error); });
         styles.setBudget(new RenderBudget(RenderQuality.HIGH, GlassTier.L0, 60, true, true, true, true));
-        return new BubbleStyler(styles, model);
+        return new BubbleStyler(styles, model, false);
     }
 
     static FinderResults found(Map<String, Object> members) {

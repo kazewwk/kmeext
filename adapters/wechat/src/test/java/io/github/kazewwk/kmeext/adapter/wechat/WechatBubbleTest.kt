@@ -36,6 +36,23 @@ class WechatBubbleTest {
     @Test fun lowContrastThemeColorFallsBack() =
         assertEquals(Color.BLACK, WechatBubbleContrast.replacement(Color.WHITE, Color.WHITE, 0xffeeeeee.toInt()))
 
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun bubbleSurfacePaintsOnlyTheAuthoredLayer() {
+        val art = ColorDrawable(0x806a7890.toInt())
+        val surface = WechatBubbleSurface(art, Rect(4, 6, 4, 6), Rect(12, 14, 12, 14))
+        surface.setBounds(0, 0, 80, 64)
+        val bitmap = android.graphics.Bitmap.createBitmap(80, 64, android.graphics.Bitmap.Config.ARGB_8888)
+        try {
+            surface.draw(android.graphics.Canvas(bitmap))
+            assertEquals(128, Color.alpha(bitmap.getPixel(40, 32)))
+            assertEquals(bitmap.getPixel(40, 32), bitmap.getPixel(6, 18))
+            assertEquals(Color.TRANSPARENT, bitmap.getPixel(2, 18))
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     @Test fun authoredPaddingPlusMarginsReservesTextSpaceAndRestoresFixedSlots() {
         val model = ThemeModel()
         val styler = BubbleFixture.styler(context, temporary.root, model)
@@ -49,7 +66,7 @@ class WechatBubbleTest {
         for (margin in listOf(-5f, 0f, 5f)) {
             val artwork = ColorDrawable(Color.WHITE)
             bubble.background = artwork
-            styler.placeWechatBubble(row, bubble, artwork, Insets(margin, margin, margin, margin), authored, Color.WHITE)
+            styler.placeWechatBubble(row, bubble, artwork, Insets(margin, margin, margin, margin), authored)
             val added = kotlin.math.round(unit * margin.coerceAtLeast(0f)).toInt()
             val expected = Rect(47 + added, 67 + added, 39 + added, 37 + added)
             assertEquals(expected, (bubble.background as WechatBubbleSurface).contentPadding)

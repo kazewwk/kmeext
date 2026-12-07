@@ -16,7 +16,7 @@ import io.github.kazewwk.kmeext.render.asset.AssetTier
 sealed interface BubbleFill {
     data class Patch(
         val asset: AssetRef, val insetsPx: Rect? = null, val uncompiled: Boolean? = null,
-        val autoNinePatch: Boolean = false,
+        val autoNinePatch: Boolean = false, val darkBody: Int? = null,
     ) : BubbleFill
     data class Color(val color: Int) : BubbleFill
     data class Gradient(val spec: BackgroundSpec.Gradient) : BubbleFill
@@ -62,6 +62,9 @@ class BubbleDrawableFactory(private val assets: RenderAssets) {
                 uncompiled = fill.uncompiled ?: path.endsWith(".9.png", ignoreCase = true),
                 insets = fill.insetsPx,
                 autoNinePatch = fill.autoNinePatch,
+                recolor = fill.darkBody?.let { color ->
+                    { image, guides -> assets.darkPatch(path, image, guides, color) }
+                },
             )
         }
     }

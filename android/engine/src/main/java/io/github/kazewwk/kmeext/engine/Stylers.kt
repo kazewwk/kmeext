@@ -20,6 +20,8 @@ import android.widget.ImageView
 import android.widget.TextView
 import io.github.kazewwk.kmeext.render.AvatarStyler as RenderAvatarStyler
 import io.github.kazewwk.kmeext.render.BackgroundLayerView
+import io.github.kazewwk.kmeext.render.BubbleFill
+import io.github.kazewwk.kmeext.render.BubbleSpec
 import io.github.kazewwk.kmeext.render.CornerRadii
 import io.github.kazewwk.kmeext.render.GlassDrawable
 import io.github.kazewwk.kmeext.render.GlassTier
@@ -27,7 +29,18 @@ import io.github.kazewwk.kmeext.render.RenderBudget
 import io.github.kazewwk.kmeext.theme.model.*
 import kotlin.math.roundToInt
 
-class BubbleStyler internal constructor(private val styles: VisualStyles, private val theme: ThemeModel) {
+class BubbleStyler internal constructor(
+    private val styles: VisualStyles, private val theme: ThemeModel, private val dark: Boolean = false,
+) {
+    // Both adapters use the same compiled NinePatch and preserve its foreground art.
+    private fun withDarkPatch(spec: BubbleSpec): BubbleSpec {
+        if (!dark || !theme.usesKmeerWechatLayout()) return spec
+        val tone = theme.color("surface")?.argb ?: 0xff242934.toInt()
+        fun shade(fill: BubbleFill?) =
+            if (fill is BubbleFill.Patch) fill.copy(darkBody = tone) else fill
+        return spec.copy(fill = checkNotNull(shade(spec.fill)), pressed = shade(spec.pressed))
+    }
+
     fun apply(view: View, self: Boolean, text: TextView? = null, reply: TextView? = null, links: TextView? = text,
               preserveHostPadding: Boolean = false) {
         restore(view, text, reply, links)
@@ -40,7 +53,9 @@ class BubbleStyler internal constructor(private val styles: VisualStyles, privat
             styles.background(view, bubble.background, bubble.radius ?: 18f, behindContent = preserveHostPadding)
         } else {
             styles.mapper.bubble(bubble, budget)?.let {
-                styles.bubble(view, it, imageDim = bubble.imageDim, preserveHostPadding = preserveHostPadding)
+                val mapped = withDarkPatch(it)
+                val dim = if ((mapped.fill as? BubbleFill.Patch)?.darkBody == null) bubble.imageDim else 0f
+                styles.bubble(view, mapped, imageDim = dim, preserveHostPadding = preserveHostPadding)
             }
         }
         val targets = set.applyTo ?: BubbleSetStyle.APPLY_TARGETS
@@ -53,7 +68,7 @@ class BubbleStyler internal constructor(private val styles: VisualStyles, privat
         fun normalize(bubble: BubbleStyle?) = bubble?.copy(radius = bubble.radius ?: 16f, padding = null)
         theme.components.bubble?.let { set ->
             val native = set.copy(self = normalize(set.self), peer = normalize(set.peer))
-            BubbleStyler(styles, theme.copy(components = theme.components.copy(bubble = native)))
+            BubbleStyler(styles, theme.copy(components = theme.components.copy(bubble = native)), dark)
         }
     }
 
@@ -95,11 +110,11 @@ class BubbleStyler internal constructor(private val styles: VisualStyles, privat
         val set = theme.components.bubble ?: return null
         val bubble = (if (self) set.self else set.peer) ?: return null
         val budget = styles.budget ?: return null
-        val spec = styles.mapper.bubble(bubble, budget) ?: return null
-        if (spec.fill is io.github.kazewwk.kmeext.render.BubbleFill.Glass ||
-            spec.pressed is io.github.kazewwk.kmeext.render.BubbleFill.Glass) return null
+        val spec = styles.mapper.bubble(bubble, budget)?.let(::withDarkPatch) ?: return null
+        if (spec.fill is BubbleFill.Glass ||
+            spec.pressed is BubbleFill.Glass) return null
         return io.github.kazewwk.kmeext.render.BubbleDrawableFactory(styles.assets).create(view, spec)?.drawable?.apply {
-            if (spec.fill is io.github.kazewwk.kmeext.render.BubbleFill.Patch) dimImage(bubble.imageDim)
+            (spec.fill as? BubbleFill.Patch)?.takeIf { it.darkBody == null }?.let { dimImage(bubble.imageDim) }
         }
     }
 
