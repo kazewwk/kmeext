@@ -1,11 +1,13 @@
 package io.github.kazewwk.velum.adapter.qq
 
+import android.app.Activity
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Paint
 import android.text.SpannableString
 import android.text.style.ForegroundColorSpan
 import android.view.View
+import android.view.ViewGroup
 import android.widget.TextView
 import io.github.kazewwk.velum.engine.ColorMapper
 import io.github.kazewwk.velum.engine.Feature
@@ -20,6 +22,7 @@ internal class QqBubbles(private val runtime: QqRuntime) {
     private data class Rendered(val conversation: String?, val fingerprint: Int, val self: Boolean)
     private val ctx get() = runtime.ctx
     private val templates = WeakHashMap<View, Template>()
+    private val boundSides = WeakHashMap<View, Boolean>()
     private val defaultInfo = WeakHashMap<Any, Boolean>()
     private val formatted = WeakHashMap<View, Rendered>()
     private val typing = WeakHashMap<View, Boolean>()
@@ -73,7 +76,12 @@ internal class QqBubbles(private val runtime: QqRuntime) {
             }
         }
         runtime.hook("bubble.bind", Feature.BUBBLE, HookCallbacks(
-            before = { call -> (QqReflect.call(call.receiver, "getHostView") as? View)?.let(::restore) },
+            before = { call ->
+                (QqReflect.call(call.receiver, "getHostView") as? View)?.let {
+                    boundSides.remove(it)
+                    restore(it)
+                }
+            },
             after = { call, value ->
                 val root = QqReflect.call(call.receiver, "getHostView") as? View
                 if (root != null) bind(root, runtime.method("bubble.item")?.invoke(call.receiver))
@@ -97,6 +105,7 @@ internal class QqBubbles(private val runtime: QqRuntime) {
             val activity = root.context.activity() ?: return@after
             val self = template(parent)?.let { it == Template.SELF } ?: voiceSide[parent] ?: return@after
             val text = translation.tree().filterIsInstance<TextView>().firstOrNull()
+            voiceSide[translation] = self
             ctx.style(activity, Feature.BUBBLE) { it.bubble.apply(translation, self, text) }
         }
         runtime.hook("bubble.textColor", Feature.BUBBLE, HookCallbacks(after = { _, value ->
@@ -178,6 +187,36 @@ internal class QqBubbles(private val runtime: QqRuntime) {
             return
         }
         val self = QqReflect.call(item, "isSelf") as? Boolean ?: marker?.let { it == Template.SELF } ?: return
+        boundSides[root] = self
+        applyMessage(activity, root, self, notify = true)
+    }
+
+    fun rebindVisible(list: ViewGroup?) {
+        val activity = list?.context?.activity() ?: return
+        for (view in list.tree()) {
+            val template = templates[view]
+            val self = boundSides[view] ?: template?.let { it == Template.SELF }
+            val voice = voiceSide[view]
+            if (self == null && voice == null && view !in typing) continue
+            if (!view.visibleOnScreen()) continue
+            when {
+                template == Template.TIPS || view in typing -> tip(view, typing[view] == true)
+                self != null -> applyMessage(activity, view, self, notify = false)
+            }
+            if (voice != null) {
+                val text = view.tree().filterIsInstance<TextView>().firstOrNull {
+                    view.javaClass.simpleName == "SelectableLinearLayout" || it.text.any(Char::isDigit)
+                }
+                ctx.style(activity, Feature.BUBBLE) { it.bubble.apply(view, voice, text) }
+            }
+        }
+        // Scroll-to-unread/new-message controls sit outside the message list.
+        typing.keys.toList().filter { it.context.activity() === activity &&
+            it.visibleOnScreen() && it.parents().none { parent -> parent === list }
+        }.forEach { tip(it, typing[it] == true) }
+    }
+
+    private fun applyMessage(activity: Activity, root: View, self: Boolean, notify: Boolean) {
         val views = root.tree().toList()
         val bubble = views.firstOrNull { it.javaClass.simpleName == "BubbleLayoutCompatPress" }
         val message = views.filterIsInstance<TextView>().firstOrNull { it.javaClass.simpleName == "AIOMsgTextView" }
@@ -189,7 +228,7 @@ internal class QqBubbles(private val runtime: QqRuntime) {
         ctx.style(activity, Feature.AVATAR) { styler ->
             views.filter { it.javaClass.simpleName.contains("AvatarContainer") }.forEach(styler.avatar::apply)
         }
-        if (message != null) rendered(message, self)
+        if (notify && message != null) rendered(message, self)
     }
 
     private fun tip(view: View, unread: Boolean) {
@@ -215,6 +254,7 @@ internal class QqBubbles(private val runtime: QqRuntime) {
         val activity = root.context.activity() ?: return
         ctx.style(activity, Feature.BUBBLE) { styler ->
             root.tree().forEach { view ->
+                voiceSide.remove(view)
                 styler.bubble.restore(view)
                 styler.icons.restore(view)
                 styler.avatar.restore(view)

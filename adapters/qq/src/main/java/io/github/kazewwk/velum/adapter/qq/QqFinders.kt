@@ -14,6 +14,7 @@ object QqFinders {
     const val SKIN_INFO = "$AIO.msglist.holder.skin.AIOBubbleSkinInfo"
     const val MSG = "$AIO.msg.AIOMsgItem"
     const val CONVERSATION = "$MOBILE.activity.home.Conversation"
+    const val TWO_LEVEL_HEADER = "$NT.chats.view.QQChatListTwoLevelHeader"
     const val LIST_BG = "$MOBILE.activity.home.view.ListViewBackgroundView"
     const val ROW_HOLDER = "$NT.chats.core.adapter.holder.RecentContactItemHolder"
     const val SWIPE = "$NT.widget.SwipeMenuLayout"
@@ -110,7 +111,7 @@ object QqFinders {
             method("list.littleEar", "会话列表小耳朵", null, VIEW, CTX, "java.util.Map", pkg = "$NT.chats.main.func.littleear") {
                 usingStrings("MainChatOldEarCreator", "recentTabNotificationBarTv")
             }
-            val twoLevel = "$NT.chats.view.QQChatListTwoLevelHeader"
+            val twoLevel = TWO_LEVEL_HEADER
             method("list.twoLevelCreate", "会话列表二层页头", twoLevel, "void", CTX, "android.util.AttributeSet", name = "<init>")
             method("list.twoLevel", "会话列表二层页头绑定", "$MOBILE.activity.home.chats.biz.MiniAppRefreshPart", "void", twoLevel) {
                 modifiers(java.lang.reflect.Modifier.PRIVATE)

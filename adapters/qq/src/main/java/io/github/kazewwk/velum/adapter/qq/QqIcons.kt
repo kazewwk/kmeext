@@ -14,8 +14,8 @@ internal object QqIcons {
         "camera" to "拍照|相机|camera",
         "redPacket" to "红包|red packet",
         "emoji" to "表情|emoji",
-        "more" to "更多|展开更多功能|more",
-        "panel" to "键盘|切换键盘|关闭更多功能|keyboard",
+        "more" to "更多|更多功能|展开更多功能|展开更多功能面板|more",
+        "panel" to "键盘|切换键盘|关闭更多功能|折叠更多功能面板|折叠更多功能面板，拉起输入框|keyboard",
         "send" to "发送|send",
     )
     private val panel = labels(
@@ -108,10 +108,8 @@ internal object QqIcons {
                         it.idName()?.contains("online_status", true) == true && status[it.label().lowercase()] == null
                     }?.icon("chatStatus.other")?.let(::add)
                 }
-                signals.inputIcons?.let { addAll(find(it, "input", input)) }
+                addAll(inputTargets(signals.inputIcons, signals.views))
                 signals.panel?.let { addAll(find(it, "panel", panel)) }
-                signals.views.firstOrNull { it.javaClass.name == "${QqFinders.AIO}.input.AIOInputSendBtn" }
-                    ?.let { add(it.icon("input.send") ?: IconTarget("input.send", it, background = true)) }
             }
             "drawer" -> signals.drawer?.let { addAll(find(it, "drawer", drawer)) }
             "contacts" -> signals.content?.let { content ->
@@ -141,6 +139,12 @@ internal object QqIcons {
             }
         }
     }.distinctBy { it.view to it.compound }
+
+    internal fun inputTargets(shortcuts: ViewGroup?, chat: List<View>): List<IconTarget> = buildList {
+        val send = chat.firstOrNull { it.isType("${QqFinders.AIO}.input.AIOInputSendBtn") && it.isShown }
+        if (send != null) add(send.icon("input.send") ?: IconTarget("input.send", send, background = true))
+        if (shortcuts != null) addAll(find(shortcuts, "input", input).filter { it.view !== send })
+    }
 
     internal fun panelKey(label: String) = panel[label.trim().lowercase()]
 
