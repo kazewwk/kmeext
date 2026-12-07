@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -47,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -145,6 +147,15 @@ fun StudioScreen(initialCategory: StudioCategory = StudioCategory.BACKGROUND) {
         }
     }
 
+    val catalog by manager.themes.themes.collectAsStateWithLifecycle()
+    val glassDefaults by produceState(
+        emptyMap(), manager.themes, catalog, scheme.baseId, scheme.layers, app, dark, category,
+    ) {
+        value = if (category == StudioCategory.MATERIAL) {
+            manager.themes.glassDefaults(scheme, catalog, app, dark, GlassTargets.map { it.first })
+        } else emptyMap()
+    }
+
     val ctx = preview?.let {
         PanelContext(
             state = state,
@@ -156,6 +167,7 @@ fun StudioScreen(initialCategory: StudioCategory = StudioCategory.BACKGROUND) {
                 assetPicker.launch(mimeFor(kind))
             },
             pickColor = { title, initial, cb -> colorRequest = ColorRequest(title, initial, cb) },
+            glassDefaults = glassDefaults,
         )
     }
 
@@ -291,7 +303,7 @@ private fun StudioToolbar(
 @Composable
 private fun ToolIcon(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.size(44.dp).clip(CircleShape).clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick).alpha(if (enabled) 1f else 0.35f),
+        Modifier.size(48.dp).clip(CircleShape).clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick).alpha(if (enabled) 1f else 0.35f),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, label, tint = Velum.colors.textPrimary, modifier = Modifier.size(22.dp))
@@ -371,20 +383,21 @@ private fun pageLabel(p: PreviewPage, app: HostApp) = when (p) {
 @Composable
 private fun <T> MiniSegment(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
     val colors = Velum.colors
-    Row(Modifier.glass(colors, RoundedCornerShape(14.dp), GlassLevel.Strong).padding(3.dp)) {
+    Row(Modifier.glass(colors, RoundedCornerShape(16.dp), GlassLevel.Strong).padding(Space.xxs)) {
         options.forEach { (value, label) ->
             val sel = value == selected
-            Text(
-                label,
-                style = MaterialTheme.typography.labelLarge,
-                color = if (sel) colors.onAccent else colors.textSecondary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(if (sel) colors.accent else Color.Transparent)
+            Box(
+                Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (sel) colors.accentSoft else Color.Transparent)
                     .semantics { this.selected = sel }
                     .clickable(role = Role.Tab) { onSelect(value) }
-                    .padding(horizontal = Space.s, vertical = Space.xs),
-            )
+                    .padding(horizontal = Space.s),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(label, style = MaterialTheme.typography.labelLarge,
+                    color = if (sel) colors.textPrimary else colors.textSecondary)
+            }
         }
     }
 }
@@ -392,17 +405,18 @@ private fun <T> MiniSegment(options: List<Pair<T, String>>, selected: T, onSelec
 @Composable
 private fun PageChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val colors = Velum.colors
-    Text(
-        label,
-        style = MaterialTheme.typography.labelMedium,
-        color = if (selected) colors.accent else colors.textSecondary,
-        modifier = Modifier
+    Box(
+        Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .clip(CircleShape)
             .background(if (selected) colors.accentSoft else Color.Transparent)
             .semantics { this.selected = selected }
             .clickable(role = Role.Tab, onClick = onClick)
-            .padding(horizontal = Space.s, vertical = Space.xs),
-    )
+            .padding(horizontal = Space.s),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = MaterialTheme.typography.labelMedium,
+            color = if (selected) colors.textPrimary else colors.textSecondary)
+    }
 }
 
 @Composable

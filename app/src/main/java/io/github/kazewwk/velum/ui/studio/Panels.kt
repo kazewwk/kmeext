@@ -20,6 +20,7 @@ import io.github.kazewwk.velum.ui.preview.color
 import io.github.kazewwk.velum.ui.preview.obj
 import io.github.kazewwk.velum.ui.theme.Space
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 /** Everything a panel needs: the edit session, the effective theme and an asset picker. */
@@ -30,6 +31,7 @@ class PanelContext(
     val app: HostApp,
     val pickAsset: (UserAssetKind, (String) -> Unit) -> Unit,
     val pickColor: (title: String, initial: Color, (Color) -> Unit) -> Unit,
+    internal val glassDefaults: Map<String, List<JsonElement>> = emptyMap(),
 ) {
     fun value(p: String) = effective.at(path(p))
     fun float(p: String, def: Float) = value(p).asFloat() ?: def
@@ -245,7 +247,7 @@ fun BackgroundPanel(ctx: PanelContext) = PanelColumn {
 // ---------------------------------------------------------------------------------------------
 // Material (glass)
 
-private val GlassTargets = listOf(
+internal val GlassTargets = listOf(
     "components.titleBar.background" to R.string.part_title_bar,
     "components.tabBar.background" to R.string.part_tab_bar,
     "components.inputBar.background" to R.string.part_input_bar,
@@ -255,9 +257,12 @@ private val GlassTargets = listOf(
 
 @Composable
 fun MaterialPanel(ctx: PanelContext) = PanelColumn {
-    val m = "tokens.material.glass"
+    val selected = ctx.glassDefaults["components.inputBar.background"]?.firstOrNull { it.isGlassFill() }
+        ?: ctx.value("components.inputBar.background")
+    val materialName = glassMaterialName(ctx.effective, selected)
+    val m = "tokens.material.$materialName"
     val type = ctx.string("$m.type") ?: "frosted"
-    ControlGroup(stringResource(R.string.studio_group_material)) {
+    if (materialName != null) ControlGroup(stringResource(R.string.studio_group_material)) {
         SegmentedRow(
             null,
             listOf(Choice("none", stringResource(R.string.material_none)), Choice("frosted", stringResource(R.string.material_frosted)), Choice("liquid", stringResource(R.string.material_liquid))),
@@ -283,13 +288,16 @@ fun MaterialPanel(ctx: PanelContext) = PanelColumn {
     ControlGroup(stringResource(R.string.studio_group_material_targets)) {
         GlassTargets.forEachIndexed { i, (p, label) ->
             if (i > 0) Divider(inset = 0.dp)
-            val v = ctx.value(p)
-            val isGlass = (v as? JsonObject)?.get("type").asString() == "material" || v.asString()?.startsWith("@material/") == true
+            val defaults = ctx.glassDefaults[p].orEmpty()
+            val values = glassTargetValues(path(p), ctx.effective, defaults)
+            val local = ctx.state.overrides.at(path(p))
+            val isGlass = (local ?: ctx.value(p)).isGlassFill()
             SwitchRow(
                 stringResource(label),
                 isGlass,
-                { on -> ctx.set(p, if (on) jsonObject("type" to json("material"), "ref" to json("@material/glass")) else json("@color/surface")) },
+                { on -> ctx.set(p, if (on) values.on else values.off) },
                 overridden = ctx.overridden(p),
+                enabled = isGlass || values.on != null,
                 onReset = { ctx.reset(p) },
             )
         }
