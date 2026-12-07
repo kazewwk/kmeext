@@ -13,24 +13,32 @@ data class NinePatchGuides(val xDivs: IntArray, val yDivs: IntArray, val padding
 object NinePatchFactory {
     private const val HEADER = 32
 
-    fun create(bitmap: Bitmap, uncompiled: Boolean = false, insets: Rect? = null): NinePatchDrawable? {
+    fun create(
+        bitmap: Bitmap, uncompiled: Boolean = false, insets: Rect? = null, autoNinePatch: Boolean = false,
+    ): NinePatchDrawable? {
         val compiled = bitmap.ninePatchChunk
         if (compiled != null && NinePatch.isNinePatchChunk(compiled)) {
-            val guides = parseChunk(compiled) ?: return null
-            val x = guides.xDivs
-            val y = guides.yDivs
-            if (x.last() > bitmap.width || y.last() > bitmap.height ||
-                !validPadding(guides.padding, bitmap.width, bitmap.height) ||
-                compiled[3].toInt() != segments(x, bitmap.width) * segments(y, bitmap.height)) return null
-            return make(bitmap, compiled, guides.padding)
+            val guides = parseChunk(compiled)
+            if (guides != null && validDivs(guides.xDivs, bitmap.width) && validDivs(guides.yDivs, bitmap.height) &&
+                validPadding(guides.padding, bitmap.width, bitmap.height) &&
+                compiled[3].toInt() == segments(guides.xDivs, bitmap.width) * segments(guides.yDivs, bitmap.height)) {
+                return make(bitmap, compiled, guides.padding)
+            }
+            if (!autoNinePatch) return null
         }
         return try {
             val image: Bitmap
             val guides: NinePatchGuides
-            if (uncompiled) {
-                guides = readBorder(bitmap) ?: return null
+            val border = when {
+                uncompiled -> readBorder(bitmap)
+                autoNinePatch && hasTransparentCorners(bitmap) -> readBorder(bitmap)
+                else -> null
+            }
+            if (border != null) {
+                guides = border
                 image = Bitmap.createBitmap(bitmap, 1, 1, bitmap.width - 2, bitmap.height - 2)
             } else {
+                if (uncompiled && !autoNinePatch) return null
                 image = bitmap
                 val fixed = insets ?: return null
                 guides = NinePatchGuides(intArrayOf(fixed.left, image.width - fixed.right),
@@ -45,6 +53,13 @@ object NinePatchFactory {
 
     private fun make(bitmap: Bitmap, chunk: ByteArray, padding: Rect): NinePatchDrawable =
         NinePatchDrawable(null, bitmap, chunk, padding, null)
+
+    private fun hasTransparentCorners(bitmap: Bitmap): Boolean {
+        val right = bitmap.width - 1
+        val bottom = bitmap.height - 1
+        return bitmap.getPixel(0, 0) ushr 24 == 0 && bitmap.getPixel(right, 0) ushr 24 == 0 &&
+            bitmap.getPixel(0, bottom) ushr 24 == 0 && bitmap.getPixel(right, bottom) ushr 24 == 0
+    }
 
     fun readBorder(bitmap: Bitmap): NinePatchGuides? {
         if (bitmap.width < 3 || bitmap.height < 3) return null

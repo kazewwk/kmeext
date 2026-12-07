@@ -75,6 +75,14 @@ class DecorationLayerView(context: Context, private val assets: RenderAssets) : 
         }
     }
 
+    private data class Picture(
+        val bitmap: Bitmap,
+        val sourceWidth: Float,
+        val sourceHeight: Float,
+        val boxWidth: Float,
+        val boxHeight: Float,
+    )
+
     private inner class Decoration(val spec: DecorationSpec) : VisualView(context) {
         val motion = LayerMotion(this)
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -96,16 +104,18 @@ class DecorationLayerView(context: Context, private val assets: RenderAssets) : 
             val token = ++generation
             pending?.cancel(false)
             pending = RenderThreads.io.submit {
-                val path = assets.path(spec.asset) ?: return@submit
-                val size = assets.loader.bounds(path) ?: return@submit
-                val sourceWidth = DecodeMath.width(size).toFloat()
-                val sourceHeight = DecodeMath.height(size).toFloat()
-                val ratio = sourceWidth / sourceHeight
-                val boxWidth = spec.widthDp?.let { it * density }
-                    ?: spec.heightDp?.let { it * density * ratio } ?: availableWidth.toFloat()
-                val boxHeight = spec.heightDp?.let { it * density } ?: boxWidth / ratio
-                val image = assets.bitmap(path, boxWidth.roundToInt(), boxHeight.roundToInt(), decodeMode(spec.placement.scale), 0f)
-                    ?: return@submit
+                val (image, sourceWidth, sourceHeight, boxWidth, boxHeight) = assets.firstUsable(spec.asset) { path ->
+                    val size = assets.loader.bounds(path) ?: return@firstUsable null
+                    val sourceWidth = DecodeMath.width(size).toFloat()
+                    val sourceHeight = DecodeMath.height(size).toFloat()
+                    val ratio = sourceWidth / sourceHeight
+                    val boxWidth = spec.widthDp?.let { it * density }
+                        ?: spec.heightDp?.let { it * density * ratio } ?: availableWidth.toFloat()
+                    val boxHeight = spec.heightDp?.let { it * density } ?: boxWidth / ratio
+                    val image = assets.bitmap(path, boxWidth.roundToInt(), boxHeight.roundToInt(),
+                        decodeMode(spec.placement.scale), 0f) ?: return@firstUsable null
+                    Picture(image, sourceWidth, sourceHeight, boxWidth, boxHeight)
+                } ?: return@submit
                 RenderThreads.main.post {
                     if (token != generation) return@post
                     bitmap = image

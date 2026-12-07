@@ -80,7 +80,7 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
     }
 
     fun setScrollProgress(value: Float) {
-        val next = value.coerceIn(0f, 1f)
+        val next = if (value.isFinite()) value.coerceIn(0f, 1f) else 0f
         if (next == scrollProgress) return
         scrollProgress = next
         if (tree?.updateScroll(next) == true) changed()
@@ -303,13 +303,19 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
         private val spec = layer.spec
         private val imagePlacement = resolvePlacement()
         private val group = if (spec is BackgroundSpec.Layers) buildList {
-            for (child in spec.layers) {
+            for (child in spec.layers.take(6).sortedBy { it.z }) {
                 if (limit.remaining == 0) break
                 limit.remaining--
-                add(Layer(child, limit))
+                if (child.visible) add(Layer(child, limit))
             }
         } else emptyList()
         private val motion = LayerMotion(this) { changed(false) }
+        private val containerTiming = if (spec is BackgroundSpec.Video) layer.timing.copy(enter = LayerEnter.NONE) else layer.timing
+        private val particles = (spec as? BackgroundSpec.Image)?.let { image ->
+            image.particleScale?.let { scale ->
+                ParticleLayerView(context, ParticleSpec.kmeer(image.asset, scale), assets)
+            }
+        }
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         private val dest = RectF()
         private val matrix = Matrix()
@@ -347,6 +353,11 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
 
         init {
             for (child in group) addView(child, LayoutParams(-1, -1))
+            particles?.let {
+                addView(it, LayoutParams(-1, -1))
+                it.applyBudget(budget)
+                it.onHidden()
+            }
             visibility = INVISIBLE
         }
 
@@ -354,14 +365,16 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
             if (closed || active == value) return
             active = value
             if (value) {
-                motion.show(layer.timing)
+                motion.show(containerTiming)
+                particles?.onVisible()
                 if (slide?.open(SystemClock.uptimeMillis()) == true) load(true)
                 if (spec is BackgroundSpec.Slideshow && spec.advance == SlideAdvance.INTERVAL) {
                     postDelayed(interval, spec.intervalMs.coerceAtLeast(1))
                 }
             } else {
                 removeCallbacks(interval)
-                motion.hide(layer.timing)
+                motion.hide(containerTiming)
+                particles?.onHidden()
                 fade?.end()
             }
             syncPlayback()
@@ -375,6 +388,7 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
         }
 
         fun updateBudget() {
+            particles?.applyBudget(budget)
             syncPlayback()
             for (child in group) child.updateBudget()
         }
@@ -466,7 +480,7 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
         }
 
         private fun load(animateSlide: Boolean) {
-            if (width <= 0 || height <= 0 || closed) return
+            if (width <= 0 || height <= 0 || closed || particles != null) return
             val asset = when (spec) {
                 is BackgroundSpec.Image -> spec.asset
                 is BackgroundSpec.Animated -> spec.asset
@@ -482,20 +496,23 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
             pending = RenderThreads.io.submit {
                 var picture: Picture? = null
                 var animated: AnimatedLayer? = null
-                var videoPath: String? = null
+                var videoPaths = emptyList<String>()
                 try {
-                    if (spec is BackgroundSpec.Video) videoPath = assets.path(spec.asset)
-                    val path = asset?.let { assets.path(it) }
-                    if (path != null) {
+                    if (spec is BackgroundSpec.Video) videoPaths = assets.paths(spec.asset)
+                    if (asset != null) {
                         val mode = decodeMode(placement.scale)
-                        val blur = if (spec is BackgroundSpec.Image) spec.blurDp.coerceIn(0f, 128f) * density else 0f
-                        val bitmap = assets.bitmap(path, w, h, mode, blur)
-                        if (bitmap != null) {
+                        val imageSpec = spec as? BackgroundSpec.Image
+                        val blur = (imageSpec?.blurDp ?: 0f).coerceIn(0f, 128f) * density
+                        val blurMode = imageSpec?.blurMode ?: BlurMode.DISPLAY
+                        picture = assets.firstUsable(asset) { path ->
+                            val bitmap = assets.bitmap(path, w, h, mode, blur, blurMode) ?: return@firstUsable null
                             val size = assets.loader.bounds(path) ?: DecodeMath.pack(bitmap.width, bitmap.height)
-                            val tile = if (placement.scale == ScaleMode.TILE) BitmapShader(bitmap, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT) else null
-                            picture = Picture(bitmap, DecodeMath.width(size).toFloat(), DecodeMath.height(size).toFloat(), tile)
+                            val tile = if (placement.scale == ScaleMode.TILE) {
+                                BitmapShader(bitmap, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+                            } else null
+                            if (spec is BackgroundSpec.Animated) animated = AnimatedLayer.open(assets, path, w, h, mode, this)
+                            Picture(bitmap, DecodeMath.width(size).toFloat(), DecodeMath.height(size).toFloat(), tile)
                         }
-                        if (spec is BackgroundSpec.Animated) animated = AnimatedLayer.open(assets, path, w, h, mode, this)
                     }
                 } catch (e: Exception) {
                     RenderLog.w("Background asset unavailable", e)
@@ -505,8 +522,8 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
                     if (picture != null || !animateSlide) setPicture(picture, animateSlide)
                     animation?.setRunning(false)
                     animation = animated
-                    if (spec is BackgroundSpec.Video && video == null && videoPath != null) {
-                        video = VideoLayer(context, assets.source, spec, videoPath).also {
+                    if (spec is BackgroundSpec.Video && video == null && videoPaths.isNotEmpty()) {
+                        video = VideoLayer(context, assets.source, spec, videoPaths, layer.timing).also {
                             addView(it)
                             it.setScrollProgress(scroll)
                         }
@@ -584,7 +601,7 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
                         outgoing?.let { drawPicture(canvas, it, opacity) }
                         image?.let { drawPicture(canvas, it, opacity * crossfade) }
                     }
-                    if (content is BackgroundSpec.Image && content.dim > 0f) {
+                    if (content is BackgroundSpec.Image && particles == null && content.dim > 0f) {
                         drawColor(canvas, (content.dim.coerceIn(0f, 1f) * 255).roundToInt() shl 24, opacity)
                     }
                 }
@@ -656,6 +673,7 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
             stopMotions()
             closed = true
             pending?.cancel(false)
+            particles?.release()
             animation?.setRunning(false)
             video?.releasePlayer()
             for (child in group) child.close()

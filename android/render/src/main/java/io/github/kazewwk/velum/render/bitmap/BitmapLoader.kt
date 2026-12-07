@@ -3,6 +3,9 @@ package io.github.kazewwk.velum.render.bitmap
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.ImageDecoder
 import android.os.Build
 import androidx.annotation.RequiresApi
@@ -72,6 +75,22 @@ class BitmapLoader(
             RenderLog.w("decode failed for $path", t)
             null
         }
+    }
+
+    internal fun decodeKmeerBlur(path: String): Bitmap? {
+        val sourceSize = bounds(path) ?: return null
+        val sample = DecodeMath.kmeerBlurSize(DecodeMath.width(sourceSize), DecodeMath.height(sourceSize))
+        val width = DecodeMath.width(sample)
+        val height = DecodeMath.height(sample)
+        val template = DecodeMath.targetSize(width, height, 0, 0, FitMode.NATIVE, maxPixels)
+        val targetW = DecodeMath.width(template)
+        val targetH = DecodeMath.height(template)
+        val bitmap = decode(path, targetW, targetH, FitMode.FIT, mutable = true) ?: return null
+        if (bitmap.width == targetW && bitmap.height == targetH) return bitmap
+        val exact = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+        Canvas(exact).drawBitmap(bitmap, null, Rect(0, 0, targetW, targetH), Paint(Paint.FILTER_BITMAP_FLAG))
+        bitmap.recycle()
+        return exact
     }
 
     internal fun openStream(path: String): InputStream? {

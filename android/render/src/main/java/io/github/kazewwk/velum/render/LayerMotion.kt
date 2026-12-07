@@ -1,8 +1,9 @@
 package io.github.kazewwk.velum.render
 
+import android.animation.TimeInterpolator
 import android.animation.ValueAnimator
 import android.view.View
-import android.view.animation.OvershootInterpolator
+import android.view.animation.AnticipateOvershootInterpolator
 
 internal class LayerMotion(private val view: View, private val changed: () -> Unit = {}) {
     private var started = false
@@ -22,14 +23,15 @@ internal class LayerMotion(private val view: View, private val changed: () -> Un
             return
         }
         view.alpha = 0f
-        fade(1f, timing.enterDurationMs ?: if (timing.enter == LayerEnter.RISE) 999 else timing.showMs)
-        if (timing.enter == LayerEnter.RISE) {
+        val curve = if (timing.enter == LayerEnter.RISE) AnticipateOvershootInterpolator() else null
+        fade(1f, timing.enterDurationMs ?: if (curve != null) 999 else timing.showMs, curve)
+        if (curve != null) {
             val offset = 66f * view.resources.displayMetrics.density
             view.translationY = -offset
             view.scaleY = .96f
             rise = ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = (timing.enterDurationMs ?: 888).coerceAtLeast(0)
-                interpolator = OvershootInterpolator()
+                interpolator = curve
                 addUpdateListener {
                     val fraction = it.animatedFraction
                     view.translationY = -offset * (1f - fraction)
@@ -48,7 +50,7 @@ internal class LayerMotion(private val view: View, private val changed: () -> Un
         fade(0f, timing.hideMs)
     }
 
-    private fun fade(to: Float, millis: Long) {
+    private fun fade(to: Float, millis: Long, curve: TimeInterpolator? = null) {
         opacity?.cancel()
         val from = view.alpha
         if (millis <= 0 || from == to) {
@@ -59,9 +61,10 @@ internal class LayerMotion(private val view: View, private val changed: () -> Un
         }
         opacity = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = millis
+            if (curve != null) interpolator = curve
             addUpdateListener {
                 val fraction = it.animatedFraction
-                view.alpha = from + (to - from) * fraction
+                view.alpha = (from + (to - from) * fraction).coerceIn(0f, 1f)
                 if (fraction == 1f && to == 0f) view.visibility = View.INVISIBLE
                 changed()
             }

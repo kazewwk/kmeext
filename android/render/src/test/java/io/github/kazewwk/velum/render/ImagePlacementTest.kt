@@ -96,4 +96,36 @@ class ImagePlacementTest {
         matrix.mapPoints(points)
         assertArrayEquals(floatArrayOf(0f, -100f, 100f, 200f), points, .001f)
     }
+
+    @Test fun kmeerScrollModeDistinguishesShortAndLongInitialAnchor() {
+        val mode0 = Placement(ScaleMode.SCROLL, anchor = ScrollAnchor.BOTTOM, follow = true, shortImageAnchor = ScrollAnchor.TOP)
+        val mode4 = mode0.copy(shortImageAnchor = ScrollAnchor.BOTTOM)
+        val mode1 = mode0.copy(anchor = ScrollAnchor.TOP)
+        for (placement in listOf(mode0, mode4, mode1)) {
+            ImagePlacement.bounds(box, 50f, 100f, 100f, 100f, placement)
+            assertEquals(if (placement == mode1) 0f else -100f, box.top, .001f)
+            ImagePlacement.bounds(box, 50f, 100f, 100f, 100f, placement, scroll = 1f)
+            assertEquals(if (placement == mode1) -100f else 0f, box.top, .001f)
+            ImagePlacement.bounds(box, 100f, 40f, 100f, 100f, placement, scroll = .6f)
+            assertEquals(if (placement == mode4) 60f else 0f, box.top, .001f)
+        }
+    }
+
+    @Test fun kmeerInsideUsesVideoHeightForBothComparisons() {
+        for (align in listOf(Alignment.TOP_LEFT, Alignment.CENTER, Alignment.BOTTOM_RIGHT)) {
+            val placement = Placement(ScaleMode.INSIDE, align)
+            ImagePlacement.bounds(box, 200f, 50f, 100f, 100f, placement, videoGeometry = VideoGeometry.KMEER)
+            assertEquals(200f, box.width(), .001f)
+            assertEquals(50f, box.height(), .001f)
+            assertEquals(-100f * align.x, box.left, .001f)
+            ImagePlacement.bounds(box, 200f, 50f, 100f, 100f, placement)
+            assertEquals(100f, box.width(), .001f)
+            ImagePlacement.bounds(box, 35f, 90f, 80f, 180f, placement, videoGeometry = VideoGeometry.KMEER)
+            assertEquals(70f, box.width(), .001f)
+            assertEquals(180f, box.height(), .001f)
+            assertEquals(10f * align.x, box.left, .001f)
+            ImagePlacement.bounds(box, 35f, 90f, 80f, 180f, placement)
+            assertEquals(35f, box.width(), .001f)
+        }
+    }
 }

@@ -8,6 +8,8 @@ enum class Alignment(val x: Float, val y: Float) {
     TOP_LEFT(0f, 0f), TOP_RIGHT(1f, 0f), BOTTOM_LEFT(0f, 1f), BOTTOM_RIGHT(1f, 1f),
 }
 enum class ScrollAnchor { TOP, BOTTOM }
+enum class BlurMode { DISPLAY, KMEER }
+enum class VideoGeometry { STANDARD, KMEER }
 enum class GradientKind { LINEAR, RADIAL, SWEEP }
 enum class GradientMotion { HUE, SHIFT, BREATHE }
 enum class SlideAdvance { OPEN, INTERVAL, SWIPE }
@@ -18,6 +20,7 @@ data class Placement(
     val align: Alignment = Alignment.CENTER,
     val anchor: ScrollAnchor = ScrollAnchor.TOP,
     val follow: Boolean = false,
+    val shortImageAnchor: ScrollAnchor? = null,
 )
 
 data class LayerTiming(
@@ -45,6 +48,8 @@ sealed interface BackgroundSpec {
         val blurDp: Float = 0f,
         val dim: Float = 0f,
         val parallax: Float = 0f,
+        val blurMode: BlurMode = BlurMode.DISPLAY,
+        val particleScale: Float? = null,
     ) : BackgroundSpec
     data class Animated(val asset: AssetRef, val fps: Int = 30, val placement: Placement = Placement()) : BackgroundSpec
     data class Video(
@@ -54,6 +59,7 @@ sealed interface BackgroundSpec {
         val loop: Boolean = true,
         val speed: Float = 1f,
         val volume: Float = 0f,
+        val geometry: VideoGeometry = VideoGeometry.STANDARD,
     ) : BackgroundSpec
     data class Slideshow(
         val items: List<AssetRef>,
@@ -66,4 +72,9 @@ sealed interface BackgroundSpec {
     data class Layers(val layers: List<BackgroundLayer>) : BackgroundSpec
 }
 
-data class BackgroundLayer(val spec: BackgroundSpec, val timing: LayerTiming = LayerTiming())
+data class BackgroundLayer(
+    val spec: BackgroundSpec,
+    val timing: LayerTiming = LayerTiming(),
+    val visible: Boolean = true,
+    val z: Int = 0,
+)
