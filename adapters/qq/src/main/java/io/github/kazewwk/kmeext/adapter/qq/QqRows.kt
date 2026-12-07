@@ -219,10 +219,7 @@ internal class QqRows(private val runtime: QqRuntime) {
                 } ?: replacement
                 val rawCard = if (model.layout["main"]?.kmeerModule == "scarlet") legacyFlanCard(card, replacement) else null
                 val darkCard = if (darkFill != null && lightShape != null) {
-                    fun colored(color: Int) = styler.drawable(card, lightShape)?.mutate()?.apply {
-                        setTint(color)
-                        setTintMode(android.graphics.PorterDuff.Mode.SRC_IN)
-                    }
+                    fun colored(color: Int) = styler.qqTintedShape(card, lightShape, color)
                     colored(darkFill.color.argb)?.let { normal ->
                         StateDrawableFactory.drawables(VisualStates(normal,
                             item?.pressedColor?.normal?.argb?.let(::colored)))
@@ -252,10 +249,13 @@ internal class QqRows(private val runtime: QqRuntime) {
                     }
                 }
             }
+            val timeInk = if (theme.dark && model.layout["main"]?.kmeerModule != null)
+                model.tokens.colors["textPrimary"] ?: item?.timeColor
+            else item?.timeColor
             if (time != null && !themedTimeBackground) {
                 styler.components.restore(time)
                 if (legacyFlanTime) styler.background(time, Background.None)
-                styler.components.customText(time, model.components.listItem?.timeColor, time.textColors) { label, colors ->
+                styler.components.customText(time, timeInk, time.textColors) { label, colors ->
                     (label as TextView).setTextColor(colors)
                 }
             }
@@ -267,7 +267,7 @@ internal class QqRows(private val runtime: QqRuntime) {
                 title?.let { styler.qqReadableText(it, item?.titleColor, rowSurface) }
                 content?.let { styler.qqReadableText(it, item?.contentColor, rowSurface) }
                 highlight?.let { styler.qqReadableText(it, item?.extraColor, rowSurface) }
-                time?.takeUnless { themedTimeBackground }?.let { styler.qqReadableText(it, item?.timeColor, rowSurface) }
+                time?.takeUnless { themedTimeBackground }?.let { styler.qqReadableText(it, timeInk, rowSurface) }
             }
             if (time != null && themedTimeBackground) slots.bind(styler, time, "time-divider", styler.drawable(time, item?.timeDivider), QqSlotEdge.TEXT_START)
             if (tag == null && (isPinned || pinIcon != null)) {
@@ -389,10 +389,15 @@ internal class QqRows(private val runtime: QqRuntime) {
     }
 
     private fun applyTime(view: View, index: Int) {
-        val spec = runtime.theme(view.context)?.model?.components?.listItem ?: return
+        val theme = runtime.theme(view.context) ?: return
+        val spec = theme.model.components.listItem ?: return
         val current = QqReflect.call(view, "getExtendTextColor", index) as? ColorStateList ?: return
         val base = rowOf(view)?.let(rowSurfaces::get)
-        val states = if (base == null) spec.timeColor else qqReadableStates(spec.timeColor, current.defaultColor, base)
+        val ink = if (theme.dark && base != null && theme.model.layout["main"]?.kmeerModule != null &&
+            !theme.model.hasQqTimeBackground())
+            theme.model.tokens.colors["textPrimary"] ?: spec.timeColor
+        else spec.timeColor
+        val states = if (base == null) ink else qqReadableStates(ink, current.defaultColor, base)
         native.override(view, index, current, states?.stateColors(current.defaultColor))
     }
 

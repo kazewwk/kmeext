@@ -9,6 +9,7 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
@@ -310,6 +311,12 @@ internal fun ViewGroup.qqNativeTabBacking() = (parent as? ViewGroup)?.let { host
             width > 0 && it.width == width && it.height == height && it.bottom == bottom)
     }
 }
+
+internal fun WindowStylers.qqTintedShape(view: View, shape: Background.Image, color: Int): Drawable? =
+    drawable(view, shape)?.mutate()?.apply {
+        setTint(color)
+        setTintMode(PorterDuff.Mode.SRC_IN)
+    }
 
 internal fun qqChromeTint(theme: ThemeView): Int {
     val color = theme.model.color("surface")?.argb ?: qqSurfaceColor(null, theme.dark)

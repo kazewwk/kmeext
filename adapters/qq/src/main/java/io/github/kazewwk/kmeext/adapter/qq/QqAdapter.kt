@@ -116,7 +116,10 @@ class QqAdapter : HostAdapter, PageAvatarSource {
     }
 
     override fun stylePage(activity: Activity, page: String, stylers: WindowStylers, features: FeatureGate) {
-        if (page == "chat") runtime?.styleChatPage(activity)
+        when (page) {
+            "chat" -> runtime?.styleChatPage(activity)
+            "secondary" -> runtime?.styleNavigationPage(activity, page)
+        }
     }
 
     override fun onThemeChanged(ctx: EngineContext) {
@@ -245,6 +248,10 @@ internal class QqRuntime(private val adapter: QqAdapter) {
     }
 
     fun signals(activity: Activity) = watches[activity]?.signals ?: QqViewSignals(activity)
+
+    fun styleNavigationPage(activity: Activity, page: String) {
+        bootstrap.apply(activity, page, QqViewSignals(activity))
+    }
 
     fun styleChatPage(activity: Activity) {
         val signals = signals(activity)

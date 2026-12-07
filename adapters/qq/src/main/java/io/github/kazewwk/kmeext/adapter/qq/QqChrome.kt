@@ -23,6 +23,7 @@ import io.github.kazewwk.kmeext.theme.model.AssetRef
 import io.github.kazewwk.kmeext.theme.model.Background
 import io.github.kazewwk.kmeext.theme.model.StateValue
 import io.github.kazewwk.kmeext.theme.model.ThemeColor
+import io.github.kazewwk.kmeext.theme.model.VisualState
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
@@ -332,6 +333,12 @@ internal class QqChrome(private val runtime: QqRuntime) {
             "settings", "secondary" -> {
                 val theme = runtime.theme(activity)
                 val backdrop = theme?.takeIf { page == "secondary" }?.qqSecondarySurface()?.background
+                val itemBackground = theme?.model?.components?.secondary?.itemBackground
+                val darkFill = (itemBackground?.forState(VisualState.NORMAL) as? Background.Color)?.takeIf {
+                    page == "secondary" && theme?.dark == true && theme.model.layout["main"]?.kmeerModule != null
+                }
+                val lightShape = if (darkFill != null) runtime.assets()?.snapshot?.light?.model?.components
+                    ?.secondary?.itemBackground?.forState(VisualState.NORMAL) as? Background.Image else null
                 if (page == "secondary" && theme != null) signals.secondaryNav?.let { nav ->
                     style(nav) { styler ->
                         val base = runtime.qqTitleSurfaceColor(nav, backdrop, theme.dark)
@@ -346,9 +353,13 @@ internal class QqChrome(private val runtime: QqRuntime) {
                         !row.javaClass.simpleName.endsWith("RecentContactItemLayout")) continue
                     style(row) {
                         if (page == "settings") it.components.settingsItem(row) else {
-                            it.components.secondaryItem(row)
+                            val shape = if (lightShape != null && darkFill != null) {
+                                it.qqTintedShape(row, lightShape, darkFill.color.argb)
+                            } else null
+                            if (shape == null) it.components.secondaryItem(row)
+                            else it.backgroundDrawable(row, shape)
                             if (theme != null) {
-                                val base = runtime.qqTitleSurfaceColor(row, backdrop, theme.dark)
+                                val base = runtime.qqTitleSurfaceColor(row, itemBackground ?: backdrop, theme.dark)
                                 row.tree().filterIsInstance<TextView>().forEach { label ->
                                     it.qqReadableText(label, theme.model.tokens.colors["textPrimary"], base)
                                 }
