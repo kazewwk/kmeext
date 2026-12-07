@@ -6,7 +6,7 @@ data class LayoutSpec(
     val listOffset: Float? = null,
     /** A host layout mode ID, with no length unit. */
     val preset: Int? = null,
-    /** Length in dp, measured inward from the list's top content edge. */
+    /** Length in [fadeUnit], measured inward from the list's top content edge. */
     val listTopFade: Float? = null,
     /** A top clip in dp on the bound header, independent of the list's folded height. */
     val headerClipTop: Float? = null,

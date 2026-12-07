@@ -49,16 +49,25 @@ class QqKmeerAdaptationTest {
         assertEquals(1, view.qqLayoutPreset("main"))
         assertEquals(1, view.qqLayoutPreset("contacts"))
         assertNull(view.qqLayoutPreset("chat"))
-        assertEquals(5, home.rows)
+        assertEquals(1215, home.collapsedHeightPx)
         assertEquals(36f, home.topFade)
         assertEquals(120f, home.bottomFade)
         assertEquals(72f, home.clipTop)
         assertTrue(home.hideAvatar)
         assertEquals(160f, chat.topFade)
         assertEquals(listOf(15f, 80f, 15f, 0f), chat.notificationInsets)
-        assertNull(chat.rows)
+        assertNull(chat.collapsedHeightPx)
         assertEquals(0f, QqKmeerLayoutSpec.from(null, "main", 3f).topFade)
-        assertNull(QqKmeerLayoutSpec.from(null, "main", 3f).rows)
+        assertNull(QqKmeerLayoutSpec.from(null, "main", 3f).collapsedHeightPx)
+    }
+
+    @Test fun readsTheMergedConvertersFoldedHeightAndPhysicalFades() {
+        val view = theme("""{"layout":{"main":{"collapsedListHeight":445,"cut_size":5,
+            "listTopFade":40,"listBottomFade":120,"fadeUnit":"px"}}}""")
+        val home = QqKmeerLayoutSpec.from(view.layoutFields("main"), "main", 3f)
+        assertEquals(1335, home.collapsedHeightPx)
+        assertEquals(40f, home.topFade)
+        assertEquals(120f, home.bottomFade)
     }
 
     @Test fun bothHomePresetsAndFoldedViewportRestoreNativeGeometry() {

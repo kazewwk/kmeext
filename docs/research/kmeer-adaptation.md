@@ -68,7 +68,7 @@ Kmeer 的基线是 QQ 9.3.70（16410）。资料包 `docs/ADAPTATION_MAP.md` 和
 | 分组 | 当前接线及等待方 |
 |---|---|
 | 1 · 首页/联系人布局 | 旧转换目标为 `layout.main.headerHeight/listInset/listOffset`。新接线读 `layout.main/contacts.preset`（兼容已传递的 `home_layout_mode`）、`headerClipTop` 与首页 `avatarVisible`；等待导入端发出 preset、独立联系人高度和模块选择。动态模块间距/第二幅顶部装饰位置仍需归一化。 |
-| 2 · 渐隐与折叠 | 读 `layout.<page>.listTopFade/listBottomFade`（dp），或同页 `fad_home_top/bottom`、`fad_chat_top/bottom`（px）。折叠读 `layout.main.collapsedRows` 或 `cut_size`。等待导入与管理器提供原偏好、展开态及不同模块修正；宿主本轮只应用静态视口。 |
+| 2 · 渐隐与折叠 | 渐隐读 `layout.<page>.listTopFade/listBottomFade` 和 `fadeUnit`，缺省为 `dp`；旧 `fad_*` 仍按 `px` 读。折叠优先读 `layout.main.collapsedListHeight`（dp），旧 `collapsedRows` 和 `cut_size` 仍按档数读。宿主应用静态折叠高度。 |
 | 3 · 待办与联系人结构 | 宿主接通 `layout.chat.notificationInsets` 四边 dp。模块默认边距、独立联系人行/组底色和 80dp 行及头像偏移当前缺槽。 |
 | 4 · 输入与标题 | 读 `components.inputField.mentionColor`，兼容已经传递的同层 `chat_edit_at_text_color`，缺值可按原 Paint 派生。等待转换器加入槽位并确认自绘输入栏位置、标题链接色。 |
 | 5 · 背景渲染 | 背景现走各 `surfaces.*.background`。等待 FX 与 engine 接入 Kmeer 解码模糊、视频 `geometry/volumeSwitch`、首帧动画、多图布置和档位回退。缺少专门的联系人主题背景映射与副图放置。 |

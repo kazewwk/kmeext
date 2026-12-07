@@ -29,6 +29,7 @@ import io.github.kazewwk.velum.manager.api.ImportResult
 import io.github.kazewwk.velum.manager.api.ThemeLibrary
 import io.github.kazewwk.velum.manager.data.ImportFailure
 import io.github.kazewwk.velum.manager.data.ImportStage
+import io.github.kazewwk.velum.manager.data.failure
 import io.github.kazewwk.velum.theme.ThemeJson
 import io.github.kazewwk.velum.ui.theme.Space
 import kotlinx.coroutines.Dispatchers
@@ -40,19 +41,22 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 
 internal fun ImportResult.Failure.diagnostic(defaultSummary: String, directorySummary: String): ImportFailure {
-    val stageIssue = issues.firstOrNull { it.location.startsWith("import:") }
-    val stage = ImportStage.entries.firstOrNull { it.name == stageIssue?.location?.removePrefix("import:") }
-    val fullDetail = buildList {
-        stageIssue?.message?.takeIf { it.isNotBlank() }?.let(::add)
-        if (stage == null) add(message)
-        for (issue in issues) if (issue != stageIssue) add("${issue.location}\n${issue.message}")
-    }.joinToString("\n\n").ifBlank { message }
-    val legacyDirectoryError = stage == null && "MalformedInputException" in message
+    val diagnostic = failure
+    val detail = buildList {
+        add(diagnostic?.detail?.takeIf { it.isNotBlank() } ?: message)
+        val stageLocation = diagnostic?.let { "import:${it.stage.name}" }
+        for (issue in issues) {
+            if (issue.location != stageLocation) add("${issue.location}\n${issue.message}")
+        }
+    }.joinToString("\n\n")
+    if (diagnostic != null) return diagnostic.copy(detail = detail)
+
+    val legacyDirectoryError = "MalformedInputException" in message
     return ImportFailure(
-        stage ?: if (legacyDirectoryError) ImportStage.DIRECTORY else ImportStage.INSTALLATION,
+        if (legacyDirectoryError) ImportStage.DIRECTORY else ImportStage.INSTALLATION,
         if (legacyDirectoryError) directorySummary
         else message.lineSequence().firstOrNull()?.takeIf { it.isNotBlank() } ?: defaultSummary,
-        fullDetail,
+        detail,
     )
 }
 

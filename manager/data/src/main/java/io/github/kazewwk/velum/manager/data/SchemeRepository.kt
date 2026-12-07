@@ -95,7 +95,7 @@ internal class DefaultSchemeRepository(
                 !_liveSync.value && (migrated != null || changed.isNotEmpty() &&
                     resultOf { resolve(repaired, repo).sources.any { it.id in changed } }.getOrDefault(false))
             }
-            if (publishKmeerUpdate) publishNow()
+            if (publishKmeerUpdate) publish(PublishReason.KMEER_UPDATE)
         }
     }
 
@@ -103,7 +103,7 @@ internal class DefaultSchemeRepository(
     private fun startLiveSync(worker: CoroutineScope) = worker.launch {
         combine(active, liveSync) { scheme, enabled -> scheme.takeIf { enabled } }
             .debounce(400)
-            .collect { if (it != null) publish(liveOnly = true) }
+            .collect { if (it != null) publish(PublishReason.LIVE_SYNC) }
     }
 
     override suspend fun preview(app: HostApp, dark: Boolean): ResolvedPreview = withContext(io) {
@@ -157,10 +157,17 @@ internal class DefaultSchemeRepository(
     override suspend fun importUserAsset(source: Uri, kind: UserAssetKind): Result<String> =
         ioResult(io) { assets.import(source, kind) }
 
-    override suspend fun publishNow(): Result<Unit> = publish(liveOnly = false)
+    override suspend fun publishNow(): Result<Unit> = publish(PublishReason.MANUAL)
 
-    private suspend fun publish(liveOnly: Boolean): Result<Unit> = publishing.withLock {
-        if (liveOnly && !_liveSync.value) return@withLock Result.success(Unit)
+    private enum class PublishReason { MANUAL, LIVE_SYNC, KMEER_UPDATE }
+
+    private suspend fun publish(reason: PublishReason): Result<Unit> = publishing.withLock {
+        val enabled = when (reason) {
+            PublishReason.MANUAL -> true
+            PublishReason.LIVE_SYNC -> _liveSync.value
+            PublishReason.KMEER_UPDATE -> !_liveSync.value && !delivery.bundleWasCleared()
+        }
+        if (!enabled) return@withLock Result.success(Unit)
         _publish.value = PublishState.Building
         try {
             val published = ioResult(io) {

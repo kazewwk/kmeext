@@ -17,6 +17,7 @@ import io.github.kazewwk.velum.engine.FontController;
 import io.github.kazewwk.velum.engine.HookBackend;
 import io.github.kazewwk.velum.engine.HookCall;
 import io.github.kazewwk.velum.engine.HookCallbacks;
+import io.github.kazewwk.velum.engine.HostProvider;
 import io.github.kazewwk.velum.engine.HostRenderGovernor;
 import io.github.kazewwk.velum.engine.MediaScheduler;
 import io.github.kazewwk.velum.engine.PageTracker;
@@ -71,7 +72,7 @@ final class WechatWindowFixture implements AutoCloseable {
             (message, error) -> Unit.INSTANCE);
         var app = activity.getApplication();
         var context = new EngineContext(app, activity.getClassLoader(), backend, safe, gate, runtime, pages,
-            new ColorMapper(adapter.getColors()), fonts, new StatusReporter(app.getContentResolver(),
+            new ColorMapper(adapter.getColors()), fonts, new StatusReporter(new HostProvider(app),
             adapter.getPackageName(), Runnable::run), owner -> window, owner -> Unit.INSTANCE,
             active -> Unit.INSTANCE, () -> activity);
         try {

@@ -58,7 +58,7 @@ internal fun ThemeView.qqSecondarySurface(): SurfaceStyle {
 }
 
 internal data class QqKmeerLayoutSpec(
-    val rows: Int?,
+    val collapsedHeightPx: Int?,
     val topFade: Float,
     val bottomFade: Float,
     val clipTop: Float,
@@ -70,15 +70,21 @@ internal data class QqKmeerLayoutSpec(
             fun number(key: String) = (fields?.get(key) as? JsonPrimitive)?.floatOrNull?.takeIf(Float::isFinite)
             fun integer(key: String) = (fields?.get(key) as? JsonPrimitive)?.intOrNull
             fun fade(normalized: String, edge: String): Float {
-                number(normalized)?.let { return it.coerceIn(0f, 320f) * density }
+                val factor = if ((fields?.get("fadeUnit") as? JsonPrimitive)?.content == "px") 1f else density
+                number(normalized)?.let { return it.coerceIn(0f, 320f) * factor }
                 val kmeerPage = if (page == "chat") "chat" else "home"
                 return (number("fad_${kmeerPage}_$edge") ?: 0f).coerceIn(0f, 320f * density)
             }
             val insets = (fields?.get("notificationInsets") as? JsonArray)?.takeIf { it.size == 4 }?.mapNotNull {
                 (it as? JsonPrimitive)?.floatOrNull?.takeIf { inset -> inset.isFinite() && inset in 0f..120f }
             }?.takeIf { it.size == 4 }
+            val collapsedHeight = if (page == "main") {
+                number("collapsedListHeight")?.let { (it.coerceIn(0f, 4096f) * density).roundToInt() }
+                    ?: (integer("collapsedRows") ?: integer("cut_size"))?.takeIf { it in 1..30 }
+                        ?.let { kmeerCollapsedHeight(it, density) }
+            } else null
             return QqKmeerLayoutSpec(
-                (integer("collapsedRows") ?: integer("cut_size"))?.takeIf { page == "main" && it in 1..30 },
+                collapsedHeight,
                 fade("listTopFade", "top"), fade("listBottomFade", "bottom"),
                 (number("headerClipTop") ?: 0f).coerceIn(0f, 320f) * density,
                 (fields?.get("avatarVisible") as? JsonPrimitive)?.booleanOrNull == false,
@@ -165,10 +171,10 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
             )
         }
         val hideScrollBar = page == "secondary" && signals.isGroupAssistant
-        if (layout.rows != null || hideScrollBar || spacer === list && preset != null) {
+        if (layout.collapsedHeightPx != null || hideScrollBar || spacer === list && preset != null) {
             val binding = layouts.getOrPut(list) { QqViewGeometry(list) }
             if (preset == null) binding.restorePadding(list)
-            binding.collapse(list, layout.rows?.let { kmeerCollapsedHeight(it, density) })
+            binding.collapse(list, layout.collapsedHeightPx)
             binding.scrollBar(list, hide = hideScrollBar)
         } else restore(list)
         val hasFade = layout.topFade > 0f || layout.bottomFade > 0f

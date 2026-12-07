@@ -24,7 +24,8 @@ private const val DISTRIBUTION_ZIP_HINT = "请导入主题发行 ZIP 以获得�
 val ImportResult.Failure.failure: ImportFailure?
     get() {
         val issue = issues.firstOrNull { it.location.startsWith(STAGE_PREFIX) } ?: return null
-        val stage = ImportStage.valueOf(issue.location.removePrefix(STAGE_PREFIX))
+        val stage = ImportStage.entries.firstOrNull { it.name == issue.location.removePrefix(STAGE_PREFIX) }
+            ?: return null
         return ImportFailure(stage, message, issue.message)
     }
 

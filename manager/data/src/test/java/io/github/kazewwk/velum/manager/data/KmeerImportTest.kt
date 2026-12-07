@@ -6,12 +6,15 @@ import io.github.kazewwk.velum.manager.api.PublishState
 import io.github.kazewwk.velum.manager.api.ThemeKind
 import io.github.kazewwk.velum.manager.api.ThemeOrigin
 import io.github.kazewwk.velum.theme.BundleReader
-import io.github.kazewwk.velum.theme.BundleWriter
 import io.github.kazewwk.velum.theme.HostTarget
 import io.github.kazewwk.velum.theme.LoadedTheme
 import io.github.kazewwk.velum.theme.ThemeJson
 import io.github.kazewwk.velum.theme.ThemeResolver
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.plus
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
@@ -131,6 +134,36 @@ class KmeerImportTest : ManagerTest() {
         assertEquals(updated, f.scheme.publish.value)
     }
 
+    @Test fun concurrentCleanupAndKmeerBaseUpdateLeaveTheHostThemeCleared() = runTest {
+        val cleanupDispatcher = StandardTestDispatcher(testScheduler)
+        val f = fixture(backgroundScope + cleanupDispatcher, legacy = false)
+        val child = f.library.import(input("active.cmo.png", cmoFixture())).success()
+        f.scheme.useTheme(child.theme.id).getOrThrow()
+        f.scheme.publishNow().getOrThrow()
+        val previousVersion = (f.scheme.publish.value as PublishState.Published).bundleVersion
+        runCurrent()
+
+        val archive = fixtureAdaptation("3.14.5")
+        val cleanup = async(start = CoroutineStart.UNDISPATCHED) { f.scheme.cleanupHosts() }
+        assertTrue(cleanup.isActive)
+        val upgrade = async(start = CoroutineStart.UNDISPATCHED) { f.library.importKmeerLibrary(archive).success() }
+        cleanup.await().getOrThrow()
+        upgrade.await()
+        runCurrent()
+
+        assertEquals("3.14.5", f.library.details("kmeer.compat.scarlet")?.summary?.version)
+        assertEquals("kmeer.compat.scarlet", f.scheme.active.value.baseId)
+        assertEquals(1L, f.storage.delivery.preferences().number("cleanupSeq"))
+        assertNull(f.storage.delivery.currentFile("bundle"))
+        assertNull(f.service.prefs["bundle"])
+        assertFalse(f.scheme.liveSync.value)
+        assertSame(PublishState.Idle, f.scheme.publish.value)
+
+        f.scheme.publishNow().getOrThrow()
+        assertEquals(previousVersion + 1, (f.scheme.publish.value as PublishState.Published).bundleVersion)
+        assertNotNull(f.service.prefs["bundle"])
+    }
+
     @Test fun reattachesAnOldChildOnlyWhenOriginalHostIsRecorded() = runTest {
         val f = fixture(backgroundScope)
         val result = f.library.import(input("theme.cmo.png", cmoFixture())).success()
@@ -162,13 +195,13 @@ class KmeerImportTest : ManagerTest() {
         assertEquals("kmeer.compat.scarlet", reopened.details(result.theme.id)?.summary?.parentId)
         assertFalse(reopened.details(result.theme.id)?.conversion?.notes.orEmpty().contains(KMEER_REIMPORT))
         val scheme = DefaultSchemeRepository(context, f.root, reopened, f.userAssets, f.storage.delivery, backgroundScope,
-            kotlinx.coroutines.test.StandardTestDispatcher(testScheduler))
+            StandardTestDispatcher(testScheduler))
         runCurrent()
         assertEquals("kmeer.compat.scarlet", scheme.active.value.baseId)
         assertTrue(scheme.publish.value is PublishState.Published)
         scheme.update { it.copy(baseId = DEFAULT_THEME) }.getOrThrow()
         val manual = DefaultSchemeRepository(context, f.root, reopened, f.userAssets, f.storage.delivery, backgroundScope,
-            kotlinx.coroutines.test.StandardTestDispatcher(testScheduler))
+            StandardTestDispatcher(testScheduler))
         runCurrent()
         assertEquals(DEFAULT_THEME, manual.active.value.baseId)
     }
@@ -254,8 +287,8 @@ class KmeerImportTest : ManagerTest() {
         val samplePath = System.getenv("VELUM_KMEER_SAMPLES")
         assumeTrue(!samplePath.isNullOrBlank())
         val samples = File(checkNotNull(samplePath))
-        val root = temp.newFolder()
-        val library = DefaultThemeLibrary(context, root.resolve("themes"), UserAssets(context, root))
+        val f = fixture(backgroundScope)
+        val library = f.library
         library.initialize()
         val initial = library.themes.value
         assertEquals(7, initial.count { it.origin == ThemeOrigin.KMEER_COMPAT_BASE })
@@ -275,9 +308,13 @@ class KmeerImportTest : ManagerTest() {
             assertEquals(child.conversion, library.details(child.theme.id)?.conversion)
             for (variant in variants) {
                 val repo = library.repository()
-                val resolved = ThemeResolver(repo).resolve(variant.id)
                 val source = checkNotNull(repo.find(variant.id)).source
                 val report = ThemeJson.parseObject(source.read(KMEER_REPORT), KMEER_REPORT)
+                val counts = checkNotNull(report.objectAt("counts"))
+                val summary = checkNotNull(library.details(variant.id)?.conversion)
+                assertEquals(summary.mapped.toLong(), counts.number("mapped"))
+                assertEquals(summary.unmapped.toLong(), counts.number("unmapped"))
+                assertEquals(summary.ignored.toLong(), counts.number("ignored"))
                 if (base == "kmeer.compat.hana") {
                     val items = (report.getValue("entries") as JsonArray).map { it as JsonObject }
                     val names = items.filter { it.text("reason").orEmpty().startsWith("Imported loose ZIP media:") }
@@ -288,20 +325,19 @@ class KmeerImportTest : ManagerTest() {
                         listOf("kt", "pm", "sc", "sp", "sq", "ty", "wj", "wz", "yy", "zz").map { "chat_panel_ico_$it" }
                     assertTrue(names.toString(), names.containsAll(expected))
                 }
-                val bundle = root.resolve("variant.vbundle")
-                try {
-                    BundleWriter.write(resolved, bundle.toPath(), bundleVersion = 1)
-                    BundleReader.open(bundle.toPath()).use { installed ->
-                        installed.verify()
-                        for (app in HostTarget.entries) for (dark in listOf(false, true)) {
-                            val view = installed.view(app, dark)
-                            assertTrue("${variant.name} $app", view.issues.none { it.isError })
-                            assertNotNull(view.model.surface("chat").background)
-                        }
+                f.scheme.useTheme(variant.id).getOrThrow()
+                f.scheme.publishNow().getOrThrow()
+                val bundle = checkNotNull(f.storage.delivery.currentFile("bundle"))
+                BundleReader.open(bundle.toPath()).use { installed ->
+                    installed.verify()
+                    for (app in HostTarget.entries) for (dark in listOf(false, true)) {
+                        val view = installed.view(app, dark)
+                        assertTrue("${variant.name} $app", view.issues.none { it.isError })
+                        assertNotNull(view.model.surface("chat").background)
                     }
-                } finally {
-                    bundle.delete()
                 }
+                println("Kmeer manager import: $filename | ${variant.name} | ${variant.id} | " +
+                    "mapped=${summary.mapped}, unmapped=${summary.unmapped}, ignored=${summary.ignored}")
             }
         }
     }

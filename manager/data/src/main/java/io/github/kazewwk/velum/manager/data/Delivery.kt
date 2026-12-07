@@ -31,6 +31,10 @@ internal class Delivery(
 
     fun preferences(): JsonObject = synchronized(lock) { local }
 
+    fun bundleWasCleared(): Boolean = synchronized(lock) {
+        local.number("cleanupSeq") != null && local.text("bundle") == null
+    }
+
     private fun requireModern() = remote() ?: error("框架远程配置服务未连接")
 
     fun publishBundle(build: (Long, File) -> Unit): PublishedBundle = synchronized(bundleLock) {

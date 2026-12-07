@@ -10,6 +10,7 @@ import io.github.kazewwk.velum.render.DecorationSpec
 import io.github.kazewwk.velum.render.ListTopFade
 import io.github.kazewwk.velum.render.clipHeaderTop
 import io.github.kazewwk.velum.render.hidePageAvatar
+import io.github.kazewwk.velum.theme.model.FadeUnit
 import io.github.kazewwk.velum.theme.model.LayoutSpec
 import java.util.WeakHashMap
 import kotlin.math.roundToInt
@@ -33,7 +34,7 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
         applied.keys.toList().filter { it !== list }.forEach(::restorePadding)
         list?.let { set(it, value.listInset ?: 0f, value.listOffset ?: 0f) }
 
-        val nextHeader = bindings.headerContainer?.let { view ->
+        val nextHeader = bindings.headerContainer?.takeUnless { it === bindings.listContainer }?.let { view ->
             value.headerClipTop?.takeIf { it > 0f }?.let { view to it }
         }
         if (header != nextHeader) {
@@ -53,7 +54,8 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
             fadedList = nextList
         }
         nextList?.let {
-            if ((it.getTag(LIST_FADE) as? Fade)?.dp != fade) it.setFade(Fade(fade))
+            val existing = it.getTag(LIST_FADE) as? Fade
+            if (existing?.length != fade || existing.unit != value.fadeUnit) it.setFade(Fade(fade, value.fadeUnit))
         }
     }
 
@@ -128,7 +130,7 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
         invalidate()
     }
 
-    private class Fade(val dp: Float, val renderer: ListTopFade = ListTopFade()) {
+    private class Fade(val length: Float, val unit: FadeUnit, val renderer: ListTopFade = ListTopFade()) {
         var drawing = false
     }
 
@@ -144,8 +146,8 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
             }
             fade.drawing = true
             try {
-                fade.renderer.draw(canvas, list.width, list.height,
-                    fade.dp * list.resources.displayMetrics.density, content,
+                val pixels = if (fade.unit == FadeUnit.PX) fade.length else fade.length * list.resources.displayMetrics.density
+                fade.renderer.draw(canvas, list.width, list.height, pixels, content,
                     left = list.paddingLeft, top = list.paddingTop,
                     right = list.paddingRight, bottom = list.paddingBottom,
                 )
