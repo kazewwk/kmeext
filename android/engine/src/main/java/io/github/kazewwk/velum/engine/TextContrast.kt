@@ -30,10 +30,10 @@ internal class TextContrast(private val wallpaper: () -> BackgroundLayerView?) {
 
     fun colors(
         view: View, requested: StateValue<ThemeColor>, original: ColorStateList?, hint: Boolean = false,
-        pendingGlass: (View) -> Drawable? = { null },
+        minimumRatio: Double? = null, pendingGlass: (View) -> Drawable? = { null },
     ): ColorStateList? {
         val background = background(view, hint, pendingGlass)
-        val minimum = minimum(view)
+        val minimum = minimumRatio ?: minimum(view)
         fun adjust(color: ThemeColor?, vararg state: Int): ThemeColor? = color?.let {
             protect(it, background, minimum) ?: original?.getColorForState(state, original.defaultColor)?.let(::ThemeColor)
         }

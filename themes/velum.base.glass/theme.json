@@ -1118,7 +1118,7 @@
           }
         },
         {
-          "src": "assets/fx/prism.png",
+          "src": "assets/fx/prism-wallpaper-light.png",
           "depth": 0.8,
           "dark": {
             "src": "assets/fx/prism-wallpaper-dark.png"

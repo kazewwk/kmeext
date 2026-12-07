@@ -142,6 +142,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         var layoutPage: String? = null
         var anchor: List<View?> = emptyList()
         var icons: List<io.github.kazewwk.velum.engine.IconTarget> = emptyList()
+        var sendIconMode = false
         var pending = false
         var forced = false
     }
@@ -333,7 +334,10 @@ internal class QqRuntime(private val adapter: QqAdapter) {
             signals.activeSplash, signals.homeList.takeIf { tracked.key == "main" }, signals.contactsPager,
             signals.notificationContainer, signals.inputBar, signals.send, signals.inputIcons) +
             binding.transparentViews + signals.inputIcons?.tree()?.filterIsInstance<android.widget.ImageView>().orEmpty()
-        val changed = watch.forced || watch.anchor != anchor || watch.icons != binding.icons || watch.theme !== ctx.theme(activity)
+        val sendIconMode = (signals.send as? android.widget.TextView)?.hasQqSendIcon() == true
+        val changed = watch.forced || watch.anchor != anchor || watch.icons != binding.icons ||
+            watch.sendIconMode != sendIconMode || watch.theme !== ctx.theme(activity)
+        watch.sendIconMode = sendIconMode
         watch.forced = false
         watch.anchor = anchor
         watch.icons = binding.icons

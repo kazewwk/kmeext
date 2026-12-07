@@ -116,25 +116,33 @@ internal class VisualStyles(
         applyText(view, color, view.linkTextColors, "linkColor") { host, next -> (host as TextView).setLinkTextColor(next) }
     }
 
-    fun hint(view: TextView?, color: StateValue<ThemeColor>?, text: CharSequence? = null) {
+    fun hint(view: TextView?, color: StateValue<ThemeColor>?, text: CharSequence? = null, minimumRatio: Double? = null) {
         if (view == null) return
         if (text != null) {
             val original = view.hint
             remember(view, "hint") { (it as TextView).hint = original }
             view.hint = text
         }
-        applyText(view, color, view.hintTextColors, "hintColor") { host, next -> (host as TextView).setHintTextColor(next) }
+        applyText(view, color, view.hintTextColors, "hintColor", minimumRatio = minimumRatio) { host, next ->
+            (host as TextView).setHintTextColor(next)
+        }
+    }
+
+    fun readableIconTint(view: ImageView, color: StateValue<ThemeColor>) {
+        applyText(view, color, view.imageTintList, "iconTint", minimumRatio = 3.0) { host, next ->
+            (host as ImageView).imageTintList = next
+        }
     }
 
     private fun applyText(
         view: View, color: StateValue<ThemeColor>?, original: ColorStateList?, key: String,
-        tintedBackground: Int? = null, setter: (View, ColorStateList?) -> Unit,
+        tintedBackground: Int? = null, minimumRatio: Double? = null, setter: (View, ColorStateList?) -> Unit,
     ) {
         color ?: return
         val changesForView = changes.getOrPut(view, ::linkedMapOf)
         changesForView.remove("$key.layout")?.invoke(view)
         val tint = tintedBackground?.let(::ColorDrawable)
-        fun resolve(host: View) = contrast.colors(host, color, original, key == "hintColor") {
+        fun resolve(host: View) = contrast.colors(host, color, original, key == "hintColor", minimumRatio) {
             if (it === host && tint != null) tint else pendingGlass[it]
         } ?: original
         remember(view, key) { setter(it, original) }
@@ -181,7 +189,8 @@ internal class VisualStyles(
         }
     }
 
-    fun background(view: View?, value: Background?, radius: Float = 0f, insets: Insets? = null, includeHost: Boolean = false) {
+    fun background(view: View?, value: Background?, radius: Float = 0f, insets: Insets? = null,
+                   includeHost: Boolean = false, behindContent: Boolean = false) {
         if (view == null || value == null) return
         val effective = value.forState(VisualState.NORMAL)
         val currentBudget = budget
@@ -190,7 +199,7 @@ internal class VisualStyles(
             val glass = mapper.material(effective.material, currentBudget)
             val drawable = GlassDrawable(view, wallpaper(), caps.spec, glass.tier, CornerRadii(radius),
                 insets?.let(mapper::insets) ?: io.github.kazewwk.velum.render.Insets(), includeHost, failed)
-            installGlass(view, drawable, currentBudget.copy(glassTier = glass.tier), caps.tier)
+            installGlass(view, drawable, currentBudget.copy(glassTier = glass.tier), caps.tier, behindContent)
             return
         }
         val drawable = drawable(view, value, radius) ?: return
@@ -278,7 +287,7 @@ internal class VisualStyles(
         }
     }
 
-    private fun installGlass(view: View, glass: GlassDrawable, value: RenderBudget, maxTier: GlassTier) {
+    private fun installGlass(view: View, glass: GlassDrawable, value: RenderBudget, maxTier: GlassTier, behindContent: Boolean) {
         val sizing = View.OnLayoutChangeListener { changed, _, _, _, _, _, _, _, _ ->
             glass.setBounds(0, 0, changed.width, changed.height)
         }
@@ -305,7 +314,7 @@ internal class VisualStyles(
         try {
             glasses[glass] = maxTier
             glass.applyBudget(value)
-            if (value.glassTier == GlassTier.L0) {
+            if (behindContent || value.glassTier == GlassTier.L0) {
                 install()
                 return
             }

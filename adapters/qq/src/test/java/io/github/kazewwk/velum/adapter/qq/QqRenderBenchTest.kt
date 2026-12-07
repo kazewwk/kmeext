@@ -39,6 +39,7 @@ import io.github.kazewwk.velum.theme.ThemeResolver
 import io.github.kazewwk.velum.theme.model.ColorContrast
 import io.github.kazewwk.velum.theme.model.ThemeColor
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -205,6 +206,106 @@ class QqRenderBenchTest {
         }
     }
 
+    @Test fun sakuraSendRendersArtworkWithoutTheNativeLabel() = withThemes { loaded ->
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("velum.sub.sakura")
+        Host(temp.root, theme).use { host ->
+            for (dark in listOf(false, true)) {
+                RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
+                val fixture = host.show("chat-enabled", dark)
+                host.awaitArtwork()
+                val send = checkNotNull(fixture.send)
+                assertTrue("Expected the actual theme send artwork", send.background is QqGlyphDrawable)
+                assertEquals(fixture.dp(60), send.width)
+                assertEquals(fixture.dp(36), send.height)
+                assertEquals("发送", send.text.toString())
+                assertEquals("发送", send.contentDescription.toString())
+                // QUIButton can refresh native text colors without creating a new button.
+                send.setTextColor(Color.RED)
+                send.viewTreeObserver.dispatchOnPreDraw()
+                val rendered = Bitmap.createBitmap(send.width, send.height, Bitmap.Config.ARGB_8888)
+                val graphicOnly = Bitmap.createBitmap(send.width, send.height, Bitmap.Config.ARGB_8888)
+                try {
+                    send.draw(Canvas(rendered))
+                    send.background.draw(Canvas(graphicOnly))
+                    assertTrue("The send button must draw artwork", (0 until graphicOnly.width).any { x ->
+                        (0 until graphicOnly.height).any { y -> Color.alpha(graphicOnly.getPixel(x, y)) != 0 }
+                    })
+                    assertTrue("The send region must draw only the theme graphic, dark=$dark (text color=${send.currentTextColor})",
+                        rendered.sameAs(graphicOnly))
+                } finally {
+                    rendered.recycle()
+                    graphicOnly.recycle()
+                }
+                val nativeIcon = android.graphics.drawable.ColorDrawable(Color.GREEN).apply {
+                    setBounds(0, 0, fixture.dp(18), fixture.dp(18))
+                }
+                send.setCompoundDrawablesRelative(nativeIcon, null, null, null)
+                host.awaitArtwork()
+                assertTrue("Native icon mode owns the send graphics", send.background !is QqGlyphDrawable)
+                assertSame(nativeIcon, send.compoundDrawablesRelative[0])
+                assertTrue("Native mode retains its text color", Color.alpha(send.currentTextColor) > 0)
+                assertEquals(fixture.dp(60), send.width)
+                assertEquals(fixture.dp(36), send.height)
+
+                send.setCompoundDrawablesRelative(null, null, null, null)
+                host.awaitArtwork()
+                assertTrue("Text mode can be restyled on the same button", send.background is QqGlyphDrawable)
+                assertEquals(Color.TRANSPARENT, send.currentTextColor)
+            }
+        }
+    }
+
+    @Test fun sakuraDarkInputAndShortcutsMeetContrastOnThePaintedSurface() = withThemes { loaded ->
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("velum.sub.sakura")
+        Host(temp.root, theme).use { host ->
+            RuntimeEnvironment.setQualifiers("+night")
+            val fixture = host.show("chat-enabled", true)
+            val editor = checkNotNull(fixture.editor)
+            host.awaitArtwork()
+            val typedText = editor.currentTextColor
+            editor.text?.clear()
+            editor.isCursorVisible = false
+            host.awaitArtwork()
+            val hint = editor.currentHintTextColor
+            assertTrue("The placeholder must be present", !editor.hint.isNullOrBlank())
+            val icons = checkNotNull(fixture.shortcuts).tree().filterIsInstance<android.widget.ImageView>().toList()
+            assertEquals(6, icons.size)
+
+            val decor = host.activity.window.decorView
+            val painted = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+            val backing = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+            try {
+                decor.draw(Canvas(painted))
+                editor.setHintTextColor(Color.TRANSPARENT)
+                icons.forEach { it.visibility = View.INVISIBLE }
+                decor.draw(Canvas(backing))
+                val xy = IntArray(2).also(editor::getLocationInWindow)
+                val centerY = xy[1] + editor.height / 2
+                val startX = xy[0] + editor.compoundPaddingLeft
+                fun ratio(fg: Int, bg: Int) =
+                    io.github.kazewwk.velum.theme.model.ColorContrast.ratio(
+                        io.github.kazewwk.velum.theme.model.ThemeColor(fg), io.github.kazewwk.velum.theme.model.ThemeColor(bg))
+                for (offset in listOf(4, 28, 52)) {
+                    val background = backing.getPixel(startX + offset, centerY)
+                    val contrast = ratio(hint, background)
+                    assertTrue("Placeholder contrast $contrast:1 on ${Integer.toHexString(background)} (fg ${Integer.toHexString(hint)})", contrast >= 4.5)
+                    assertTrue("Typed input contrast ${ratio(typedText, background)}:1", ratio(typedText, background) >= 4.5)
+                }
+                for (icon in icons) {
+                    icon.getLocationInWindow(xy)
+                    var strongest = 1.0
+                    for (y in xy[1] until xy[1] + icon.height) for (x in xy[0] until xy[0] + icon.width) {
+                        strongest = maxOf(strongest, ratio(painted.getPixel(x, y), backing.getPixel(x, y)))
+                    }
+                    assertTrue("${icon.contentDescription} icon contrast $strongest:1", strongest >= 3.0)
+                }
+            } finally {
+                painted.recycle()
+                backing.recycle()
+            }
+        }
+    }
+
     @Test fun allFourNativeTabsCanBeTappedOnEveryKmeerBase() {
         assumeTrue("The original adapter is captured separately", phase != "before")
         withThemes { loaded ->
@@ -289,12 +390,15 @@ class QqRenderBenchTest {
                         host.show(screen, dark)
                         host.awaitArtwork()
                         val content = host.activity.findViewById<View>(android.R.id.content)
-                        val reference = if (module != null && suffix != "dark") host.newFixture(screen, dark).also {
+                        val reference = if (module != null && suffix != "qq4") host.newFixture(screen, dark).also {
                             KmeerRenderReference(theme, theme.view(HostTarget.QQ, dark), it, source).assemble(screen)
                             host.layout(it.root, content.width, content.height)
                         } else null
                         val postfix = suffix.takeIf { it.isNotEmpty() }?.let { "-$it" }.orEmpty()
-                        save(output.resolve("$key-$phase$postfix.png"), content, reference?.root)
+                        val filename = if (suffix == "qq4" && screen == "chat-enabled") {
+                            "qq-chat-${label.removeSuffix("-static")}-$mode.png"
+                        } else "$key-$phase$postfix.png"
+                        save(output.resolve(filename), content, reference?.root)
                     }
                 }
             }
@@ -303,7 +407,7 @@ class QqRenderBenchTest {
 
     private fun save(file: File, velum: View, reference: View?) {
         val columns = if (reference == null) 1 else 2
-        val width = if (suffix in setOf("r3", "dark")) 1080 / columns else if (reference == null) 620 else 600
+        val width = if (suffix == "r3" || suffix == "qq4") 1080 / columns else if (reference == null) 620 else 600
         val scale = width.toFloat() / velum.width
         val height = (velum.height * scale).toInt()
         val bitmap = Bitmap.createBitmap(width * columns, height + 32, Bitmap.Config.ARGB_8888)

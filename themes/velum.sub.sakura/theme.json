@@ -68,13 +68,45 @@
     "chat": {
       "background": {
         "$replace": true,
-        "type": "image",
-        "src": "assets/bg/bloom.png",
-        "scale": "inside",
-        "align": "center"
-      },
-      "dark": {
-        "dim": 0.52
+        "type": "layers",
+        "layers": [
+          {
+            "type": "gradient",
+            "kind": "linear",
+            "angle": 165,
+            "stops": [
+              [
+                "#F7DCE8",
+                0
+              ],
+              [
+                "#E2DBF8",
+                1
+              ]
+            ],
+            "dark": {
+              "stops": [
+                [
+                  "#2C1E37",
+                  0
+                ],
+                [
+                  "#3B2B4B",
+                  1
+                ]
+              ]
+            }
+          },
+          {
+            "type": "image",
+            "src": "assets/bg/bloom.png",
+            "scale": "inside",
+            "align": "center",
+            "dark": {
+              "dim": 0.52
+            }
+          }
+        ]
       }
     },
     "splash": {
