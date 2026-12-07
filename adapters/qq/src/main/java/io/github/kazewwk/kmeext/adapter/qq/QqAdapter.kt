@@ -118,7 +118,7 @@ class QqAdapter : HostAdapter, PageAvatarSource {
     override fun stylePage(activity: Activity, page: String, stylers: WindowStylers, features: FeatureGate) {
         when (page) {
             "chat" -> runtime?.styleChatPage(activity)
-            "secondary" -> runtime?.styleNavigationPage(activity, page)
+            "main", "drawer", "secondary" -> runtime?.styleNavigationPage(activity, page)
         }
     }
 

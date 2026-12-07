@@ -3,13 +3,18 @@ package io.github.kazewwk.kmeext.adapter.qq
 
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.ColorFilter
+import android.graphics.PixelFormat
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
@@ -23,6 +28,7 @@ import io.github.kazewwk.kmeext.theme.model.IconSpec
 import io.github.kazewwk.kmeext.theme.model.Insets
 import io.github.kazewwk.kmeext.theme.model.MaterialType
 import io.github.kazewwk.kmeext.theme.model.SearchBarStyle
+import io.github.kazewwk.kmeext.theme.model.StateValue
 import io.github.kazewwk.kmeext.theme.model.ThemeColor
 import io.github.kazewwk.kmeext.theme.model.VisualState
 import java.lang.ref.WeakReference
@@ -108,7 +114,7 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
         for (header in signals.refreshHeaders) {
             val wallpaper = runtime.qqTitleSurfaceColor(header, theme.model.surface("main").background, theme.dark)
             for (view in header.tree()) when {
-                view is TextView && view.text.isNotBlank() -> styler.qqReadableText(view, ink, wallpaper)
+                view is TextView && view.text.isNotBlank() -> styler.qqWallpaperCaption(view, ink, theme)
                 view is ImageView && view.drawable != null -> styler.tint(view, ColorStateList.valueOf(qqReadableColor(accent, wallpaper)))
                 view is android.widget.ProgressBar || view.isType("com.tencent.biz.qui.dragrefresh.QUIDragRefreshView") -> {
                     // QQ's animated indicator paints its own bitmap. Tint its output without replacing its state machine.
@@ -133,10 +139,13 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
         }.distinct()
         cards.forEach { styler.background(it, fill, radius) }
         val wallpaper = runtime.qqTitleSurfaceColor(panel, theme.model.surface("main").background, theme.dark)
+        val captions = setOf("最近使用", "下滑查看全部", "下滑查看更多", "Recently Used")
+        val photoDark = theme.dark && theme.model.layout["main"]?.kmeerModule != null
         labels.forEach { label ->
             val card = label.parents().any { it in cards }
-            val paint = if (card) cardBase else wallpaper
-            styler.qqReadableText(label, ink, paint)
+            val titleOnDarkPhoto = photoDark && label.label() in setOf("小程序", "Mini Apps")
+            if (label.label() in captions || titleOnDarkPhoto) styler.qqWallpaperCaption(label, ink, theme)
+            else styler.qqReadableText(label, ink, if (card) cardBase else wallpaper)
         }
     }
 
@@ -176,7 +185,8 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
             if (target is ViewGroup || target is TextView) styler.background(target, fill, radius)
             val text = spec?.textColor ?: skin?.menuTextColor
             labels.filter { label -> label.parents().any { it === target } }.forEach {
-                styler.qqReadableText(it, text, base)
+                if (role == "signature") styler.qqWallpaperCaption(it, text, theme)
+                else styler.qqReadableText(it, text, base)
             }
             if (runtime.ctx.features.allows(io.github.kazewwk.kmeext.engine.Feature.ICONS)) {
                 val glyph = target.tree().filterIsInstance<ImageView>()
@@ -204,7 +214,7 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
             for ((role, action) in group) {
                 val entry = TextView(activity).apply {
                     text = publicLabels.getValue(role)
-                    textSize = 13f
+                    textSize = 16f
                     gravity = android.view.Gravity.CENTER
                     minHeight = (52 * resources.displayMetrics.density).roundToInt()
                     isFocusable = true
@@ -219,7 +229,7 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
                 if (runtime.ctx.features.allows(io.github.kazewwk.kmeext.engine.Feature.ICONS)) {
                     val icon = theme.model.icons["drawer.$role"]?.forState(VisualState.NORMAL) as? IconSpec.Image
                     val image = icon?.let { runtime.image(entry, it.src) }
-                    val size = (22 * entry.resources.displayMetrics.density).roundToInt()
+                    val size = (24 * entry.resources.displayMetrics.density).roundToInt()
                     image?.setBounds(0, 0, size, size)
                     entry.setCompoundDrawablesRelative(null, image, null, null)
                 }
@@ -310,6 +320,48 @@ internal fun ViewGroup.qqNativeTabBacking() = (parent as? ViewGroup)?.let { host
         it.isType(QqFinders.BLUR) && (it.idName() == "kmr" ||
             width > 0 && it.width == width && it.height == height && it.bottom == bottom)
     }
+}
+
+internal fun WindowStylers.qqWallpaperCaption(
+    label: TextView, ink: StateValue<ThemeColor>?, theme: ThemeView,
+) {
+    val fill = qqChromeTint(theme) or 0xff000000.toInt()
+    backgroundDrawable(label, QqCaptionSurface(label, fill))
+    qqReadableText(label, ink, fill)
+}
+
+private class QqCaptionSurface(private val label: TextView, color: Int) : Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+    private val area = RectF()
+
+    override fun draw(canvas: Canvas) {
+        val layout = label.layout ?: return
+        val density = label.resources.displayMetrics.density
+        val slack = (bounds.height() - label.extendedPaddingTop - label.extendedPaddingBottom - layout.height).coerceAtLeast(0)
+        val offset = when (label.gravity and Gravity.VERTICAL_GRAVITY_MASK) {
+            Gravity.BOTTOM -> slack
+            Gravity.CENTER_VERTICAL -> slack / 2f
+            else -> 0f
+        }.toFloat()
+        val x = bounds.left + label.compoundPaddingLeft - label.scrollX
+        val y = bounds.top + label.extendedPaddingTop + offset - label.scrollY
+        val lines = 0 until layout.lineCount
+        if (lines.isEmpty()) return
+        area.set(
+            x + lines.minOf(layout::getLineLeft) - 6f * density,
+            y - 2f * density,
+            x + lines.maxOf(layout::getLineRight) + 6f * density,
+            y + layout.height + 2f * density,
+        )
+        if (area.intersect(bounds.left.toFloat(), bounds.top.toFloat(), bounds.right.toFloat(), bounds.bottom.toFloat())) {
+            canvas.drawRoundRect(area, 6f * density, 6f * density, paint)
+        }
+    }
+
+    override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+    override fun setColorFilter(filter: ColorFilter?) { paint.colorFilter = filter }
+    @Deprecated("Android drawable opacity")
+    override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
 
 internal fun WindowStylers.qqTintedShape(view: View, shape: Background.Image, color: Int): Drawable? =

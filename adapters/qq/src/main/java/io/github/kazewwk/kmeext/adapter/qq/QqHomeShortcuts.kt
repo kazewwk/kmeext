@@ -137,6 +137,8 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime) {
             val button = if (graphic != null) ImageView(host.context).apply {
                 setImageDrawable(graphic)
                 scaleType = ImageView.ScaleType.FIT_CENTER
+                val inset = dp(host, if (binding.spec.end == null) 3f else 4f)
+                setPadding(inset, inset, inset, inset)
             } else TextView(host.context).apply {
                 text = entry.label
                 textSize = 13f

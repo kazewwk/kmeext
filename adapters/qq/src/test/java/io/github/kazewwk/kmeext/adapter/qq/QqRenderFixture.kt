@@ -20,6 +20,7 @@ import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.tencent.aio.part.fitwindow.vb.FitSystemWindowVB
 import com.tencent.aio.widget.bounce.AIORefreshLayout
+import com.tencent.mobileqq.activity.aio.drawer.DrawerOnlineStatusView
 import com.tencent.mobileqq.activity.contacts.base.HeaderScrollView
 import com.tencent.mobileqq.activity.contacts.base.tabs.ContactsViewPager
 import com.tencent.mobileqq.activity.home.view.TitleAreaHeadLayout
@@ -270,7 +271,9 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
         profile.put(text("个人资料", 14f).apply {
             setOnClickListener { lastClickedHostControl = "个人资料" }
         }, width = 92, height = 40, gravity = Gravity.TOP or Gravity.END, top = 37, end = 18)
-        profile.put(text("在线 · 周末在路上", 13f, muted), height = 25, start = 24, top = 146)
+        val status = DrawerOnlineStatusView(activity)
+        status.put(text("在线 · 周末在路上", 13f, muted), height = 25)
+        profile.put(status, height = 25, start = 24, top = 146)
         profile.put(text("编辑签名", 14f, muted).apply {
             setOnClickListener { lastClickedHostControl = "编辑签名" }
         }, width = 105, height = 36, start = 24, top = 180)

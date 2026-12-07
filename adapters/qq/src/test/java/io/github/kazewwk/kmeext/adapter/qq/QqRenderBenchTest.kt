@@ -636,13 +636,22 @@ class QqRenderBenchTest {
                         if (phase == "after" && suffix == "qqnav") {
                             val signals = QqViewSignals(host.activity)
                             val scope = when (screen) {
-                                "home-pull" -> signals.refreshHeaders.asSequence().flatMap { it.tree() }
+                                "home-pull" -> fixture.root.tree()
+                                    .filterIsInstance<com.tencent.qqnt.chats.view.ConversationPullRefreshHeaderView>()
+                                    .flatMap { it.tree() }
                                 "home-half", "home-open" -> fixture.panel?.tree()
                                 "drawer" -> signals.drawer?.tree()
-                                "login" -> signals.loginFields.asSequence().flatMap { it.tree() }
-                                "assistant", "forward" -> content.tree()
+                                "login" -> fixture.root.tree().filterIsInstance<android.widget.EditText>()
+                                "assistant" -> content.tree().filter { label ->
+                                    fixture.list?.let { list ->
+                                        !label.parents().any { it === list } || insideAuditViewport(label, list, theme, dark)
+                                    } ?: true
+                                }
+                                "forward" -> content.tree()
                                 "group-todo" -> signals.notificationList?.tree()
-                                "home" -> fixture.rows.asSequence().flatMap { it.row.tree() } + fixture.tab.tree()
+                                "home" -> fixture.rows.asSequence().filter { row ->
+                                    fixture.list?.let { insideAuditViewport(row.row, it, theme, dark) } == true
+                                }.flatMap { it.row.tree() } + fixture.tab.tree()
                                 else -> null
                             }
                             if (scope != null) {
@@ -654,6 +663,15 @@ class QqRenderBenchTest {
                 }
             }
         }
+    }
+
+    private fun insideAuditViewport(view: View, list: View, theme: ResolvedTheme, dark: Boolean): Boolean {
+        val density = list.resources.displayMetrics.density
+        val fade = QqKmeerLayoutSpec.from(theme.view(HostTarget.QQ, dark).layoutFields("main"), "main", density)
+        val origin = IntArray(2).also(list::getLocationInWindow)[1]
+        val top = IntArray(2).also(view::getLocationInWindow)[1] - origin
+        // Lab and module gradients intentionally make text fade at the edges of the viewport.
+        return top >= fade.topFade && top + view.height <= list.height - fade.bottomFade
     }
 
     private fun View.control(label: String, exclude: View? = null): View? {

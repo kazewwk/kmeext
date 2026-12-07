@@ -6,6 +6,7 @@ import android.app.Dialog
 import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.PorterDuff
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.os.SystemClock
@@ -387,7 +388,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
             style(view) { styler ->
                 val surface = qqChromeTint(theme)
                 val fill = Background.Color(ThemeColor(surface))
-                styler.background(view, fill, radius = 28f)
+                styler.background(view, fill, radius = 40f)
                 val readable = qqSurfaceColor(fill, theme.dark)
                 view.tree().filterIsInstance<android.widget.EditText>().forEach { field ->
                     styler.qqReadableText(field, null, readable)
@@ -505,22 +506,38 @@ internal class QqChrome(private val runtime: QqRuntime) {
     private fun drawer(root: ViewGroup, content: ViewGroup?) {
         val labels = root.tree().filterIsInstance<TextView>().filter { it.isShown && it.text.isNotBlank() }.toList()
         val menu = if (content is android.widget.ScrollView) content.getChildAt(0) as? ViewGroup else content
-        val parts = qqDrawerParts(menu, labels)
-        val skin = runtime.theme(root.context)?.model?.components?.drawerPanel
+        val header = root.tree().firstOrNull { it.isType(QqPages.DRAWER_STATUS) }?.parent as? View
+        val parts = qqDrawerParts(menu, labels, header)
+        val theme = runtime.theme(root.context) ?: return
+        val skin = theme.model.components.drawerPanel
         style(root) { styler ->
             parts.profile?.let { styler.components.drawerProfile(it, parts.nickname) }
             parts.groups.forEachIndexed { index, group ->
                 styler.components.drawerMenu(group, index)
-                val theme = runtime.theme(root.context) ?: return@forEachIndexed
                 val base = runtime.qqTitleSurfaceColor(group, skin?.menuBackgrounds?.getOrNull(index), theme.dark)
                 group.tree().filterIsInstance<TextView>().forEach { label ->
                     styler.qqReadableText(label, skin?.menuTextColor, base)
                 }
             }
             parts.footer?.let(styler.components::drawerBottom)
-            if (skin != null) styler.drawerDetails(root, parts, skin, overlays)
-            val theme = runtime.theme(root.context) ?: return@style
-            if (theme.model.layout["main"]?.kmeerModule != null) surfaces.drawerActions(styler, root, menu, theme)
+            if (skin != null) {
+                styler.drawerDetails(root, parts, skin, overlays)
+                if (theme.dark && (skin.profileCardTop != null || skin.profileCardBottom != null)) {
+                    // Recolor only the newly constructed Kmeer profile backing and retain the authored shape.
+                    parts.profile?.background?.mutate()?.apply {
+                        setTint(qqChromeTint(theme) or 0xff000000.toInt())
+                        setTintMode(PorterDuff.Mode.SRC_IN)
+                    }
+                }
+            }
+            if (theme.model.layout["main"]?.kmeerModule != null) {
+                parts.nickname?.let { label -> styler.qqWallpaperCaption(label, skin?.nameTextColor, theme) }
+                root.tree().firstOrNull { it.isType(QqPages.DRAWER_STATUS) }?.tree()
+                    ?.filterIsInstance<TextView>()?.filter { it.text.isNotBlank() }?.forEach { label ->
+                        styler.qqWallpaperCaption(label, skin?.menuTextColor, theme)
+                    }
+                surfaces.drawerActions(styler, root, menu, theme)
+            }
         }
     }
 
@@ -573,15 +590,16 @@ internal data class QqDrawerParts(
     val footer: View?,
 )
 
-internal fun qqDrawerParts(menu: ViewGroup?, labels: List<TextView>): QqDrawerParts {
+internal fun qqDrawerParts(menu: ViewGroup?, labels: List<TextView>, header: View? = null): QqDrawerParts {
     val nickname = labels.firstOrNull { it.idName() == "pr3" || it.idName()?.contains("nickname") == true }
-    val profile = nickname?.parent as? View
+        ?: header?.tree()?.filterIsInstance<TextView>()?.filter { it in labels }?.maxByOrNull { it.textSize }
+    val profile = header ?: nickname?.parent as? View
     // A Settings entry in the scrollable list is a menu item; the fixed entry is the footer.
     val footer = labels.firstOrNull { label ->
         label.label() in setOf("设置", "Settings") && label.parents().none { it === menu }
     }?.parent as? View
     val groups = if (menu == null) emptyList() else (0 until menu.childCount).map(menu::getChildAt).filter { group ->
-        labels.any { label -> label !== nickname && label.parents().any { it === group } }
+        group !== profile && labels.any { label -> label !== nickname && label.parents().any { it === group } }
     }
     return QqDrawerParts(profile, nickname, groups, footer)
 }
