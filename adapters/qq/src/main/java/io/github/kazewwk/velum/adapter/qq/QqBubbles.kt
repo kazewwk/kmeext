@@ -2,7 +2,6 @@ package io.github.kazewwk.velum.adapter.qq
 
 import android.app.Activity
 import android.content.Context
-import android.content.res.ColorStateList
 import android.graphics.Paint
 import android.text.SpannableString
 import android.view.View
@@ -18,12 +17,15 @@ import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
 internal class QqBubbles(private val runtime: QqRuntime) {
+    private data class HostBubble(val self: Boolean, val decorated: Boolean)
     private data class Rendered(val conversation: String?, val fingerprint: Int, val self: Boolean)
     private val ctx get() = runtime.ctx
     private val pressTargets = WeakHashMap<View, MutableSet<QqBubblePress>>()
     private val templates = WeakHashMap<View, QqBubbleTemplate>()
     private val boundSides = WeakHashMap<View, Boolean>()
-    private val defaultInfo = WeakHashMap<Any, Boolean>()
+    private val hostInfo = WeakHashMap<Any, HostBubble>()
+    private val memberRows = WeakHashMap<View, Boolean>()
+    private val memberVoice = WeakHashMap<View, Boolean>()
     private val formatted = WeakHashMap<View, Rendered>()
     private val typing = WeakHashMap<View, Boolean>()
     private val voiceSide = WeakHashMap<View, Boolean>()
@@ -37,35 +39,9 @@ internal class QqBubbles(private val runtime: QqRuntime) {
         }))
         runtime.after("bubble.skinInfo", Feature.BUBBLE) { call, value ->
             if (value == null) return@after
-            val context = call.args.firstOrNull() as? Context ?: return@after
-            val activity = runtime.activity(context) ?: return@after
-            val self = QqReflect.call(call.args.getOrNull(1), "isSelf") as? Boolean ?: return@after
-            val bubble = ctx.theme(activity)?.model?.components?.bubble ?: return@after
-            val spec = (if (self) bubble.self else bubble.peer) ?: return@after
-            synchronized(defaultInfo) { defaultInfo[value] = self }
-            val target = activity.window.decorView
-            ctx.style(activity, Feature.BUBBLE) { styler ->
-                val member = runtime.method("bubble.background")
-                val setter = runtime.method("bubble.backgroundSetter")
-                val host = member?.invoke(value)
-                if (host != null && setter != null) {
-                    styler.bubble.staticDrawable(target, self)?.let { setter.invoke(host, it) }
-                }
-            }
-            if ("text" in (bubble.applyTo ?: BubbleSetStyle.APPLY_TARGETS)) {
-                val colors = runtime.method("bubble.colors")?.invoke(value)
-                if (colors != null) {
-                    val state = spec.textColor
-                    if (state != null) {
-                        for (field in colors.javaClass.declaredFields.filter { it.type == ColorStateList::class.java }) {
-                            field.isAccessible = true
-                            val current = field.get(colors) as? ColorStateList ?: continue
-                            val updated = state.stateColors(current.defaultColor) ?: continue
-                            field.set(colors, updated)
-                        }
-                    }
-                }
-            }
+            val item = call.args.getOrNull(1)
+            val self = QqReflect.call(item, "isSelf") as? Boolean ?: return@after
+            synchronized(hostInfo) { hostInfo[value] = HostBubble(self, qqHasMemberBubble(item)) }
         }
 
         for (template in QqBubbleTemplate.entries) {
@@ -85,6 +61,7 @@ internal class QqBubbles(private val runtime: QqRuntime) {
             before = { call ->
                 (QqReflect.call(call.receiver, "getHostView") as? View)?.let {
                     boundSides.remove(it)
+                    memberRows.remove(it)
                     restore(it)
                 }
             },
@@ -96,10 +73,12 @@ internal class QqBubbles(private val runtime: QqRuntime) {
         ))
         runtime.after("bubble.ptt", Feature.BUBBLE) { call, _ ->
             val root = call.receiver?.let { runtime.method("bubble.pttView")?.invoke(it) } as? View ?: return@after
-            val self = synchronized(defaultInfo) { defaultInfo[call.args.firstOrNull()] }
+            val info = synchronized(hostInfo) { hostInfo[call.args.firstOrNull()] }
+            val self = info?.self
                 ?: bubbleSide(template(root), root.parents().firstNotNullOfOrNull { boundSides[it] }) ?: return@after
             val holder = root.parent as? View ?: root
             voiceSide[holder] = self
+            memberVoice[holder] = info?.decorated == true
             val time = root.tree().filterIsInstance<TextView>().firstOrNull { it.text.any(Char::isDigit) }
             val activity = root.context.activity() ?: return@after
             applyBubble(activity, holder, holder, self, time, voice = true)
@@ -112,6 +91,7 @@ internal class QqBubbles(private val runtime: QqRuntime) {
             val self = bubbleSide(template(parent), voiceSide[parent]) ?: return@after
             val text = translation.tree().filterIsInstance<TextView>().firstOrNull()
             voiceSide[translation] = self
+            memberVoice[translation] = memberVoice[parent] == true
             applyBubble(activity, parent, translation, self, text, voice = true)
         }
         runtime.after("aio.navTip", Feature.COMPONENTS) { call, _ ->
@@ -168,6 +148,7 @@ internal class QqBubbles(private val runtime: QqRuntime) {
         runtime.hook(runtime.named(wave, "setProgressColor", Int::class.javaPrimitiveType!!), Feature.BUBBLE,
             HookCallbacks(before = { call ->
                 val view = call.receiver as? View ?: return@HookCallbacks
+                if (view.parents().any { memberVoice[it] == true || memberRows[it] == true }) return@HookCallbacks
                 val self = bubbleSide(template(view), view.parents().firstNotNullOfOrNull { voiceSide[it] }) ?: return@HookCallbacks
                 val bubble = runtime.theme(view.context)?.model?.components?.bubble
                 val rgb = (if (self) bubble?.self else bubble?.peer)?.textColor?.colorFor(view) ?: return@HookCallbacks
@@ -187,6 +168,7 @@ internal class QqBubbles(private val runtime: QqRuntime) {
         }
         val self = bubbleSide(marker, QqReflect.call(item, "isSelf") as? Boolean) ?: return
         boundSides[root] = self
+        memberRows[root] = qqHasMemberBubble(item)
         applyMessage(activity, root, self, notify = true)
     }
 
@@ -223,7 +205,14 @@ internal class QqBubbles(private val runtime: QqRuntime) {
         if (bubble != null) applyBubble(activity, root, bubble, self, message, reply)
         val nickname = views.filterIsInstance<TextView>().firstOrNull { it.javaClass.simpleName == "AIONickTextView" }
         val extra = views.filterIsInstance<TextView>().firstOrNull { it.idName()?.let { id -> "level" in id || "honor" in id } == true }
-        if (nickname != null || extra != null) ctx.style(activity, Feature.COMPONENTS) { it.components.chatTitle(null, nickname, extra) }
+        if (nickname != null || extra != null) ctx.style(activity, Feature.COMPONENTS) { styler ->
+            val theme = ctx.theme(activity) ?: return@style
+            styler.components.chatTitle(null, nickname, extra)
+            val skin = theme.model.components.chatTitle
+            val base = qqSurfaceColor(theme.model.surface("chat").background, theme.dark)
+            nickname?.let { styler.qqReadableText(it, skin?.nickname, base) }
+            extra?.let { styler.qqReadableText(it, skin?.nicknameExtra, base) }
+        }
         ctx.style(activity, Feature.AVATAR) { styler ->
             val layout = ctx.theme(activity)?.model?.layout?.get("chat")
             val visible = (if (self) layout?.selfAvatarVisible else layout?.peerAvatarVisible) ?: layout?.avatarVisible
@@ -233,7 +222,7 @@ internal class QqBubbles(private val runtime: QqRuntime) {
                     it.parents().any { parent -> parent in containers })
             }
             avatars.forEach { avatar ->
-                styler.avatar.apply(avatar)
+                styler.avatar.qqAvatar(avatar)
                 if (visible == false) styler.avatar.hide(avatar)
             }
         }
@@ -246,8 +235,15 @@ internal class QqBubbles(private val runtime: QqRuntime) {
         if (voice && "voice" !in (set.applyTo ?: BubbleSetStyle.APPLY_TARGETS)) return
         val spec = (if (self) set.self else set.peer) ?: return
         ctx.style(activity, Feature.BUBBLE) { stylers ->
+            stylers.bubble.restore(bubble, text, reply)
+            if (memberVoice[bubble] == true || row.parents().any { memberRows[it] == true } ||
+                bubble.tree().any(View::isQqMemberBubbleLayer)) return@style
+            val nativeInsets = bubble.background?.opticalInsetsCompat(bubble.resources.displayMetrics.density)
             stylers.bubble.apply(bubble, self, text, reply)
-            spec.drawableInset?.let { stylers.insetBubble(bubble, it) }
+            val radius = if (ctx.theme(activity)?.model?.layout?.get("main")?.kmeerModule == null) 16f else null
+            val insets = spec.drawableInset ?: nativeInsets
+            if (radius != null) stylers.clipBubble(bubble, radius, insets)
+            else insets?.let { stylers.insetBubble(bubble, it) }
             if (spec.pressedImage != null || spec.image?.pressed != null) {
                 val source = bubblePressSource(row, bubble, text)
                 if (source !== bubble) {
@@ -293,6 +289,7 @@ internal class QqBubbles(private val runtime: QqRuntime) {
         ctx.style(activity, Feature.BUBBLE) { styler ->
             root.tree().forEach { view ->
                 voiceSide.remove(view)
+                memberVoice.remove(view)
                 styler.bubble.restore(view)
                 styler.icons.restore(view)
                 styler.avatar.restore(view)
@@ -300,6 +297,33 @@ internal class QqBubbles(private val runtime: QqRuntime) {
         }
     }
 
+}
+
+// 17090's native message record exposes the VAS attributes independently of the
+// drawable, which may arrive after the row bind.
+internal fun qqHasMemberBubble(item: Any?): Boolean {
+    val record = QqReflect.call(item, "getMsgRecord") ?: return false
+    val attributes = QqReflect.read(record, "msgAttrs") as? Map<*, *> ?: return false
+    val vas = QqReflect.read(attributes[1], "vasMsgInfo")
+    val bubble = QqReflect.read(vas, "bubbleInfo")
+    return listOf("bubbleId", "subBubbleId", "bubbleDiyTextId").any { key ->
+        (QqReflect.read(bubble, key) as? Number)?.toInt()?.let { it > 0 } == true
+    }
+}
+
+private fun View.isQqMemberBubbleLayer(): Boolean {
+    if (!isShown) return false
+    val name = javaClass.simpleName
+    return name.contains("VipBubble", true) || name.contains("BubblePendant", true) ||
+        idName()?.let { it.contains("vip_bubble", true) || it.contains("bubble_pendant", true) } == true
+}
+
+private fun android.graphics.drawable.Drawable.opticalInsetsCompat(density: Float): io.github.kazewwk.velum.theme.model.Insets? {
+    if (android.os.Build.VERSION.SDK_INT < 29) return null
+    val value = opticalInsets
+    if (value.top == 0 && value.bottom == 0 && value.left == 0 && value.right == 0) return null
+    return io.github.kazewwk.velum.theme.model.Insets(value.left / density, value.top / density,
+        value.right / density, value.bottom / density)
 }
 
 internal enum class QqBubbleTemplate { PEER, SELF, TIPS }

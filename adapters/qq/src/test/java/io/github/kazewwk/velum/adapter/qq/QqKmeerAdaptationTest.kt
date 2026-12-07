@@ -158,7 +158,7 @@ class QqKmeerAdaptationTest {
         val signals = QqViewSignals(activity)
         assertSame(timeline, signals.chatList)
         assertSame(notification, signals.notificationContainer)
-        assertEquals(listOf(notification), signals.bindings("chat").transparentViews)
+        assertEquals(listOf(notification, timeline, messages, root), signals.bindings("chat").transparentViews)
     }
 
     @Test fun visibleSplashOwnsItsSceneUntilTheNativeWidgetFades() {

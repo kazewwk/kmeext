@@ -41,7 +41,7 @@ internal object QqIcons {
         "groups" to "我的群聊|群聊|groups", "wallet" to "我的钱包|QQ钱包|钱包|wallet",
         "files" to "我的文件|文件|files", "favorites" to "我的收藏|收藏|favorites",
         "scan" to "扫一扫|scan", "checkIn" to "打卡|签到|check in", "checkedIn" to "已打卡|已签到|checked in",
-        "back" to "返回|back", "avatarFrame" to "头像|我的头像|avatar",
+        "back" to "返回|back",
         "expand" to "展开|展开菜单|expand", "refresh" to "刷新|refresh",
     )
     private val contacts = labels("newFriend" to "新朋友|new friends", "groupNotice" to "群通知|group notifications")
@@ -58,7 +58,7 @@ internal object QqIcons {
         "about" to "关于QQ|about", "storage" to "存储空间|storage",
         "settings" to "设置|settings", "help" to "帮助|关于QQ与帮助|帮助与反馈|help",
         "lab" to "实验室|QQ实验室|lab", "qrCode" to "我的二维码|二维码|QR code",
-        "avatarFrame" to "头像|我的头像|avatar", "arrow" to "返回|back",
+        "arrow" to "返回|back",
     )
     private val status = labels(
         "online" to "在线|online", "away" to "离开|away", "busy" to "忙碌|busy",
@@ -67,7 +67,7 @@ internal object QqIcons {
     )
 
     fun page(signals: QqViewSignals, page: String, configured: Set<String>): List<IconTarget> = buildList {
-        if (page in setOf("main", "contacts", "discover")) {
+        if (page in setOf("main", "contacts", "discover", "channel")) {
             val pane = signals.tab?.tree()?.toList().orEmpty()
             for (label in pane.filterIsInstance<TextView>()) {
                 val key = when (label.label()) {
@@ -84,9 +84,8 @@ internal object QqIcons {
                 if (key != null) (label.icon("tab.$key") ?: imageSibling(label, "tab.$key"))?.let(::add)
             }
             signals.homeTitle?.let { title ->
-                find(title, "titleBar", labels("avatarFrame" to "头像|我的头像", "logo" to "QQ",
+                find(title, "titleBar", labels("logo" to "QQ",
                     "search" to "搜索|search", "add" to "添加|更多功能|add")).let(::addAll)
-                title.tree().firstOrNull { it.idName() == "conversation_head" }?.icon("titleBar.avatarFrame")?.let(::add)
             }
         }
         when (page) {
@@ -109,7 +108,6 @@ internal object QqIcons {
                         it.idName()?.contains("online_status", true) == true && status[it.label().lowercase()] == null
                     }?.icon("chatStatus.other")?.let(::add)
                 }
-                addAll(inputTargets(signals.inputIcons, signals.views))
                 signals.panel?.let { addAll(find(it, "panel", panel)) }
             }
             "drawer" -> signals.drawer?.let { root ->
@@ -129,7 +127,7 @@ internal object QqIcons {
             }
             "settings" -> signals.content?.let {
                 addAll(find(it, "settings", settings, prefixKey = { key ->
-                    if (key == "avatarFrame" || key == "arrow") key else "item.$key"
+                    if (key == "arrow") key else "item.$key"
                 }))
                 for (row in signals.views.filter(::settingRow)) {
                     val arrow = row.tree().filterIsInstance<ImageView>().lastOrNull { image ->

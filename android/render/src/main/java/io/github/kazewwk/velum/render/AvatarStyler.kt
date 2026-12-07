@@ -17,6 +17,7 @@ import android.os.Build
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.view.ViewTreeObserver
+import android.widget.ImageView
 import java.lang.ref.WeakReference
 import io.github.kazewwk.velum.render.asset.AssetRef
 import java.util.WeakHashMap
@@ -36,11 +37,17 @@ class AvatarStyler(private val assets: RenderAssets) {
     private data class Binding(val original: ViewOutlineProvider?, val clipped: Boolean, val overlay: AvatarOverlay)
     private val bindings = WeakHashMap<View, Binding>()
 
-    fun apply(view: View, spec: AvatarSpec) {
+    fun apply(view: View, spec: AvatarSpec) = apply(view, spec, null)
+
+    fun applyFrameAroundContent(view: View, spec: AvatarSpec, acceptsFrame: (Bitmap) -> Boolean) =
+        apply(view, spec, acceptsFrame)
+
+    private fun apply(view: View, spec: AvatarSpec, acceptsFrame: ((Bitmap) -> Boolean)?) {
         restore(view)
         val density = view.resources.displayMetrics.density
         val frame = spec.frame?.let { assets.bitmap(it, view.width, view.height) }
-        val overlay = AvatarOverlay(view, spec, density, frame)
+            ?.takeIf { acceptsFrame?.invoke(it) != false }
+        val overlay = AvatarOverlay(view, spec, density, frame, acceptsFrame != null)
         bindings[view] = Binding(view.outlineProvider, view.clipToOutline, overlay)
         view.outlineProvider = object : ViewOutlineProvider() {
             private val path = Path()
@@ -81,6 +88,7 @@ class AvatarStyler(private val assets: RenderAssets) {
         private val spec: AvatarSpec,
         private val density: Float,
         private val frame: Bitmap?,
+        private val protectPortrait: Boolean,
     ) : Drawable(), View.OnLayoutChangeListener, View.OnAttachStateChangeListener, ViewTreeObserver.OnPreDrawListener {
         private val target = WeakReference(view)
         private var overlayHost: WeakReference<View>? = null
@@ -166,9 +174,15 @@ class AvatarStyler(private val assets: RenderAssets) {
         private val path = Path()
         private val frameBounds = RectF()
         private val area = RectF()
+        private val portrait = Path()
 
         override fun onBoundsChange(bounds: Rect) {
             area.set(bounds)
+            val image = target.get() as? ImageView
+            if (protectPortrait && image != null) {
+                area.set(bounds.left + image.paddingLeft.toFloat(), bounds.top + image.paddingTop.toFloat(),
+                    bounds.right - image.paddingRight.toFloat(), bounds.bottom - image.paddingBottom.toFloat())
+            }
             if (spec.shape == AvatarShape.CIRCLE) {
                 val radius = minOf(area.width(), area.height()) / 2f
                 area.set(area.centerX() - radius, area.centerY() - radius, area.centerX() + radius, area.centerY() + radius)
@@ -177,6 +191,14 @@ class AvatarStyler(private val assets: RenderAssets) {
             val inset = spec.frameInsetDp * density
             frameBounds.inset(inset, inset)
             if (frame != null && !frameBounds.isEmpty) {
+                if (protectPortrait) {
+                    val scale = minOf(frameBounds.width() / frame.width, frameBounds.height() / frame.height)
+                    frameBounds.inset((frameBounds.width() - frame.width * scale) / 2f,
+                        (frameBounds.height() - frame.height * scale) / 2f)
+                    portrait.rewind()
+                    portrait.addCircle(area.centerX(), area.centerY(), minOf(area.width(), area.height()) * .42f,
+                        Path.Direction.CW)
+                }
                 ImagePlacement.matrix(frameMatrix, frameBounds, frame.width, frame.height)
                 bitmapShader?.setLocalMatrix(frameMatrix)
             }
@@ -199,7 +221,10 @@ class AvatarStyler(private val assets: RenderAssets) {
                     canvas.drawRoundRect(area, radius, radius, stroke)
                 }
             }
-            if (bitmapShader != null && !frameBounds.isEmpty) canvas.drawRect(frameBounds, bitmapPaint)
+            if (bitmapShader != null && !frameBounds.isEmpty) {
+                if (protectPortrait) canvas.clipOutPath(portrait)
+                canvas.drawRect(frameBounds, bitmapPaint)
+            }
             canvas.restoreToCount(saved)
         }
 

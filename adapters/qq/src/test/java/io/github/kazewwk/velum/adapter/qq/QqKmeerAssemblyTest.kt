@@ -76,7 +76,8 @@ import java.lang.reflect.Method
 import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = QqLiveChatTest.QqApplication::class, qualifiers = "w420dp-h960dp")
+@Config(sdk = [34], application = QqLiveChatTest.QqApplication::class, qualifiers = "w420dp-h960dp",
+    shadows = [QqBenchFileDescriptor::class])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class QqKmeerAssemblyTest {
     @get:Rule val temp = TemporaryFolder()
@@ -332,8 +333,7 @@ class QqKmeerAssemblyTest {
         var settings = EngineSettings()
         override val config = object : ConfigSource {
             override fun settings() = this@Backend.settings
-            override fun openBundle(name: String) =
-                ParcelFileDescriptor.open(files.resolve(name), ParcelFileDescriptor.MODE_READ_ONLY)
+            override fun openBundle(name: String) = QqBenchFileDescriptor.open(files.resolve(name))
             override fun openAdaptation(name: String): ParcelFileDescriptor? = null
             override fun listen(onChanged: () -> Unit) = AutoCloseable {}
         }

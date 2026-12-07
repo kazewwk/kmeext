@@ -63,6 +63,15 @@ class AvatarStyler internal constructor(private val render: RenderAvatarStyler, 
         restore(view)
         spec?.let { render.apply(view, mapper.avatar(it)); views += view }
     }
+    /** Applies a host frame only when its center leaves the portrait visible. */
+    fun applyFrameAroundContent(view: View, acceptsFrame: (android.graphics.Bitmap) -> Boolean) {
+        restore(view)
+        spec?.let {
+            render.applyFrameAroundContent(view, mapper.avatar(it), acceptsFrame)
+            views += view
+        }
+    }
+
     private val hidden = mutableMapOf<View, AutoCloseable>()
 
     fun hide(view: View) {

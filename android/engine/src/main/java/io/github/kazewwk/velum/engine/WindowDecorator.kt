@@ -66,6 +66,12 @@ class WindowStylers internal constructor(
 
     fun backgroundDrawable(view: View, drawable: Drawable) = visuals.setDrawable(view, drawable)
 
+    fun text(view: android.widget.TextView, colors: io.github.kazewwk.velum.theme.model.StateValue<io.github.kazewwk.velum.theme.model.ThemeColor>) =
+        visuals.text(view, colors)
+
+    fun hint(view: android.widget.TextView, colors: io.github.kazewwk.velum.theme.model.StateValue<io.github.kazewwk.velum.theme.model.ThemeColor>) =
+        visuals.hint(view, colors)
+
     fun onVisualRestore(view: View, key: String, action: (View) -> Unit) =
         visuals.remember(view, key, action)
 
@@ -84,6 +90,43 @@ class WindowStylers internal constructor(
         // Reattach the wrapped drawable after View replaced its previous callback.
         original.callback = wrapper
     }
+
+    /** Rounds a raster bubble without changing its stretch guides or the host's padding. */
+    fun clipBubble(view: View, radiusDp: Float, insets: io.github.kazewwk.velum.theme.model.Insets? = null) {
+        if (!InstalledVisualBackground.isInstalled(view)) return
+        val original = view.background ?: return
+        val radius = radiusDp * view.resources.displayMetrics.density
+        val wrapper = object : android.graphics.drawable.DrawableWrapper(original) {
+            private val path = android.graphics.Path()
+
+            override fun onBoundsChange(bounds: android.graphics.Rect) {
+                super.onBoundsChange(bounds)
+                path.rewind()
+                val area = android.graphics.RectF(bounds)
+                if (insets != null) {
+                    val density = view.resources.displayMetrics.density
+                    area.set(area.left + insets.left * density, area.top + insets.top * density,
+                        area.right - insets.right * density, area.bottom - insets.bottom * density)
+                    original.setBounds(area.left.roundToInt(), area.top.roundToInt(),
+                        area.right.roundToInt(), area.bottom.roundToInt())
+                }
+                path.addRoundRect(area, radius, radius, android.graphics.Path.Direction.CW)
+            }
+
+            override fun draw(canvas: android.graphics.Canvas) {
+                val save = canvas.save()
+                canvas.clipPath(path)
+                super.draw(canvas)
+                canvas.restoreToCount(save)
+            }
+        }
+        visuals.remember(view, "bubbleClip") {
+            if (it.background === wrapper) TransparencyController.setVisualBackground(it, original)
+        }
+        TransparencyController.setVisualBackground(view, wrapper)
+        original.callback = wrapper
+    }
+
 }
 
 interface SpecialKeywordSource {
@@ -353,6 +396,7 @@ class WindowDecorator internal constructor(
             ?.coerceIn(LayoutSpec.HEADER_HEIGHT)
         val next = if (gate.allows(Feature.DECORATIONS)) {
             model.decorationsFor(page.key)
+                .filter { signals.showDecoration?.invoke(it) != false }
                 .groupBy({ it.layer }, { mapper.decoration(it) })
                 .mapValues { (_, specs) -> specs.filterNotNull().mapNotNull { layout.headerDecoration(parent, header, it) } }
                 .filterValues { it.isNotEmpty() }
@@ -635,7 +679,9 @@ class WindowDecorator internal constructor(
                 scene === activeScene -> area
                 else -> signals.visibleLayers[key] ?: 0
             }
-            scene.visibility(show && (scene === activeScene || visibleArea > 0), if (swapsBackground) 0 else visibleArea)
+            val visible = show && (scene === activeScene || visibleArea > 0)
+            if (signals.showOnlyCurrentWallpaper) scene.view.visibility = if (visible) View.VISIBLE else View.INVISIBLE
+            scene.visibility(visible, if (swapsBackground) 0 else visibleArea)
         }
         specialScene?.visibility(show, area)
         if (show) {

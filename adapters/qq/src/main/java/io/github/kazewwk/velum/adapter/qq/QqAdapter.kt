@@ -56,8 +56,9 @@ class QqAdapter : HostAdapter, PageAvatarSource {
         theme.qqDefaultTransparency(page, when (page) {
             "contacts" -> theme.qqContactsSurface()
             "secondary" -> theme.qqSecondarySurface()
+            "channel" -> theme.qqChannelSurface()
             else -> super.surface(activity, page, theme, conversation)
-        })
+        }).let(theme::qqWallpaperGeometry)
 
     override fun isDark(activity: Activity) =
         QqColors.nightTheme(activity.classLoader) ?: super.isDark(activity)
@@ -218,9 +219,10 @@ internal class QqRuntime(private val adapter: QqAdapter) {
     fun bindings(activity: Activity, page: String): PageBindings {
         val theme = ctx.theme(activity)
         val binding = signals(activity).bindings(page, theme?.model?.icons.orEmpty().keys,
-            homeArtwork = page == "main" && hasHomeArtwork(activity), homeTitleArea = bootstrap.homeTitleArea(activity))
+            homeArtwork = page == "main" && hasHomeArtwork(activity), homeTitleArea = bootstrap.homeTitleArea(activity),
+            kmeerModule = theme?.model?.layout?.get("main")?.kmeerModule)
         // The Kmeer preset defines an absolute spacer. Keep the engine from also adding headerHeight.
-        return if (theme?.qqLayoutPreset(page) != null) binding.copy(listContainer = null)
+        return if (page == "main" || theme?.qqLayoutPreset(page) != null) binding.copy(listContainer = null)
         else binding
     }
 
@@ -323,7 +325,8 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         val binding = bindings(activity, tracked.key)
         val anchor = listOf(binding.backgroundContainer, binding.listContainer, binding.headerContainer, binding.chatInput,
             signals.activeSplash, signals.homeList.takeIf { tracked.key == "main" }, signals.contactsPager,
-            signals.notificationContainer) + binding.transparentViews
+            signals.notificationContainer, signals.inputBar, signals.send, signals.inputIcons) +
+            binding.transparentViews + signals.inputIcons?.tree()?.filterIsInstance<android.widget.ImageView>().orEmpty()
         val changed = watch.forced || watch.anchor != anchor || watch.icons != binding.icons || watch.theme !== ctx.theme(activity)
         watch.forced = false
         watch.anchor = anchor

@@ -29,6 +29,7 @@ class QqPageRulesTest(
             arrayOf(QqPages.SPLASH, QqPages.HOME, "main", "main", false),
             arrayOf(QqPages.SPLASH, QqPages.HOME, "contacts", "contacts", false),
             arrayOf(QqPages.SPLASH, QqPages.HOME, "discover", "discover", false),
+            arrayOf(QqPages.SPLASH, QqPages.HOME, "channel", "channel", false),
             arrayOf(QqPages.SPLASH, QqPages.HOME, QqPages.DRAWER_VISIBLE, "drawer", false),
             arrayOf(QqPages.SPLASH, QqPages.CHAT_VISIBLE, QqPages.DRAWER_VISIBLE, "chat", false),
             arrayOf(QqPages.SPLASH, "com.tencent.mobileqq.login.fragment.AccountLoginFragment", "main", "login", true),

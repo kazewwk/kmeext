@@ -66,3 +66,24 @@ tasks.withType<Test>().configureEach {
         systemProperty("velum.qq.samplesConverted", qqSampleOutput.get().asFile.absolutePath)
     }
 }
+
+val qqShotPhase = providers.gradleProperty("qqShotPhase")
+tasks.withType<Test>().configureEach {
+    if (qqShotPhase.isPresent) {
+        val phase = qqShotPhase.get()
+        require(phase == "before" || phase == "after")
+        val directory = providers.gradleProperty("qqShotDirectory").orNull?.let(::file)
+            ?: rootProject.layout.projectDirectory.dir(".collab/shots/qq").asFile
+        providers.gradleProperty("qqKmeerReferenceDir").orNull?.let {
+            systemProperty("velum.qq.referenceDir", file(it).absolutePath)
+        }
+        val themes = providers.gradleProperty("qqShotThemes").orElse("").get()
+        systemProperty("velum.qq.shotThemes", themes)
+        systemProperty("velum.qq.shotPages", providers.gradleProperty("qqShotPages").orElse("").get())
+        systemProperty("velum.qq.shotPhase", phase)
+        systemProperty("velum.qq.shotDirectory", directory.absolutePath)
+        maxHeapSize = "1g"
+        outputs.cacheIf { false }
+        outputs.upToDateWhen { false }
+    }
+}
