@@ -493,13 +493,18 @@ class QqRenderBenchTest {
         }
     }
 
-    @Test fun captureLabOverrides() {
+    @Test fun captureLabOverrides() = captureLab(false)
+
+    @Test fun captureLabOverridesDark() = captureLab(true)
+
+    private fun captureLab(dark: Boolean) {
         assumeTrue("Run the QQ navigation captures", phase == "after" && suffix == "qqnav")
         withThemes { loaded ->
             val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.hana")
             val output = File(checkNotNull(System.getProperty("kmeext.qq.shotDirectory")))
             check(output.isDirectory || output.mkdirs())
-            RuntimeEnvironment.setQualifiers("+notnight")
+            RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
+            val mode = if (dark) "-dark" else ""
             val offFade = KmeerLab.Fade(0, 0, 0, 0)
             val onFade = KmeerLab.Fade(140, 240, 300, 300)
             val allBlur = KmeerLab.Blur(home = true, chat = true, side = true, other = true)
@@ -522,9 +527,9 @@ class QqRenderBenchTest {
             Host(temp.root, theme).use { host ->
                 for ((name, screen, lab) in samples) {
                     host.publish(theme, lab)
-                    host.show(screen, false)
+                    host.show(screen, dark)
                     host.awaitArtwork()
-                    save(output.resolve("lab-$name.png"), host.activity.findViewById(android.R.id.content), null)
+                    save(output.resolve("lab-$name$mode.png"), host.activity.findViewById(android.R.id.content), null)
                 }
             }
         }
