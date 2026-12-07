@@ -10,6 +10,7 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.ImageView
+import io.github.kazewwk.kmeext.adapter.qq.messages.QqAntiRevoke
 import io.github.kazewwk.kmeext.engine.EngineContext
 import io.github.kazewwk.kmeext.engine.Feature
 import io.github.kazewwk.kmeext.engine.FeatureGate
@@ -133,6 +134,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
     private val kmeerLayout = QqKmeerLayout(this)
     private val bubbles = QqBubbles(this)
     private val chatLab = QqChatLab(this)
+    private val antiRevoke = QqAntiRevoke(this)
     private val colorHooks = QqColors.Hooks(this)
     private var loadAssets: QqAssets? = null
 
@@ -159,6 +161,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         rows.install()
         bubbles.install()
         chatLab.install()
+        antiRevoke.install()
         kmeerLayout.install()
         bootstrap.install()
         if (!registered) {
@@ -258,6 +261,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
             } == true
 
     fun themeChanged() {
+        antiRevoke.refresh()
         colorHooks.refresh()
         for (activity in watches.keys.toList()) {
             rows.restoreCustom(activity)
@@ -288,6 +292,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
 
     private fun observe(activity: Activity) {
         if (activity in watches || activity.packageName != adapter.packageName) return
+        antiRevoke.refresh()
         val decor = activity.window.decorView
         val listener = ViewTreeObserver.OnGlobalLayoutListener { schedule(activity) }
         val preDraw = ViewTreeObserver.OnPreDrawListener {

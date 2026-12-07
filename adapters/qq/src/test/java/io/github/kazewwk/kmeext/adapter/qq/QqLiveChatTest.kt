@@ -3,6 +3,7 @@ package io.github.kazewwk.kmeext.adapter.qq
 import android.app.Application
 import android.app.Instrumentation
 import android.content.Context
+import android.content.pm.PackageInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -12,6 +13,7 @@ import android.os.ParcelFileDescriptor
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.TextView
 import com.tencent.aio.widget.bounce.AIORefreshLayout
 import com.tencent.mobileqq.activity.ChatActivity
 import com.tencent.mobileqq.aio.input.edit.AIOEditText
@@ -31,9 +33,11 @@ import io.github.kazewwk.kmeext.engine.HookBackend
 import io.github.kazewwk.kmeext.engine.HookCall
 import io.github.kazewwk.kmeext.engine.HookCallbacks
 import io.github.kazewwk.kmeext.engine.HostAdapter
+import io.github.kazewwk.kmeext.engine.SafeMode
 import io.github.kazewwk.kmeext.render.BackgroundLayerView
 import io.github.kazewwk.kmeext.theme.BundleWriter
 import io.github.kazewwk.kmeext.theme.InMemoryThemeRepository
+import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.LoadedTheme
 import io.github.kazewwk.kmeext.theme.ThemeResolver
 import io.github.kazewwk.kmeext.theme.source.ThemeSource
@@ -173,6 +177,63 @@ class QqLiveChatTest {
         assertTrue(host.composer.enabled)
     }
 
+    @Test fun experimentalRevokeHooksOnlyObserveAndRestoreNativePresentation() {
+        val app = RuntimeEnvironment.getApplication() as QqApplication
+        val packageInfo = PackageInfo().apply {
+            packageName = app.packageName
+            versionName = "9.3.90"
+            setLongVersionCode(17090)
+        }
+        shadowOf(app.packageManager).installPackage(packageInfo)
+        val off = bundle(1, "112233", "445566", "aabbcc", "123456")
+        val on = bundle(2, "112233", "445566", "aabbcc", "123456",
+            lab = KmeerLab(experimental = KmeerLab.Experimental(antiRevoke = true)))
+        val host = start(off)
+        val label = TextView(host.activity)
+        val sentAt = System.currentTimeMillis() / 1000
+        val incoming = SyntheticRecord(listOf(Element(textElement = Payload("原始消息"))), sentAt)
+        val revoked = incoming.copy(elements = listOf(Element(grayTipElement = GrayTip(Recall()))), recallTime = 1)
+        val component = RevokeComponent(label, SyntheticItem(revoked))
+        assertFalse(REVOKE_CAPTURE in host.backend.hooks)
+        assertFalse(REVOKE_BIND in host.backend.hooks)
+        assertEquals(0, app.observerCount())
+
+        host.engine.themes.loadInitial(on)
+        val capture = host.backend.hooks.getValue(REVOKE_CAPTURE)
+        val item = SyntheticItem(incoming)
+        val call = HookCall(null, arrayOf(null, incoming, false))
+        assertSame(item, capture.after!!.invoke(call, item))
+        assertSame(incoming, call.args[1])
+        assertEquals(1, app.observerCount())
+
+        fun bind() {
+            val callbacks = host.backend.hooks.getValue(REVOKE_BIND)
+            val bindCall = HookCall(component, emptyArray())
+            callbacks.before!!.invoke(bindCall)
+            assertFalse(bindCall.returnsEarly)
+            component.bind()
+            callbacks.after!!.invoke(bindCall, null)
+        }
+
+        bind()
+        assertEquals("原始消息\n对方尝试撤回了一条消息", label.text.toString())
+        assertEquals("原始消息", incoming.elements.single().textElement?.content)
+        assertEquals(1L, revoked.recallTime)
+
+        app.changeAccount("u_other")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("QQ 原生撤回提示", label.text.toString())
+        assertEquals(1, app.observerCount())
+        bind()
+        assertEquals("QQ 原生撤回提示", label.text.toString())
+
+        host.engine.features.mode = SafeMode.Level.REDUCED
+        host.engine.themes.loadInitial(off)
+        assertFalse(REVOKE_CAPTURE in host.backend.hooks)
+        assertFalse(REVOKE_BIND in host.backend.hooks)
+        assertEquals(0, app.observerCount())
+    }
+
     private fun assertChatColors(host: Chat, bubble: View, title: String, input: String, wallpaper: String, message: String) {
         assertEquals(Color.parseColor(title), (host.title.background as GradientDrawable).color!!.defaultColor)
         assertEquals(Color.parseColor(input), (host.composer.background as GradientDrawable).color!!.defaultColor)
@@ -211,6 +272,10 @@ class QqLiveChatTest {
                     "qq.skin.blur" to ENABLE_BLUR,
                     "qq.skin.blurEnabled" to QQBlurViewWrapper::class.java.getMethod("getEnabled"),
                     "qq.aio.notifyBlur" to DRAW_NOTIFICATION,
+                    "qq.revoke.capture" to REVOKE_CAPTURE,
+                    "qq.revoke.bind" to REVOKE_BIND,
+                    "qq.revoke.label" to RevokeComponent::class.java.getMethod("label"),
+                    "qq.revoke.item" to RevokeComponent::class.java.getMethod("item"),
                 ).mapValues { (_, method) -> method.descriptor() }
                 val identity = AdaptationIdentity(packageName, 0, 0, 0, "", finderSetVersion, Engine.KMEEXT_VERSION)
                 val matches = FinderMatches(descriptors, emptyMap())
@@ -231,7 +296,7 @@ class QqLiveChatTest {
     }
 
     private fun bundle(version: Long, title: String, input: String, wallpaper: String, bubble: String,
-                       ninePatch: Boolean = false): EngineSettings {
+                       ninePatch: Boolean = false, lab: KmeerLab = KmeerLab()): EngineSettings {
         val themeDir = temp.newFolder("version-$version")
         themeDir.resolve("manifest.json").writeText(
             """{"format":1,"id":"test.qq","name":"QQ test","version":"1.0.0","kind":"base","targets":["qq"]}""",
@@ -253,7 +318,7 @@ class QqLiveChatTest {
         ThemeSource.open(themeDir.toPath()).use { source ->
             val theme = LoadedTheme.load(source)
             BundleWriter.write(ThemeResolver(InMemoryThemeRepository(listOf(theme))).resolve(theme.manifest.id),
-                file.toPath(), bundleVersion = version)
+                file.toPath(), bundleVersion = version, kmeerLab = lab)
         }
         return EngineSettings(bundle = file.name, bundleVersion = version)
     }
@@ -295,7 +360,7 @@ class QqLiveChatTest {
         }
     }
 
-    class QqApplication : Application() {
+    class QqApplication : mqq.app.MobileQQ() {
         override fun getPackageName() = "com.tencent.mobileqq"
     }
 
@@ -342,8 +407,42 @@ class QqLiveChatTest {
         }
     }
 
+    data class SyntheticRecord(val elements: List<Element>, val msgTime: Long, val recallTime: Long = 0) {
+        fun getSenderUid() = "u_peer"
+        fun getPeerUid() = "u_peer"
+        fun getChatType() = 1
+        fun getMsgId() = 17L
+        fun getMsgSeq() = 81L
+    }
+
+    data class Element(val textElement: Payload? = null, val grayTipElement: GrayTip? = null) {
+        fun getElementType() = if (textElement == null) 8 else 1
+    }
+
+    data class Payload(val content: String)
+    data class GrayTip(val revokeElement: Recall)
+    class Recall {
+        fun getOperatorUid() = "u_peer"
+        fun getOrigMsgSenderUid() = "u_peer"
+        fun getIsSelfOperate() = false
+    }
+
+    class SyntheticItem(val msgRecord: SyntheticRecord)
+    class Converter {
+        fun capture(owner: Any?, record: SyntheticRecord, filter: Boolean) = SyntheticItem(record)
+    }
+
+    class RevokeComponent(private val text: TextView, private val item: SyntheticItem) {
+        fun bind() { text.text = "QQ 原生撤回提示" }
+        fun label() = text
+        fun item() = item
+    }
+
     companion object {
         private val MAKE_TIPS = Templates::class.java.getMethod("makeTips")
+        private val REVOKE_CAPTURE = Converter::class.java.getMethod("capture", Any::class.java,
+            SyntheticRecord::class.java, Boolean::class.javaPrimitiveType)
+        private val REVOKE_BIND = RevokeComponent::class.java.getMethod("bind")
         private val ROW_BIND = RowBinder::class.java.getMethod("handleUIState")
         private val ENABLE_BLUR = QQBlurViewWrapper::class.java.getMethod("setEnableBlur", Boolean::class.javaPrimitiveType)
         private val DRAW_NOTIFICATION = FakeNotification::class.java.getMethod("drawNative")
