@@ -59,7 +59,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -314,7 +316,7 @@ private fun CompatibleBaseCard(theme: ThemeSummary, moduleName: String, inUse: B
     val colors = Velum.colors
     val cover = rememberImage(theme.cover)
     Box(
-        Modifier.fillMaxWidth().height(88.dp).glass(colors, RoundedCornerShape(16.dp))
+        Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(16.dp)).glass(colors, RoundedCornerShape(16.dp))
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -325,21 +327,27 @@ private fun CompatibleBaseCard(theme: ThemeSummary, moduleName: String, inUse: B
                 Modifier.matchParentSize().testTag("kmeer-base-cover"),
                 contentScale = ContentScale.Crop,
             )
-            val scrim = Color.Black.copy(alpha = 0.60f)
-            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
-                Spacer(
-                    Modifier.fillMaxWidth().height(20.dp)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, scrim))),
-                )
-                Text(
-                    moduleName,
-                    Modifier.fillMaxWidth().background(scrim).padding(horizontal = Space.xs, vertical = Space.xxs),
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            // A long, eased fade instead of a solid band: the artwork stays visible and the label still reads.
+            Box(
+                Modifier.matchParentSize().background(
+                    Brush.verticalGradient(
+                        0.30f to Color.Transparent,
+                        0.62f to Color.Black.copy(alpha = 0.18f),
+                        1f to Color.Black.copy(alpha = 0.62f),
+                    ),
+                ),
+            )
+            Text(
+                moduleName,
+                Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                    .padding(start = Space.s, end = Space.s, bottom = Space.xs),
+                color = Color.White,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    shadow = Shadow(Color.Black.copy(alpha = 0.45f), Offset(0f, 1f), blurRadius = 4f),
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         } else {
             Text(moduleName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

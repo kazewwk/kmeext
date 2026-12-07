@@ -545,6 +545,16 @@
     <string name="origin_kmeer">Kmeer</string>
     <string name="origin_kmeer_base">Kmeer 底包</string>
     <string name="detail_conversion">转换报告</string>
+    <string name="report_mapped">已映射</string>
+    <string name="report_mapped_desc">主题直接提供的素材与设置</string>
+    <string name="report_base">使用底包</string>
+    <string name="report_base_desc">主题没有提供，由底包补齐</string>
+    <string name="report_ignored">忽略</string>
+    <string name="report_ignored_desc">铃声、Kmeer 管理页等 Velum 不处理的内容</string>
+    <string name="report_unmapped">未映射</string>
+    <string name="report_unmapped_desc">官方 QQ/微信没有对应位置，或主题缺少文件</string>
+    <string name="report_show_reasons">查看 %1$d 项原因</string>
+    <string name="report_hide_reasons">收起原因</string>
     <string name="conversion_mapped">已映射 %1$d</string>
     <string name="conversion_ignored">已忽略 %1$d</string>
     <string name="conversion_unmapped">未能映射 %1$d</string>
