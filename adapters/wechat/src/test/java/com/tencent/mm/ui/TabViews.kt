@@ -7,14 +7,36 @@ import android.graphics.Paint
 import android.widget.FrameLayout
 import android.widget.ImageView
 
-class LauncherUI : Activity()
+class LauncherUI : Activity() {
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        setTheme(android.R.style.Theme_Material_NoActionBar)
+        super.onCreate(savedInstanceState)
+    }
+}
 class LauncherUIBottomTabView(context: Context) : FrameLayout(context)
 class TabIconView(context: Context) : ImageView(context) {
     @JvmField val paint = Paint()
-    override fun onDraw(canvas: Canvas) = super.onDraw(canvas)
+    var drawHook: ((Canvas, () -> Unit) -> Unit)? = null
+    override fun onDraw(canvas: Canvas) {
+        val original = { super.onDraw(canvas) }
+        drawHook?.invoke(canvas, original) ?: original()
+    }
 }
 
 class FrostedContentView(context: Context) : FrameLayout(context) {
     @JvmField var bottomHeight = 100
-    override fun dispatchDraw(canvas: Canvas) = super.dispatchDraw(canvas)
+    var bottomColor = 0
+    private val paint = Paint()
+    var drawHook: ((Canvas, () -> Unit) -> Unit)? = null
+
+    override fun dispatchDraw(canvas: Canvas) {
+        val original = {
+            super.dispatchDraw(canvas)
+            paint.color = bottomColor
+            canvas.drawRect(0f, height.toFloat() - bottomHeight, width.toFloat(), height.toFloat(), paint)
+        }
+        drawHook?.invoke(canvas, original) ?: original()
+    }
 }
+
+class ProfileDispatchTouchEventLayout(context: Context) : FrameLayout(context)

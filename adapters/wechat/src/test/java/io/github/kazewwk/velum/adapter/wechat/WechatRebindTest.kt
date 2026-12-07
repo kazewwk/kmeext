@@ -45,11 +45,13 @@ class WechatRebindTest {
             root.addView(list, FrameLayout.LayoutParams(-1, -1))
             list.addView(FrameLayout(activity).apply { addView(time) })
             root.addView(bar, FrameLayout.LayoutParams(-1, 100, Gravity.BOTTOM))
-            bar.addView(FrameLayout(activity).apply {
-                tag = 0
-                isClickable = true
-                addView(icon)
-            })
+            repeat(4) { index ->
+                bar.addView(FrameLayout(activity).apply {
+                    tag = index
+                    isClickable = true
+                    addView(if (index == 0) icon else TabIconView(activity))
+                })
+            }
         }
 
         fun theme(color: String, inset: Int, tabStyle: String): ThemeView {
@@ -67,7 +69,7 @@ class WechatRebindTest {
             window.update(1, theme("#AA0055", 6, "docked"))
             root.viewTreeObserver.dispatchOnPreDraw()
             assertEquals(0xffaa0055.toInt(), time.currentTextColor)
-            assertNotNull(time.background)
+            assertNull(time.background)
             assertTrue(list.paddingLeft > 0)
             assertTrue(window.usesThemedIconTint(icon))
             assertEquals(100, window.nativeFrostedHeight(frosted))
@@ -84,7 +86,7 @@ class WechatRebindTest {
             assertFalse(window.usesThemedIconTint(icon))
             root.viewTreeObserver.dispatchOnPreDraw()
 
-            assertNotNull(time.background)
+            assertNull(time.background)
             assertEquals(0xffff4488.toInt(), time.currentTextColor)
             assertTrue(list.paddingLeft > 0)
             assertTrue(BarStyler.ownsTabBackground(bar))

@@ -107,15 +107,21 @@ internal class WechatBubbles(
         val container = runCatching { holder?.javaClass?.getMethod("getMainContainerView")?.invoke(holder) }
             .getOrNull() as? View
         val labels = row.tree().filter { it.isHostType(NEAT_TEXT) && it.isShownWithin(row) }.toList()
-        val primary = labels.firstOrNull { container != null && it.isShownWithin(container) } ?: labels.firstOrNull()
+        val body = labels.firstOrNull { container != null && it.isShownWithin(container) } ?: labels.firstOrNull()
+        val file = row.tree().firstOrNull { it.id == 0x7f0a1677 && it.isShownWithin(row) }
+        val primary = body ?: file?.tree()?.firstOrNull { it.id == 0x7f0a69bd && it.isShownWithin(file) }
         if (primary == null) {
-            diagnose("no visible MMNeat7extView in bound row")
+            diagnose("no visible message body or file title in bound row")
             return null
         }
         val bubble = container?.takeIf { it.isShownWithin(row) && primary.isShownWithin(it) && it.background != null }
             ?: generateSequence(primary) { it.parent as? View }
                 .takeWhile { it !== row }.firstOrNull { it.background != null }
-        binding.text = (listOf(primary) + labels.filter { it !== primary }.take(1)).map(::WeakReference)
+        val detail = bubble?.tree()?.filter { label ->
+            label !== primary && label.isShownWithin(bubble) &&
+                (label.isHostType(NEAT_TEXT) || label is TextView && label.id in MESSAGE_DETAILS)
+        }.orEmpty().toList()
+        binding.text = (listOf(primary) + detail).map(::WeakReference)
         binding.bubble = bubble?.let(::WeakReference)
         if (bubble == null) diagnose("no background on message view or bubble container")
         return bubble
@@ -142,7 +148,7 @@ internal class WechatBubbles(
         val spec = (if (binding.self) bubbles.self else bubbles.peer) ?: return diagnose("snapshot has no bubble for direction")
         val original = bubble.background
         binding.owner = WeakReference(styler)
-        styler.apply(bubble, binding.self)
+        styler.applyInHostLayout(bubble, binding.self)
         val drawable = bubble.background?.takeUnless { it === original }
         binding.installed = drawable
         if (drawable == null) {
@@ -166,7 +172,7 @@ internal class WechatBubbles(
         val background = sample?.let { ColorUtils.compositeColors(it, opaqueBase) } ?: opaqueBase
         val targets = bubbles.applyTo ?: setOf("text", "reply", "link")
         labels.forEachIndexed { index, label ->
-            if ((if (index == 0) "text" else "reply") in targets) {
+            if ((if (index == 0 || label.id == 0x7f0a65da) "text" else "reply") in targets) {
                 recolor(label, background, spec.textColor, styler)
             }
         }
@@ -233,27 +239,33 @@ internal class WechatBubbles(
             val original = view.textColors
             val next = colors(view.currentTextColor, original) ?: return
             if (next == original) return
-            styler.rememberTextColor(view) { (it as TextView).setTextColor(original) }
-            view.setTextColor(next)
+            styler.hostText(view, preferred?.copy(normal = ThemeColor(next.defaultColor)) ?:
+                StateValue(ThemeColor(next.defaultColor)))
             return
         }
         val type = view.javaClass
-        val current = runCatching { type.getMethod("getCurrentTextColor").invoke(view) as? Int }.getOrNull() ?: return
+        val current = runCatching { type.getMethod("getCurrentTextColor").invoke(view) as? Int }.getOrNull()
+            ?: return diagnose("native message text color unavailable")
         val original = colorStateList(view, "getTextColors")
+        val before = original ?: ColorStateList.valueOf(current)
+        val next = colors(current, before) ?: return
+        val value = preferred?.copy(normal = ThemeColor(next.defaultColor)) ?: StateValue(ThemeColor(next.defaultColor))
         val setList = runCatching { type.getMethod("setTextColor", ColorStateList::class.java) }.getOrNull()
-        val next = colors(current, original ?: ColorStateList.valueOf(current)) ?: return
         if (original != null && setList != null) {
-            styler.rememberTextColor(view) { setList.invoke(it, original) }
-            setList.invoke(view, next)
+            styler.hostText(view, value, before) { host, resolved -> setList.invoke(host, resolved) }
             return
         }
-        val setInt = runCatching { type.getMethod("setTextColor", Int::class.javaPrimitiveType) }.getOrNull() ?: return
-        if (next.isStateful) textStates[view] = TextState(next, setInt, current)
-        styler.rememberTextColor(view) {
-            textStates.remove(it)
-            setInt.invoke(it, current)
+        val setInt = runCatching { type.getMethod("setTextColor", Int::class.javaPrimitiveType) }.getOrNull()
+            ?: return diagnose("native message text setter unavailable")
+        styler.hostText(view, value, before) { host, resolved ->
+            if (resolved === before || !resolved.isStateful) {
+                textStates.remove(host)
+                setInt.invoke(host, resolved.defaultColor)
+            } else {
+                textStates[host] = TextState(resolved, setInt, current)
+                updateTextState(host)
+            }
         }
-        if (next.isStateful) updateTextState(view) else setInt.invoke(view, next.defaultColor)
     }
 
     fun updateTextState(view: View) {
@@ -268,10 +280,7 @@ internal class WechatBubbles(
     private fun links(view: View, color: StateValue<ThemeColor>?, styler: BubbleStyler) {
         if (color == null) return
         if (view is TextView) {
-            val original = view.linkTextColors
-            val next = color.colorList(original) ?: return
-            styler.rememberLinkColor(view) { (it as TextView).setLinkTextColor(original) }
-            view.setLinkTextColor(next)
+            styler.hostLink(view, color)
             return
         }
         val original = colorStateList(view, "getLinkTextColors") ?: return
@@ -284,18 +293,25 @@ internal class WechatBubbles(
     private fun colorStateList(view: View, getter: String): ColorStateList? =
         runCatching { view.javaClass.getMethod(getter).invoke(view) as? ColorStateList }.getOrNull()
 
+    private companion object {
+        // 3220 quote text, reply labels and file metadata within the message container.
+        val MESSAGE_DETAILS = setOf(0x7f0a1659, 0x7f0a12c4, 0x7f0a65da)
+    }
+
     /** Sample a clone so reading NinePatch or stateful fills leaves the live drawable untouched. */
     private fun sample(drawable: Drawable): Int? {
         if (drawable is ColorDrawable) return drawable.color
-        val state = drawable.constantState ?: return null
-        samples[state]?.let { return it }
-        val copy = state.newDrawable().mutate()
-        val bitmap = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888)
+        val state = drawable.constantState
+        state?.let { samples[it] }?.let { return it }
+        val sample = state?.newDrawable()?.mutate() ?: drawable
+        val bounds = Rect(sample.bounds)
+        val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
         try {
-            copy.bounds = Rect(0, 0, 24, 24)
-            copy.draw(Canvas(bitmap))
-            return bitmap.getPixel(12, 12).also { samples[state] = it }
+            sample.setBounds(0, 0, bitmap.width, bitmap.height)
+            sample.draw(Canvas(bitmap))
+            return bitmap.getPixel(16, 16).also { if (state != null) samples[state] = it }
         } finally {
+            sample.bounds = bounds
             bitmap.recycle()
         }
     }

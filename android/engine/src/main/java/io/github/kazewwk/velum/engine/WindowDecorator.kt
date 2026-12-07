@@ -66,6 +66,12 @@ class WindowStylers internal constructor(
 
     fun backgroundDrawable(view: View, drawable: Drawable) = visuals.setDrawable(view, drawable)
 
+    fun text(view: TextView, color: io.github.kazewwk.velum.theme.model.StateValue<io.github.kazewwk.velum.theme.model.ThemeColor>) =
+        visuals.text(view, color)
+
+    var hasScene: Boolean = false
+        internal set
+
     fun onVisualRestore(view: View, key: String, action: (View) -> Unit) =
         visuals.remember(view, key, action)
 
@@ -108,6 +114,8 @@ class WindowDecorator internal constructor(
     private val overlayBackground = OverlayLayer(activity).apply { alpha = MAX_OVERLAY_ALPHA }
     private val transparency = TransparencyController(adapter.transparency, sourceName)
     private val layout = LayoutTuner(log)
+    private val wechat = adapter.packageName == "com.tencent.mm"
+    private val wechatDiagnostics = mutableMapOf<String, Long>()
     private var root: ViewGroup? = null
     private var restoreSurface: (() -> Unit)? = null
     private var restoreBars: (() -> Unit)? = null
@@ -185,15 +193,25 @@ class WindowDecorator internal constructor(
             clearContent()
             root = content
         }
-        val selected = snapshot?.view(adapter.isDark(activity))
+        val dark = adapter.isDark(activity)
+        val selected = snapshot?.view(dark)
+        if (wechat) when {
+            snapshot == null -> reportWechat("snapshot", "no installed snapshot")
+            selected?.app?.key != "wechat" -> reportWechat("snapshot", "selected view is not WeChat")
+            !tracked.recognized -> reportWechat("page", "activity has no recognized page")
+            else -> reportWechat("selection", "bundle ${snapshot.version}, ${if (dark) "dark" else "light"}, page=${tracked.key}",
+                verbose = true)
+        }
         val next = selected.takeIf { !tracked.excluded && tracked.key !in adapter.transparency.excluded && gate.mode != SafeMode.Level.DISABLED }
-        val appearanceChanged = force || next !== theme || tracked.copy(visible = page.visible) != page
+        val pageChanged = next !== theme || tracked.copy(visible = page.visible) != page
+        val appearanceChanged = force || pageChanged
         page = tracked
         val mounted = mountedParent
         val detached = mounted == null || back.parent !== mounted || front.parent !== mounted
         if (appearanceChanged || snapshot !== generation || next != null && (stylers == null || detached)) {
             cancelForcedUpdate()
-            if (snapshot !== generation) {
+            val newSnapshot = snapshot !== generation
+            if (newSnapshot) {
                 clearScenes()
                 clearLayers()
                 generation = snapshot
@@ -201,16 +219,16 @@ class WindowDecorator internal constructor(
                 mapper = assets?.let { SpecMapper(AssetResolver.forContext(activity, it.source)) } ?: SpecMapper()
             }
             theme = next
-            buildPage()
+            buildPage(animate = !wechat || pageChanged || newSnapshot)
         }
         updateVisibility(prioritize = true)
     }
 
-    private fun buildPage() {
+    private fun buildPage(animate: Boolean) {
         clearStyling()
         val model = theme?.model ?: run { clearScenes(); clearLayers(); unmount(); return }
-        val content = root ?: return
-        val renderAssets = assets ?: return
+        val content = root ?: return reportWechat("mount", "android content container unavailable")
+        val renderAssets = assets ?: return reportWechat("mount", "bundle assets unavailable")
         val surface = adapter.surface(activity, page.key, theme!!, page.conversation)
         val hostMode = adapter.hostMode(activity)
         val policy = adapter.transparencyPolicy(hostMode)
@@ -224,12 +242,24 @@ class WindowDecorator internal constructor(
         signals = adapter.pageBindings(activity, page.key)
         val parent = signals.backgroundContainer ?: content
         mount(parent)
-        val layoutSpec = model.layout[page.key]?.takeIf { gate.allows(Feature.LAYOUT) }
+        val layoutSpec = model.layout[page.key]?.takeIf { gate.allows(Feature.LAYOUT) }?.let { spec ->
+            if (wechat) spec.copy(headerClipTop = null, listOffset = null,
+                listInset = spec.listInset.takeUnless { page.key == "chat" }) else spec
+        }
         layoutSpec?.let { layout.apply(signals, it, pageAvatars()) }
 
         if (background != null && background != Background.None) {
             if (mode == TransparencyController.Mode.BACKGROUND) {
-                safe.run(Feature.TRANSPARENCY) { transparency.apply(signals.backgroundContainer ?: activity.window.decorView, page.key, signals.transparentViews) }
+                safe.run(Feature.TRANSPARENCY) {
+                    transparency.apply(signals.backgroundContainer ?: activity.window.decorView, page.key, signals.transparentViews)
+                    if (wechat) {
+                        // The backing belongs below the animated scene and outside the
+                        // host ancestor chain, so text sampling can see the wallpaper.
+                        val native = if (theme?.dark == true) 0xff111111.toInt() else 0xffededed.toInt()
+                        val token = model.color("background") ?: model.color("surface")
+                        back.setBackgroundColor(token?.argb?.takeIf { it ushr 24 == 255 } ?: native)
+                    }
+                }
             } else if (mode == TransparencyController.Mode.SURFACE) {
                 val original: Drawable? = parent.background
                 TransparencyController.setVisualBackground(parent, null)
@@ -238,6 +268,9 @@ class WindowDecorator internal constructor(
         }
         val overlay = mode == TransparencyController.Mode.OVERLAY
         activeScene = scene(page.key, background, surface.dim, overlay)
+        if (wechat && activeScene == null) {
+            reportWechat("scene", "no renderable background on ${page.key} (mode=$mode)", verbose = true)
+        }
         activeScene?.view?.let {
             it.animate().cancel()
             it.alpha = if (swapsBackground) 0f else 1f
@@ -263,11 +296,14 @@ class WindowDecorator internal constructor(
             it.setScrollProgress(progress)
         }
 
-        val visual = VisualStyles(renderAssets, mapper, { specialScene?.view ?: activeScene?.view }, { safe.failed(Feature.GLASS.key, it) })
+        val backdrop = { specialScene?.view ?: activeScene?.view }
+        val visual = VisualStyles(renderAssets, mapper, backdrop, { safe.failed(Feature.GLASS.key, it) })
         styles = visual
         visual.budget = gatedBudget()
         stylers = WindowStylers(BubbleStyler(visual, model), AvatarStyler(io.github.kazewwk.velum.render.AvatarStyler(renderAssets),
-            model.components.avatar, mapper), BarStyler(visual, model), ComponentStyler(visual, model), IconStyler(renderAssets), visual)
+            model.components.avatar, mapper), BarStyler(visual, model, backdrop.takeIf { wechat }),
+            ComponentStyler(visual, model), IconStyler(renderAssets), visual)
+            .also { it.hasScene = activeScene != null && mode == TransparencyController.Mode.BACKGROUND }
         stylers?.let { safe.run(Feature.ADAPTATION) { adapter.stylePage(activity, page.key, it, gate) } }
         if (gate.allows(Feature.ICONS)) {
             val icons = IconStyler.mapping(model)
@@ -314,6 +350,23 @@ class WindowDecorator internal constructor(
         parent.doOnFirstFrame {
             if (stylers === installed) safe.isolate("window") {
                 val current = adapter.pageBindings(activity, page.key)
+                if (wechat && activeScene != null) {
+                    val view = activeScene?.view
+                    val mounted = back.parent === parent && front.parent === parent
+                    when {
+                        !mounted || view?.parent == null -> reportWechat("mount", "scene is detached on ${page.key}")
+                        parent.width == 0 || parent.height == 0 || view.width == 0 || view.height == 0 ->
+                            reportWechat("size", "scene has empty bounds on ${page.key}")
+                        else -> reportWechat("size", "scene ${view.width}x${view.height}, mode=$mode, page=${page.key}",
+                            verbose = true)
+                    }
+                    if (mode == TransparencyController.Mode.BACKGROUND) {
+                        val scrubRoot = current.backgroundContainer ?: activity.window.decorView
+                        transparency.apply(scrubRoot, page.key, current.transparentViews)
+                        val count = transparency.lockedCount
+                        reportWechat("transparency", "cleared $count bound containers on ${page.key}", verbose = count > 0)
+                    }
+                }
                 if (layoutSpec != null) safe.run(Feature.LAYOUT) {
                     layout.apply(current, layoutSpec, pageAvatars())
                 }
@@ -337,9 +390,9 @@ class WindowDecorator internal constructor(
         bindScroll(signals.scroll)
         applyBudget()
         scanFonts()
-        model.effects.transition?.takeIf { gate.allows(Feature.TRANSITION) && budget.fps > 0 }?.let { spec ->
-            val view = if (overlay) front else back
-            view.doOnFirstFrame {
+        model.effects.transition?.takeIf { animate && gate.allows(Feature.TRANSITION) && budget.fps > 0 }?.let { spec ->
+            val view = if (wechat) activeScene?.view else if (overlay) front else back
+            view?.doOnFirstFrame {
                 if (theme?.model === model) transition = EnterTransitions.play(view, mapper.transition(spec))
             }
         }
@@ -350,10 +403,16 @@ class WindowDecorator internal constructor(
         val model = theme?.model ?: return
         val renderAssets = assets ?: return
         val header = model.layout[page.key]?.takeIf { gate.allows(Feature.LAYOUT) }?.headerHeight
-            ?.coerceIn(LayoutSpec.HEADER_HEIGHT)
+            ?.coerceIn(LayoutSpec.HEADER_HEIGHT)?.let { value ->
+                if (wechat) layout.nativeHeaderHeight(signals.headerContainer, value) else value
+            }
         val next = if (gate.allows(Feature.DECORATIONS)) {
             model.decorationsFor(page.key)
-                .groupBy({ it.layer }, { mapper.decoration(it) })
+                .groupBy({ decoration ->
+                    if (wechat && page.key == "chat" && decoration.width == null && decoration.height == null &&
+                        decoration.scale == io.github.kazewwk.velum.theme.model.ScaleMode.STRETCH
+                    ) ParticleLayer.BACK else decoration.layer
+                }, { mapper.decoration(it) })
                 .mapValues { (_, specs) -> specs.filterNotNull().mapNotNull { layout.headerDecoration(parent, header, it) } }
                 .filterValues { it.isNotEmpty() }
         } else emptyMap()
@@ -662,6 +721,7 @@ class WindowDecorator internal constructor(
         scenes.values.forEach { it.updateBudget() }
         specialScene?.updateBudget()
         styles?.budget = frame
+        stylers?.bars?.applyNativeBudget(frame)
         particles.forEach { it.applyBudget(frame) }
         wallpaper?.applyBudget(frame)
         burst?.applyBudget(frame)
@@ -691,6 +751,7 @@ class WindowDecorator internal constructor(
         stylers = null
         layout.restoreAll()
         transparency.restoreAll()
+        if (wechat) back.background = null
         restoreSurface?.invoke()
         restoreSurface = null
         restoreBars?.invoke()
@@ -742,6 +803,15 @@ class WindowDecorator internal constructor(
         budgetHandle.close()
         clearContent()
         root = null
+    }
+
+    private fun reportWechat(stage: String, message: String, verbose: Boolean = false) {
+        if (!wechat || verbose && !gate.settings.verbose) return
+        val key = "$stage: ${page.key}: $verbose"
+        val now = SystemClock.uptimeMillis()
+        if (wechatDiagnostics[key]?.let { now - it < 10_000 } == true) return
+        wechatDiagnostics[key] = now
+        log("Velum WeChat $stage: $message")
     }
 
     private fun delay(ms: Long, action: () -> Unit): AutoCloseable {

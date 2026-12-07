@@ -48,7 +48,7 @@ class WechatAdapter : HostAdapter, PageAvatarSource {
 
     override fun pageBindings(activity: Activity, page: String): PageBindings {
         val root = activity.window.decorView
-        val title = views.title(root)
+        val title = views.title(root, page)
         val footer = if (page == "chat") views.footer(root) else null
         val icons = title?.let { views.titleIcons(it, page) }.orEmpty() +
             footer?.let(views::inputIcons).orEmpty()
@@ -56,12 +56,13 @@ class WechatAdapter : HostAdapter, PageAvatarSource {
             it.isShownWithin(root) && when (page) {
                 "main" -> it.isHostType(CONVERSATIONS) || it.isHostType(CONVERSATIONS_RECYCLER)
                 "chat" -> it.isHostType(CHAT_LIST)
-                "contacts", "settings" -> it is android.widget.ListView || it.isHostType(RECYCLER_VIEW)
+                "contacts" -> it is AbsListView || it.isHostType(CONTACTS_LIST)
+                "discover", "profile", "settings" -> it is AbsListView || it.id == android.R.id.list
                 else -> false
             }
         }
         val scrolling = list?.tree()?.filterIsInstance<ViewGroup>()?.firstOrNull {
-            it.isShownWithin(list) && (it is AbsListView || it.isHostType(RECYCLER_VIEW))
+            it.isShownWithin(list) && (it is AbsListView || it.isHostType(RECYCLER_VIEW) || it.isHostType(CONTACTS_LIST))
         }
         val conversation = if (page == "chat") host?.conversation(activity) else null
         val scroll = scrolling?.let { view ->
@@ -73,17 +74,18 @@ class WechatAdapter : HostAdapter, PageAvatarSource {
             icons, listContainer = scrolling ?: list, headerContainer = title as? ViewGroup,
             scroll = scroll,
             chatInput = footer?.let(views::edit),
+            transparentViews = views.backdropContainers(root, page, list),
         )
     }
 
     override fun pageAvatars(activity: Activity, page: String): List<View> =
-        views.title(activity.window.decorView)?.let(views::avatars).orEmpty()
+        views.title(activity.window.decorView, page)?.let(views::avatars).orEmpty()
 
     override fun stylePage(activity: Activity, page: String, stylers: WindowStylers, features: FeatureGate) {
         val root = activity.window.decorView
         if (features.allows(Feature.BAR)) {
-            views.title(root)?.let { title ->
-                stylers.bars.title(title)
+            views.title(root, page)?.let { title ->
+                stylers.bars.titleInNativeLayout(title)
                 val labels = title.tree().filterIsInstance<TextView>().filter { it.isShownWithin(title) }.toList()
                 stylers.bars.titleItems(labels, title.tree().filterIsInstance<ImageView>().toList())
                 if (page == "chat") stylers.components.chatTitle(labels.firstOrNull(), labels.getOrNull(1), labels.getOrNull(2), restore = false)
@@ -100,11 +102,25 @@ class WechatAdapter : HostAdapter, PageAvatarSource {
 
     override fun surface(activity: Activity, page: String, theme: ThemeView, conversation: String?): SurfaceStyle {
         val style = super.surface(activity, page, theme, conversation)
-        if (page != "chat") return style
-        if (hasCustomChatBackground(activity, host?.chatImage(activity))) return style.copy(background = Background.None, transparent = false, special = emptyList())
-        // Only a chat slot or a per-conversation override may provide the chat wallpaper.
-        val perChat = if (style.perConversation == true) theme.model.perConversation[conversation]?.background else null
-        return style.copy(background = perChat ?: theme.model.surfaces["chat"]?.background)
+        val background = when (page) {
+            "chat" -> {
+                if (hasCustomChatBackground(activity, host?.chatImage(activity))) {
+                    host?.renderDiagnostic("chat wallpaper", "retaining a native wallpaper image")
+                    return style.copy(background = Background.None, transparent = false, special = emptyList())
+                }
+                val perChat = if (style.perConversation == true) theme.model.perConversation[conversation]?.background else null
+                perChat ?: theme.model.surfaces["chat"]?.background
+            }
+            "contacts", "discover", "profile" -> style.background
+                ?: theme.model.color("surface")?.let { Background.Color(it) }
+                ?: theme.model.surface("main").background
+            else -> style.background
+        }
+        // Converted themes can specify a wallpaper without an explicit transparency flag.
+        // The identified WeChat containers are the surfaces the wallpaper replaces.
+        val showsWallpaper = background != null && background != Background.None
+        val transparent = style.transparent ?: (showsWallpaper && (page == "chat" || page in WechatRules.tabPages))
+        return style.copy(background = background, transparent = transparent)
     }
 }
 
@@ -112,6 +128,8 @@ internal fun hasCustomChatBackground(activity: Activity, located: ImageView? = n
     val candidates = sequenceOf(located).filterNotNull() +
         activity.window.decorView.tree().filterIsInstance<ImageView>().filter { it.isHostType(CHAT_IMAGE_BG) }
     return candidates.any { view ->
-        view.drawable?.let { it !is ColorDrawable } == true || view.background?.let { it !is ColorDrawable } == true
+        view.isShownWithin(activity.window.decorView) &&
+            (view.drawable?.let { it !is ColorDrawable } == true ||
+                view.background?.let { it !is ColorDrawable } == true)
     }
 }

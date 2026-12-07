@@ -62,7 +62,7 @@ class WechatBubbleTest {
         assertNotSame(original, bubble.background)
         assertEquals(Color.BLACK, body.getCurrentTextColor())
         assertEquals(Color.BLACK, reply.getCurrentTextColor())
-        assertTrue(bubble.paddingLeft > 2)
+        assertEquals(listOf(2, 3, 4, 5), listOf(bubble.paddingLeft, bubble.paddingTop, bubble.paddingRight, bubble.paddingBottom))
         adapter.restore(row, styler)
         assertSame(original, bubble.background)
         assertEquals(Color.WHITE, body.getCurrentTextColor())

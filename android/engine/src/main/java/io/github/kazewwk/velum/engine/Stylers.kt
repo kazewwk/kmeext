@@ -10,6 +10,11 @@ import android.view.WindowInsets
 import android.widget.ImageView
 import android.widget.TextView
 import io.github.kazewwk.velum.render.AvatarStyler as RenderAvatarStyler
+import io.github.kazewwk.velum.render.BackgroundLayerView
+import io.github.kazewwk.velum.render.CornerRadii
+import io.github.kazewwk.velum.render.GlassDrawable
+import io.github.kazewwk.velum.render.GlassTier
+import io.github.kazewwk.velum.render.RenderBudget
 import io.github.kazewwk.velum.theme.model.*
 import kotlin.math.roundToInt
 
@@ -31,6 +36,38 @@ class BubbleStyler internal constructor(private val styles: VisualStyles, privat
         if ("reply" in targets) styles.text(reply, bubble.textColor)
         if ("link" in targets) styles.link(links, bubble.linkColor)
     }
+
+    private val hostLayout by lazy {
+        fun normalize(bubble: BubbleStyle?) = bubble?.copy(radius = bubble.radius ?: 16f, padding = null)
+        theme.components.bubble?.let { set ->
+            val native = set.copy(self = normalize(set.self), peer = normalize(set.peer))
+            BubbleStyler(styles, theme.copy(components = theme.components.copy(bubble = native)))
+        }
+    }
+
+    /** Installs the themed drawable while preserving the host's message content geometry. */
+    fun applyInHostLayout(view: View, self: Boolean) {
+        val native = hostLayout ?: return
+        val top = view.paddingTop
+        val bottom = view.paddingBottom
+        val relative = view.isPaddingRelative
+        val start = if (relative) view.paddingStart else view.paddingLeft
+        val end = if (relative) view.paddingEnd else view.paddingRight
+        try {
+            native.apply(view, self)
+        } finally {
+            if (relative) view.setPaddingRelative(start, top, end, bottom)
+            else view.setPadding(start, top, end, bottom)
+        }
+    }
+
+    fun hostText(view: TextView, color: StateValue<ThemeColor>) = styles.text(view, color)
+
+    fun hostText(
+        view: View, color: StateValue<ThemeColor>, original: ColorStateList, setter: (View, ColorStateList) -> Unit,
+    ) = ComponentStyler(styles, theme).customText(view, color, original, setter)
+
+    fun hostLink(view: TextView, color: StateValue<ThemeColor>?) = styles.link(view, color)
 
     /** Data-layer host adapters can supply a static bubble before the row is bound. Glass is view-bound. */
     fun staticDrawable(view: View, self: Boolean): android.graphics.drawable.Drawable? {
@@ -77,7 +114,39 @@ class AvatarStyler internal constructor(private val render: RenderAvatarStyler, 
     internal fun restoreAll() = (views + hidden.keys).forEach(::restore)
 }
 
-class BarStyler internal constructor(private val styles: VisualStyles, private val theme: ThemeModel) {
+class BarStyler internal constructor(
+    private val styles: VisualStyles,
+    private val theme: ThemeModel,
+    private val nativeBackdrop: (() -> BackgroundLayerView?)? = null,
+) {
+    private val nativeGlass = linkedMapOf<GlassDrawable, GlassTier>()
+
+    private fun nativeBackground(view: View, background: Background?, radius: Float = 0f) {
+        val budget = styles.budget
+        val material = background as? Background.MaterialFill
+        if (material == null || budget == null) {
+            styles.background(view, background, radius)
+            return
+        }
+        val maximum = styles.mapper.material(material.material, budget.copy(glassTier = GlassTier.L3))
+        val tier = minOf(budget.glassTier, maximum.tier)
+        // Installing the drawable behind child views keeps native text and hit targets
+        // visible on the first frame and throughout a live material rebind.
+        val glass = GlassDrawable(view, nativeBackdrop?.invoke(), maximum.spec, tier, CornerRadii(radius))
+        nativeGlass[glass] = maximum.tier
+        glass.applyBudget(budget.copy(glassTier = tier))
+        styles.setDrawable(view, glass) {
+            nativeGlass.remove(glass)
+            glass.close()
+        }
+    }
+
+    internal fun applyNativeBudget(value: RenderBudget) {
+        nativeGlass.forEach { (glass, maximum) ->
+            glass.applyBudget(value.copy(glassTier = minOf(maximum, value.glassTier)))
+        }
+    }
+
     fun title(view: View, label: TextView? = null, icon: View? = null, divider: View? = null) {
         restore(view, label, icon, divider)
         val spec = theme.components.titleBar ?: return
@@ -88,10 +157,25 @@ class BarStyler internal constructor(private val styles: VisualStyles, private v
         divider(divider, spec.divider)
     }
 
+    /** Use the window scene as the backdrop for an already positioned native toolbar. */
+    fun titleInNativeLayout(view: View) {
+        restore(view)
+        nativeBackground(view, theme.components.titleBar?.background)
+    }
+
     fun tab(view: View, label: TextView? = null, icon: View? = null) = tab(view, label, icon, nativeLayout = false)
 
     /** Host-owned tabs can move the surface and its existing hit targets together. */
     fun tabInNativeLayout(view: View) = tab(view, null, null, nativeLayout = true)
+
+    /** WeChat paints a second opaque surface on the strip that owns the four hit targets. */
+    fun tabInWechatLayout(view: View, strip: View?) {
+        tabInNativeLayout(view)
+        val background = theme.components.tabBar?.background ?: return
+        if (strip != null && background != Background.None &&
+            (InstalledVisualBackground.isInstalled(view) || ownsTabBackground(view))
+        ) styles.background(strip, Background.None)
+    }
 
     private fun tab(view: View, label: TextView?, icon: View?, nativeLayout: Boolean) {
         restore(view, label, icon)
@@ -106,8 +190,12 @@ class BarStyler internal constructor(private val styles: VisualStyles, private v
             view.setTag(THEMED_TAB_TAG, true)
             styles.remember(view, "themedTab") { it.setTag(THEMED_TAB_TAG, null) }
         }
-        styles.background(view, spec.background, spec.radius ?: 0f,
-            spec.margin.takeIf { floating && !positioned }, includeHost = true)
+        if (nativeLayout && nativeBackdrop != null) {
+            nativeBackground(view, spec.background, spec.radius ?: 0f)
+        } else {
+            styles.background(view, spec.background, spec.radius ?: 0f,
+                spec.margin.takeIf { floating && !positioned }, includeHost = true)
+        }
         styles.text(label, spec.labelColor)
         tint(icon, spec.iconTint)
     }
@@ -120,7 +208,8 @@ class BarStyler internal constructor(private val styles: VisualStyles, private v
     fun input(view: View, field: TextView? = null, send: TextView? = null, icon: View? = null) {
         restore(view, field, send, icon)
         val spec = theme.components.inputBar ?: return
-        styles.background(view, spec.background, includeHost = true)
+        if (nativeBackdrop != null) nativeBackground(view, spec.background)
+        else styles.background(view, spec.background, includeHost = true)
         styles.background(field, spec.fieldBackground, spec.fieldRadius ?: 0f)
         styles.text(field, spec.textColor)
         styles.hint(field, spec.hintColor)
@@ -207,7 +296,9 @@ internal class FloatingTabPlacement(private val view: View, margins: Insets) : A
         if (view.height == 0 || parent.height == 0) return
         val decor = view.rootView
         val inset = decor.rootWindowInsets?.let {
-            if (Build.VERSION.SDK_INT >= 30) it.getInsets(WindowInsets.Type.navigationBars()).bottom
+            if (Build.VERSION.SDK_INT >= 30) {
+                it.getInsets(WindowInsets.Type.navigationBars() or WindowInsets.Type.mandatorySystemGestures()).bottom
+            }
             else {
                 @Suppress("DEPRECATION")
                 it.stableInsetBottom
