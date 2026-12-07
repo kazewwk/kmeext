@@ -2,6 +2,12 @@ package io.github.kazewwk.kmeext.engine
 
 import android.app.Activity
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.Shader
 import android.os.Build
 import android.view.View
 import android.view.ViewGroup
@@ -28,7 +34,7 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
     private var headerClip: AutoCloseable? = null
     private var fadedList: ViewGroup? = null
 
-    fun apply(bindings: PageBindings, spec: LayoutSpec, avatars: List<View> = emptyList()) {
+    fun apply(bindings: PageBindings, spec: LayoutSpec, avatars: List<View> = emptyList(), wechatChat: Boolean = false) {
         val value = clamp(spec, warn)
         val list = bindings.listContainer?.takeUnless { it === bindings.headerContainer }
         applied.keys.toList().filter { it !== list }.forEach(::restorePadding)
@@ -48,14 +54,17 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
         hidden.forEach { avatar -> hiddenAvatars.getOrPut(avatar) { hidePageAvatar(avatar) } }
 
         val fade = value.listTopFade ?: 0f
-        val nextList = list?.takeIf { fade > 0f }
+        val bottom = if (wechatChat) value.listBottomFade?.takeIf(Float::isFinite)
+            ?.coerceIn(LayoutSpec.TOP_EFFECT_HEIGHT) ?: 0f else 0f
+        val nextList = list?.takeIf { fade > 0f || bottom > 0f }
         if (fadedList !== nextList) {
             fadedList?.setFade(null)
             fadedList = nextList
         }
         nextList?.let {
             val existing = it.getTag(LIST_FADE) as? Fade
-            if (existing?.length != fade || existing.unit != value.fadeUnit) it.setFade(Fade(fade, value.fadeUnit))
+            if (existing?.length != fade || existing.bottom != bottom || existing.unit != value.fadeUnit)
+                it.setFade(Fade(fade, bottom, value.fadeUnit))
         }
     }
 
@@ -135,8 +144,37 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
         invalidate()
     }
 
-    private class Fade(val length: Float, val unit: FadeUnit, val renderer: ListTopFade = ListTopFade()) {
+    private class Fade(val length: Float, val bottom: Float, val unit: FadeUnit) {
+        val renderer = ListTopFade()
+        val bottomPaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
+        var bottomEnd = -1f
+        var bottomLength = -1f
         var drawing = false
+
+        fun draw(list: ViewGroup, canvas: Canvas, content: () -> Unit) {
+            val density = if (unit == FadeUnit.PX) 1f else list.resources.displayMetrics.density
+            val left = list.paddingLeft
+            val right = list.width - list.paddingRight
+            val top = list.paddingTop
+            val end = (list.height - list.paddingBottom).toFloat()
+            val pixels = (bottom * density).coerceIn(0f, (end - top).coerceAtLeast(0f))
+            fun drawTop() = renderer.draw(canvas, list.width, list.height, length * density, content,
+                left = left, top = top, right = list.paddingRight, bottom = list.paddingBottom)
+            if (pixels == 0f || right <= left) return drawTop()
+            if (bottomEnd != end || bottomLength != pixels) {
+                bottomEnd = end
+                bottomLength = pixels
+                bottomPaint.shader = LinearGradient(0f, end - pixels, 0f, end,
+                    Color.TRANSPARENT, Color.BLACK, Shader.TileMode.CLAMP)
+            }
+            val save = canvas.saveLayer(0f, 0f, list.width.toFloat(), list.height.toFloat(), null)
+            try {
+                drawTop()
+                canvas.drawRect(left.toFloat(), end - pixels, right.toFloat(), end, bottomPaint)
+            } finally {
+                canvas.restoreToCount(save)
+            }
+        }
     }
 
     companion object {
@@ -151,11 +189,7 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
             }
             fade.drawing = true
             try {
-                val pixels = if (fade.unit == FadeUnit.PX) fade.length else fade.length * list.resources.displayMetrics.density
-                fade.renderer.draw(canvas, list.width, list.height, pixels, content,
-                    left = list.paddingLeft, top = list.paddingTop,
-                    right = list.paddingRight, bottom = list.paddingBottom,
-                )
+                fade.draw(list, canvas, content)
             } finally {
                 fade.drawing = false
             }

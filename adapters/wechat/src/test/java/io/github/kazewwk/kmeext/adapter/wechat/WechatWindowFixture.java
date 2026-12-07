@@ -5,6 +5,8 @@ import android.graphics.Canvas;
 import com.tencent.mm.ui.FrostedContentView;
 import com.tencent.mm.ui.TabIconView;
 import com.tencent.mm.ui.conversation.ConversationListView;
+import com.tencent.mm.ui.widget.pulldown.WeUIBounceViewV2;
+import com.tencent.mm.ui.chatting.view.MMChattingListView;
 import com.tencent.mm.ui.widget.MMNeat7extView;
 import android.os.Handler;
 import android.os.Looper;
@@ -53,6 +55,7 @@ final class WechatWindowFixture implements AutoCloseable {
     private final List<String> messages = new ArrayList<>();
     private File publishedBundle;
     private final Method messageBind = member(ChatRows.class, "bind", Holder.class, Message.class);
+    private final Method chatListDraw = method(MMChattingListView.class, "dispatchDraw");
     private final Method listDraw = method(ConversationListView.class, "onDraw");
     private final Method tabSelected = member(Wechat3220Scene.PagerAdapter.class, "selected", int.class);
     private final Method tabDraw = method(TabIconView.class, "onDraw");
@@ -93,6 +96,7 @@ final class WechatWindowFixture implements AutoCloseable {
                 Map.entry("chat.bind", messageBind),
                 Map.entry("chat.recycle", member(ChatRows.class, "recycle", Holder.class)),
                 Map.entry("chat.direction", Message.class.getDeclaredField("field_isSend")),
+                Map.entry("panel.bounceBackdrop", WeUIBounceViewV2.class.getDeclaredField("backdrop")),
                 Map.entry("chat.renderedText", member(MMNeat7extView.class, "renderedText")),
                 Map.entry("list.backgroundPaint.draw", listDraw),
                 Map.entry("list.backgroundPaint", ConversationListView.class.getDeclaredField("surfacePaint")))));
@@ -124,6 +128,7 @@ final class WechatWindowFixture implements AutoCloseable {
 
     ThemeView selected() { return window.themeView$engine(); }
     PageTracker.Page page() { return pages.page(activity); }
+    android.view.View wallpaper() { return window.wallpaper(); }
     List<String> diagnostics() { return List.copyOf(messages); }
 
     void showChat() {
@@ -145,6 +150,10 @@ final class WechatWindowFixture implements AutoCloseable {
 
     void drawFrosted(FrostedContentView view, Canvas canvas, Runnable original) {
         backend.draw(frostedDraw, view, canvas, () -> { original.run(); return null; });
+    }
+
+    void drawChatList(MMChattingListView view, Canvas canvas, Runnable original) {
+        backend.draw(chatListDraw, view, canvas, () -> { original.run(); return null; });
     }
 
     void drawList(ConversationListView view, Canvas canvas, Runnable original) {
@@ -198,7 +207,17 @@ final class WechatWindowFixture implements AutoCloseable {
         private final Map<Executable, HookCallbacks> hooks = new HashMap<>();
 
         void draw(Method method, Object view, Canvas canvas, Function0<Object> nativeDraw) {
-            hooks.get(method).getReplace().invoke(new HookCall(view, new Object[]{canvas}), nativeDraw);
+            var callbacks = hooks.get(method);
+            var call = new HookCall(view, new Object[]{canvas});
+            if (callbacks == null) {
+                nativeDraw.invoke();
+                return;
+            }
+            if (callbacks.getBefore() != null) callbacks.getBefore().invoke(call);
+            if (call.getReturnsEarly()) return;
+            var replace = callbacks.getReplace();
+            if (replace != null) replace.invoke(call, nativeDraw);
+            else nativeDraw.invoke();
         }
 
         void after(Method method, Object receiver, Object[] args) {

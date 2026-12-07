@@ -3,12 +3,15 @@ package io.github.kazewwk.kmeext.adapter.wechat
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
+import androidx.core.graphics.ColorUtils
 import com.tencent.mm.ui.LauncherUI
 import io.github.kazewwk.kmeext.engine.EngineSettings
 import io.github.kazewwk.kmeext.kmeer.KmeerConverter
@@ -19,6 +22,7 @@ import java.util.concurrent.TimeUnit
 import io.github.kazewwk.kmeext.theme.BundleWriter
 import io.github.kazewwk.kmeext.theme.HostTarget
 import io.github.kazewwk.kmeext.theme.InMemoryThemeRepository
+import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.LoadedTheme
 import io.github.kazewwk.kmeext.theme.ThemeResolver
 import java.nio.file.Files
@@ -29,7 +33,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeNotNull
 import org.junit.Rule
@@ -64,28 +70,154 @@ class WechatScreenshotTest {
     }
 
     @Test fun sakura() = render("sakura", "kmeext.sub.sakura")
-    @Test fun prism() = render(
-        if (System.getenv("KMEEXT_WECHAT_SHOT_PHASE") == "after-r4") "glass" else "prism", "kmeext.base.glass",
-    )
+    @Test fun prism() = render("glass", "kmeext.base.glass")
     @Test fun rrine() = render("rrine", "kmeer.compat.rrine")
     @Test fun miku() {
         phase()
+        val directory = mikuDirectory()
+        val theme = LoadedTheme.load(directory)
+        try {
+            assertEquals("初音未来1.0[无漂浮]", theme.manifest.name())
+            assertEquals("bilibili@暝决", theme.manifest.author?.name)
+            assertTrue(theme.manifest.description().orEmpty().contains("自由纯净"))
+            render("miku", theme.id, directory)
+        } finally {
+            theme.source.close()
+        }
+    }
+
+    private fun mikuDirectory(): Path {
+        System.getenv("KMEEXT_WECHAT_MIKU_THEME")?.let { return Path.of(it) }
         val samples = System.getenv("KMEEXT_KMEER_SAMPLES")
         assumeNotNull(samples)
-        System.getenv("KMEEXT_WECHAT_MIKU_THEME")?.let { prepared ->
-            val path = Path.of(prepared)
-            val theme = LoadedTheme.load(path)
-            try {
-                render("miku", theme.id, path)
-            } finally {
-                theme.source.close()
-            }
-            return
-        }
         val converted = temporary.root.toPath().resolve("miku")
         val reports = KmeerConverter().convertArchive(Path.of(samples, "初音未来1.0（花翼）.zip"), converted, themes)
         val report = reports.entries.single { "[无漂浮]" in it.key }.value
-        render("miku", report.themeId, converted.resolve(report.themeId))
+        return converted.resolve(report.themeId)
+    }
+
+    @Test fun pullDown() {
+        val phase = phase()
+        val miku = mikuDirectory()
+        val examples = listOf(
+            Triple("miku", miku.fileName.toString(), miku),
+            Triple("sakura", "kmeext.sub.sakura", themes.resolve("kmeext.sub.sakura")),
+            Triple("glass", "kmeext.base.glass", themes.resolve("kmeext.base.glass")),
+        )
+        for ((name, id, directory) in examples) {
+            val theme = bundle(id, "pull-down-$name", directory)
+            for (dark in listOf(false, true)) scene("main", dark) { scene, window, decor ->
+                window.publish(theme)
+                frame(decor)
+                val panel = scene.PullDown()
+                val icons = panel.appIcons.map { it.drawable }
+                val native = panel.backdrop.background
+                for ((stage, height) in listOf("start" to 72, "half" to 320, "full" to 760)) {
+                    panel.expose(height)
+                    snapshot(decor, "pull-down-$name-$stage-${mode(dark)}-$phase")
+                    icons.zip(panel.appIcons).forEach { (icon, view) -> assertSame(icon, view.drawable) }
+                    if (phase.startsWith("after")) {
+                        val tint = (panel.backdrop.background as ColorDrawable).color
+                        assertEquals(if (dark) 179 else 199, Color.alpha(tint))
+                        assertEquals(View.INVISIBLE, panel.artwork.visibility)
+                        for (label in panel.labels) for (back in listOf(Color.BLACK, Color.WHITE)) {
+                            assertTrue(ColorUtils.calculateContrast(
+                                label.currentTextColor, ColorUtils.compositeColors(tint, back),
+                            ) >= 4.5)
+                        }
+                    }
+                    if (height >= 320) {
+                        val app = panel.appIcons.first().parent as View
+                        assertTrue(app.performClick())
+                        assertEquals("Station", panel.clickedApp)
+                    }
+                }
+                panel.expose(0)
+                frame(decor)
+                assertEquals(View.VISIBLE, panel.artwork.visibility)
+                assertSame(native, panel.backdrop.background)
+                val thirdTab = WechatViews { null }.tabItems(scene.tabs).single { it.index == 2 }
+                assertTrue(thirdTab.container.performClick())
+                assertEquals(2, scene.tabClicked)
+            }
+        }
+    }
+
+    @Test fun lab() {
+        val phase = phase()
+        val miku = mikuDirectory()
+        val id = miku.fileName.toString()
+        val base = KmeerLab(
+            blur = KmeerLab.Blur(home = false, chat = false, other = false),
+            fade = KmeerLab.Fade(chatTop = 0, chatBottom = 0),
+            bubbleMargin = KmeerLab.BubbleMargin(0, 0, 0, 0),
+        )
+        val baseTheme = bundle(id, "lab-base", miku, lab = base, profileWallpaper = true)
+        val blur = bundle(id, "lab-blur", miku, lab = base.copy(blur = KmeerLab.Blur(home = true, chat = true, other = true)),
+            profileWallpaper = true)
+        val chatCases = listOf(
+            "fade-top" to base.copy(fade = KmeerLab.Fade(chatTop = 200, chatBottom = 0)),
+            "fade-bottom" to base.copy(fade = KmeerLab.Fade(chatTop = 0, chatBottom = 200)),
+            "bubble-margins" to base.copy(bubbleMargin = KmeerLab.BubbleMargin(5, 5, 5, 5)),
+            "hide-peer" to base.copy(chat = KmeerLab.Chat(hidePeerAvatar = true)),
+            "hide-self" to base.copy(chat = KmeerLab.Chat(hideSelfAvatar = true)),
+            "egg-off" to base.copy(egg = KmeerLab.Egg(enabled = false)),
+            "egg-reverse" to base.copy(egg = KmeerLab.Egg(reverse = true)),
+            "egg-words" to base.copy(egg = KmeerLab.Egg(keywords = listOf("starlight"))),
+            "wallpaper-off" to base.copy(display = KmeerLab.Display(chatBackground = false)),
+        ).associate { (name, lab) -> name to bundle(id, "lab-$name", miku, lab = lab) }
+        for (dark in listOf(false, true)) {
+            for (page in listOf("main", "profile", "chat")) scene(page, dark, tallChat = true) { scene, window, decor ->
+                val mode = mode(dark)
+                window.publish(baseTheme)
+                snapshot(decor, "lab-$page-base-$mode-$phase")
+                window.publish(blur)
+                snapshot(decor, "lab-$page-blur-$mode-$phase")
+                if (page == "chat") {
+                    val input = scene.root.tree().filterIsInstance<EditText>().first()
+                    window.publish(baseTheme)
+                    frame(decor)
+                    val baseWallpaper = window.wallpaper()
+                    input.setText("miku")
+                    if (phase.startsWith("after")) assertNotSame(baseWallpaper, window.wallpaper())
+                    snapshot(decor, "lab-chat-egg-on-$mode-$phase")
+                    input.setText("starlight")
+                    if (phase.startsWith("after")) assertSame(baseWallpaper, window.wallpaper())
+                    snapshot(decor, "lab-chat-egg-default-words-$mode-$phase")
+                    input.setText("")
+                    for ((name, bundle) in chatCases) {
+                        window.publish(bundle)
+                        frame(decor)
+                        val wallpaper = window.wallpaper()
+                        input.setText(when (name) {
+                            "egg-off" -> "miku"
+                            "egg-words" -> "starlight"
+                            else -> ""
+                        })
+                        if (phase.startsWith("after")) {
+                            if (name == "egg-off") assertSame(wallpaper, window.wallpaper())
+                            if (name == "egg-words") assertNotSame(wallpaper, window.wallpaper())
+                        }
+                        snapshot(decor, "lab-chat-$name-$mode-$phase")
+                        if (phase.startsWith("after")) {
+                            when (name) {
+                                "hide-peer", "hide-self" -> for ((row, self) in scene.messages) {
+                                    val visible = if (self == (name == "hide-self")) View.INVISIBLE else View.VISIBLE
+                                    row.tree().filterIsInstance<com.tencent.mm.ui.widget.AvatarImageView>().forEach {
+                                        assertEquals(visible, it.visibility)
+                                    }
+                                }
+                                "wallpaper-off" -> assertNull(window.wallpaper())
+                            }
+                        }
+                        input.setText("")
+                    }
+                    window.publish(baseTheme)
+                    frame(decor)
+                    assertTrue(scene.avatars.all { it.visibility == View.VISIBLE })
+                }
+            }
+        }
     }
 
     @Test fun floatingLiveAndCold() {
@@ -163,6 +295,7 @@ class WechatScreenshotTest {
                         }
                     }
                     if (page == "chat") {
+                        if (name == "miku") assertQuotedBubbleContrast(scene)
                         tap(decor, scene.title.tree().first { it.contentDescription == "Back" })
                         assertTrue(scene.backClicked)
                     }
@@ -186,7 +319,25 @@ class WechatScreenshotTest {
         }
     }
 
-    private fun bundle(id: String, name: String, directory: Path = themes.resolve(id), floating: Boolean = false): java.io.File {
+    private fun assertQuotedBubbleContrast(scene: Wechat3220Scene) {
+        val quote = scene.root.findViewById<View>(0x7f0a12c4)
+        val body = (quote.parent as View).findViewById<com.tencent.mm.ui.widget.MMNeat7extView>(0x7f0a168b)
+        val artwork = checkNotNull(body.background)
+        val bitmap = Bitmap.createBitmap(body.width, body.height, Bitmap.Config.ARGB_8888)
+        try {
+            artwork.draw(Canvas(bitmap))
+            val leftTextBackdrop = bitmap.getPixel(body.paddingLeft + scene.dp(2), body.height / 2)
+            assertEquals(255, Color.alpha(leftTextBackdrop))
+            assertTrue(ColorUtils.calculateContrast(body.getCurrentTextColor(), leftTextBackdrop) >= 4.5)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private fun bundle(
+        id: String, name: String, directory: Path = themes.resolve(id), floating: Boolean = false,
+        lab: KmeerLab = KmeerLab(), profileWallpaper: Boolean = false,
+    ): java.io.File {
         val installed = Files.list(themes).use { stream -> stream.filter(Files::isDirectory).map(LoadedTheme::load).toList() }
         val extra = if (directory.parent != themes) LoadedTheme.load(directory) else null
         val sources = installed + listOfNotNull(extra)
@@ -204,22 +355,37 @@ class WechatScreenshotTest {
                     ("wechat" to JsonObject(wechat + ("components" to JsonObject(components + ("tabBar" to updated)))))))),
                     selected.rulesJson, selected.source))
             }
+            if (profileWallpaper) {
+                val selected = repository.find(id)!!
+                val json = selected.theme
+                val apps = json["apps"]?.jsonObject.orEmpty()
+                val wechat = apps["wechat"]?.jsonObject.orEmpty()
+                val surfaces = wechat["surfaces"]?.jsonObject.orEmpty()
+                val home = checkNotNull(surfaces["main"])
+                val updatedSurfaces = JsonObject(surfaces + ("profile" to home))
+                val updatedWechat = JsonObject(wechat + ("surfaces" to updatedSurfaces))
+                repository.add(LoadedTheme(selected.manifest, JsonObject(json + ("apps" to JsonObject(apps + ("wechat" to updatedWechat)))),
+                    selected.rulesJson, selected.source))
+            }
             val file = temporary.root.toPath().resolve("$name.kxbundle")
             BundleWriter.write(ThemeResolver(repository).resolve(id), file, HostTarget.WECHAT,
-                generatedAt = Instant.EPOCH, bundleVersion = if (floating) 2 else 1)
+                generatedAt = Instant.EPOCH, bundleVersion = if (floating) 2 else 1, kmeerLab = lab)
             return file.toFile()
         } finally {
             sources.forEach { it.source.close() }
         }
     }
 
-    private fun scene(page: String, dark: Boolean, block: (Wechat3220Scene, WechatWindowFixture, ViewGroup) -> Unit) {
+    private fun scene(
+        page: String, dark: Boolean, tallChat: Boolean = false,
+        block: (Wechat3220Scene, WechatWindowFixture, ViewGroup) -> Unit,
+    ) {
         RuntimeEnvironment.setQualifiers("+${if (dark) "night" else "notnight"}")
         Robolectric.buildActivity(LauncherUI::class.java).setup().use { controller ->
             val activity = controller.get()
             assertEquals(dark, activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
                 Configuration.UI_MODE_NIGHT_YES)
-            val scene = Wechat3220Scene(activity, page, dark)
+            val scene = Wechat3220Scene(activity, page, dark, tallChat)
             val decor = activity.window.decorView as ViewGroup
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(34))
             frame(decor)
@@ -236,10 +402,12 @@ class WechatScreenshotTest {
     private fun tap(decor: ViewGroup, target: View) {
         val point = IntArray(2)
         target.getLocationInWindow(point)
+        val origin = IntArray(2)
+        decor.getLocationInWindow(origin)
         val now = SystemClock.uptimeMillis()
         for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-            val event = MotionEvent.obtain(now, now, action, point[0] + target.width / 2f,
-                point[1] + target.height / 2f, 0)
+            val event = MotionEvent.obtain(now, now, action, point[0] - origin[0] + target.width / 2f,
+                point[1] - origin[1] + target.height / 2f, 0)
             try {
                 decor.dispatchTouchEvent(event)
             } finally {

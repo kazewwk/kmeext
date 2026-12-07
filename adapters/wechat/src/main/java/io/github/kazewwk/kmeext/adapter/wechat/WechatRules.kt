@@ -63,7 +63,7 @@ internal object WechatRules {
     val transparency = TransparencySpec(
         containers = mapOf(
             "global" to listOf(RuleMatch(id = "content", depth = 0..5)),
-            "main" to containers(FROSTED, WX_PAGER, BOUNCE, MAIN_UI, CONVERSATIONS, CONVERSATIONS_RECYCLER, DYNAMIC_BG, GRADIENT_BG, TASK_BOTTOM,
+            "main" to containers(FROSTED, WX_PAGER, BOUNCE, MAIN_UI, CONVERSATIONS, CONVERSATIONS_RECYCLER,
                 "$WECHAT.ui.HomeUI\$FitSystemWindowLayoutView"),
             "contacts" to containers(FROSTED, WX_PAGER, BOUNCE, NESTED_BOUNCE),
             "discover" to containers(FROSTED, WX_PAGER, BOUNCE, NESTED_BOUNCE),

@@ -20,6 +20,10 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.widget.ActionBarContainer
 import androidx.appcompat.widget.Toolbar
+import com.tencent.mm.plugin.multitask.ui.bg.DynamicBgContainer
+import com.tencent.mm.plugin.taskbar.ui.TaskBarBottomView
+import com.tencent.mm.plugin.taskbar.ui.TaskBarContainer
+import com.tencent.mm.plugin.taskbar.ui.TaskBarView
 import com.tencent.mm.pluginsdk.ui.chat.ChatFooter
 import com.tencent.mm.pluginsdk.ui.chat.ChattingContent
 import com.tencent.mm.ui.FrostedContentView
@@ -35,11 +39,17 @@ import com.tencent.mm.ui.mogic.WxViewPager
 import com.tencent.mm.ui.widget.MMNeat7extView
 import com.tencent.mm.ui.widget.AvatarImageView
 import com.tencent.mm.ui.widget.pulldown.NestedBounceView
+import com.tencent.mm.ui.widget.pulldown.WeUIBounceViewV2
 
 /**
  * Synthetic content in the 3220 layout. See WECHAT-3220.md for the APK facts and approximations.
  */
-internal class Wechat3220Scene(private val activity: LauncherUI, val page: String, val dark: Boolean) {
+internal class Wechat3220Scene(
+    private val activity: LauncherUI,
+    val page: String,
+    val dark: Boolean,
+    private val tallChat: Boolean = false,
+) {
     val chrome = color(if (dark) 0x111111 else 0xededed)
     val panel = color(if (dark) 0x191919 else 0xffffff)
     val ink = color(if (dark) 0xdedede else 0x191919)
@@ -62,6 +72,7 @@ internal class Wechat3220Scene(private val activity: LauncherUI, val page: Strin
     var fileSize: TextView? = null
     var tabClicked: Int? = null
     var backClicked = false
+    private var messageList: MMChattingListView? = null
     private var conversationList: ConversationListView? = null
 
     class PagerAdapter(private val pager: WxViewPager) {
@@ -129,9 +140,71 @@ internal class Wechat3220Scene(private val activity: LauncherUI, val page: Strin
             icon.drawHook = { canvas, draw -> window.drawTab(icon, canvas, draw) }
         }
         if (page == "chat") {
+            messageList?.let { list -> list.drawHook = { canvas, draw -> window.drawChatList(list, canvas, draw) } }
             window.showChat()
             messages.forEach { (row, self) -> window.bind(row, self) }
         } else window.tab(pagerAdapter, WechatRules.tabPages.indexOf(page))
+    }
+
+    inner class PullDown {
+        private val bounce = WeUIBounceViewV2(activity)
+        val backdrop = bounce.backdrop
+        val container = TaskBarContainer(activity)
+        val artwork = DynamicBgContainer(activity)
+        val labels = mutableListOf<TextView>()
+        val appIcons = mutableListOf<ImageView>()
+        var clickedApp: String? = null
+
+        init {
+            val native = color(if (dark) 0x25272d else 0x343a43)
+            container.setBackgroundColor(native)
+            backdrop.setBackgroundColor(native)
+            bounce.addView(backdrop, sized(height = 14, gravity = Gravity.BOTTOM))
+            bounce.addView(container, sized(bottom = 14))
+            container.addView(artwork.apply { setBackgroundColor(native) }, sized())
+            container.addView(TaskBarBottomView(activity).apply { setBackgroundColor(native) },
+                sized(height = 16, gravity = Gravity.BOTTOM))
+            val list = TaskBarView(activity).apply { id = 0x7f0a0474 }
+            fun heading(text: String, top: Int, size: Float) = label(text, size, Color.WHITE).apply {
+                if (top == 15) id = 0x7f0a0473
+                labels += this
+                list.addView(this, sized(height = 34, left = 23, top = top))
+            }
+            heading("Mini Programs", 15, 20f)
+            val groups = listOf("Recently used", "My Mini Programs", "Multitasking")
+            val entries = listOf(
+                listOf("Station", "Weather", "Studio", "Transit"),
+                listOf("Notes", "Reading", "Planner", "Camera"),
+                listOf("Gallery", "Maps", "Music", "Files"),
+            )
+            val tones = listOf(0x4f7eb7, 0x7d5aa0, 0x37826e, 0xad695b)
+            for ((group, names) in entries.withIndex()) {
+                val top = 67 + group * 166
+                heading(groups[group], top, 14f)
+                val row = LinearLayout(activity)
+                for ((index, name) in names.withIndex()) {
+                    val item = FrameLayout(activity)
+                    val appIcon = icon(name, listOf("compass", "chat", "qr", "me")[index], Color.WHITE).apply {
+                        background = fill(color(tones[(group + index) % tones.size]), 16f)
+                    }
+                    appIcons += appIcon
+                    item.addView(appIcon, sized(48, 48, Gravity.TOP or Gravity.CENTER_HORIZONTAL, top = 4))
+                    val title = label(name, 12f, Color.WHITE).apply { gravity = Gravity.CENTER }
+                    labels += title
+                    item.addView(title, sized(height = 25, top = 54))
+                    item.setOnClickListener { clickedApp = name }
+                    row.addView(item, LinearLayout.LayoutParams(0, -1, 1f))
+                }
+                list.addView(row, sized(height = 86, top = top + 38, left = 14, right = 14))
+            }
+            container.addView(list, sized())
+            frosted.addView(bounce, sized(height = 0, top = statusHeight))
+        }
+
+        fun expose(height: Int) {
+            bounce.layoutParams = sized(height = height, top = statusHeight)
+            bounce.visibility = if (height == 0) View.GONE else View.VISIBLE
+        }
     }
 
     private fun launcher() {
@@ -258,6 +331,7 @@ internal class Wechat3220Scene(private val activity: LauncherUI, val page: Strin
             id = 0x7f0a0fc8
             orientation = LinearLayout.VERTICAL
         }
+        messageList = log
         chat.addView(log, sized(bottom = 56))
         fun time(text: String) = label(text, 12f, secondary).apply {
             id = 0x7f0a0fee
@@ -272,6 +346,12 @@ internal class Wechat3220Scene(private val activity: LauncherUI, val page: Strin
         chatRow(log, false, "Let's use this one.", 174, reply = "Mira: Here is the revised version.")
         chatRow(log, true, "Layout notes.pdf", 203, file = true)
         chatRow(log, false, "Thanks! See you at the studio.", 255)
+        if (tallChat) {
+            for ((index, text) in listOf("I added the references.", "See you at noon.", "The colors are ready.",
+                "I'll bring the printouts.", "Great, thanks!").withIndex()) {
+                chatRow(log, index % 2 == 0, text, 226)
+            }
+        }
         val footer = ChatFooter(activity).apply {
             setBackgroundColor(color(if (dark) 0x1e1e1e else 0xf7f7f7))
         }

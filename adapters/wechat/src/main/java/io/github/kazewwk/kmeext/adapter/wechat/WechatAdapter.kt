@@ -17,6 +17,7 @@ import io.github.kazewwk.kmeext.engine.IconTarget
 import io.github.kazewwk.kmeext.engine.PageAvatarSource
 import io.github.kazewwk.kmeext.engine.PageBindings
 import io.github.kazewwk.kmeext.engine.WindowStylers
+import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Background
 import io.github.kazewwk.kmeext.theme.model.SurfaceStyle
@@ -113,7 +114,7 @@ class WechatAdapter : HostAdapter, PageAvatarSource {
             "chat" -> {
                 if (hasCustomChatBackground(activity, host?.chatImage(activity))) {
                     host?.renderDiagnostic("chat wallpaper", "retaining a native wallpaper image")
-                    return style.copy(background = Background.None, transparent = false, special = emptyList())
+                    return style.nativeWechatChat()
                 }
                 val perChat = if (style.perConversation == true) theme.model.perConversation[conversation]?.background else null
                 perChat ?: theme.model.surfaces["chat"]?.background
@@ -125,9 +126,12 @@ class WechatAdapter : HostAdapter, PageAvatarSource {
         }
         // Converted themes can specify a wallpaper without an explicit transparency flag.
         // The identified WeChat containers are the surfaces the wallpaper replaces.
-        val showsWallpaper = background != null && background != Background.None
-        val transparent = style.transparent ?: (showsWallpaper && (page == "chat" || page in WechatRules.tabPages))
-        return style.copy(background = background, transparent = transparent)
+        val lab = host?.labOverrides() ?: KmeerLab()
+        val resolved = if (page == "chat" && theme.dark) style.withKmeerWechatDarkEgg(host?.lightTheme()) else style
+        val configured = lab.applyWechatSurface(page, theme, resolved.copy(background = background))
+        val showsWallpaper = configured.background != null && configured.background != Background.None
+        val transparent = configured.transparent ?: (showsWallpaper && (page == "chat" || page in WechatRules.tabPages))
+        return configured.copy(transparent = transparent)
     }
 }
 

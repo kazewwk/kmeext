@@ -18,8 +18,8 @@ import org.junit.Test
 class WechatFinderTest {
     private val specs get() = WechatFinders.specs
 
-    private fun snapshot() =
-        checkNotNull(javaClass.getResourceAsStream("/finder-snapshots/3180.json")).bufferedReader().use {
+    private fun snapshot(version: Int = 3180) =
+        checkNotNull(javaClass.getResourceAsStream("/finder-snapshots/$version.json")).bufferedReader().use {
             Json.parseToJsonElement(it.readText()).jsonObject.mapValues { entry -> entry.value.jsonPrimitive.content }
         }
 
@@ -51,6 +51,18 @@ class WechatFinderTest {
         assertEquals(descriptors, report.results)
         assertEquals(specs.map { it.key }.toSet() - descriptors.keys, report.failures.keys)
         assertTrue(report.failures.values.all { it == FinderFailure.MISSING })
+    }
+
+    @Test fun wechat3220ResolvesThePanelAndTheLegacyConversationList() {
+        val descriptors = snapshot(3220)
+        val report = FinderRunner.collect(specs) { listOfNotNull(descriptors[it.key]) }
+        assertEquals(descriptors, report.results)
+        assertEquals(mapOf("list.conversation.recycler" to FinderFailure.MISSING), report.failures)
+        assertEquals("Lcom/tencent/mm/plugin/multitask/ui/bg/DynamicBgContainer;",
+            report.results["transparent.dynamicContainer"])
+        assertEquals("Lcom/tencent/mm/ui/widget/pulldown/WeUIBounceViewV2;->G:Landroid/view/View;",
+            report.results["panel.bounceBackdrop"])
+        assertTrue(report.results.getValue("list.conversation").contains("->getView("))
     }
 
     @Test fun distinctCandidatesAreAmbiguous() {

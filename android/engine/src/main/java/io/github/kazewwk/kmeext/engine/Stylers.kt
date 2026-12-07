@@ -36,7 +36,7 @@ class BubbleStyler internal constructor(private val styles: VisualStyles, privat
         if (bubble.image == null && bubble.pressedImage == null && bubble.padding == null &&
             bubble.background is Background.MaterialFill
         ) {
-            styles.background(view, bubble.background, bubble.radius ?: 18f)
+            styles.background(view, bubble.background, bubble.radius ?: 18f, behindContent = preserveHostPadding)
         } else {
             styles.mapper.bubble(bubble, budget)?.let {
                 styles.bubble(view, it, imageDim = bubble.imageDim, preserveHostPadding = preserveHostPadding)
@@ -57,7 +57,7 @@ class BubbleStyler internal constructor(private val styles: VisualStyles, privat
     }
 
     /** Installs the themed drawable while preserving the host's message content geometry. */
-    fun applyInHostLayout(view: View, self: Boolean) {
+    fun applyInHostLayout(view: View, self: Boolean, insets: io.github.kazewwk.kmeext.theme.model.Insets? = null) {
         val native = hostLayout ?: return
         val top = view.paddingTop
         val bottom = view.paddingBottom
@@ -65,20 +65,60 @@ class BubbleStyler internal constructor(private val styles: VisualStyles, privat
         val start = if (relative) view.paddingStart else view.paddingLeft
         val end = if (relative) view.paddingEnd else view.paddingRight
         try {
-            native.apply(view, self)
+            native.apply(view, self, preserveHostPadding = true)
+            if (insets != null && InstalledVisualBackground.isInstalled(view)) {
+                val original = view.background
+                if (original != null) {
+                    val density = view.resources.displayMetrics.density
+                    val wrapper = android.graphics.drawable.InsetDrawable(original,
+                        (insets.left * density).roundToInt(), (insets.top * density).roundToInt(),
+                        (insets.right * density).roundToInt(), (insets.bottom * density).roundToInt())
+                    styles.remember(view, "wechatBubbleInsets") { host ->
+                        InstalledVisualBackground.clear(host, wrapper)
+                        if (host.background === wrapper) {
+                            TransparencyController.setVisualBackground(host, original)
+                            InstalledVisualBackground.mark(host, original)
+                        }
+                    }
+                    TransparencyController.setVisualBackground(view, wrapper)
+                    InstalledVisualBackground.mark(view, wrapper)
+                    original.callback = wrapper
+                }
+            }
         } finally {
             if (relative) view.setPaddingRelative(start, top, end, bottom)
             else view.setPadding(start, top, end, bottom)
         }
     }
 
+    /** Quoted messages can share one host surface while the themed patch covers only their body. */
+    fun backWechatQuotedBubble(view: View, color: Int) {
+        val artwork = view.background ?: return
+        val fill = styles.drawable(view, Background.Color(ThemeColor(color)), 16f) ?: return
+        val combined = android.graphics.drawable.LayerDrawable(arrayOf(fill, artwork)).apply {
+            paddingMode = android.graphics.drawable.LayerDrawable.PADDING_MODE_STACK
+        }
+        styles.remember(view, "wechatQuotedBubble") { host ->
+            InstalledVisualBackground.clear(host, combined)
+            if (host.background === combined) {
+                TransparencyController.setVisualBackground(host, artwork)
+                InstalledVisualBackground.mark(host, artwork)
+            }
+        }
+        TransparencyController.setVisualBackground(view, combined)
+        InstalledVisualBackground.mark(view, combined)
+        artwork.callback = combined
+    }
+
     fun releaseSharedBubbleFill(view: View) = styles.background(view, Background.None)
 
-    fun hostText(view: TextView, color: StateValue<ThemeColor>) = styles.text(view, color)
+    fun hostText(view: TextView, color: StateValue<ThemeColor>, backdrop: Int? = null) =
+        styles.text(view, color, tintedBackground = backdrop)
 
     fun hostText(
-        view: View, color: StateValue<ThemeColor>, original: ColorStateList, setter: (View, ColorStateList) -> Unit,
-    ) = ComponentStyler(styles, theme).customText(view, color, original, setter)
+        view: View, color: StateValue<ThemeColor>, original: ColorStateList, backdrop: Int? = null,
+        setter: (View, ColorStateList) -> Unit,
+    ) = styles.customText(view, color, original, setter, backdrop)
 
     fun hostLink(view: TextView, color: StateValue<ThemeColor>?) = styles.link(view, color)
 

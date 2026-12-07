@@ -60,6 +60,9 @@ internal class WechatHooks(
         ctx.status.log(message, if (verbose) "debug" else "warn")
     }
     private val bubbles = WechatBubbles(found, bubbleLog::report)
+    private val pullDown = WechatPullDown(
+        found.clazz("transparent.dynamicContainer"), found.field("panel.bounceBackdrop"),
+    )
     private val activeTabs = WeakHashMap<Activity, WeakReference<ViewGroup>>()
     private var sawChatBind = false
     private val chatImages = WeakHashMap<Activity, WeakReference<ImageView>>()
@@ -75,6 +78,8 @@ internal class WechatHooks(
 
     fun chatImage(activity: Activity): ImageView? = chatImages[activity]?.get()
     fun conversation(activity: Activity): String? = ctx.pages.page(activity).conversation
+    fun labOverrides() = ctx.kmeerLab.overrides
+    fun lightTheme() = ctx.themes.current?.light
     private val embeddedChats = WeakHashMap<Activity, WeakReference<Any>>()
     private val activeInputs = WeakHashMap<Activity, WeakReference<View>>()
     private val pendingRefresh = WeakHashMap<Activity, Boolean>()
@@ -211,14 +216,6 @@ internal class WechatHooks(
                 if (TransparencyController.isLocked(call.receiver as View)) call.returnEarly(null)
             }))
         }
-        // This container inherits dispatchDraw on builds where it has no local drawing override.
-        val dynamicDraw = found.method("transparent.dynamicDraw") ?: ViewGroup::class.java.getDeclaredMethod(
-            "dispatchDraw", android.graphics.Canvas::class.java,
-        )
-        ctx.hook(dynamicDraw, Feature.TRANSPARENCY, HookCallbacks(before = { call ->
-            val view = call.receiver as View
-            if (TransparencyController.isLocked(view) && view.isHostType(DYNAMIC_BG)) call.returnEarly(null)
-        }))
         val draw = found.method("frosted.draw")
         val height = found.field("frosted.bottomHeight")?.apply { isAccessible = true }
         if (draw != null && height != null) {
@@ -273,6 +270,9 @@ internal class WechatHooks(
         if ((original and 0xFFFFFF) != WechatColors.BRAND_GREEN ||
             android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) return
         val activity = call.viewActivity() ?: return
+        if ((call.receiver as? ImageView)?.let { image ->
+                generateSequence(image.parent as? View) { it.parent as? View }.any { it.isHostType(TASK_LIST) }
+            } == true) return
         val theme = ctx.theme(activity)?.model ?: return
         call.args[0] = ctx.colors.token(WechatColors.BRAND_TOKEN, original, theme)
     }
@@ -350,7 +350,6 @@ internal class WechatHooks(
     private fun bindBubble(call: HookCall) {
         val row = call.args.firstOrNull().holderView() ?: return bubbleLog.report("bind could not read holder itemView")
         val activity = row.activity()
-        if (activity != null && ctx.pages.page(activity).key == "chat") styleRowAvatars(row, activity, "chat")
         val self = bubbles.bind(row, call.args.getOrNull(1)) ?: return
         val token = bubbles.bindingToken(row) ?: return bubbleLog.report("row binding token unavailable")
         when {
@@ -363,10 +362,11 @@ internal class WechatHooks(
             if (ctx.pages.page(owner).key != "chat") return@doOnPreDraw bubbleLog.report("page before draw is not chat")
             if (bubbles.bindingToken(row) !== token) return@doOnPreDraw bubbleLog.report("row rebound or recycled before draw")
             val theme = ctx.theme(owner) ?: return@doOnPreDraw bubbleLog.report("chat has no installed snapshot before draw")
+            styleRowAvatars(row, owner, "chat", self = self)
             if (ctx.features.allows(Feature.BUBBLE)) {
                 var applied = false
                 ctx.style(owner, Feature.BUBBLE) {
-                    bubbles.verifyAfterLayout(row, token, it.bubble, theme)
+                    bubbles.verifyAfterLayout(row, token, it.bubble, theme, labOverrides().bubbleMargin)
                     applied = true
                 }
                 if (!applied) bubbleLog.report("chat has no active bubble styler before draw")
@@ -377,9 +377,10 @@ internal class WechatHooks(
 
     private fun applyBubble(row: View, activity: Activity, self: Boolean) {
         val theme = ctx.theme(activity) ?: return bubbleLog.report("chat has no installed snapshot at bind")
+        styleRowAvatars(row, activity, "chat", self = self)
         if (ctx.features.allows(Feature.BUBBLE)) {
             var applied = false
-            ctx.style(activity, Feature.BUBBLE) { bubbles.apply(row, it.bubble, theme); applied = true }
+            ctx.style(activity, Feature.BUBBLE) { bubbles.apply(row, it.bubble, theme, labOverrides().bubbleMargin); applied = true }
             if (!applied) bubbleLog.report("chat has no active bubble styler")
         }
         if (!hasCustomChatBackground(activity, chatImage(activity))) {
@@ -489,11 +490,24 @@ internal class WechatHooks(
         }
     }
 
-    private fun styleRowAvatars(row: View, activity: Activity, page: String, restore: Boolean = false) {
+    private fun styleRowAvatars(row: View, activity: Activity, page: String, restore: Boolean = false, self: Boolean? = null) {
+        if (restore) {
+            ctx.style(activity, Feature.ADAPTATION) { stylers ->
+                row.tree().filterIsInstance<ImageView>().forEach(stylers.avatar::restore)
+            }
+            return
+        }
         val theme = ctx.theme(activity)
         val spec = theme?.model?.components?.avatar
-        val hide = theme?.model?.layout?.get(page)?.avatarVisible == false && ctx.features.allows(Feature.LAYOUT)
-        if (!restore && spec == null && !hide) {
+        val layout = theme?.model?.layout?.get(page)
+        val overrides = labOverrides().chat
+        val hideDirection = when (self) {
+            true -> overrides?.hideSelfAvatar ?: layout?.selfAvatarVisible?.not()
+            false -> overrides?.hidePeerAvatar ?: layout?.peerAvatarVisible?.not()
+            null -> null
+        }
+        val hide = (hideDirection ?: (layout?.avatarVisible == false)) && ctx.features.allows(Feature.LAYOUT)
+        if (spec == null && !hide) {
             renderDiagnostic("avatar", "no frame in active view", verbose = true)
             return
         }
@@ -504,7 +518,6 @@ internal class WechatHooks(
                 // Reusing a row or rebinding an existing avatar must retire its old overlay first.
                 stylers.components.restore(view)
                 stylers.avatar.restore(view)
-                if (restore) continue
                 if (hide) {
                     stylers.avatar.hide(view)
                     continue
@@ -527,10 +540,11 @@ internal class WechatHooks(
         row.activity()?.let { styleRowAvatars(row, it, page) }
         val icons = views.rowIcons(row, page)
         val theme = row.activity()?.let(ctx::theme)
+        val geometry = lightTheme() ?: theme
         when (page) {
             "main" -> {
                 val items = views.conversation(row)
-                val surface = theme?.takeIf { stylers.hasScene }?.let { current -> { stylers.styleWechatRow(row, current) } }
+                val surface = theme?.takeIf { stylers.hasScene }?.let { current -> { stylers.styleWechatRow(row, current, geometry ?: current) } }
                 stylers.components.conversation(items.copy(time = null), muted = icons.any { it.key == "list.muted" && it.view.isShownWithin(row) },
                     pinned = items.pinnedTag != null || icons.any { it.key == "list.pinned" && it.view.isShownWithin(row) },
                     nativeSurface = surface)
@@ -552,7 +566,7 @@ internal class WechatHooks(
             "settings" -> stylers.components.settingsItem(row)
             "profile" -> if (theme != null && stylers.hasScene) {
                 stylers.components.restore(row)
-                stylers.styleWechatRow(row, theme)
+                stylers.styleWechatRow(row, theme, geometry ?: theme)
                 views.contactLabels(row).forEach { label ->
                     val color = theme.model.tokens.colors["textPrimary"] ?: StateValue(ThemeColor(label.currentTextColor))
                     stylers.text(label, color)
@@ -584,6 +598,9 @@ internal class WechatHooks(
             ctx.style(activity, Feature.ADAPTATION) { current ->
                 if (current === stylers) {
                     styleVisible(activity, page, current, features)
+                    if (page == "main" && current.hasScene && features.allows(Feature.TRANSPARENCY)) {
+                        ctx.theme(activity)?.let { pullDown.bind(decor, current, it) }
+                    }
                     watchChromeReplacement(activity, page, current)
                 }
             }
@@ -678,7 +695,7 @@ internal class WechatHooks(
             val override = conversation?.let { theme?.model?.perConversation?.get(it)?.background }
                 ?.takeIf { theme?.model?.surface("chat")?.perConversation == true }
             val chatImage = chatImage(activity)
-            if (features.allows(Feature.BACKGROUND) && (override ?: background).let { it != null && it != Background.None } &&
+            if (labOverrides().display?.chatBackground != false && features.allows(Feature.BACKGROUND) && (override ?: background).let { it != null && it != Background.None } &&
                 !hasCustomChatBackground(activity, chatImage)) {
                 val candidates = sequenceOf(chatImage).filterNotNull() +
                     root.tree().filterIsInstance<ImageView>().filter { it.isHostType(CHAT_IMAGE_BG) }
@@ -687,7 +704,7 @@ internal class WechatHooks(
         }
         if (page == "chat") root.tree().filterIsInstance<ViewGroup>()
             .firstOrNull { it.isHostType(CHAT_LIST) && it.isShownWithin(root) }?.let { list ->
-                styleRowAvatars(list, activity, page)
+                bubbles.visibleRows(list).forEach { (row, self) -> styleRowAvatars(row, activity, page, self = self) }
                 if (stylers.hasScene) views.chatTimestamps(list).forEach { time ->
                     if (time.background != null) stylers.background(time, Background.None)
                     val color = theme?.model?.color("textSecondary") ?: ThemeColor(time.currentTextColor)
@@ -698,7 +715,7 @@ internal class WechatHooks(
             ?.let { styleRowAvatars(it, activity, page) }
         if (page == "chat" && features.allows(Feature.BUBBLE)) {
             if (!sawChatBind) bubbleLog.report("chat laid out without a bind callback yet")
-            ctx.hooks.run(Feature.BUBBLE) { ctx.theme(activity)?.let { bubbles.restyle(root, stylers.bubble, it) } }
+            ctx.hooks.run(Feature.BUBBLE) { ctx.theme(activity)?.let { bubbles.restyle(root, stylers.bubble, it, labOverrides().bubbleMargin) } }
         }
         if (!features.allows(Feature.COMPONENTS)) return
         if (page == "profile" && stylers.hasScene) root.tree().firstOrNull {

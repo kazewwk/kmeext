@@ -127,7 +127,9 @@ internal class WechatViews(private val sourceName: (View) -> String?) {
         // Restrict background suppression to the active content path. Toolbars, rows,
         // click targets and inactive tabs keep their own drawables.
         return (path(anchor) + list?.takeIf { it.isShownWithin(content) }?.let(::path).orEmpty())
-            .filter { it is ViewGroup && it.isShownWithin(content) }.distinct().toList()
+            .filter { it is ViewGroup && it.isShownWithin(content) }.distinct().toList() +
+            if (page == "main") root.tree().filter { it.isHostType(GRADIENT_BG) && (it.parent as? View)?.isHostType(MAIN_UI) == true }
+                .toList() else emptyList()
     }
 
     fun avatars(root: View): List<ImageView> = root.tree().filterIsInstance<ImageView>().filter {

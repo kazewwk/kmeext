@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.InsetDrawable
 import android.os.SystemClock
 import android.view.View
 import android.widget.TextView
@@ -14,6 +15,7 @@ import androidx.core.graphics.ColorUtils
 import io.github.kazewwk.kmeext.engine.BubbleStyler
 import io.github.kazewwk.kmeext.engine.FinderResults
 import io.github.kazewwk.kmeext.engine.colorList
+import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Background
 import io.github.kazewwk.kmeext.theme.model.StateValue
@@ -148,11 +150,14 @@ internal class WechatBubbles(
             ?: renderedText?.takeIf { it.declaringClass.isInstance(view) }?.invoke(view) as? CharSequence
     }
 
-    fun restyle(root: View, styler: BubbleStyler, theme: ThemeView) {
-        for (row in bindings.keys.toList()) if (row.isShownWithin(root)) apply(row, styler, theme)
+    fun visibleRows(root: View): Map<View, Boolean> = bindings.entries
+        .filter { it.key.isShownWithin(root) }.associate { it.key to it.value.self }
+
+    fun restyle(root: View, styler: BubbleStyler, theme: ThemeView, margin: KmeerLab.BubbleMargin? = null) {
+        for (row in bindings.keys.toList()) if (row.isShownWithin(root)) apply(row, styler, theme, margin)
     }
 
-    fun apply(row: View, styler: BubbleStyler, theme: ThemeView) {
+    fun apply(row: View, styler: BubbleStyler, theme: ThemeView, margin: KmeerLab.BubbleMargin? = null) {
         val binding = bindings[row] ?: return diagnose("row has no message binding")
         val bubble = binding.bubble?.get()?.takeIf { it.isShownWithin(row) } ?: locate(row, binding) ?: return
         val labels = binding.text.mapNotNull(WeakReference<View>::get)
@@ -165,7 +170,7 @@ internal class WechatBubbles(
         val spec = (if (binding.self) bubbles.self else bubbles.peer) ?: return diagnose("snapshot has no bubble for direction")
         val original = bubble.background
         binding.owner = WeakReference(styler)
-        styler.applyInHostLayout(bubble, binding.self)
+        styler.applyInHostLayout(bubble, binding.self, margin.wechatInsets(spec.drawableInset))
         val drawable = bubble.background?.takeUnless { it === original }
         binding.installed = drawable
         if (drawable == null) {
@@ -188,10 +193,17 @@ internal class WechatBubbles(
             else -> sample(drawable)
         }
         val background = sample?.let { ColorUtils.compositeColors(it, opaqueBase) } ?: opaqueBase
+        val quotedFill = background.takeIf {
+            shared != null && spec.imageFor(VisualState.NORMAL) != null && sample != null && Color.alpha(sample) != 0
+        }
+        if (quotedFill != null) {
+            styler.backWechatQuotedBubble(bubble, quotedFill)
+            binding.installed = bubble.background
+        }
         val targets = bubbles.applyTo ?: setOf("text", "reply", "link")
         labels.forEachIndexed { index, label ->
             if ((if (index == 0 || label.id == 0x7f0a65da) "text" else "reply") in targets) {
-                recolor(label, background, spec.textColor, styler)
+                recolor(label, background, spec.textColor, styler, quotedFill)
             }
         }
         if ("link" in targets) labels.firstOrNull()?.let { links(it, spec.linkColor, styler) }
@@ -224,16 +236,16 @@ internal class WechatBubbles(
 
     fun bindingToken(row: View): Any? = bindings[row]
 
-    fun verifyAfterLayout(row: View, token: Any, styler: BubbleStyler, theme: ThemeView) {
+    fun verifyAfterLayout(row: View, token: Any, styler: BubbleStyler, theme: ThemeView, margin: KmeerLab.BubbleMargin? = null) {
         val binding = bindings[row]?.takeIf { it === token } ?: return
         val bubble = binding.bubble?.get()
         val installed = binding.installed
         if (installed == null) {
-            if (!binding.attempted || bubble == null) apply(row, styler, theme)
+            if (!binding.attempted || bubble == null) apply(row, styler, theme, margin)
         } else if (bubble != null && bubble.background !== installed) {
             diagnose("host replaced themed bubble before draw")
             styler.restoreHostBackground(bubble, bubble.background)
-            apply(row, styler, theme)
+            apply(row, styler, theme, margin)
         }
     }
 
@@ -245,7 +257,9 @@ internal class WechatBubbles(
         binding.press = null
     }
 
-    private fun recolor(view: View, background: Int, preferred: StateValue<ThemeColor>?, styler: BubbleStyler) {
+    private fun recolor(
+        view: View, background: Int, preferred: StateValue<ThemeColor>?, styler: BubbleStyler, protectedFill: Int?,
+    ) {
         fun colors(current: Int, original: ColorStateList): ColorStateList? {
             val normal = preferred?.normal?.argb?.takeUnless {
                 WechatBubbleContrast.replacement(it, background) != null
@@ -259,7 +273,7 @@ internal class WechatBubbles(
             val next = colors(view.currentTextColor, original) ?: return
             if (next == original) return
             styler.hostText(view, preferred?.copy(normal = ThemeColor(next.defaultColor)) ?:
-                StateValue(ThemeColor(next.defaultColor)))
+                StateValue(ThemeColor(next.defaultColor)), protectedFill)
             return
         }
         val type = view.javaClass
@@ -271,12 +285,12 @@ internal class WechatBubbles(
         val value = preferred?.copy(normal = ThemeColor(next.defaultColor)) ?: StateValue(ThemeColor(next.defaultColor))
         val setList = runCatching { type.getMethod("setTextColor", ColorStateList::class.java) }.getOrNull()
         if (original != null && setList != null) {
-            styler.hostText(view, value, before) { host, resolved -> setList.invoke(host, resolved) }
+            styler.hostText(view, value, before, protectedFill) { host, resolved -> setList.invoke(host, resolved) }
             return
         }
         val setInt = runCatching { type.getMethod("setTextColor", Int::class.javaPrimitiveType) }.getOrNull()
             ?: return diagnose("native message text setter unavailable")
-        styler.hostText(view, value, before) { host, resolved ->
+        styler.hostText(view, value, before, protectedFill) { host, resolved ->
             if (resolved === before || !resolved.isStateful) {
                 textStates.remove(host)
                 setInt.invoke(host, resolved.defaultColor)
@@ -321,15 +335,16 @@ internal class WechatBubbles(
     /** Sample a clone so reading NinePatch or stateful fills leaves the live drawable untouched. */
     private fun sample(drawable: Drawable): Int? {
         if (drawable is ColorDrawable) return drawable.color
+        if (drawable is InsetDrawable) drawable.drawable?.let { return sample(it) }
         val state = drawable.constantState
         state?.let { samples[it] }?.let { return it }
         val sample = state?.newDrawable()?.mutate() ?: drawable
         val bounds = Rect(sample.bounds)
-        val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(96, 64, Bitmap.Config.ARGB_8888)
         try {
             sample.setBounds(0, 0, bitmap.width, bitmap.height)
             sample.draw(Canvas(bitmap))
-            return bitmap.getPixel(16, 16).also { if (state != null) samples[state] = it }
+            return bitmap.getPixel(bitmap.width / 2, bitmap.height / 2).also { if (state != null) samples[state] = it }
         } finally {
             sample.bounds = bounds
             bitmap.recycle()

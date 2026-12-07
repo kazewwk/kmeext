@@ -19,14 +19,14 @@ import io.github.kazewwk.kmeext.theme.model.VisualState
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-internal fun WindowStylers.styleWechatRow(row: View, theme: ThemeView) {
+internal fun WindowStylers.styleWechatRow(row: View, theme: ThemeView, geometry: ThemeView) {
     val model = theme.model
     val item = model.components.listItem
-    val kmeer = model.usesKmeerWechatLayout()
+    val kmeer = geometry.model.usesKmeerWechatLayout()
     val token = model.color("surface") ?: model.color("background")
         ?: ThemeColor(if (theme.dark) 0xff20252e.toInt() else 0xfff6f4f1.toInt())
-    val card = item?.card.takeUnless { kmeer }
-    val declared = (card?.background ?: item?.background).takeUnless { kmeer }?.forState(VisualState.NORMAL)
+    val card = geometry.model.components.listItem?.card.takeUnless { kmeer }
+    val declared = (item?.card?.background ?: item?.background).takeUnless { kmeer }?.forState(VisualState.NORMAL)
     val color = (declared as? Background.Color)?.color ?: token
     val alpha = if (theme.dark) 207 else 199
     val fill = Background.Color(ThemeColor(color.argb and 0xffffff or (minOf(alpha, color.alpha) shl 24)))
@@ -40,7 +40,7 @@ internal fun WindowStylers.styleWechatRow(row: View, theme: ThemeView) {
     val background = if (pressed != null) Background.Stateful(StateValue(base, Background.Color(pressed))) else base
 
     val inset = card?.inset?.let {
-        if (model.effects.particles.any { effect -> effect.preset == ParticlePreset.SAKURA }) {
+        if (geometry.model.effects.particles.any { effect -> effect.preset == ParticlePreset.SAKURA }) {
             it.copy(left = max(it.left, 16f), right = max(it.right, 16f))
         } else it
     } ?: if (card != null) Insets(16f, 4f, 16f, 4f) else null
@@ -54,7 +54,7 @@ internal fun WindowStylers.styleWechatRow(row: View, theme: ThemeView) {
         }
         backgroundDrawable(row, stacked)
     } else {
-        background(row, background, (model.tokens.radius["card"] ?: 16f).takeIf { card != null } ?: 0f, inset)
+        background(row, background, (geometry.model.tokens.radius["card"] ?: 16f).takeIf { card != null } ?: 0f, inset)
         if (inset != null) {
             val density = row.resources.displayMetrics.density
             val start = row.paddingStart

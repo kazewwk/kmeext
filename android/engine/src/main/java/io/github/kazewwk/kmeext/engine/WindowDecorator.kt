@@ -27,11 +27,13 @@ import io.github.kazewwk.kmeext.render.bitmap.DecodeMath
 import io.github.kazewwk.kmeext.render.bitmap.FitMode
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.ConcurrentHashMap
+import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Background
+import io.github.kazewwk.kmeext.theme.model.FadeUnit
+import io.github.kazewwk.kmeext.theme.model.LayoutSpec
 import io.github.kazewwk.kmeext.theme.model.BarStyle
 import io.github.kazewwk.kmeext.theme.model.BurstTrigger
-import io.github.kazewwk.kmeext.theme.model.LayoutSpec
 import io.github.kazewwk.kmeext.theme.model.MessageScope
 import io.github.kazewwk.kmeext.theme.model.ParticleLayer
 import io.github.kazewwk.kmeext.theme.model.SpecialBackground
@@ -403,14 +405,20 @@ class WindowDecorator internal constructor(
         signals = adapter.pageBindings(activity, page.key)
         val parent = signals.backgroundContainer ?: content
         mount(parent)
-        val layoutSpec = model.layout[page.key]?.takeIf { gate.allows(Feature.LAYOUT) }?.let { spec ->
-            if (wechat) spec.copy(headerClipTop = null, listOffset = null,
-                listInset = spec.listInset.takeUnless {
-                    page.key == "chat" || page.key == "main" &&
-                        (model.usesKmeerWechatLayout() || model.components.listItem?.card != null)
-                }) else spec
+        val wechatChat = wechat && page.key == "chat"
+        val declaredLayout = model.layout[page.key] ?: if (wechatChat) LayoutSpec() else null
+        val layoutSpec = declaredLayout?.takeIf { gate.allows(Feature.LAYOUT) }?.let { spec ->
+            if (!wechat) spec else {
+                val light = generation?.light?.model ?: model
+                val geometry = spec.copy(headerClipTop = null, listOffset = null,
+                    listInset = spec.listInset.takeUnless {
+                        wechatChat || page.key == "main" &&
+                            (light.usesKmeerWechatLayout() || light.components.listItem?.card != null)
+                    })
+                if (wechatChat) wechatChatFade(geometry) else geometry
+            }
         }
-        layoutSpec?.let { layout.apply(signals, it, pageAvatars()) }
+        layoutSpec?.let { layout.apply(signals, it, pageAvatars(), wechatChat) }
 
         if (background != null && background != Background.None) {
             if (mode == TransparencyController.Mode.BACKGROUND) {
@@ -540,7 +548,7 @@ class WindowDecorator internal constructor(
                     }
                 }
                 if (layoutSpec != null) safe.run(Feature.LAYOUT) {
-                    layout.apply(current, layoutSpec, pageAvatars())
+                    layout.apply(current, layoutSpec, pageAvatars(), wechatChat)
                 }
                 if (current.scroll != signals.scroll) bindScroll(current.scroll)
                 if (listensForInput && current.chatInput !== signals.chatInput) bindInput(current.chatInput)
@@ -568,6 +576,18 @@ class WindowDecorator internal constructor(
                 if (theme?.model === model) transition = EnterTransitions.play(view, mapper.transition(spec))
             }
         }
+    }
+
+    private fun wechatChatFade(spec: LayoutSpec): LayoutSpec {
+        val overrides = generation?.kmeerLabView?.overrides?.fade
+        val defaults = KmeerLab.DEFAULTS.fade
+        val density = if (spec.fadeUnit == FadeUnit.DP)
+            activity.resources.displayMetrics.density else 1f
+        return spec.copy(
+            listTopFade = overrides?.chatTop?.toFloat() ?: spec.listTopFade?.times(density) ?: defaults?.chatTop?.toFloat(),
+            listBottomFade = overrides?.chatBottom?.toFloat() ?: spec.listBottomFade?.times(density) ?: defaults?.chatBottom?.toFloat(),
+            fadeUnit = FadeUnit.PX,
+        )
     }
 
     private fun refreshDecorations() {
@@ -1163,4 +1183,4 @@ private fun View.doOnFirstFrame(action: () -> Unit) {
 
 /** Converted WeChat compatibility layouts carry the original pixel-based fade distances. */
 fun io.github.kazewwk.kmeext.theme.model.ThemeModel.usesKmeerWechatLayout(): Boolean =
-    layout.values.any { it.kmeerModule != null || it.fadeUnit == io.github.kazewwk.kmeext.theme.model.FadeUnit.PX }
+    layout.values.any { it.kmeerModule != null || it.fadeUnit == FadeUnit.PX }

@@ -107,8 +107,11 @@ internal class VisualStyles(
         }
     }
 
-    fun customText(view: View, color: StateValue<ThemeColor>?, original: ColorStateList, setter: (View, ColorStateList) -> Unit) {
-        applyText(view, color, original, "textColor") { host, next -> if (next != null) setter(host, next) }
+    fun customText(
+        view: View, color: StateValue<ThemeColor>?, original: ColorStateList,
+        setter: (View, ColorStateList) -> Unit, tintedBackground: Int? = null,
+    ) {
+        applyText(view, color, original, "textColor", tintedBackground = tintedBackground) { host, next -> if (next != null) setter(host, next) }
     }
 
     fun link(view: TextView?, color: StateValue<ThemeColor>?) {
