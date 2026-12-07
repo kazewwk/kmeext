@@ -490,18 +490,25 @@ class QqRenderBenchTest {
                         val editor = checkNotNull(fixture.editor)
                         editor.isCursorVisible = false
                         val content = host.activity.findViewById<View>(android.R.id.content)
-                        fun capture(name: String) {
+                        fun capture(name: String): Int {
                             host.awaitArtwork()
+                            host.awaitArtwork(animationMillis = 1150)
                             val ratio = minimumPaintedBodyContrast(content, fixture)
                             println("$name-$mode body contrast %.2f:1".format(java.util.Locale.ROOT, ratio))
                             assertTrue("$name-$mode body contrast $ratio:1", ratio >= 4.5)
                             save(checkNotNull(destination).resolve("$name-$mode.png"), content, reference.root, name)
+                            return wallpaperPixel(content, fixture.dp(5), fixture.dp(640))
                         }
+                        fun distance(a: Int, b: Int): Int =
+                            listOf(kotlin.math.abs(Color.red(a) - Color.red(b)),
+                                kotlin.math.abs(Color.green(a) - Color.green(b)),
+                                kotlin.math.abs(Color.blue(a) - Color.blue(b))).max()
                         val normal = KmeerLab(egg = KmeerLab.Egg(keywords = listOf("彩蛋触发")))
                         host.publish(theme, normal)
-                        capture("chat-before")
+                        val normalPixel = capture("chat-before")
                         editor.setText("彩蛋触发")
-                        capture("egg-normal")
+                        val eggPixel = capture("egg-normal")
+                        assertTrue("Trigger must swap to the egg background", distance(normalPixel, eggPixel) > 25)
 
                         val alternate = normal.copy(
                             egg = normal.egg?.copy(reverse = true),
@@ -511,10 +518,13 @@ class QqRenderBenchTest {
                         for (margin in listOf(-5, 0, 3, 5)) {
                             editor.text.clear()
                             host.publish(theme, alternate.copy(bubbleMargin = KmeerLab.BubbleMargin(margin, margin, margin, margin)))
-                            capture("margin-$margin")
+                            val reversedBase = capture("margin-$margin")
+                            assertTrue("Reverse egg artwork mismatch ${Integer.toHexString(reversedBase)} / ${Integer.toHexString(eggPixel)}",
+                                distance(reversedBase, eggPixel) <= 25)
                         }
                         editor.setText("彩蛋触发")
-                        capture("egg-reversed")
+                        val reversedEgg = capture("egg-reversed")
+                        assertTrue("Reverse trigger must reveal the regular artwork", distance(reversedEgg, normalPixel) <= 25)
                         editor.text.clear()
                         host.publish(theme, alternate.copy(display = KmeerLab.Display(chatBackground = false, cameraEntry = false)))
                         capture("background-off")
@@ -522,6 +532,16 @@ class QqRenderBenchTest {
                 }
             } finally { sample.forEach { it.source.close() } }
         }
+    }
+
+    private fun wallpaperPixel(view: View, x: Int, y: Int): Int {
+        val pixel = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        return try {
+            val canvas = Canvas(pixel)
+            canvas.translate(-x.toFloat(), -y.toFloat())
+            view.draw(canvas)
+            pixel.getPixel(0, 0)
+        } finally { pixel.recycle() }
     }
 
     /** Sample the same composed pixels with and without the message glyphs. */
@@ -706,9 +726,9 @@ class QqRenderBenchTest {
             return if (call.returnsEarly) call.earlyResult == true else view.performLongClick()
         }
 
-        fun awaitArtwork() {
+        fun awaitArtwork(animationMillis: Long = 320) {
             RenderThreads.io.submit {}.get(15, TimeUnit.SECONDS)
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(320))
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(animationMillis))
             settle()
         }
 
