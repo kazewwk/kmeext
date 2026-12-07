@@ -61,21 +61,25 @@ internal fun Path.readKmeerInput(): ByteArray {
 internal fun ByteArray.utf8(offset: Int = 0, size: Int = this.size): String =
     try {
         Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(this, offset, size)).toString()
-    } catch (e: java.nio.charset.CharacterCodingException) {
+    } catch (e: CharacterCodingException) {
         throw KmeerFormatException("Invalid UTF-8 in Kmeer data", e)
     }
 
-/** INI payloads have no charset field. A UTF-8 BOM is authoritative. */
-internal fun ByteArray.kmeerText(): String {
+internal data class DecodedKmeerText(val text: String, val damaged: Boolean)
+
+/** A UTF-8 BOM selects UTF-8 even when some of the following bytes are damaged. */
+internal fun ByteArray.kmeerText(): DecodedKmeerText {
     val bom = size >= 3 && this[0] == 0xef.toByte() && this[1] == 0xbb.toByte() && this[2] == 0xbf.toByte()
-    if (bom) return utf8(3, size - 3)
-    return try {
-        Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(this)).toString()
+    val offset = if (bom) 3 else 0
+    val length = size - offset
+    fun strict(charset: Charset): String? = try {
+        charset.newDecoder().decode(ByteBuffer.wrap(this, offset, length)).toString()
     } catch (_: CharacterCodingException) {
-        try {
-            Charset.forName("GB18030").newDecoder().decode(ByteBuffer.wrap(this)).toString()
-        } catch (e: CharacterCodingException) {
-            throw KmeerFormatException("Invalid UTF-8 or GB18030 in Kmeer text", e)
-        }
+        null
     }
+    val text = strict(Charsets.UTF_8) ?: if (bom) null else strict(Charset.forName("GB18030"))
+    return if (text != null) DecodedKmeerText(text, '\uFFFD' in text)
+    else DecodedKmeerText(String(this, offset, length, Charsets.UTF_8), damaged = true)
 }
+
+internal const val DAMAGED_THEME_INFO = "主题信息.ini 含无效编码，已忽略无法解码的字符。"

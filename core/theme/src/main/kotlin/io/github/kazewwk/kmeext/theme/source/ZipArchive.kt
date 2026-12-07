@@ -282,6 +282,42 @@ class ZipArchive private constructor(
         private fun u32(b: ByteArray, p: Int): Long =
             (u16(b, p).toLong()) or (u16(b, p + 2).toLong() shl 16)
 
+        private fun Charset.decodeName(bytes: ByteArray, offset: Int = 0, length: Int = bytes.size): String? =
+            try {
+                newDecoder().decode(ByteBuffer.wrap(bytes, offset, length)).toString()
+            } catch (_: CharacterCodingException) {
+                null
+            }
+
+        // APPNOTE 4.6.9. An optional Unicode Path is usable only for the original name it describes.
+        private fun unicodePath(extra: ByteArray, name: ByteArray): String? {
+            var pos = 0
+            while (extra.size - pos >= 4) {
+                val tag = u16(extra, pos)
+                val length = u16(extra, pos + 2)
+                val payload = pos + 4
+                if (length > extra.size - payload) break
+                if (tag == 0x7075 && length > 5 && extra[payload] == 1.toByte()) {
+                    val crc = CRC32().apply { update(name) }.value
+                    if (crc == u32(extra, payload + 1)) {
+                        Charsets.UTF_8.decodeName(extra, payload + 5, length - 5)?.let { return it }
+                    }
+                }
+                pos = payload + length
+            }
+            return null
+        }
+
+        private fun decodeName(name: ByteArray, extra: ByteArray, flags: Int, legacyCharset: Charset): String =
+            unicodePath(extra, name)
+                ?: Charsets.UTF_8.decodeName(name)
+                ?: if (flags and 0x800 != 0) {
+                    throw ThemeFormatException("ZIP 文件名编码错误（EFS 标记要求 UTF-8）")
+                } else {
+                    legacyCharset.decodeName(name)
+                        ?: throw ThemeFormatException("ZIP 文件名编码错误（无法按 UTF-8 或 ${legacyCharset.name()} 解码）")
+                }
+
         private fun parse(input: RandomAccessInput, limits: ZipLimits, legacyNameCharset: Charset?): List<ZipEntryInfo> {
             val size = input.size
             if (size < 22) throw ThemeFormatException("不是有效的 ZIP 文件（太短）")
@@ -341,14 +377,14 @@ class ZipArchive private constructor(
                     val next = position + 46 + nameLen + extraLen + commentLen
                     if (next > end) throw ThemeFormatException("中央目录损坏")
                     val nameBytes = input.read(position + 46, nameLen)
-                    if (legacyNameCharset == null && nameBytes.any { it < 0 }) {
-                        throw ThemeFormatException("路径包含非 ASCII 字符", String(nameBytes, Charsets.UTF_8))
-                    }
-                    val charset = if (flags and 0x800 != 0) Charsets.UTF_8 else legacyNameCharset ?: Charsets.UTF_8
-                    val rawName = try {
-                        charset.newDecoder().decode(ByteBuffer.wrap(nameBytes)).toString()
-                    } catch (e: CharacterCodingException) {
-                        throw ThemeFormatException("ZIP 条目名无法按 ${charset.name()} 解码", cause = e)
+                    val rawName = if (legacyNameCharset == null) {
+                        if (nameBytes.any { it < 0 }) {
+                            throw ThemeFormatException("路径包含非 ASCII 字符", String(nameBytes, Charsets.UTF_8))
+                        }
+                        String(nameBytes, Charsets.US_ASCII)
+                    } else {
+                        val extra = if (extraLen == 0) ByteArray(0) else input.read(position + 46 + nameLen, extraLen)
+                        decodeName(nameBytes, extra, flags, legacyNameCharset)
                     }
                     position = next
 

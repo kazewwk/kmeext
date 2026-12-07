@@ -73,7 +73,9 @@ class KmeerSamplesTest {
         val theme = KmeerThemeArchive.open(archive).use { zip ->
             zip.read(zip.members.single { "[$variant]" in it })
         }
-        assertTrue(if (host == "flower") theme.looseMedia.size >= 29 else theme.looseMedia.isEmpty())
+        assertEquals(if (host == "flower") 29 else 0, theme.looseMedia.size)
+        assertEquals(if (host == "flower") 13 else 0, theme.looseMedia.values.map { it.member }.toSet().size)
+        assertTrue(theme.notices.isEmpty(), theme.notices.toString())
         assertEquals(1L, theme.schemaVersion)
         assertEquals(host, theme.info.hostModule)
         assertEquals(resources, theme.resources.size)
@@ -87,7 +89,7 @@ class KmeerSamplesTest {
         assertEquals("bilibili@暝决", theme.info.author)
         val description = assertNotNull(theme.info.description)
         assertTrue(description.contains(if (host == "flower") "她好美" else "雾雨魔理沙"))
-        val ini = assertNotNull(theme.infoIni).kmeerText()
+        val ini = assertNotNull(theme.infoIni).kmeerText().text
         assertTrue(ini.contains("主题名称=${theme.info.name}"))
         assertTrue(ini.contains("作者=bilibili@暝决"))
         assertTrue(ini.contains("资源简介="))

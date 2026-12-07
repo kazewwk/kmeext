@@ -25,7 +25,7 @@ data class KmeerThemeInfo(
 
     companion object {
         fun parse(text: String): KmeerThemeInfo {
-            val fields = text.removePrefix("\uFEFF").lineSequence().mapNotNull { line ->
+            val fields = text.removePrefix("\uFEFF").replace("\uFFFD", "").lineSequence().mapNotNull { line ->
                 val delimiter = line.indexOf('=')
                 if (delimiter < 0) null else line.substring(0, delimiter).trim() to
                     line.substring(delimiter + 1).trim()
@@ -61,8 +61,10 @@ data class KmeerTheme(
     val looseMedia: Map<String, KmeerLooseMedia> = emptyMap(),
     val preview: ByteArray? = cover,
     val infoIni: ByteArray? = null,
+    val notices: List<String> = emptyList(),
 ) {
-    fun exportInfoIni(): ByteArray = infoIni?.kmeerText()?.toByteArray(Charsets.UTF_8) ?: info.encode()
+    fun exportInfoIni(): ByteArray =
+        infoIni?.kmeerText()?.text?.replace("\uFFFD", "")?.toByteArray(Charsets.UTF_8) ?: info.encode()
 
     companion object {
         fun read(path: Path): KmeerTheme {
@@ -78,20 +80,24 @@ data class KmeerTheme(
             checkFormat(schema == 1L || schema == 4L) { "Unsupported Kmeer schema $schema" }
             val settings = linkedMapOf<String, String>()
             var settingChars = 0L
-            var info = KmeerThemeInfo.parse("")
+            val notices = mutableListOf<String>()
             var cover = preview
             var infoIni: ByteArray? = null
             val strings = realm.table("AobaString")
             for (row in strings.rows()) {
                 if ("k1" in strings.columnNames && row.hasBinary("k1")) continue
                 val id = row.string("id", 1024) ?: continue
+                if (id == "style_info") {
+                    try {
+                        val content = row.string("content", 64 * 1024) ?: continue
+                        infoIni = KmeerStringCodec.decode(content)
+                    } catch (_: KmeerFormatException) {
+                        notices.add("无法读取主题信息.ini 中的一条记录，已保留可读的主题信息。")
+                    }
+                    continue
+                }
                 val content = row.string("content", if (id == "style_cover") ENCODED_LIMIT else 64 * 1024) ?: continue
                 when (id) {
-                    "style_info" -> {
-                        val ini = KmeerStringCodec.decode(content)
-                        infoIni = ini
-                        info = KmeerThemeInfo.parse(ini.kmeerText())
-                    }
                     "style_cover" -> cover = KmeerStringCodec.decode(content).also {
                         checkFormat(PngStructure.read(it).end == it.size) { "Trailing data in Kmeer cover" }
                     }
@@ -102,12 +108,16 @@ data class KmeerTheme(
                     }
                 }
             }
+            val decodedInfo = infoIni?.kmeerText()
+            val info = KmeerThemeInfo.parse(decodedInfo?.text.orEmpty())
+            if (decodedInfo?.damaged == true) notices.add(DAMAGED_THEME_INFO)
             val imageTable = realm.table("AobaImage")
             val resources = readResources(imageTable, imageTable.rows().mapNotNull { row ->
                 if ("k2" in imageTable.columnNames && row.hasBinary("k2")) null
                 else row.string("id", 1024)?.let { it to row }
             })
-            return KmeerTheme(schema, info, resources, settings, cover, preview = preview ?: cover, infoIni = infoIni)
+            return KmeerTheme(schema, info, resources, settings, cover,
+                preview = preview ?: cover, infoIni = infoIni, notices = notices)
         }
     }
 }

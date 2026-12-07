@@ -33,7 +33,7 @@ class KmeerConverter(private val pngReader: KmeerPngReader) {
 
     companion object {
         // The origin version stays the adaptation version; this orders revisions of the conversion.
-        const val CONVERSION_REVISION = 5L
+        const val CONVERSION_REVISION = 6L
         private const val LIBRARY_CONVERSION_REVISION = 6L
 
         fun compatibilityBase(host: String): String? =
@@ -170,6 +170,7 @@ class KmeerConverter(private val pngReader: KmeerPngReader) {
             cover?.let { put("cover", it) }
         }
         val notices = buildList {
+            addAll(theme.notices)
             if (base != null && KmeerSlots.module(theme.info.hostModule) == null) {
                 add("未知 Kmeer 宿主模块 ${theme.info.hostModule}，使用 kmeer.compat.usagi。")
             }

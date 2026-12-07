@@ -32,8 +32,11 @@ object KmeerDiyProject {
             }
             override fun close() = Unit
         }
-        return ZipArchive.open(payload, ZipLimits(maxRatio = 2000, maxDirectoryBytes = MIB.toLong()),
-            legacyNameCharset = Charset.forName("GB18030")).use { zip ->
+        val zip = atStage(KmeerImportStage.DIRECTORY) {
+            ZipArchive.open(payload, ZipLimits(maxRatio = 2000, maxDirectoryBytes = MIB.toLong()),
+                legacyNameCharset = Charset.forName("GB18030"))
+        }
+        return zip.use {
             val files = zip.files.associateBy { it.name }
             checkFormat(files.size == zip.files.size && files.keys.all(KmeerThemeArchive::safeMember)) {
                 "Invalid or duplicate DIY path"
@@ -47,12 +50,18 @@ object KmeerDiyProject {
                 readIfPresent(name) ?: throw KmeerFormatException("Missing DIY file: $name")
 
             val info = required(INFO)
+            val decodedInfo = info.kmeerText()
+            val decodedIndex = required(INDEX).kmeerText()
+            val notices = buildList {
+                if (decodedInfo.damaged) add(DAMAGED_THEME_INFO)
+                if (decodedIndex.damaged) add("索引.ini 含无效编码，已忽略无法解码的字符和损坏的键。")
+            }
             val cover = required(COVER)
             checkFormat(PngStructure.read(cover).end == cover.size) { "Invalid DIY cover PNG" }
             val resources = linkedMapOf<String, KmeerResource>()
             val settings = linkedMapOf<String, String>()
             val budget = ResourceBudget()
-            for ((id, value) in index(required(INDEX).kmeerText())) {
+            for ((id, value) in index(decodedIndex.text)) {
                 val variants = buildMap {
                     if (KmeerThemeArchive.safeMember(value)) {
                         for ((density, folder) in folders) {
@@ -61,13 +70,13 @@ object KmeerDiyProject {
                         if (isEmpty()) readIfPresent("$ASSETS/$value")?.let { put(KmeerDensity.QHD, it) }
                     }
                 }
-                if (variants.isEmpty()) settings[id] = value else {
+                if (variants.isEmpty()) settings[id] = value.replace("\uFFFD", "") else {
                     budget.charge(variants.values.sumOf { it.size.toLong() })
                     resources[id] = KmeerResource(variants)
                 }
             }
-            KmeerTheme(4, KmeerThemeInfo.parse(info.kmeerText()), resources, settings, cover,
-                preview = bytes.copyOf(end), infoIni = info)
+            KmeerTheme(4, KmeerThemeInfo.parse(decodedInfo.text), resources, settings, cover,
+                preview = bytes.copyOf(end), infoIni = info, notices = notices)
         }
     }
 
@@ -127,6 +136,7 @@ object KmeerDiyProject {
             val delimiter = line.indexOf('=')
             if (delimiter <= 0) continue
             val id = line.substring(0, delimiter)
+            if ('\uFFFD' in id) continue
             val value = line.substring(delimiter + 1)
             checkFormat(put(id, value) == null) { "Duplicate DIY index key: $id" }
         }

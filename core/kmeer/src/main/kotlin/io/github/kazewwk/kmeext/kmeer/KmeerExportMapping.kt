@@ -40,7 +40,7 @@ private class ThemeMapping(private val input: LoadedTheme) {
         val provenance = readJson(KMEER_SOURCE)
         val infoIni = if (source.exists(KMEER_SOURCE_INFO)) source.read(KMEER_SOURCE_INFO) else null
         val report = readJson("conversion-report.json")
-        val info = if (infoIni != null) KmeerThemeInfo.parse(infoIni.kmeerText()) else KmeerThemeInfo(
+        val info = if (infoIni != null) KmeerThemeInfo.parse(infoIni.kmeerText().text) else KmeerThemeInfo(
             name = manifest.name(),
             author = manifest.author?.name,
             hostModule = report?.get("hostModule").text() ?: hostFor(manifest.extends?.id ?: manifest.id),

@@ -11,7 +11,8 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class KmeerDiyProjectTest {
     @TempDir
@@ -66,16 +67,41 @@ class KmeerDiyProjectTest {
     }
 
     @Test
-    fun strictUtf8WinsUnlessItFailsAndBomDoesNotPermitFallback() {
+    fun utf8WinsAndDamagedBomTextUsesUtf8Replacement() {
         val text = "主题名称=初音未来\n作者=暝决\n"
-        assertEquals(text, text.toByteArray().kmeerText())
-        assertEquals(text, ("\uFEFF" + text).toByteArray().kmeerText())
-        assertEquals(text, text.toByteArray(Charset.forName("GB18030")).kmeerText())
-        assertEquals("©", byteArrayOf(0xc2.toByte(), 0xa9.toByte()).kmeerText())
-        assertFailsWith<KmeerFormatException> { byteArrayOf(0x81.toByte()).kmeerText() }
-        assertFailsWith<KmeerFormatException> {
-            byteArrayOf(0xef.toByte(), 0xbb.toByte(), 0xbf.toByte(), 0xc4.toByte(), 0xe3.toByte()).kmeerText()
-        }
+        assertEquals(DecodedKmeerText(text, false), text.toByteArray().kmeerText())
+        assertEquals(DecodedKmeerText(text, false), ("\uFEFF" + text).toByteArray().kmeerText())
+        assertEquals(DecodedKmeerText(text, false), text.toByteArray(Charset.forName("GB18030")).kmeerText())
+        assertEquals(DecodedKmeerText("©", false), byteArrayOf(0xc2.toByte(), 0xa9.toByte()).kmeerText())
+        assertTrue(byteArrayOf(0x81.toByte()).kmeerText().damaged)
+        val bom = byteArrayOf(0xef.toByte(), 0xbb.toByte(), 0xbf.toByte())
+        val gbk = "你好".toByteArray(Charset.forName("GBK"))
+        val recovered = (bom + gbk).kmeerText()
+        assertTrue(recovered.damaged)
+        assertEquals(gbk.decodeToString(), recovered.text)
+    }
+
+    @Test
+    fun damagedDiyMetadataAndIndexKeepValidResourcesAndText() {
+        val png = samplePng()
+        val invalid = byteArrayOf(0xff.toByte())
+        val project = fixture(Charsets.UTF_8, png, mapOf(
+            "主题信息.ini" to ("主题名称=青".toByteArray() + invalid + "岚\n作者=林风\n资源简介=第一".toByteArray() +
+                invalid + "行".toByteArray()),
+            "索引.ini" to ("home_top_ico_logo=兰花图标.png\nchat_edit_hint_text=请".toByteArray() + invalid +
+                "发消息\n坏".toByteArray() + invalid + "键=丢弃".toByteArray()),
+            "封面.png" to png,
+            "资源/兰花图标.png" to png,
+        ))
+        val theme = KmeerDiyProject.read(project)
+        assertEquals(KmeerThemeInfo("青岚", "林风", description = "第一行"), theme.info)
+        assertContentEquals(png, theme.resources.getValue("home_top_ico_logo").variants.getValue(KmeerDensity.QHD))
+        assertEquals(mapOf("chat_edit_hint_text" to "请发消息"), theme.settings)
+        val output = temporary.resolve("repaired")
+        val report = KmeerConverter().convert(theme, output)
+        assertTrue(DAMAGED_THEME_INFO in report.notices)
+        assertTrue(report.notices.any { "索引.ini 含无效编码" in it })
+        assertFalse('\uFFFD' in Files.readString(output.resolve("manifest.json")))
     }
 
     @Test
