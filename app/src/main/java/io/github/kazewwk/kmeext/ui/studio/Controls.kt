@@ -42,6 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -166,16 +167,16 @@ fun KmeextSlider(
         disabledActiveTickColor = Color.Transparent,
         disabledInactiveTickColor = Color.Transparent,
     )
+    val state = remember(steps, range) { SliderState(value = value, steps = steps, trackRange = range) }
+    state.value = value
     Slider(
-        value = value,
+        state = state,
         onValueChange = onValueChange,
         modifier = modifier,
         enabled = enabled,
         onValueChangeFinished = onValueChangeFinished,
         colors = sliderColors,
         interactionSource = interaction,
-        steps = steps,
-        valueRange = range,
         thumb = {
             // Fixed 26dp slot so the grow animation never shifts the track.
             Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) {
