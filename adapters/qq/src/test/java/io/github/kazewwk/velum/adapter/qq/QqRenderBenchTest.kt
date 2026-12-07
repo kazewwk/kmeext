@@ -264,21 +264,24 @@ class QqRenderBenchTest {
             host.awaitArtwork()
             val viewport = checkNotNull(QqViewSignals(host.activity).chatList)
             assertNull("The selected message viewport must reveal the page wallpaper", viewport.background)
-            val root = fixture.root
-            val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
-            try {
-                root.draw(Canvas(bitmap))
-                val upper = bitmap.getPixel(fixture.dp(6), fixture.dp(162))
-                val lower = bitmap.getPixel(fixture.dp(6), fixture.dp(700))
-                for (color in listOf(upper, lower)) {
-                    assertTrue("Expected an opaque purple gradient, found ${Integer.toHexString(color)}",
-                        Color.alpha(color) == 255 && Color.red(color) in 44..59 &&
-                            Color.green(color) in 30..43 && Color.blue(color) in 55..75)
-                }
-                assertTrue("The lower gradient stop must be lighter", Color.red(lower) > Color.red(upper))
-            } finally {
-                bitmap.recycle()
+            assertSakuraGradient(fixture.root, fixture)
+        }
+    }
+
+    private fun assertSakuraGradient(view: View, fixture: QqRenderFixture) {
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        try {
+            view.draw(Canvas(bitmap))
+            val upper = bitmap.getPixel(fixture.dp(6), fixture.dp(162))
+            val lower = bitmap.getPixel(fixture.dp(6), fixture.dp(700))
+            for (color in listOf(upper, lower)) {
+                assertTrue("Expected an opaque purple gradient, found ${Integer.toHexString(color)}",
+                    Color.alpha(color) == 255 && Color.red(color) in 44..59 &&
+                        Color.green(color) in 30..43 && Color.blue(color) in 55..75)
             }
+            assertTrue("The lower gradient stop must be lighter", Color.red(lower) > Color.red(upper))
+        } finally {
+            bitmap.recycle()
         }
     }
 
@@ -404,8 +407,9 @@ class QqRenderBenchTest {
         val output = File(checkNotNull(System.getProperty("velum.qq.shotDirectory")))
         check(output.isDirectory || output.mkdirs())
         Host(temp.root, selected.first().theme).use { host ->
-            for ((label, name, theme) in selected) {
-                host.publish(theme)
+            for ((index, shot) in selected.withIndex()) {
+                val (label, name, theme) = shot
+                if (index > 0) host.publish(theme)
                 val module = theme.sources.firstOrNull { it.id.startsWith("kmeer.compat.") }?.id?.substringAfterLast('.')
                 val source = module?.let { referenceAssets?.source(it, name, qhd = true) }
                 for (dark in listOf(false, true)) {
@@ -414,9 +418,14 @@ class QqRenderBenchTest {
                         val mode = if (dark) "dark" else "light"
                         val key = "$screen-$label-$mode"
                         if (cases.isNotEmpty() && key !in cases) continue
-                        host.show(screen, dark)
+                        val fixture = host.show(screen, dark)
                         host.awaitArtwork()
-                        val content = host.activity.findViewById<View>(android.R.id.content)
+                        val standaloneSakura = selected.size == 1 && label == "sakura"
+                        val content = if (standaloneSakura) fixture.root
+                            else host.activity.findViewById<View>(android.R.id.content)
+                        if (standaloneSakura && phase != "before" && dark && screen == "chat-enabled") {
+                            assertSakuraGradient(content, fixture)
+                        }
                         val reference = if (module != null && suffix !in setOf("dark", "qq4")) host.newFixture(screen, dark).also {
                             KmeerRenderReference(theme, theme.view(HostTarget.QQ, dark), it, source).assemble(screen)
                             host.layout(it.root, content.width, content.height)
