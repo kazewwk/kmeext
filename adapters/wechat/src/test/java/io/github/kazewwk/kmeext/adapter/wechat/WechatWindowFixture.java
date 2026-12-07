@@ -62,6 +62,14 @@ final class WechatWindowFixture implements AutoCloseable {
     private final Method frostedDraw = method(FrostedContentView.class, "dispatchDraw");
 
     WechatWindowFixture(Activity activity, File directory) {
+        this(activity, directory, true);
+    }
+
+    WechatWindowFixture(Activity activity, File directory, boolean hasRecycle) {
+        this(activity, directory, hasRecycle, true);
+    }
+
+    WechatWindowFixture(Activity activity, File directory, boolean hasRecycle, boolean hasBounceBackdrop) {
         this.activity = activity;
         this.directory = directory;
         WechatAdapter adapter = new WechatAdapter();
@@ -89,7 +97,7 @@ final class WechatWindowFixture implements AutoCloseable {
             },
             active -> Unit.INSTANCE, () -> activity);
         try {
-            adapter.installHostHooks(context, BubbleFixture.found(Map.ofEntries(
+            var members = new HashMap<String, Object>(Map.ofEntries(
                 Map.entry("tabs.iconDraw", tabDraw), Map.entry("frosted.draw", frostedDraw),
                 Map.entry("frosted.bottomHeight", FrostedContentView.class.getDeclaredField("bottomHeight")),
                 Map.entry("tabs.selected", tabSelected),
@@ -99,7 +107,10 @@ final class WechatWindowFixture implements AutoCloseable {
                 Map.entry("panel.bounceBackdrop", WeUIBounceViewV2.class.getDeclaredField("backdrop")),
                 Map.entry("chat.renderedText", member(MMNeat7extView.class, "renderedText")),
                 Map.entry("list.backgroundPaint.draw", listDraw),
-                Map.entry("list.backgroundPaint", ConversationListView.class.getDeclaredField("surfacePaint")))));
+                Map.entry("list.backgroundPaint", ConversationListView.class.getDeclaredField("surfacePaint"))));
+            if (!hasRecycle) members.remove("chat.recycle");
+            if (!hasBounceBackdrop) members.remove("panel.bounceBackdrop");
+            adapter.installHostHooks(context, BubbleFixture.found(members));
             runtime.subscribe(snapshot -> {
                 window.update(snapshot, pages.page(activity), false);
                 return Unit.INSTANCE;
@@ -139,8 +150,10 @@ final class WechatWindowFixture implements AutoCloseable {
         backend.after(tabSelected, pager, new Object[]{index});
     }
 
-    void bind(android.view.View row, boolean self) {
-        var args = new Object[]{new Holder(row), new Message(self ? 1 : 0)};
+    void bind(android.view.View row, boolean self) { bindDirection(row, self ? 1 : 0); }
+
+    void bindDirection(android.view.View row, int direction) {
+        var args = new Object[]{new Holder(row), new Message(direction)};
         backend.after(messageBind, new ChatRows(), args);
     }
 

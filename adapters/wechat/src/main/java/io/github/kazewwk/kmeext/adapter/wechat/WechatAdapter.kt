@@ -5,7 +5,6 @@ import android.app.Application
 import android.graphics.drawable.ColorDrawable
 import android.view.View
 import android.view.ViewGroup
-import android.widget.AbsListView
 import android.widget.ImageView
 import android.widget.TextView
 import io.github.kazewwk.kmeext.engine.EngineContext
@@ -20,7 +19,10 @@ import io.github.kazewwk.kmeext.engine.WindowStylers
 import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Background
+import io.github.kazewwk.kmeext.theme.model.MaterialType
 import io.github.kazewwk.kmeext.theme.model.SurfaceStyle
+import io.github.kazewwk.kmeext.theme.model.ThemeColor
+import io.github.kazewwk.kmeext.theme.model.VisualState
 import java.util.Collections
 import java.util.WeakHashMap
 
@@ -53,18 +55,8 @@ class WechatAdapter : HostAdapter, PageAvatarSource {
         val footer = if (page == "chat") views.footer(root) else null
         val icons = title?.let { views.titleIcons(it, page) }.orEmpty() +
             footer?.let(views::inputIcons).orEmpty()
-        val list = root.tree().filterIsInstance<ViewGroup>().firstOrNull {
-            it.isShownWithin(root) && when (page) {
-                "main" -> it.isHostType(CONVERSATIONS) || it.isHostType(CONVERSATIONS_RECYCLER)
-                "chat" -> it.isHostType(CHAT_LIST)
-                "contacts" -> it is AbsListView || it.isHostType(CONTACTS_LIST)
-                "discover", "profile", "settings" -> it is AbsListView || it.id == android.R.id.list
-                else -> false
-            }
-        }
-        val scrolling = list?.tree()?.filterIsInstance<ViewGroup>()?.firstOrNull {
-            it.isShownWithin(list) && (it is AbsListView || it.isHostType(RECYCLER_VIEW) || it.isHostType(CONTACTS_LIST))
-        }
+        val list = views.pageList(root, page)
+        val scrolling = list?.let(views::scrollingList)
         val conversation = if (page == "chat") host?.conversation(activity) else null
         val scroll = scrolling?.let { view ->
             val existing = scrollSources[view]
@@ -88,10 +80,19 @@ class WechatAdapter : HostAdapter, PageAvatarSource {
             views.title(root, page)?.let { title ->
                 val backing = stylers.wechatTitleBacking(title)
                 if (backing != null) views.titleContainers(title).forEach { stylers.background(it, Background.None) }
-                stylers.bars.titleInNativeLayout(title, backing)
-                val labels = title.tree().filterIsInstance<TextView>().filter { it.isShownWithin(title) }.toList()
-                stylers.bars.titleItems(labels, title.tree().filterIsInstance<ImageView>().toList())
-                if (page == "chat") stylers.components.chatTitle(labels.firstOrNull(), labels.getOrNull(1), labels.getOrNull(2), restore = false)
+                val chatTheme = host?.theme(activity).takeIf { page == "chat" }
+                if (chatTheme != null) {
+                    val tint = ThemeColor(WechatPullDownPalette.from(chatTheme).surface)
+                    val fill = chatTheme.model.components.titleBar?.background?.forState(VisualState.NORMAL)
+                    val protectedSurface = if (fill is Background.MaterialFill && fill.material.type != MaterialType.NONE) {
+                        fill.copy(material = fill.material.copy(tint = fill.material.tint.copy(normal = tint)))
+                    } else Background.Color(tint)
+                    stylers.bars.titleInNativeLayout(title, backing, protectedSurface)
+                } else {
+                    stylers.bars.titleInNativeLayout(title, backing)
+                    val labels = title.tree().filterIsInstance<TextView>().filter { it.isShownWithin(title) }.toList()
+                    stylers.bars.titleItems(labels, title.tree().filterIsInstance<ImageView>().toList())
+                }
             }
             if (page == "chat") views.footer(root)?.let { footer ->
                 val edit = views.edit(footer)

@@ -9,6 +9,7 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.Shader
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.DrawableWrapper
 import android.os.Build
 import android.view.View
@@ -56,59 +57,26 @@ class BubbleStyler internal constructor(private val styles: VisualStyles, privat
         }
     }
 
-    /** Installs the themed drawable while preserving the host's message content geometry. */
-    fun applyInHostLayout(view: View, self: Boolean, insets: io.github.kazewwk.kmeext.theme.model.Insets? = null) {
-        val native = hostLayout ?: return
-        val top = view.paddingTop
-        val bottom = view.paddingBottom
-        val relative = view.isPaddingRelative
-        val start = if (relative) view.paddingStart else view.paddingLeft
-        val end = if (relative) view.paddingEnd else view.paddingRight
-        try {
-            native.apply(view, self, preserveHostPadding = true)
-            if (insets != null && InstalledVisualBackground.isInstalled(view)) {
-                val original = view.background
-                if (original != null) {
-                    val density = view.resources.displayMetrics.density
-                    val wrapper = android.graphics.drawable.InsetDrawable(original,
-                        (insets.left * density).roundToInt(), (insets.top * density).roundToInt(),
-                        (insets.right * density).roundToInt(), (insets.bottom * density).roundToInt())
-                    styles.remember(view, "wechatBubbleInsets") { host ->
-                        InstalledVisualBackground.clear(host, wrapper)
-                        if (host.background === wrapper) {
-                            TransparencyController.setVisualBackground(host, original)
-                            InstalledVisualBackground.mark(host, original)
-                        }
-                    }
-                    TransparencyController.setVisualBackground(view, wrapper)
-                    InstalledVisualBackground.mark(view, wrapper)
-                    original.callback = wrapper
-                }
-            }
-        } finally {
-            if (relative) view.setPaddingRelative(start, top, end, bottom)
-            else view.setPadding(start, top, end, bottom)
-        }
+    fun applyInHostLayout(view: View, self: Boolean) {
+        hostLayout?.apply(view, self, preserveHostPadding = true)
     }
 
-    /** Quoted messages can share one host surface while the themed patch covers only their body. */
-    fun backWechatQuotedBubble(view: View, color: Int) {
-        val artwork = view.background ?: return
-        val fill = styles.drawable(view, Background.Color(ThemeColor(color)), 16f) ?: return
-        val combined = android.graphics.drawable.LayerDrawable(arrayOf(fill, artwork)).apply {
-            paddingMode = android.graphics.drawable.LayerDrawable.PADDING_MODE_STACK
-        }
-        styles.remember(view, "wechatQuotedBubble") { host ->
-            InstalledVisualBackground.clear(host, combined)
-            if (host.background === combined) {
+    /** Keep the installed artwork's cleanup and restore order when the adapter wraps its bounds. */
+    fun wrapWechatBubble(view: View, artwork: Drawable, wrapper: DrawableWrapper) {
+        styles.remember(view, "wechatBubbleSurface") { host ->
+            InstalledVisualBackground.clear(host, wrapper)
+            if (host.background === wrapper) {
                 TransparencyController.setVisualBackground(host, artwork)
                 InstalledVisualBackground.mark(host, artwork)
             }
         }
-        TransparencyController.setVisualBackground(view, combined)
-        InstalledVisualBackground.mark(view, combined)
-        artwork.callback = combined
+        TransparencyController.setVisualBackground(view, wrapper)
+        InstalledVisualBackground.mark(view, wrapper)
+        artwork.callback = wrapper
     }
+
+    fun restoreWechatBubbleGeometry(view: View, restore: (View) -> Unit) =
+        styles.remember(view, "wechatBubbleGeometry", restore)
 
     fun releaseSharedBubbleFill(view: View) = styles.background(view, Background.None)
 
@@ -174,18 +142,27 @@ class AvatarStyler internal constructor(private val render: RenderAvatarStyler, 
         }
     }
 
-    private val hidden = mutableMapOf<View, AutoCloseable>()
+    private val hidden = java.util.Collections.newSetFromMap(java.util.WeakHashMap<View, Boolean>())
+    private val detach = object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(view: View) {}
+        override fun onViewDetachedFromWindow(view: View) { restore(view) }
+    }
 
     fun hide(view: View) {
-        hidden.getOrPut(view) { io.github.kazewwk.kmeext.render.hidePageAvatar(view) }
+        if (view.visibility != View.VISIBLE || !hidden.add(view)) return
+        view.addOnAttachStateChangeListener(detach)
+        view.visibility = View.INVISIBLE
     }
 
     fun restore(view: View) {
-        hidden.remove(view)?.close()
+        if (hidden.remove(view)) {
+            view.removeOnAttachStateChangeListener(detach)
+            if (view.visibility == View.INVISIBLE) view.visibility = View.VISIBLE
+        }
         render.restore(view)
         views -= view
     }
-    internal fun restoreAll() = (views + hidden.keys).forEach(::restore)
+    internal fun restoreAll() = (views + hidden).forEach(::restore)
 }
 
 class BarStyler internal constructor(
@@ -257,9 +234,9 @@ class BarStyler internal constructor(
     }
 
     /** Use the window scene as the backdrop for an already positioned native toolbar. */
-    fun titleInNativeLayout(view: View, backing: View? = null) {
+    fun titleInNativeLayout(view: View, backing: View? = null, protectedSurface: Background? = null) {
         if (backing != null) styles.background(view, Background.None) else restore(view)
-        nativeBackground(backing ?: view, wechatBarBackground(theme.components.titleBar?.background))
+        nativeBackground(backing ?: view, protectedSurface ?: wechatBarBackground(theme.components.titleBar?.background))
     }
 
     fun tab(view: View, label: TextView? = null, icon: View? = null) = tab(view, label, icon, nativeLayout = false)

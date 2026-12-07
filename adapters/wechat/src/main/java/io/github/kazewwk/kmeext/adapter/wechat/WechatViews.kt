@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.view.View
 import android.view.ViewGroup
+import android.widget.AbsListView
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.TextView
@@ -110,6 +111,20 @@ internal class WechatViews(private val sourceName: (View) -> String?) {
 
     fun profileList(root: View): ViewGroup? = root.tree().filterIsInstance<ViewGroup>().firstOrNull {
         it.id == android.R.id.list && it.isShownWithin(root)
+    }
+
+    fun pageList(root: View, page: String): ViewGroup? = root.tree().filterIsInstance<ViewGroup>().firstOrNull {
+        it.isShownWithin(root) && when (page) {
+            "main" -> it.isHostType(CONVERSATIONS) || it.isHostType(CONVERSATIONS_RECYCLER)
+            "chat" -> it.isHostType(CHAT_LIST)
+            "contacts" -> it is AbsListView || it.isHostType(CONTACTS_LIST)
+            "discover", "profile", "settings" -> it is AbsListView || it.id == android.R.id.list
+            else -> false
+        }
+    }
+
+    fun scrollingList(list: ViewGroup): ViewGroup? = list.tree().filterIsInstance<ViewGroup>().firstOrNull {
+        it.isShownWithin(list) && (it is AbsListView || it.isHostType(RECYCLER_VIEW) || it.isHostType(CONTACTS_LIST))
     }
 
     fun backdropContainers(root: View, page: String, list: ViewGroup?): List<View> {

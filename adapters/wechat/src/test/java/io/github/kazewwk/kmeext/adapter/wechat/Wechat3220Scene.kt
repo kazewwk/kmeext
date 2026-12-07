@@ -9,6 +9,7 @@ import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import androidx.core.view.WindowCompat
@@ -66,7 +67,12 @@ internal class Wechat3220Scene(
     val messages = mutableListOf<Pair<View, Boolean>>()
     val messageLabels = mutableListOf<MMNeat7extView>()
     val avatars = mutableListOf<ImageView>()
-    val root = FrameLayout(activity)
+    private var panelGesture: PullDown? = null
+    val root = object : FrameLayout(activity) {
+        override fun onInterceptTouchEvent(event: MotionEvent) = panelGesture?.intercept(event) == true
+        override fun onTouchEvent(event: MotionEvent): Boolean =
+            panelGesture?.handle(event) == true || super.onTouchEvent(event)
+    }
     var timestamp: TextView? = null
     var titleLabel: TextView? = null
     var fileSize: TextView? = null
@@ -154,8 +160,18 @@ internal class Wechat3220Scene(
         val labels = mutableListOf<TextView>()
         val appIcons = mutableListOf<ImageView>()
         var clickedApp: String? = null
+        var appOpen = false
+            private set
+        val back = icon("Panel back", "back", Color.WHITE).apply {
+            id = 0x7f0a0157
+            setOnClickListener { appOpen = false }
+        }
+        private var exposed = 0
+        private var touchStart = 0f
+        private var startHeight = 0
 
         init {
+            panelGesture = this
             val native = color(if (dark) 0x25272d else 0x343a43)
             container.setBackgroundColor(native)
             backdrop.setBackgroundColor(native)
@@ -192,18 +208,44 @@ internal class Wechat3220Scene(
                     val title = label(name, 12f, Color.WHITE).apply { gravity = Gravity.CENTER }
                     labels += title
                     item.addView(title, sized(height = 25, top = 54))
-                    item.setOnClickListener { clickedApp = name }
+                    val launch = View.OnClickListener { clickedApp = name; appOpen = true }
+                    item.setOnClickListener(launch)
+                    appIcon.setOnClickListener(launch)
                     row.addView(item, LinearLayout.LayoutParams(0, -1, 1f))
                 }
                 list.addView(row, sized(height = 86, top = top + 38, left = 14, right = 14))
             }
             container.addView(list, sized())
+            container.addView(back, sized(44, 44, Gravity.TOP or Gravity.END, top = 11, right = 15))
             frosted.addView(bounce, sized(height = 0, top = statusHeight))
         }
 
         fun expose(height: Int) {
+            exposed = height
             bounce.layoutParams = sized(height = height, top = statusHeight)
             bounce.visibility = if (height == 0) View.GONE else View.VISIBLE
+        }
+
+        fun intercept(event: MotionEvent): Boolean {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                touchStart = event.y
+                startHeight = exposed
+            }
+            return event.actionMasked == MotionEvent.ACTION_MOVE && kotlin.math.abs(event.y - touchStart) >= dp(8)
+        }
+
+        fun handle(event: MotionEvent): Boolean {
+            if (event.actionMasked == MotionEvent.ACTION_MOVE || event.actionMasked == MotionEvent.ACTION_UP &&
+                kotlin.math.abs(event.y - touchStart) >= dp(8)) {
+                val delta = ((event.y - touchStart) / activity.resources.displayMetrics.density).toInt()
+                expose((startHeight + delta).coerceIn(0, 790))
+            }
+            return true
+        }
+
+        fun remove() {
+            frosted.removeView(bounce)
+            if (panelGesture === this) panelGesture = null
         }
     }
 
@@ -342,6 +384,7 @@ internal class Wechat3220Scene(
         chatRow(log, false, "Did you see the new sketches?", 246)
         chatRow(log, false, "Here is the revised version.", 226, continued = true)
         chatRow(log, true, "Yes, the new colors work.", 224)
+        if (tallChat) chatRow(log, true, "OK", 82, continued = true)
         time("9:43")
         chatRow(log, false, "Let's use this one.", 174, reply = "Mira: Here is the revised version.")
         chatRow(log, true, "Layout notes.pdf", 203, file = true)
@@ -375,7 +418,7 @@ internal class Wechat3220Scene(
                         continued: Boolean = false, reply: String? = null, file: Boolean = false) {
         val row = FrameLayout(activity)
         val side = if (self) Gravity.END else Gravity.START
-        val height = if (reply != null) 87 else if (file) 76 else 43
+        val height = if (file) 70 else 0
         if (!continued) row.addView(avatar(if (self) 2 else 0, 40),
             sized(40, 40, side, top = 1, left = if (self) 0 else 12, right = if (self) 12 else 0))
         val bubbleColor = if (self) color(if (dark) 0x2e7529 else 0x95ec69) else color(if (dark) 0x292929 else 0xffffff)
@@ -386,14 +429,15 @@ internal class Wechat3220Scene(
             fileSize = label("128 KB", 12f, secondary).apply { id = 0x7f0a65da }
             addView(fileSize, LinearLayout.LayoutParams(-1, dp(24)))
             setPadding(dp(12), dp(8), dp(12), dp(8))
-        } else FrameLayout(activity).apply {
+        } else LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
             val body = MMNeat7extView(activity).apply {
                 id = 0x7f0a168b
                 sampleText = text
                 setTextColor(if (self && !dark) color(0x192216) else ink)
             }
             messageLabels += body
-            addView(body, sized(height = 40))
+            addView(body, LinearLayout.LayoutParams(-1, -2))
             if (reply != null) addView(label(reply, 12f, secondary).apply {
                 id = 0x7f0a12c4
                 isSingleLine = false
@@ -401,13 +445,14 @@ internal class Wechat3220Scene(
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 background = fill(if (dark) color(0x343944) else color(0xe7ebf1), 6f)
                 setPadding(dp(8), 0, dp(8), 0)
-            }, sized(height = 39, gravity = Gravity.BOTTOM))
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) })
             setPadding(dp(12), dp(2), dp(12), dp(2))
         }
         bubble.background = fill(bubbleColor, 5f)
-        row.addView(bubble, sized(width, height, side, left = if (self) 0 else 62, right = if (self) 62 else 0))
+        row.addView(bubble, sized(width, if (height > 0) height else -2, side,
+            left = if (self) 0 else 62, right = if (self) 62 else 0))
         row.tag = BubbleHolder(bubble)
-        list.addView(row, LinearLayout.LayoutParams(-1, dp(height + if (continued) 5 else 13)))
+        list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(if (continued) 5 else 13) })
         messages += row to self
     }
 

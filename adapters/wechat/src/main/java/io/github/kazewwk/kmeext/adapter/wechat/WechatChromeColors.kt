@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.RectF
 import android.widget.ImageView
+import android.widget.TextView
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewTreeObserver
@@ -19,15 +20,18 @@ internal class WechatChromeTarget(
     val view: View,
     val requested: Int,
     val minimum: Double,
+    val read: (() -> Int?)? = null,
     val apply: (Int) -> Unit,
 ) {
     var applied: Int? = null
 }
 
-internal fun WindowStylers.bindChromeColors(bar: View, dark: Boolean, targets: List<WechatChromeTarget>) {
+internal fun WindowStylers.bindChromeColors(
+    bar: View, dark: Boolean, targets: List<WechatChromeTarget>, trustUniform: Boolean = false,
+) {
     val backdrop = chromeBackdrop ?: return
     if (targets.isEmpty()) return
-    val colors = WechatChromeColors(bar, backdrop, dark, targets)
+    val colors = WechatChromeColors(bar, backdrop, dark, targets, trustUniform)
     val observer = bar.viewTreeObserver
     observer.addOnPreDrawListener(colors)
     onVisualRestore(bar, "wechatChromeColors") {
@@ -44,6 +48,7 @@ internal class WechatChromeColors(
     private val backdrop: View,
     private val dark: Boolean,
     private val targets: List<WechatChromeTarget>,
+    private val trustUniform: Boolean = false,
 ) : ViewTreeObserver.OnPreDrawListener, AutoCloseable {
     private val position = IntArray(2)
     private val origin = IntArray(2)
@@ -117,6 +122,20 @@ internal class WechatChromeColors(
                 view.imageMatrix.mapRect(ink)
                 ink.offset(view.paddingLeft.toFloat(), view.paddingTop.toFloat())
             }
+            if (view is TextView && view !is android.widget.EditText) view.layout?.let { text ->
+                if (text.lineCount > 0) {
+                    var inkLeft = Float.POSITIVE_INFINITY
+                    var inkRight = Float.NEGATIVE_INFINITY
+                    for (line in 0 until text.lineCount) {
+                        inkLeft = minOf(inkLeft, text.getLineLeft(line))
+                        inkRight = maxOf(inkRight, text.getLineRight(line))
+                    }
+                    ink.set(view.compoundPaddingLeft + inkLeft,
+                        (view.totalPaddingTop + text.getLineTop(0)).toFloat(),
+                        view.compoundPaddingLeft + inkRight,
+                        (view.totalPaddingTop + text.getLineBottom(text.lineCount - 1)).toFloat())
+                }
+            }
             val left = floor((position[0] - origin[0] + ink.left) * scaleX).toInt().coerceIn(0, width)
             val right = ceil((position[0] - origin[0] + ink.right) * scaleX).toInt().coerceIn(left, width)
             val top = floor((position[1] - origin[1] + ink.top) * scaleY).toInt().coerceIn(0, height)
@@ -142,13 +161,13 @@ internal class WechatChromeColors(
             }
             // A uniform frame may be the backing while the cropped picture decodes. Use the
             // same painted panel over both endpoints until local artwork is available.
-            if (!sawArtwork) {
+            if (!sawArtwork && !trustUniform) {
                 darkest = darkLimit
                 lightest = lightLimit
             }
             // Retain headroom for antialiasing and the reduced-resolution backdrop sample.
             val next = readableChromeColor(target.requested, darkest, lightest, target.minimum + .2)
-            if (target.applied != next) {
+            if (target.applied != next || target.read?.invoke()?.let { it != next } == true) {
                 target.apply(next)
                 target.applied = next
             }

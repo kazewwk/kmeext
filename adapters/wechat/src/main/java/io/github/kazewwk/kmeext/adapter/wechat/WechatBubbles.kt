@@ -7,7 +7,6 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
-import android.graphics.drawable.InsetDrawable
 import android.os.SystemClock
 import android.view.View
 import android.widget.TextView
@@ -54,6 +53,7 @@ internal class WechatBubbles(
         var attempted = false
         var press: AutoCloseable? = null
         var owner: WeakReference<BubbleStyler>? = null
+        var detach: View.OnAttachStateChangeListener? = null
     }
 
     private val bindings = WeakHashMap<View, Binding>()
@@ -80,8 +80,11 @@ internal class WechatBubbles(
     private val pressTargets = WeakHashMap<View, PressState>()
     private val textStates = WeakHashMap<View, TextState>()
     private val samples = WeakHashMap<Drawable.ConstantState, Int>()
+    private var sampledTheme: WeakReference<ThemeView>? = null
+    private val patchSamples = arrayOfNulls<Int>(2)
 
     fun bind(row: View, item: Any?): Boolean? {
+        restore(row, null)
         val envelope = runCatching {
             if (item != null && wrapper?.declaringClass?.isInstance(item) == true) wrapper.get(item) else item
         }.getOrNull()
@@ -100,6 +103,15 @@ internal class WechatBubbles(
             }
         }
         val binding = Binding(self)
+        val weakRow = WeakReference(row)
+        val detach = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) {}
+            override fun onViewDetachedFromWindow(view: View) {
+                weakRow.get()?.takeIf { bindings[it] === binding }?.let { restore(it, null) }
+            }
+        }
+        binding.detach = detach
+        row.addOnAttachStateChangeListener(detach)
         bindings[row] = binding
         locate(row, binding)
         return self
@@ -170,7 +182,7 @@ internal class WechatBubbles(
         val spec = (if (binding.self) bubbles.self else bubbles.peer) ?: return diagnose("snapshot has no bubble for direction")
         val original = bubble.background
         binding.owner = WeakReference(styler)
-        styler.applyInHostLayout(bubble, binding.self, margin.wechatInsets(spec.drawableInset))
+        styler.applyInHostLayout(bubble, binding.self)
         val drawable = bubble.background?.takeUnless { it === original }
         binding.installed = drawable
         if (drawable == null) {
@@ -180,30 +192,35 @@ internal class WechatBubbles(
             return
         }
         if (shared != null) styler.releaseSharedBubbleFill(shared)
-        if (drawable.isStateful) bindPress(row, bubble, labels.firstOrNull(), binding, styler)
         val surface = theme.model.surface("chat").background?.forState(VisualState.NORMAL)
         val base = (surface as? Background.Color)?.color?.argb ?: theme.model.color("surface")?.argb
             ?: if (theme.dark) Color.BLACK else Color.WHITE
         val opaqueBase = ColorUtils.setAlphaComponent(base, 255)
         val fill = spec.background?.forState(VisualState.NORMAL)
-        val sample = if (spec.imageFor(VisualState.NORMAL) != null) sample(drawable) else when (fill) {
+        val patch = spec.imageFor(VisualState.NORMAL) != null || fill is Background.Image
+        val authored = Rect().takeIf { patch && drawable.getPadding(it) && it != Rect() }
+        val sample = if (authored != null) {
+            if (sampledTheme?.get() !== theme) {
+                sampledTheme = WeakReference(theme)
+                patchSamples.fill(null)
+            }
+            val side = if (binding.self) 1 else 0
+            patchSamples[side] ?: (sample(drawable) ?: opaqueBase).also { patchSamples[side] = it }
+        } else when (fill) {
             is Background.Color -> fill.color.argb
             is Background.MaterialFill -> fill.material.tint[VisualState.NORMAL]?.argb ?: 0
             is Background.Gradient -> fill.stops.minByOrNull { kotlin.math.abs(it.position - 0.5f) }?.color?.normal?.argb
             else -> sample(drawable)
         }
         val background = sample?.let { ColorUtils.compositeColors(it, opaqueBase) } ?: opaqueBase
-        val quotedFill = background.takeIf {
-            shared != null && spec.imageFor(VisualState.NORMAL) != null && sample != null && Color.alpha(sample) != 0
-        }
-        if (quotedFill != null) {
-            styler.backWechatQuotedBubble(bubble, quotedFill)
-            binding.installed = bubble.background
-        }
+        val textBed = background.takeIf { authored != null }
+        styler.placeWechatBubble(row, bubble, drawable, margin.wechatInsets(spec.drawableInset), authored, textBed)
+        binding.installed = bubble.background
+        if (bubble.background?.isStateful == true) bindPress(row, bubble, labels.firstOrNull(), binding, styler)
         val targets = bubbles.applyTo ?: setOf("text", "reply", "link")
         labels.forEachIndexed { index, label ->
             if ((if (index == 0 || label.id == 0x7f0a65da) "text" else "reply") in targets) {
-                recolor(label, background, spec.textColor, styler, quotedFill)
+                recolor(label, background, spec.textColor, styler, textBed)
             }
         }
         if ("link" in targets) labels.firstOrNull()?.let { links(it, spec.linkColor, styler) }
@@ -251,6 +268,7 @@ internal class WechatBubbles(
 
     fun restore(row: View, styler: BubbleStyler?) {
         val binding = bindings.remove(row) ?: return
+        binding.detach?.let(row::removeOnAttachStateChangeListener)
         (binding.owner?.get() ?: styler)?.restore(binding.bubble?.get(), binding.sharedBackground?.get(),
             binding.quote?.get(), *binding.text.mapNotNull(WeakReference<View>::get).toTypedArray())
         binding.press?.close()
@@ -335,7 +353,6 @@ internal class WechatBubbles(
     /** Sample a clone so reading NinePatch or stateful fills leaves the live drawable untouched. */
     private fun sample(drawable: Drawable): Int? {
         if (drawable is ColorDrawable) return drawable.color
-        if (drawable is InsetDrawable) drawable.drawable?.let { return sample(it) }
         val state = drawable.constantState
         state?.let { samples[it] }?.let { return it }
         val sample = state?.newDrawable()?.mutate() ?: drawable

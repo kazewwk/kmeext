@@ -1,6 +1,8 @@
 package io.github.kazewwk.kmeext.adapter.wechat
 
 import android.graphics.Color
+import android.graphics.Rect
+import io.github.kazewwk.kmeext.theme.model.Insets
 import android.graphics.drawable.ColorDrawable
 import android.widget.FrameLayout
 import com.tencent.mm.ui.widget.MMNeat7extView
@@ -33,6 +35,31 @@ class WechatBubbleTest {
         assertEquals(0xff112244.toInt(), WechatBubbleContrast.replacement(Color.WHITE, Color.WHITE, 0xff112244.toInt()))
     @Test fun lowContrastThemeColorFallsBack() =
         assertEquals(Color.BLACK, WechatBubbleContrast.replacement(Color.WHITE, Color.WHITE, 0xffeeeeee.toInt()))
+
+    @Test fun authoredPaddingPlusMarginsReservesTextSpaceAndRestoresFixedSlots() {
+        val model = ThemeModel()
+        val styler = BubbleFixture.styler(context, temporary.root, model)
+        val row = FrameLayout(context)
+        val bubble = MMNeat7extView(context)
+        row.addView(bubble, FrameLayout.LayoutParams(190, 35))
+        val native = ColorDrawable(Color.BLUE)
+        bubble.background = native
+        val authored = Rect(47, 67, 39, 37)
+        val unit = context.resources.displayMetrics.density
+        for (margin in listOf(-5f, 0f, 5f)) {
+            val artwork = ColorDrawable(Color.WHITE)
+            bubble.background = artwork
+            styler.placeWechatBubble(row, bubble, artwork, Insets(margin, margin, margin, margin), authored, Color.WHITE)
+            val added = kotlin.math.round(unit * margin.coerceAtLeast(0f)).toInt()
+            val expected = Rect(47 + added, 67 + added, 39 + added, 37 + added)
+            assertEquals(expected, (bubble.background as WechatBubbleSurface).contentPadding)
+            assertEquals(35 + expected.top + expected.bottom, bubble.layoutParams.height)
+            styler.restore(bubble)
+            assertEquals(35, bubble.layoutParams.height)
+            assertEquals(0, bubble.paddingTop)
+            assertSame(artwork, bubble.background)
+        }
+    }
 
     @Test fun rebindingAndRecyclingRestoreBackgroundTextAndPadding() {
         val json = Json.parseToJsonElement("""{"components":{"bubble":{"peer":{"background":"#ffffff",

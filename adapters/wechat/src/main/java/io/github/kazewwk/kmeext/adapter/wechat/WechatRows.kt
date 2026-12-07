@@ -10,7 +10,6 @@ import io.github.kazewwk.kmeext.engine.WindowStylers
 import io.github.kazewwk.kmeext.engine.usesKmeerWechatLayout
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Background
-import io.github.kazewwk.kmeext.theme.model.GradientStop
 import io.github.kazewwk.kmeext.theme.model.Insets
 import io.github.kazewwk.kmeext.theme.model.ParticlePreset
 import io.github.kazewwk.kmeext.theme.model.StateValue
@@ -28,23 +27,22 @@ internal fun WindowStylers.styleWechatRow(row: View, theme: ThemeView, geometry:
     val card = geometry.model.components.listItem?.card.takeUnless { kmeer }
     val declared = (item?.card?.background ?: item?.background).takeUnless { kmeer }?.forState(VisualState.NORMAL)
     val color = (declared as? Background.Color)?.color ?: token
-    val alpha = if (theme.dark) 207 else 199
-    val fill = Background.Color(ThemeColor(color.argb and 0xffffff or (minOf(alpha, color.alpha) shl 24)))
-    val fadeEnd = kmeer && row.endsWechatList()
-    val base: Background = if (fadeEnd) Background.Gradient(angle = 180f, stops = listOf(
-        GradientStop(StateValue(fill.color), 0f),
-        GradientStop(StateValue(fill.color), .78f),
-        GradientStop(StateValue(ThemeColor(fill.color.argb and 0xffffff)), 1f),
-    )) else fill
+    val parent = row.parent as? View
+    val quietConversation = kmeer && parent != null &&
+        (parent.isHostType(CONVERSATIONS) || parent.isHostType(CONVERSATIONS_RECYCLER))
+    val alpha = if (quietConversation) {
+        if (theme.dark) 240 else 242
+    } else minOf(if (theme.dark) 207 else 199, color.alpha)
+    val fill = Background.Color(ThemeColor(color.argb and 0xffffff or (alpha shl 24)))
     val pressed = item?.pressedColor?.normal ?: model.color("surfaceVariant")
-    val background = if (pressed != null) Background.Stateful(StateValue(base, Background.Color(pressed))) else base
+    val background = if (pressed != null) Background.Stateful(StateValue(fill, Background.Color(pressed))) else fill
 
     val inset = card?.inset?.let {
         if (geometry.model.effects.particles.any { effect -> effect.preset == ParticlePreset.SAKURA }) {
             it.copy(left = max(it.left, 16f), right = max(it.right, 16f))
         } else it
     } ?: if (card != null) Insets(16f, 4f, 16f, 4f) else null
-    if (kmeer && !fadeEnd) {
+    if (kmeer) {
         val rowFill = drawable(row, background) ?: return
         val line = model.color("divider") ?: ThemeColor(if (theme.dark) 0x2affffff else 0x26000000)
         val stacked = LayerDrawable(arrayOf(rowFill, ColorDrawable(line.argb))).apply {
@@ -84,14 +82,6 @@ internal fun WindowStylers.styleWechatRow(row: View, theme: ThemeView, geometry:
             child.visibility = View.INVISIBLE
         }
     }
-}
-
-private fun View.endsWechatList(): Boolean {
-    val list = parent as? ViewGroup ?: return false
-    if (list.getChildAt(list.childCount - 1) !== this || bottom >= list.height - list.paddingBottom) return false
-    if (list is ListView) return list.getPositionForView(this) == list.count - 1
-    // A visible gap after the last laid-out conversation row indicates the end of the list.
-    return list.isHostType(CONVERSATIONS) || list.isHostType(CONVERSATIONS_RECYCLER)
 }
 
 internal fun WindowStylers.hideWechatListDivider(list: ViewGroup) {

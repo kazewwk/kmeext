@@ -112,14 +112,19 @@ class WechatScreenshotTest {
                 val panel = scene.PullDown()
                 val icons = panel.appIcons.map { it.drawable }
                 val native = panel.backdrop.background
+                var previousHeight = 0
                 for ((stage, height) in listOf("start" to 72, "half" to 320, "full" to 760)) {
-                    panel.expose(height)
+                    drag(scene, height - previousHeight)
+                    previousHeight = height
                     snapshot(decor, "pull-down-$name-$stage-${mode(dark)}-$phase")
                     icons.zip(panel.appIcons).forEach { (icon, view) -> assertSame(icon, view.drawable) }
                     if (phase.startsWith("after")) {
                         val tint = (panel.backdrop.background as ColorDrawable).color
                         assertEquals(if (dark) 179 else 199, Color.alpha(tint))
                         assertEquals(View.INVISIBLE, panel.artwork.visibility)
+                        if (stage == "half") assertTrue(panel.appIcons.drop(4).take(4).all {
+                            (it.parent as View).alpha == 0f
+                        })
                         for (label in panel.labels) for (back in listOf(Color.BLACK, Color.WHITE)) {
                             assertTrue(ColorUtils.calculateContrast(
                                 label.currentTextColor, ColorUtils.compositeColors(tint, back),
@@ -127,18 +132,52 @@ class WechatScreenshotTest {
                         }
                     }
                     if (height >= 320) {
-                        val app = panel.appIcons.first().parent as View
-                        assertTrue(app.performClick())
+                        tap(panel.container, panel.appIcons.first())
                         assertEquals("Station", panel.clickedApp)
+                        assertTrue(panel.appOpen)
+                        tap(panel.container, panel.back)
+                        assertTrue(!panel.appOpen)
                     }
                 }
-                panel.expose(0)
+                drag(scene, -previousHeight)
                 frame(decor)
                 assertEquals(View.VISIBLE, panel.artwork.visibility)
                 assertSame(native, panel.backdrop.background)
-                val thirdTab = WechatViews { null }.tabItems(scene.tabs).single { it.index == 2 }
-                assertTrue(thirdTab.container.performClick())
-                assertEquals(2, scene.tabClicked)
+                for (tab in WechatViews { null }.tabItems(scene.tabs)) {
+                    tap(scene.tabs, tab.container)
+                    assertEquals(tab.index, scene.tabClicked)
+                }
+                panel.remove()
+                frame(decor)
+                if (name == "miku" && !dark) {
+                    val replacement = scene.PullDown()
+                    val original = replacement.container.background
+                    val label = replacement.labels.first()
+                    val originalColor = label.textColors
+                    drag(scene, 320)
+                    frame(decor)
+                    assertNotSame(original, replacement.container.background)
+                    replacement.remove()
+                    frame(decor)
+                    assertSame(original, replacement.container.background)
+                    assertSame(originalColor, label.textColors)
+                    val active = scene.PullDown()
+                    val nativeSurface = active.container.background
+                    val nativeColors = active.labels.first().textColors
+                    drag(scene, 320)
+                    frame(decor)
+                    val replacementSurface = active.container.background
+                    window.publish(bundle("kmeext.base.glass", "active-panel-theme-switch"))
+                    frame(decor)
+                    assertNotSame(replacementSurface, active.container.background)
+                    window.tab(scene.pagerAdapter, 1)
+                    shadowOf(Looper.getMainLooper()).idle()
+                    frame(decor)
+                    assertSame(nativeSurface, active.container.background)
+                    assertSame(nativeColors, active.labels.first().textColors)
+                    active.remove()
+                    frame(decor)
+                }
             }
         }
     }
@@ -159,18 +198,25 @@ class WechatScreenshotTest {
             "fade-top" to base.copy(fade = KmeerLab.Fade(chatTop = 200, chatBottom = 0)),
             "fade-bottom" to base.copy(fade = KmeerLab.Fade(chatTop = 0, chatBottom = 200)),
             "bubble-margins" to base.copy(bubbleMargin = KmeerLab.BubbleMargin(5, 5, 5, 5)),
+            "bubble-negative" to base.copy(bubbleMargin = KmeerLab.BubbleMargin(-5, -5, -5, -5)),
+            "bubble-left" to base.copy(bubbleMargin = KmeerLab.BubbleMargin(0, 0, 5, 0)),
+            "bubble-top" to base.copy(bubbleMargin = KmeerLab.BubbleMargin(5, 0, 0, 0)),
+            "bubble-right" to base.copy(bubbleMargin = KmeerLab.BubbleMargin(0, 0, 0, 5)),
+            "bubble-bottom" to base.copy(bubbleMargin = KmeerLab.BubbleMargin(0, 5, 0, 0)),
             "hide-peer" to base.copy(chat = KmeerLab.Chat(hidePeerAvatar = true)),
             "hide-self" to base.copy(chat = KmeerLab.Chat(hideSelfAvatar = true)),
             "egg-off" to base.copy(egg = KmeerLab.Egg(enabled = false)),
             "egg-reverse" to base.copy(egg = KmeerLab.Egg(reverse = true)),
             "egg-words" to base.copy(egg = KmeerLab.Egg(keywords = listOf("starlight"))),
             "wallpaper-off" to base.copy(display = KmeerLab.Display(chatBackground = false)),
+            "wallpaper-on" to base.copy(display = KmeerLab.Display(chatBackground = true)),
         ).associate { (name, lab) -> name to bundle(id, "lab-$name", miku, lab = lab) }
         for (dark in listOf(false, true)) {
             for (page in listOf("main", "profile", "chat")) scene(page, dark, tallChat = true) { scene, window, decor ->
                 val mode = mode(dark)
                 window.publish(baseTheme)
                 snapshot(decor, "lab-$page-base-$mode-$phase")
+                if (page == "chat" && phase.startsWith("after")) WechatChatRenderCheck.bubbles(scene, decor, true)
                 window.publish(blur)
                 snapshot(decor, "lab-$page-blur-$mode-$phase")
                 if (page == "chat") {
@@ -200,6 +246,7 @@ class WechatScreenshotTest {
                         }
                         snapshot(decor, "lab-chat-$name-$mode-$phase")
                         if (phase.startsWith("after")) {
+                            if (name.startsWith("bubble-")) WechatChatRenderCheck.bubbles(scene, decor, true)
                             when (name) {
                                 "hide-peer", "hide-self" -> for ((row, self) in scene.messages) {
                                     val visible = if (self == (name == "hide-self")) View.INVISIBLE else View.VISIBLE
@@ -207,14 +254,33 @@ class WechatScreenshotTest {
                                         assertEquals(visible, it.visibility)
                                     }
                                 }
-                                "wallpaper-off" -> assertNull(window.wallpaper())
+                                "wallpaper-off" -> {
+                                    assertNull(window.wallpaper())
+                                    WechatChatRenderCheck.title(scene, decor)
+                                }
+                                "wallpaper-on" -> assertTrue(window.wallpaper() != null)
                             }
                         }
                         input.setText("")
                     }
                     window.publish(baseTheme)
                     frame(decor)
+                    assertTrue(window.wallpaper() != null)
                     assertTrue(scene.avatars.all { it.visibility == View.VISIBLE })
+
+                    val hostImage = scene.root.findViewById<android.widget.ImageView>(0x7f0a0f6d)
+                    val pixels = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+                    val custom = android.graphics.drawable.BitmapDrawable(hostImage.resources, pixels)
+                    try {
+                        hostImage.setImageDrawable(custom)
+                        window.publish(chatCases.getValue("wallpaper-on"))
+                        frame(decor)
+                        assertNull(window.wallpaper())
+                        assertSame(custom, hostImage.drawable)
+                    } finally {
+                        hostImage.setImageDrawable(null)
+                        pixels.recycle()
+                    }
                 }
             }
         }
@@ -295,7 +361,10 @@ class WechatScreenshotTest {
                         }
                     }
                     if (page == "chat") {
-                        if (name == "miku") assertQuotedBubbleContrast(scene)
+                        if (name == "miku") {
+                            WechatChatRenderCheck.bubbles(scene, decor, checkContrast = false)
+                            WechatChatRenderCheck.title(scene, decor)
+                        }
                         tap(decor, scene.title.tree().first { it.contentDescription == "Back" })
                         assertTrue(scene.backClicked)
                     }
@@ -303,6 +372,7 @@ class WechatScreenshotTest {
                 if (page == "chat" && name == "miku") {
                     scene.root.tree().filterIsInstance<EditText>().first().setText("miku")
                     snapshot(decor, "chat-miku-egg-${mode(dark)}-$phase")
+                    if (phase.startsWith("after")) WechatChatRenderCheck.title(scene, decor)
                 }
                 if (checkChrome) {
                     val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
@@ -316,21 +386,6 @@ class WechatScreenshotTest {
                 val diagnostics = output.resolve("$page-$name-${mode(dark)}-$phase.txt")
                 Files.write(diagnostics, window.diagnostics())
             }
-        }
-    }
-
-    private fun assertQuotedBubbleContrast(scene: Wechat3220Scene) {
-        val quote = scene.root.findViewById<View>(0x7f0a12c4)
-        val body = (quote.parent as View).findViewById<com.tencent.mm.ui.widget.MMNeat7extView>(0x7f0a168b)
-        val artwork = checkNotNull(body.background)
-        val bitmap = Bitmap.createBitmap(body.width, body.height, Bitmap.Config.ARGB_8888)
-        try {
-            artwork.draw(Canvas(bitmap))
-            val leftTextBackdrop = bitmap.getPixel(body.paddingLeft + scene.dp(2), body.height / 2)
-            assertEquals(255, Color.alpha(leftTextBackdrop))
-            assertTrue(ColorUtils.calculateContrast(body.getCurrentTextColor(), leftTextBackdrop) >= 4.5)
-        } finally {
-            bitmap.recycle()
         }
     }
 
@@ -399,6 +454,21 @@ class WechatScreenshotTest {
 
     private fun windowTop(view: View): Int = IntArray(2).also(view::getLocationInWindow)[1]
 
+    private fun drag(scene: Wechat3220Scene, delta: Int) {
+        val start = scene.dp(if (delta > 0) 12 else 805).toFloat()
+        val x = scene.dp(200).toFloat()
+        val down = SystemClock.uptimeMillis()
+        for ((action, y, time) in listOf(
+            Triple(MotionEvent.ACTION_DOWN, start, down),
+            Triple(MotionEvent.ACTION_MOVE, start + scene.dp(delta), down + 24),
+            Triple(MotionEvent.ACTION_UP, start + scene.dp(delta), down + 48),
+        )) {
+            val event = MotionEvent.obtain(down, time, action, x, y, 0)
+            try { scene.root.dispatchTouchEvent(event) } finally { event.recycle() }
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
     private fun tap(decor: ViewGroup, target: View) {
         val point = IntArray(2)
         target.getLocationInWindow(point)
@@ -406,15 +476,17 @@ class WechatScreenshotTest {
         decor.getLocationInWindow(origin)
         val now = SystemClock.uptimeMillis()
         for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-            val event = MotionEvent.obtain(now, now, action, point[0] - origin[0] + target.width / 2f,
+            if (action == MotionEvent.ACTION_UP) shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(120))
+            val event = MotionEvent.obtain(now, SystemClock.uptimeMillis(), action, point[0] - origin[0] + target.width / 2f,
                 point[1] - origin[1] + target.height / 2f, 0)
+            event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
             try {
                 decor.dispatchTouchEvent(event)
             } finally {
                 event.recycle()
             }
         }
-        shadowOf(Looper.getMainLooper()).idle()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(160))
     }
 
     private fun frame(decor: ViewGroup) {

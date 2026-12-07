@@ -3,9 +3,10 @@ package io.github.kazewwk.kmeext.adapter.wechat
 import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.ColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.Shader
 import android.graphics.drawable.ColorDrawable
@@ -13,52 +14,92 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.widget.TextView
+import android.widget.ImageView
 import androidx.core.graphics.ColorUtils
 import io.github.kazewwk.kmeext.engine.WindowStylers
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Background
 import java.lang.reflect.Field
-import java.util.WeakHashMap
 
 internal const val TASK_PANEL = "$WECHAT.plugin.taskbar.ui.TaskBarContainer"
 internal const val TASK_LIST = "$WECHAT.plugin.taskbar.ui.TaskBarView"
 
-/** The host still measures, scrolls and dispatches all gestures and item clicks. */
 internal class WechatPullDown(private val dynamicContainer: Class<*>?, bounceBackdrop: Field?) {
     private val bounceBackdrop = bounceBackdrop?.apply { isAccessible = true }
-    fun bind(decor: View, stylers: WindowStylers, theme: ThemeView) {
-        val backdrop = stylers.chromeBackdrop ?: return
+
+    fun bind(
+        decor: View, stylers: WindowStylers, theme: ThemeView, tabs: () -> View?, onHome: () -> Boolean,
+        safe: (() -> Unit) -> Unit, diagnose: (String) -> Unit,
+    ) {
+        val wall = stylers.chromeBackdrop ?: return
+        val field = bounceBackdrop ?: return diagnose("bounce backing finder unavailable")
         val observer = decor.viewTreeObserver
-        var panel: ViewGroup? = null
-        var bounce: View? = null
-        var binding: Panel? = null
-        val layout = ViewTreeObserver.OnGlobalLayoutListener {
-            panel = decor.tree().filterIsInstance<ViewGroup>().firstOrNull { candidate ->
-                candidate.isHostType(TASK_PANEL) && candidate.tree().any { it.isHostType(TASK_LIST) }
+        var panel: Panel? = null
+        var reported = false
+        val visibleArea = Rect()
+        fun visible(view: View) = view.isShownWithin(decor) && view.alpha > 0f && view.getLocalVisibleRect(visibleArea)
+        fun release() {
+            panel?.close()
+            panel = null
+        }
+        fun guarded(block: () -> Unit) = safe {
+            try {
+                block()
+            } catch (error: Throwable) {
+                release()
+                throw error
             }
-            val owner = panel
-            val field = bounceBackdrop
-            bounce = if (owner == null || field == null) null else {
-                val parent = generateSequence(owner.parent as? View) { it.parent as? View }
-                    .firstOrNull(field.declaringClass::isInstance)
-                val launcher = parent ?: decor.tree().singleOrNull { view ->
-                    field.declaringClass.isInstance(view) && view.tree().any { it.isHostType(MAIN_UI) }
-                }
-                launcher?.let { anchor ->
-                    runCatching { field.get(anchor) as? View }.getOrNull()?.takeIf { it.isShownWithin(anchor) }
+        }
+        val layout = ViewTreeObserver.OnGlobalLayoutListener {
+            guarded {
+                if (!onHome()) {
+                    release()
+                } else {
+                    val old = panel
+                    if (old != null && (!visible(old.root) || !old.list.isShownWithin(old.root) ||
+                            !old.bounce.isShownWithin(decor))) release()
+                    if (panel == null) {
+                        val roots = decor.tree().filterIsInstance<ViewGroup>()
+                            .filter { it.isHostType(TASK_PANEL) && visible(it) }
+                            .take(2).toList()
+                        val root = roots.singleOrNull()
+                        val list = root?.tree()?.filterIsInstance<ViewGroup>()
+                            ?.singleOrNull { it.isHostType(TASK_LIST) && it.id == 0x7f0a0474 }
+                        val owner = root?.let {
+                            generateSequence(it.parent as? View) { parent -> parent.parent as? View }
+                                .firstOrNull(field.declaringClass::isInstance)
+                                ?: decor.tree().singleOrNull { candidate ->
+                                    field.declaringClass.isInstance(candidate) &&
+                                        candidate.tree().any { it.isHostType(MAIN_UI) }
+                                }
+                        }
+                        val bounce = owner?.let { field.get(it) as? View }?.takeIf { it.isShownWithin(decor) }
+                        val dynamic = root?.let { candidate ->
+                            candidate.tree().any { view -> dynamicContainer?.isInstance(view) ?: view.isHostType(DYNAMIC_BG) } ||
+                                candidate.javaClass.methods.firstOrNull {
+                                    it.name == "getBackgroundGLSurfaceContainer" && it.parameterCount == 0
+                                }?.invoke(candidate).let { view -> view is View && view.isHostType(DYNAMIC_BG) }
+                        } == true
+                        if (root != null && list != null && bounce != null && bounce !== root &&
+                            !list.isShownWithin(bounce) && dynamic) {
+                            panel = Panel(root, list, bounce, decor, wall, stylers, theme, dynamicContainer)
+                        } else if (roots.isNotEmpty() && !reported) {
+                            reported = true
+                            diagnose("visible task panel did not match the list and rebound backing")
+                        }
+                    }
+                    panel?.let { if (it.structureChanged()) it.bindStructure() }
                 }
             }
         }
-        val visibleArea = Rect()
         val draw = ViewTreeObserver.OnPreDrawListener {
-            val visible = panel?.takeIf {
-                it.alpha > 0f && it.isShownWithin(decor) && it.getGlobalVisibleRect(visibleArea)
+            guarded {
+                val current = panel
+                if (current != null && (!onHome() || !visible(current.root))) {
+                    release()
+                    if (onHome()) layout.onGlobalLayout()
+                } else current?.paintReveal(tabs())
             }
-            if (visible !== binding?.root) {
-                binding?.close()
-                binding = visible?.let { Panel(it, backdrop, stylers, theme, dynamicContainer) }
-            }
-            binding?.sync(bounce)
             true
         }
         observer.addOnGlobalLayoutListener(layout)
@@ -67,113 +108,182 @@ internal class WechatPullDown(private val dynamicContainer: Class<*>?, bounceBac
             val current = if (observer.isAlive) observer else decor.viewTreeObserver
             current.removeOnGlobalLayoutListener(layout)
             current.removeOnPreDrawListener(draw)
-            binding?.close()
-            binding = null
-            panel = null
-            bounce = null
+            release()
         }
         layout.onGlobalLayout()
         draw.onPreDraw()
     }
 
     private class Panel(
-        val root: ViewGroup,
-        private val backdrop: View,
-        private val stylers: WindowStylers,
-        theme: ThemeView,
+        val root: ViewGroup, val list: ViewGroup, val bounce: View,
+        private val decor: View, wall: View, private val stylers: WindowStylers, theme: ThemeView,
         private val dynamicContainer: Class<*>?,
     ) : AutoCloseable {
         private val palette = WechatPullDownPalette.from(theme)
-        private val edge = 20f * root.resources.displayMetrics.density
-        private val scrim = PanelScrim(root, backdrop, palette.surface, edge)
-        private val covered = WeakHashMap<View, Int>()
-        private val cleared = WeakHashMap<View, Boolean>()
-        private var bounceFill: PanelScrim? = null
-        private var bounceSlot: View? = null
-        private val colors = WeakHashMap<TextView, ColorStateList>()
+        private val feather = 24f * root.resources.displayMetrics.density
+        private val top = RevealSurface(root, wall, palette.surface)
+        private val rebound = RevealSurface(bounce, wall, palette.surface)
+        private val extension = RevealSurface(decor, wall, palette.surface)
+        private val hidden = mutableSetOf<View>()
+        private val cleared = mutableSetOf<View>()
+        private val colors = mutableMapOf<TextView, ColorStateList>()
+        private val navigation = mutableSetOf<ImageView>()
+        private val appCells = mutableMapOf<View, Float>()
+        private var groups: Map<ViewGroup, List<View>> = emptyMap()
+        private val visible = Rect()
+        private val reboundRect = Rect()
+        private val bottomRect = Rect()
+        private val extra = Rect()
+        private val point = IntArray(2)
+        private var extensionAttached = false
         private val artworkGetters = root.javaClass.methods.filter {
             it.parameterCount == 0 && it.name in setOf("getBackgroundGLSurfaceContainer", "getBackgroundGradientView")
         }
 
-        fun sync(bounce: View?) {
-            if (bounce !== bounceSlot) {
-                bounceSlot?.let(stylers.components::restore)
-                bounceSlot = bounce
-                bounceFill = bounce?.let { PanelScrim(it, backdrop, palette.surface, edge) }
+        fun structureChanged(): Boolean = groups.isEmpty() || groups.any { (group, children) ->
+            group.childCount != children.size || children.indices.any { group.getChildAt(it) !== children[it] }
+        }
+
+        fun bindStructure() {
+            restoreControls()
+            val nodes = root.tree().toList()
+            groups = nodes.filterIsInstance<ViewGroup>().associateWith { group ->
+                List(group.childCount, group::getChildAt)
             }
-            val bounceScrim = bounceFill
-            if (bounce != null && bounce.background != null && bounceScrim != null && bounce.background !== bounceScrim) {
-                stylers.components.restore(bounce)
-                stylers.backgroundDrawable(bounce, bounceScrim)
+            val artwork = artworkGetters.mapNotNull { method ->
+                (method.invoke(root) as? View)?.takeIf { it.rootView === root.rootView && isPanelArtwork(it) }
             }
-            scrim.edge = if (bounceScrim != null && bounce?.background === bounceScrim) 0f else edge
-            if (root.background !== scrim) {
-                stylers.components.restore(root)
-                stylers.backgroundDrawable(root, scrim)
-            }
-            val labels = mutableSetOf<TextView>()
-            val backing = artworkGetters.mapNotNullTo(mutableSetOf()) { getter ->
-                val view = runCatching { getter.invoke(root) as? View }.getOrNull()
-                view?.takeIf { it.rootView === root.rootView && isPanelArtwork(it) }
-            }
-            for (view in root.tree()) {
+            for (view in (nodes + artwork).distinct()) {
                 when {
-                    isPanelArtwork(view) -> {
-                        backing += view
+                    isPanelArtwork(view) && view.visibility == View.VISIBLE -> {
+                        hidden += view
+                        view.visibility = View.INVISIBLE
                     }
-                    view.id == 0x7f0a051d && view is ViewGroup -> {
-                        if (view.background != null) {
-                            stylers.components.restore(view)
-                            stylers.background(view, Background.None)
-                            cleared[view] = true
-                        }
+                    view.id == 0x7f0a051d && view is ViewGroup && view.background != null -> {
+                        cleared += view
+                        stylers.background(view, Background.None)
                     }
-                    view is TextView && view.isShownWithin(root) -> {
-                        labels += view
-                        val current = view.textColors
-                        if (current != palette.text) {
-                            colors[view] = current
-                            view.setTextColor(palette.text)
-                        }
+                    view is ImageView && view.id == 0x7f0a0157 -> {
+                        navigation += view
+                        stylers.chromeForeground(view, palette.text.defaultColor)
+                    }
+                    view is TextView -> {
+                        colors[view] = view.textColors
+                        view.setTextColor(palette.text)
                     }
                 }
             }
-            (colors.keys - labels).forEach(::restoreText)
-            (covered.keys - backing).forEach(::restoreArtwork)
-            backing.forEach { view ->
-                if (view.visibility == View.VISIBLE) {
-                    covered[view] = View.VISIBLE
-                    view.visibility = View.INVISIBLE
-                }
+            for (icon in list.tree().filterIsInstance<ImageView>()) {
+                val cell = generateSequence(icon.parent as? ViewGroup) { it.parent as? ViewGroup }
+                    .takeWhile { it !== list }.firstOrNull { group ->
+                        group.isClickable && group.tree().any { it is TextView }
+                    }
+                if (cell != null) appCells.putIfAbsent(cell, cell.alpha)
             }
+        }
+
+        fun paintReveal(tabs: View?) {
+            if (!boundsInWindow(root, visible)) {
+                hideSurfaces()
+                return
+            }
+            if (root.background !== top) {
+                stylers.components.restore(root)
+                stylers.backgroundDrawable(root, top)
+            }
+            val tabStart = tabs?.takeIf { boundsInWindow(it, bottomRect) }?.let { bottomRect.top } ?: visible.bottom
+            val usable = (tabStart - visible.top).coerceAtLeast(1)
+            val full = tabStart >= visible.bottom && visible.height() >= usable * .88f
+            val reboundLimit = if (full) tabStart else minOf(tabStart, visible.bottom + feather.toInt())
+            val inRebound = bounce.background != null && boundsInWindow(bounce, reboundRect) &&
+                reboundRect.intersect(visible.left, visible.bottom, visible.right, reboundLimit)
+            val panelEnd = if (full) tabStart else if (inRebound) reboundRect.bottom else visible.bottom
+            val fadeStart = if (full) panelEnd.toFloat() else (panelEnd - feather).coerceAtLeast(visible.top.toFloat())
+            top.reveal(visible, fadeStart, panelEnd)
+
+            // The rebound view may fill the viewport, but only its exposed strip paints the sheet.
+            if (inRebound) {
+                if (bounce.background !== rebound) {
+                    stylers.components.restore(bounce)
+                    stylers.backgroundDrawable(bounce, rebound)
+                }
+                rebound.reveal(reboundRect, fadeStart, panelEnd)
+            } else {
+                if (bounce.background === rebound) stylers.components.restore(bounce)
+                reboundRect.setEmpty()
+            }
+            val extensionTop = maxOf(visible.bottom, reboundRect.bottom)
+            if (full && extensionTop < panelEnd) {
+                extra.set(visible.left, extensionTop, visible.right, panelEnd)
+                decor.getLocationInWindow(point)
+                extension.setBounds(extra.left - point[0], extra.top - point[1],
+                    extra.right - point[0], extra.bottom - point[1])
+                extension.reveal(extra, fadeStart, panelEnd)
+                if (!extensionAttached) {
+                    decor.overlay.add(extension)
+                    extensionAttached = true
+                }
+            } else clearExtension()
+
+            for ((cell, original) in appCells) {
+                cell.getLocationInWindow(point)
+                val allowance = visible.bottom - (point[1] + cell.height)
+                val alpha = original * (allowance / feather).coerceIn(0f, 1f)
+                if (cell.alpha != alpha) cell.alpha = alpha
+            }
+        }
+
+        private fun boundsInWindow(view: View, result: Rect): Boolean {
+            if (!view.getLocalVisibleRect(result)) return false
+            view.getLocationInWindow(point)
+            result.offset(point[0], point[1])
+            return !result.isEmpty
         }
 
         private fun isPanelArtwork(view: View): Boolean =
             (dynamicContainer?.isInstance(view) ?: view.isHostType(DYNAMIC_BG)) ||
                 view.isHostType(GRADIENT_BG) || view.isHostType(TASK_BOTTOM)
 
-        private fun restoreText(view: TextView) {
-            val original = colors.remove(view) ?: return
-            if (view.textColors == palette.text) view.setTextColor(original)
+        private fun clearExtension() {
+            if (extensionAttached) decor.overlay.remove(extension)
+            extensionAttached = false
         }
 
-        private fun restoreArtwork(view: View) {
-            val original = covered.remove(view) ?: return
-            if (view.visibility == View.INVISIBLE) view.visibility = original
+        private fun hideSurfaces() {
+            clearExtension()
+            stylers.components.restore(bounce)
+            stylers.components.restore(root)
+        }
+
+        private fun restoreControls() {
+            for ((view, color) in colors) if (view.textColors == palette.text) view.setTextColor(color)
+            for ((view, alpha) in appCells) view.alpha = alpha
+            for (view in hidden) if (view.visibility == View.INVISIBLE) view.visibility = View.VISIBLE
+            cleared.forEach(stylers.components::restore)
+            navigation.forEach(stylers.components::restore)
+            navigation.clear()
+            colors.clear()
+            appCells.clear()
+            hidden.clear()
+            cleared.clear()
         }
 
         override fun close() {
-            colors.keys.toList().forEach(::restoreText)
-            covered.keys.toList().forEach(::restoreArtwork)
-            cleared.keys.toList().forEach(stylers.components::restore)
-            cleared.clear()
-            bounceSlot?.let(stylers.components::restore)
-            stylers.components.restore(root)
+            restoreControls()
+            hideSurfaces()
+            groups = emptyMap()
         }
     }
 }
 
 internal data class WechatPullDownPalette(val surface: Int, val text: ColorStateList) {
+    fun readableOnSurface(color: Int): Int {
+        val overDark = ColorUtils.compositeColors(surface, Color.BLACK)
+        val overLight = ColorUtils.compositeColors(surface, Color.WHITE)
+        return if (ColorUtils.calculateContrast(color, overDark) >= 4.5 &&
+            ColorUtils.calculateContrast(color, overLight) >= 4.5) color else text.defaultColor
+    }
+
     companion object {
         fun from(theme: ThemeView): WechatPullDownPalette {
             val model = theme.model
@@ -199,53 +309,66 @@ internal data class WechatPullDownPalette(val surface: Int, val text: ColorState
     }
 }
 
-/** Draw the aligned theme behind the tint, even while live launcher rows overlap the panel. */
-private class PanelScrim(
-    private val target: View,
-    private val backdrop: View,
-    tint: Int,
-    edge: Float,
+/** Blend the whole painted surface at the visible boundary to avoid exposing a bright wallpaper strip. */
+private class RevealSurface(
+    private val target: View, private val wall: View, tint: Int,
 ) : ColorDrawable(tint) {
-    private val paint = Paint()
-    private val position = IntArray(2)
-    private val backdropPosition = IntArray(2)
-    var edge = edge
-        set(value) {
-            if (field == value) return
-            field = value
-            onBoundsChange(bounds)
-            invalidateSelf()
-        }
+    private val windowClip = Rect()
+    private val windowPosition = IntArray(2)
+    private val wallPosition = IntArray(2)
+    private val mask = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
+    private var start = 0f
+    private var end = 0
+    private var lastMaskStart = Float.NaN
+    private var lastMaskEnd = Float.NaN
 
-    override fun onBoundsChange(bounds: Rect) {
-        super.onBoundsChange(bounds)
-        if (bounds.isEmpty || edge == 0f) return
-        val start = (bounds.bottom - edge).coerceAtLeast(bounds.top.toFloat())
-        paint.shader = LinearGradient(0f, start, 0f, bounds.bottom.toFloat(), color, color and 0x00ffffff, Shader.TileMode.CLAMP)
+    fun reveal(clip: Rect, start: Float, end: Int) {
+        if (windowClip == clip && this.start == start && this.end == end) return
+        windowClip.set(clip)
+        this.start = start
+        this.end = end
+        invalidateSelf()
     }
 
     override fun draw(canvas: Canvas) {
-        if (bounds.isEmpty) return
-        if (backdrop.width > 0 && backdrop.height > 0) {
-            target.getLocationInWindow(position)
-            backdrop.getLocationInWindow(backdropPosition)
-            val save = canvas.save()
-            canvas.clipRect(bounds)
-            canvas.translate((backdropPosition[0] - position[0]).toFloat(),
-                (backdropPosition[1] - position[1]).toFloat())
-            backdrop.draw(canvas)
-            canvas.restoreToCount(save)
+        if (bounds.isEmpty || windowClip.isEmpty) return
+        target.getLocationInWindow(windowPosition)
+        wall.getLocationInWindow(wallPosition)
+        val x = windowPosition[0]
+        val y = windowPosition[1]
+        val left = (windowClip.left - x).toFloat()
+        val right = (windowClip.right - x).toFloat()
+        val top = (windowClip.top - y).toFloat()
+        val bottom = (windowClip.bottom - y).toFloat()
+        val fadeStart = start - y
+        val fadeEnd = (end - y).toFloat()
+        fun surface(from: Float, to: Float, fade: Boolean) {
+            if (from >= to) return
+            val save = if (fade) canvas.saveLayer(left, from, right, to, null) else canvas.save()
+            try {
+                canvas.clipRect(left, from, right, to)
+                val wallpaper = canvas.save()
+                try {
+                    canvas.translate((wallPosition[0] - x).toFloat(), (wallPosition[1] - y).toFloat())
+                    wall.draw(canvas)
+                } finally {
+                    canvas.restoreToCount(wallpaper)
+                }
+                super.draw(canvas)
+                if (fade) {
+                    if (lastMaskStart != fadeStart || lastMaskEnd != fadeEnd) {
+                        lastMaskStart = fadeStart
+                        lastMaskEnd = fadeEnd
+                        mask.shader = LinearGradient(0f, fadeStart, 0f, fadeEnd,
+                            Color.BLACK, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+                    }
+                    canvas.drawRect(left, from, right, to, mask)
+                }
+            } finally {
+                canvas.restoreToCount(save)
+            }
         }
-        if (edge == 0f) super.draw(canvas) else canvas.drawRect(bounds, paint)
-    }
-
-    override fun setAlpha(alpha: Int) {
-        super.setAlpha(alpha)
-        onBoundsChange(bounds)
-    }
-
-    override fun setColorFilter(colorFilter: ColorFilter?) {
-        super.setColorFilter(colorFilter)
-        paint.colorFilter = colorFilter
+        surface(top, minOf(bottom, fadeStart), false)
+        if (fadeStart < fadeEnd) surface(maxOf(top, fadeStart), bottom, true)
     }
 }

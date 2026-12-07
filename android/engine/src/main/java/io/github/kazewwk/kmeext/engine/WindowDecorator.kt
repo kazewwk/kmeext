@@ -125,7 +125,7 @@ class WindowStylers internal constructor(
     }
 
     fun wechatTitleBacking(title: View): View? {
-        val host = wechatBackdrop ?: return null
+        val host = wechatBackdrop?.takeIf { hasScene } ?: return null
         val surface = WechatTopSurface(title.context)
         val root = title.rootView
         val observer = root.viewTreeObserver
@@ -406,7 +406,8 @@ class WindowDecorator internal constructor(
         val parent = signals.backgroundContainer ?: content
         mount(parent)
         val wechatChat = wechat && page.key == "chat"
-        val declaredLayout = model.layout[page.key] ?: if (wechatChat) LayoutSpec() else null
+        val wechatFade = wechat && (wechatChat || page.key == "main")
+        val declaredLayout = model.layout[page.key] ?: if (wechatFade) LayoutSpec() else null
         val layoutSpec = declaredLayout?.takeIf { gate.allows(Feature.LAYOUT) }?.let { spec ->
             if (!wechat) spec else {
                 val light = generation?.light?.model ?: model
@@ -415,10 +416,11 @@ class WindowDecorator internal constructor(
                         wechatChat || page.key == "main" &&
                             (light.usesKmeerWechatLayout() || light.components.listItem?.card != null)
                     })
-                if (wechatChat) wechatChatFade(geometry) else geometry
+                if (wechatFade) resolveWechatFade(geometry, generation?.kmeerLabView?.overrides?.fade,
+                    wechatChat, activity.resources.displayMetrics.density) else geometry
             }
         }
-        layoutSpec?.let { layout.apply(signals, it, pageAvatars(), wechatChat) }
+        layoutSpec?.let { layout.apply(signals, it, pageAvatars(), wechatFade) }
 
         if (background != null && background != Background.None) {
             if (mode == TransparencyController.Mode.BACKGROUND) {
@@ -479,9 +481,9 @@ class WindowDecorator internal constructor(
             ComponentStyler(visual, model), IconStyler(renderAssets), visual)
             .also {
                 it.hasScene = activeScene != null && mode == TransparencyController.Mode.BACKGROUND
-                if (wechat && it.hasScene) {
-                    it.bars.prepareWechatSurface(theme!!.dark)
+                if (wechat) {
                     it.wechatBackdrop = back
+                    if (it.hasScene) it.bars.prepareWechatSurface(theme!!.dark)
                 }
             }
         stylers?.let { safe.run(Feature.ADAPTATION) { adapter.stylePage(activity, page.key, it, gate) } }
@@ -548,7 +550,7 @@ class WindowDecorator internal constructor(
                     }
                 }
                 if (layoutSpec != null) safe.run(Feature.LAYOUT) {
-                    layout.apply(current, layoutSpec, pageAvatars(), wechatChat)
+                    layout.apply(current, layoutSpec, pageAvatars(), wechatFade)
                 }
                 if (current.scroll != signals.scroll) bindScroll(current.scroll)
                 if (listensForInput && current.chatInput !== signals.chatInput) bindInput(current.chatInput)
@@ -576,18 +578,6 @@ class WindowDecorator internal constructor(
                 if (theme?.model === model) transition = EnterTransitions.play(view, mapper.transition(spec))
             }
         }
-    }
-
-    private fun wechatChatFade(spec: LayoutSpec): LayoutSpec {
-        val overrides = generation?.kmeerLabView?.overrides?.fade
-        val defaults = KmeerLab.DEFAULTS.fade
-        val density = if (spec.fadeUnit == FadeUnit.DP)
-            activity.resources.displayMetrics.density else 1f
-        return spec.copy(
-            listTopFade = overrides?.chatTop?.toFloat() ?: spec.listTopFade?.times(density) ?: defaults?.chatTop?.toFloat(),
-            listBottomFade = overrides?.chatBottom?.toFloat() ?: spec.listBottomFade?.times(density) ?: defaults?.chatBottom?.toFloat(),
-            fadeUnit = FadeUnit.PX,
-        )
     }
 
     private fun refreshDecorations() {
