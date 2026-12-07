@@ -84,10 +84,14 @@ class ManagerScreenshotTest {
 
     @Test fun studioDarkModeLight() = darkMode(false)
     @Test fun studioDarkModeDark() = darkMode(true)
+    @Test fun studioColorsTopLight() = studioColorsTop(false)
+    @Test fun studioColorsTopDark() = studioColorsTop(true)
     @Test fun conversionReportLight() = conversionReport(false)
     @Test fun conversionReportDark() = conversionReport(true)
     @Test fun conversionReportExpandedLight() = conversionReport(dark = false, expanded = true)
     @Test fun conversionReportExpandedDark() = conversionReport(dark = true, expanded = true)
+    @Test fun themeDetailScrolledLight() = themeDetailScrolled(false)
+    @Test fun themeDetailScrolledDark() = themeDetailScrolled(true)
 
     private fun darkMode(dark: Boolean) {
         studio(screenshotManager(), StudioCategory.COLORS, dark)
@@ -100,7 +104,17 @@ class ManagerScreenshotTest {
         shoot("studio-dark-mode", dark, "after")
     }
 
-    private fun conversionReport(dark: Boolean, expanded: Boolean = false) {
+    private fun studioColorsTop(dark: Boolean) {
+        studio(screenshotManager(), StudioCategory.COLORS, dark)
+        waitForText("深色模式")
+        compose.onNodeWithText("配色").assertIsDisplayed()
+        compose.onNodeWithText("深色模式").assertIsDisplayed()
+        compose.onNodeWithText("宿主切到深色时，背景加一层暗化，卡片和文字换成深色配色。").assertIsDisplayed()
+        compose.onNodeWithText("标准颜色").assertIsDisplayed()
+        shoot("studio-colors-dark-mode", dark)
+    }
+
+    private fun openConversionReport(dark: Boolean) {
         content(dark) {
             VelumApp(
                 screenshotManager(KMEER_FIXTURE),
@@ -109,6 +123,10 @@ class ManagerScreenshotTest {
             )
         }
         waitForText("转换报告")
+    }
+
+    private fun conversionReport(dark: Boolean, expanded: Boolean = false) {
+        openConversionReport(dark)
         val showReasons = "查看 1 项原因"
         compose.onAllNodesWithText(showReasons).assertCountEquals(2)
         if (expanded) {
@@ -125,6 +143,16 @@ class ManagerScreenshotTest {
             compose.onNodeWithText("主题和底包均缺少对应的素材文件").assertIsDisplayed()
         }
         shoot(if (expanded) "theme-detail-conversion-expanded" else "theme-detail-conversion", dark, "after")
+    }
+
+    private fun themeDetailScrolled(dark: Boolean) {
+        openConversionReport(dark)
+        // Bring the whole conversion card into view and scroll the cover away.
+        compose.onNodeWithText("适用").performScrollTo()
+        compose.onNodeWithText("转换报告").assertIsDisplayed()
+        compose.onNodeWithText("未映射").assertIsDisplayed()
+        compose.onNodeWithContentDescription("返回").assertIsDisplayed()
+        shoot("theme-detail-scrolled", dark)
     }
 
     @Test fun studioGlassLight() = glass(false)
