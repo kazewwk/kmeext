@@ -53,15 +53,37 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
         return Frame(findings.toList(), identityGeometry(), controlGeometry(scene), pixels, density)
     }
 
+    private fun visibleText(view: View): Rect {
+        val box = Rect(g.visible(view))
+        val viewport = scene.viewport ?: return box
+        if (box.isEmpty || !view.isInside(viewport)) return box
+        val viewportBox = g.visible(viewport)
+        if (!box.intersect(viewportBox)) return Rect()
+        // The chat fixtures lay their native bars over the scrolling surface.
+        // Clip the connected bands at the viewport edges, including stacked input/shortcut bars.
+        if (scene.bubbles.isEmpty()) return box
+        val position = stacking[view] ?: return box
+        val bars = scene.chrome.filter { (stacking[it] ?: -1) > position }.map(g::visible)
+            .filter { !it.isEmpty && it.left <= viewportBox.left && it.right >= viewportBox.right }
+            .sortedBy { it.top }
+        var top = viewportBox.top
+        var bottom = viewportBox.bottom
+        for (bar in bars) if (bar.top <= top && bar.bottom > top) top = bar.bottom
+        for (bar in bars.asReversed()) if (bar.top < bottom && bar.bottom >= bottom) bottom = bar.top
+        box.top = maxOf(box.top, top)
+        box.bottom = minOf(box.bottom, bottom)
+        return box
+    }
+
     private fun text() {
         for ((view, run) in textRuns) {
-            val box = g.visible(view)
+            val box = visibleText(view)
             val layout = run.layout
             val widget = view as? TextView
             val content = layout.text
             if (box.isEmpty || content.isBlank()) continue
             val mask = textMask(run, g)
-            val ink = mask.ink()
+            val ink = mask.ink(box)
             if (!ink.isEmpty) textBoxes[view] = ink
             val sp = TypedValue.deriveDimension(TypedValue.COMPLEX_UNIT_SP, layout.paint.textSize, view.resources.displayMetrics)
             val large = sp >= 18f - .01f || sp >= 14f - .01f &&
@@ -90,7 +112,7 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
             val widest = (0 until layout.lineCount).maxOfOrNull(layout::getLineWidth) ?: 0f
             val availableWidth = view.width - (widget?.compoundPaddingLeft ?: view.paddingLeft) -
                 (widget?.compoundPaddingRight ?: view.paddingRight)
-            if (ellipsized && view !in scene.ellipsisAllowed) {
+            if (ellipsized && widget !in scene.ellipsisAllowed) {
                 fail(Rule.V4, view, "ellipsis outside native nickname/preview/title")
             } else if ((!ellipsized && (layout.height > available || missingLine ||
                     view !is EditText && widest > availableWidth + 1f)) ||
@@ -188,8 +210,11 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
 
     private fun overlap(decorations: Map<View, Mask>) {
         fun protectedBox(view: View): Rect {
-            val ink = textBoxes[view]
-            return Rect(if (view.contentDescription == "unread") g.visible(view) else ink ?: g.visible(view))
+            return when {
+                view.contentDescription == "unread" -> Rect(g.visible(view))
+                view in textRuns -> textBoxes[view]?.let(::Rect) ?: Rect()
+                else -> Rect(g.visible(view))
+            }
         }
         val protected = scene.protected + scene.bubbles.flatMap { it.content } + scene.controls
             .map { it.view }.filterIsInstance<EditText>()
@@ -222,7 +247,7 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
         for ((view, fade) in fades) {
             if (fade == null) continue
             val length = fade.javaClass.getMethod("getLength").apply { isAccessible = true }.invoke(fade) as Float
-            val unit = fade.javaClass.getMethod("getUnit").apply { isAccessible = true }.invoke(fade).toString()
+            val unit = fade.javaClass.getMethod("getUnit").apply { isAccessible = true }.invoke(fade)?.toString()
             val top = view.paddingTop
             val end = minOf(view.height - view.paddingBottom, top + kotlin.math.ceil(length * if (unit == "PX") 1f else density).toInt())
             val region = g.box(view, Rect(view.paddingLeft, top, view.width - view.paddingRight, end))
@@ -364,6 +389,9 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
 
     companion object {
         private val layoutControls = setOf(9, 10, 13, 0x200b, 0x200c, 0x200d, 0x200e, 0x200f)
+
+        fun rejectedTap(root: View, control: View, message: String): Finding =
+            Finding(Rule.V5, control.path(), ViewGeometry(root).box(control), message)
 
         fun controlGeometry(scene: VisualScene): Map<String, NativeControl> {
             val geometry = ViewGeometry(scene.root)

@@ -21,6 +21,7 @@ import io.github.kazewwk.kmeext.theme.HostTarget
 import io.github.kazewwk.kmeext.theme.InMemoryThemeRepository
 import io.github.kazewwk.kmeext.theme.LoadedTheme
 import io.github.kazewwk.kmeext.theme.ThemeResolver
+import io.github.kazewwk.kmeext.visuallint.Finding
 import io.github.kazewwk.kmeext.visuallint.Frame
 import io.github.kazewwk.kmeext.visuallint.SceneKey
 import io.github.kazewwk.kmeext.visuallint.VisualLint
@@ -64,6 +65,7 @@ class WechatScreenshotTest {
     internal val project get() = Path.of(System.getProperty("kmeext.root"))
     private val themes get() = project.resolve("themes")
     private val samples get() = System.getenv("KMEEXT_KMEER_SAMPLES") ?: System.getenv("VELUM_KMEER_SAMPLES")
+    private val convertedSamples get() = System.getProperty("kmeext.wechat.samplesConverted")?.let(Path::of)
     private val output get() = Files.createDirectories(project.resolve(".collab/shots/wx"))
     private fun phase(): String {
         ShadowChoreographer.setPaused(true)
@@ -91,6 +93,15 @@ class WechatScreenshotTest {
             }
             return
         }
+        convertedSamples?.resolve("hana")?.let { folder ->
+            val paths = Files.list(folder).use { stream -> stream.filter(Files::isDirectory).toList() }
+            val path = paths.single { candidate ->
+                val source = LoadedTheme.load(candidate)
+                try { "无漂浮" in source.manifest.name.get() } finally { source.source.close() }
+            }
+            render("miku", path.fileName.toString(), path)
+            return
+        }
         val converted = temporary.root.toPath().resolve("miku")
         val reports = KmeerConverter().convertArchive(Path.of(samples, "初音未来1.0（花翼）.zip"), converted, themes)
         val report = reports.entries.single { "[无漂浮]" in it.key }.value
@@ -108,7 +119,7 @@ class WechatScreenshotTest {
                 if (!cold) window.publish(floating)
                 val action = if (cold) "floatingcold" else "floatinglive"
                 val shot = snapshot(decor, "main-sakura-$action-${mode(dark)}-$phase", scene.visualScene(decor))
-                VisualReport(project.toFile()).write(SceneKey("wechat", "main", "sakura", dark, action), shot)
+                val taps = mutableListOf<Finding>()
                 if (phase.startsWith("after")) {
                     assertTrue(BarStyler.ownsTabBackground(scene.tabs))
                     val location = IntArray(2)
@@ -118,9 +129,11 @@ class WechatScreenshotTest {
                     assertEquals(4, items.size)
                     for (item in items) {
                         tap(decor, item.container)
-                        assertEquals(item.index, scene.tabClicked)
+                        if (item.index != scene.tabClicked) taps += VisualLint.rejectedTap(decor, item.container,
+                            "native tab ${item.index} did not receive its center tap (last tab ${scene.tabClicked})")
                     }
                 }
+                VisualReport(project.toFile()).write(SceneKey("wechat", "main", "sakura", dark, action), shot, taps)
             }
         }
     }
@@ -135,6 +148,8 @@ class WechatScreenshotTest {
             scene(page, dark) { scene, window, decor ->
                 val oldTitleTop = windowTop(scene.title)
                 val oldTitleHeight = scene.title.height
+                val back = scene.title.tree().firstOrNull { it.contentDescription == "Back" }
+                val nativeBack = back?.let { receivesBackTap(decor, scene, it) } == true
                 window.publish(bundle)
                 assertEquals(page, window.page().key)
                 assertEquals(HostTarget.WECHAT, window.selected().app)
@@ -147,9 +162,7 @@ class WechatScreenshotTest {
                     scene.root.findViewById<View>(0x7f0a0fc8).scrollBy(0, scene.dp(120))
                 }
                 val shot = snapshot(decor, "$page-$name-${mode(dark)}-$phase", scene.visualScene(decor))
-                VisualReport(project.toFile(), directory.parent != themes).write(
-                    SceneKey("wechat", page, name, dark, "bench"), shot,
-                )
+                val taps = mutableListOf<Finding>()
                 if (phase.startsWith("after")) {
                     assertEquals(oldTitleTop, windowTop(scene.title))
                     assertEquals(oldTitleHeight, scene.title.height)
@@ -175,11 +188,13 @@ class WechatScreenshotTest {
                                 (quote.parent as View).findViewById<View>(0x7f0a168b)))
                         }
                     }
-                    if (page == "chat") {
-                        tap(decor, scene.title.tree().first { it.contentDescription == "Back" })
-                        assertTrue(scene.backClicked)
+                    if (back != null && nativeBack && !receivesBackTap(decor, scene, back)) {
+                        taps += VisualLint.rejectedTap(decor, back, "native Back did not receive its center tap after styling")
                     }
                 }
+                VisualReport(project.toFile(), directory.parent != themes).write(
+                    SceneKey("wechat", page, name, dark, "bench"), shot, taps,
+                )
                 if (page == "chat" && name == "miku") {
                     scene.root.tree().filterIsInstance<EditText>().first().setText("miku")
                     val egg = snapshot(decor, "chat-miku-egg-${mode(dark)}-$phase", scene.visualScene(decor))
@@ -220,6 +235,17 @@ class WechatScreenshotTest {
         phase()
         val samples = samples
         assumeNotNull(samples)
+        convertedSamples?.let { folder ->
+            for ((module, family) in listOf("hana" to "miku", "scarlet" to "marisa")) {
+                val variants = Files.list(folder.resolve(module)).use { stream ->
+                    stream.filter(Files::isDirectory).sorted().toList()
+                }
+                for ((index, path) in variants.withIndex()) {
+                    matrix("$family-${index + 1}", path.fileName.toString(), path, local = true)
+                }
+            }
+            return
+        }
         for ((archive, family) in listOf("初音未来1.0（花翼）.zip" to "miku", "魔理沙1.0（芙兰）.zip" to "marisa")) {
             val converted = temporary.root.toPath().resolve(family)
             val reports = KmeerConverter().convertArchive(Path.of(samples, archive), converted, themes)
@@ -279,13 +305,21 @@ class WechatScreenshotTest {
 
     private fun windowTop(view: View): Int = IntArray(2).also(view::getLocationInWindow)[1]
 
+    internal fun receivesBackTap(decor: ViewGroup, scene: Wechat3220Scene, back: View): Boolean {
+        scene.backClicked = false
+        tap(decor, back)
+        return scene.backClicked
+    }
+
     private fun tap(decor: ViewGroup, target: View) {
         val point = IntArray(2)
+        val origin = IntArray(2)
         target.getLocationInWindow(point)
+        decor.getLocationInWindow(origin)
         val now = SystemClock.uptimeMillis()
         for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-            val event = MotionEvent.obtain(now, now, action, point[0] + target.width / 2f,
-                point[1] + target.height / 2f, 0)
+            val event = MotionEvent.obtain(now, now, action, point[0] - origin[0] + target.width / 2f,
+                point[1] - origin[1] + target.height / 2f, 0)
             try {
                 decor.dispatchTouchEvent(event)
             } finally {

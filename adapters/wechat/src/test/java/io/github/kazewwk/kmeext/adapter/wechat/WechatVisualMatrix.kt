@@ -30,12 +30,22 @@ internal fun WechatScreenshotTest.matrix(name: String, id: String, directory: Pa
                 report.write(SceneKey("wechat", page, name, dark, state), frame, modes + extra)
             }
             scene(hostPage, dark, pull = pull) { scene, window, decor ->
-                val native = VisualLint.controlGeometry(scene.visualScene(decor))
+                var native = VisualLint.controlGeometry(scene.visualScene(decor))
+                val scroll = checkNotNull(scene.viewport)
+                scroll.scrollTo(0, scene.dp(50))
+                val nativeScrolled = VisualLint.controlGeometry(scene.visualScene(decor))
+                scroll.scrollTo(0, 0)
+                val back = scene.title.tree().firstOrNull { it.contentDescription == "Back" }
+                val nativeBack = back?.let { receivesBackTap(decor, scene, it) } == true
                 window.publish(normal)
                 fun capture(night: Boolean = dark) = snapshot(decor, null, scene.visualScene(decor, night), native)
-                record("first", capture())
-                val scroll = checkNotNull(scene.viewport)
+                val first = capture()
+                val lostTap = if (back != null && nativeBack && !receivesBackTap(decor, scene, back)) listOf(
+                    VisualLint.rejectedTap(decor, back, "native Back did not receive its center tap after styling"),
+                ) else emptyList()
+                record("first", first, lostTap)
                 for (position in listOf(24, 104, 50)) scroll.scrollTo(0, scene.dp(position))
+                native = nativeScrolled
                 val scrolled = capture()
                 scene.messages.forEach { (row, self) -> window.rebind(row, self) }
                 if (page != "chat") {

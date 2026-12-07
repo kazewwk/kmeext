@@ -57,6 +57,18 @@ class VisualLintTest {
         }
     }
 
+    @Test fun v1IgnoresTextUnderTheNativeComposer() {
+        val root = root()
+        val viewport = root(Color.WHITE)
+        val composer = box(Color.WHITE)
+        root.place(viewport, 0, 0, 200, 200)
+        viewport.place(label("Visible"), 10, 10, 100, 36)
+        viewport.place(label("Scrolled below the composer"), 10, 145, 180, 45)
+        root.place(composer, 0, 130, 200, 70)
+        inspect(VisualScene(root, viewport = viewport, chrome = setOf(composer),
+            bubbles = listOf(Bubble(root, viewport, emptyList(), false)))).expect(Rule.V1, false)
+    }
+
     @Test fun v2MeasuresOperationIcon() {
         for ((color, bad) in listOf(Color.BLACK to false, Color.WHITE to true)) {
             val root = root()

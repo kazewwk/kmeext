@@ -45,3 +45,15 @@ dependencies {
     testImplementation(libs.robolectric)
     testRuntimeOnly(libs.imageio.webp)
 }
+
+// Run the shared Kmeer sample preparation outside the Android sandbox.
+val visualSamples = providers.environmentVariable("KMEEXT_KMEER_SAMPLES")
+    .orElse(providers.environmentVariable("VELUM_KMEER_SAMPLES"))
+if (visualSamples.isPresent && providers.environmentVariable("KMEEXT_WECHAT_SHOT_PHASE").isPresent) {
+    val converted = rootProject.project(":adapters:qq").layout.buildDirectory.dir("qq-kmeer-samples")
+    tasks.withType<Test>().configureEach {
+        dependsOn(":adapters:qq:prepareQqKmeerHanaSample", ":adapters:qq:prepareQqKmeerScarletSample")
+        inputs.dir(converted)
+        systemProperty("kmeext.wechat.samplesConverted", converted.get().asFile.absolutePath)
+    }
+}

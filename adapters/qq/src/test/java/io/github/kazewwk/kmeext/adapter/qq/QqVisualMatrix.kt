@@ -23,7 +23,7 @@ internal fun QqRenderBenchTest.Host.lintMatrix(
 ) {
     val native = newFixture(screen, dark)
     layout(native.root, content.width, content.height)
-    val controls = VisualLint.controlGeometry(native.visualScene(native.root, screen))
+    var controls = VisualLint.controlGeometry(native.visualScene(native.root, screen))
     val decor = activity.window.decorView
     fun capture(current: QqRenderFixture, night: Boolean = dark): Frame {
         val bitmap = screenshot(decor)
@@ -39,6 +39,8 @@ internal fun QqRenderBenchTest.Host.lintMatrix(
     record("first", first)
     val scroll = fixture.scrollTarget()
     for (position in listOf(24, 104, 50)) scroll.scrollTo(0, fixture.dp(position))
+    native.scrollTarget().scrollTo(0, native.dp(50))
+    controls = VisualLint.controlGeometry(native.visualScene(native.root, screen))
     awaitArtwork()
     val scrolled = capture(fixture)
     rebind(fixture)
@@ -60,6 +62,9 @@ internal fun QqRenderBenchTest.Host.lintMatrix(
         }
     }
     record("scrolled", rebound, reuse)
+    val nativeLong = newFixture(screen, dark, stress = true)
+    layout(nativeLong.root, content.width, content.height)
+    controls = VisualLint.controlGeometry(nativeLong.visualScene(nativeLong.root, screen))
     publish(stress)
     val long = show(screen, dark, stress = true)
     awaitArtwork()
