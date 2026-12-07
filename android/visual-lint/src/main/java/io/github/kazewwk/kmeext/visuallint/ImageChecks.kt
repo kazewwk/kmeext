@@ -2,6 +2,7 @@ package io.github.kazewwk.kmeext.visuallint
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.NinePatch
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.RectF
@@ -92,7 +93,7 @@ internal fun visibleBackground(view: View): Rect? {
     return Mask.draw(box, drawable::draw).ink().takeUnless(Rect::isEmpty)
 }
 
-private fun NinePatchDrawable.nativePatch() = field("mNinePatchState")?.field("mNinePatch")
+private fun NinePatchDrawable.nativePatch() = field("mNinePatchState")?.field("mNinePatch") as? NinePatch
 internal fun NinePatchDrawable.sourceBitmap(): Bitmap? = nativePatch()?.field("mBitmap") as? Bitmap
 
 // Repeatable guide check. Within a stretch band, adjacent slices should be the same artwork
@@ -121,8 +122,7 @@ internal fun stretchCrossesArtwork(bitmap: Bitmap, x: IntArray, y: IntArray): Bo
 
 internal fun NinePatchDrawable.stretchCrossesArtwork(): Boolean {
     val bitmap = sourceBitmap() ?: return false
-    val handle = nativePatch()?.field("mNativeChunk") as? Long
-    val chunk = handle?.let(VisualNinePatchShadow::chunk) ?: bitmap.ninePatchChunk
+    val chunk = nativePatch()?.let(VisualNinePatchShadow::chunk) ?: bitmap.ninePatchChunk
     val guides = chunk?.let(NinePatchFactory::parseChunk) ?: return false
     return stretchCrossesArtwork(bitmap, guides.xDivs, guides.yDivs)
 }

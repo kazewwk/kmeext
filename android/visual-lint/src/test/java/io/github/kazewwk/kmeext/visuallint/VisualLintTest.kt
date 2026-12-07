@@ -19,7 +19,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "mdpi", shadows = [VisualNinePatchShadow::class])
+@Config(sdk = [34, 35], qualifiers = "mdpi", shadows = [VisualNinePatchShadow::class])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class VisualLintTest {
     private val context get() = RuntimeEnvironment.getApplication()
