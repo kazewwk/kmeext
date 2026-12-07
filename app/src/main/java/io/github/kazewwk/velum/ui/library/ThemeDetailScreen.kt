@@ -2,6 +2,7 @@ package io.github.kazewwk.velum.ui.library
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,6 +36,8 @@ import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -46,19 +50,23 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.kazewwk.velum.R
 import io.github.kazewwk.velum.manager.api.ConversionCategory
 import io.github.kazewwk.velum.manager.api.ConversionReport
+import io.github.kazewwk.velum.manager.api.ConversionReportEntry
 import io.github.kazewwk.velum.manager.api.MixLayer
 import io.github.kazewwk.velum.manager.api.ThemeDetails
 import io.github.kazewwk.velum.manager.api.ThemeKind
@@ -77,6 +85,7 @@ import io.github.kazewwk.velum.ui.components.Tone
 import io.github.kazewwk.velum.ui.components.VelumButton
 import io.github.kazewwk.velum.ui.theme.GlassCard
 import io.github.kazewwk.velum.ui.theme.GlassLevel
+import io.github.kazewwk.velum.ui.theme.Radius
 import io.github.kazewwk.velum.ui.theme.Space
 import io.github.kazewwk.velum.ui.theme.Velum
 import io.github.kazewwk.velum.ui.theme.glass
@@ -94,6 +103,7 @@ fun ThemeDetailScreen(
     val themes by manager.themes.themes.collectAsStateWithLifecycle()
     val details by produceState<ThemeDetails?>(null, themeId, themes) { value = manager.themes.details(themeId) }
     val loaded = details
+    val scroll = rememberScrollState()
 
     Box(Modifier.fillMaxSize()) {
         when {
@@ -106,8 +116,16 @@ fun ThemeDetailScreen(
                 modifier = Modifier.align(Alignment.Center),
             )
             loaded == null -> DetailSkeleton()
-            else -> DetailContent(loaded, themes, onBack, onOpenStudio, onOpenKmeerImport)
+            else -> DetailContent(loaded, themes, scroll, onBack, onOpenStudio, onOpenKmeerImport)
         }
+        // Once the cover scrolls away, fade in a window-coloured band so headings never run under the back button.
+        val scrim = (scroll.value / 360f).coerceIn(0f, 1f)
+        val window = Velum.colors.window
+        Box(
+            Modifier.fillMaxWidth().graphicsLayer { alpha = scrim }
+                .background(Brush.verticalGradient(0f to window, 0.72f to window.copy(alpha = 0.94f), 1f to Color.Transparent))
+                .statusBarsPadding().height(80.dp),
+        )
         BackButton(onBack, Modifier.statusBarsPadding().padding(Space.s))
     }
 }
@@ -141,6 +159,7 @@ private fun DetailSkeleton() {
 private fun DetailContent(
     details: ThemeDetails,
     themes: List<ThemeSummary>,
+    scroll: ScrollState,
     onBack: () -> Unit,
     onOpenStudio: () -> Unit,
     onOpenKmeerImport: () -> Unit,
@@ -167,7 +186,7 @@ private fun DetailContent(
     }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding(),
+        Modifier.fillMaxSize().verticalScroll(scroll).navigationBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.widthIn(max = 720.dp).fillMaxWidth().aspectRatio(4f / 3.4f)) {
@@ -323,44 +342,113 @@ internal data class ThemeBaseStatus(val name: String, val state: State) {
     enum class State { BUILT_IN, INSTALLED, MISSING }
 }
 
+private data class ReportRow(val category: ConversionCategory, val label: Int, val description: Int, val count: Int)
+
 @Composable
 private fun ConversionCard(report: ConversionReport) {
-    val counts = listOf(
-        Triple(ConversionCategory.MAPPED, "已映射", report.mapped),
-        Triple(ConversionCategory.BASE, "使用底包", report.baseFallback),
-        Triple(ConversionCategory.IGNORED, "忽略", report.ignored),
-        Triple(ConversionCategory.UNMAPPED, "真正未映射", report.unmapped),
+    val rows = listOf(
+        ReportRow(ConversionCategory.MAPPED, R.string.report_mapped, R.string.report_mapped_desc, report.mapped),
+        ReportRow(ConversionCategory.BASE, R.string.report_base, R.string.report_base_desc, report.baseFallback),
+        ReportRow(ConversionCategory.IGNORED, R.string.report_ignored, R.string.report_ignored_desc, report.ignored),
+        ReportRow(ConversionCategory.UNMAPPED, R.string.report_unmapped, R.string.report_unmapped_desc, report.unmapped),
     )
+    val total = rows.sumOf { it.count }.coerceAtLeast(1)
     GlassCard(Modifier.fillMaxWidth()) {
-        counts.forEachIndexed { index, (category, label, count) ->
+        ReportBar(rows, total)
+        rows.forEachIndexed { index, row ->
             if (index > 0) Divider(inset = 0.dp)
-            val reasons = remember(report, category) { report.entries.filter { it.category == category } }
-            var expanded by remember(report, category) { mutableStateOf(false) }
-            val hasReasons = reasons.isNotEmpty() && category in setOf(ConversionCategory.IGNORED, ConversionCategory.UNMAPPED)
-            Column(Modifier.fillMaxWidth().padding(vertical = Space.xs)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(label, style = MaterialTheme.typography.bodyMedium)
-                    Pill(count.toString(), tone = when (category) {
-                        ConversionCategory.MAPPED -> Tone.Success
-                        ConversionCategory.UNMAPPED -> if (count > 0) Tone.Warning else Tone.Neutral
-                        else -> Tone.Neutral
-                    })
-                }
-                if (category == ConversionCategory.BASE) {
-                    Text("主题未提供，由底包补齐", style = MaterialTheme.typography.bodySmall, color = Velum.colors.textSecondary)
-                }
-                if (hasReasons) {
-                    TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "收起原因" else "查看原因") }
-                    if (expanded) reasons.distinct().forEach { entry ->
-                        Text(entry.id, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = Space.xs))
-                        Text(entry.reason, style = MaterialTheme.typography.bodySmall, color = Velum.colors.textSecondary)
-                    }
+            val reasons = remember(report, row.category) {
+                report.entries.filter { it.category == row.category }.distinct()
+            }
+            val canExpand = reasons.isNotEmpty() &&
+                row.category in setOf(ConversionCategory.IGNORED, ConversionCategory.UNMAPPED)
+            ReportCategory(row, reasons.takeIf { canExpand }.orEmpty())
+        }
+        if (report.notes.isNotEmpty()) {
+            Divider(inset = 0.dp)
+            Column(Modifier.padding(vertical = Space.s), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
+                report.notes.take(8).forEach { note ->
+                    Text(note, style = MaterialTheme.typography.bodySmall, color = Velum.colors.textSecondary)
                 }
             }
         }
-        report.notes.take(8).forEach { note ->
-            Text(note, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = Space.xxs))
+    }
+}
+
+/** One proportional bar so the four counts read as parts of the same whole. */
+@Composable
+private fun ReportBar(rows: List<ReportRow>, total: Int) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = Space.xs, bottom = Space.s).height(6.dp).clip(CircleShape)
+            .background(Velum.colors.track),
+    ) {
+        rows.filter { it.count > 0 }.forEach { row ->
+            Box(Modifier.weight(row.count.toFloat() / total).fillMaxSize().background(row.category.tint()))
+        }
+    }
+}
+
+@Composable
+private fun ConversionCategory.tint(): Color = when (this) {
+    ConversionCategory.MAPPED -> Velum.colors.success
+    ConversionCategory.BASE -> Velum.colors.accent
+    ConversionCategory.IGNORED -> Velum.colors.textTertiary
+    ConversionCategory.UNMAPPED -> Velum.colors.warning
+}
+
+@Composable
+private fun ReportCategory(row: ReportRow, reasons: List<ConversionReportEntry>) {
+    var expanded by rememberSaveable(row.category) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(vertical = Space.s)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(row.category.tint()))
+            Spacer(Modifier.width(Space.s))
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(row.label), style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(row.description), style = MaterialTheme.typography.bodySmall)
+            }
+            Spacer(Modifier.width(Space.s))
+            Text(
+                row.count.toString(),
+                style = MaterialTheme.typography.titleMedium,
+                color = if (row.category == ConversionCategory.UNMAPPED && row.count > 0) Velum.colors.warning
+                else Velum.colors.textPrimary,
+            )
+        }
+        if (reasons.isNotEmpty()) {
+            Row(
+                Modifier.padding(start = 20.dp, top = Space.xxs).heightIn(min = 48.dp).clip(RoundedCornerShape(Radius.control))
+                    .clickable(role = Role.Button) { expanded = !expanded }.padding(horizontal = Space.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    if (expanded) stringResource(R.string.report_hide_reasons)
+                    else stringResource(R.string.report_show_reasons, reasons.size),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Velum.colors.accent,
+                )
+                Spacer(Modifier.width(Space.xxs))
+                Icon(
+                    if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    tint = Velum.colors.accent,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            if (expanded) {
+                Column(
+                    Modifier.padding(start = 20.dp).fillMaxWidth().clip(RoundedCornerShape(Radius.control))
+                        .background(Velum.colors.track).padding(horizontal = Space.s, vertical = Space.xs),
+                ) {
+                    reasons.forEachIndexed { i, entry ->
+                        if (i > 0) Divider(inset = 0.dp)
+                        Column(Modifier.padding(vertical = Space.xs)) {
+                            Text(entry.id, style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace))
+                            Text(entry.reason, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
         }
     }
 }

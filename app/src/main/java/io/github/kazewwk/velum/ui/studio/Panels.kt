@@ -3,6 +3,9 @@ package io.github.kazewwk.velum.ui.studio
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -98,18 +101,31 @@ fun ColorsPanel(ctx: PanelContext) = PanelColumn {
     val modePath = path("darkMode")
     val selected = DarkMode.fromKey(ctx.state.overrides.at(modePath).asString() ?: ctx.string("darkMode"))
         ?: DarkMode.AUTOMATIC
-    SegmentedRow(
-        "深色模式",
-        listOf(
-            Choice(DarkMode.AUTOMATIC, "自动暗化"),
-            Choice(DarkMode.SAME_AS_LIGHT, "与浅色相同"),
-            Choice(DarkMode.BACKGROUND_ONLY, "只用背景图"),
-        ),
-        selected,
-        onSelect = { ctx.state.set(modePath, json(it.key)) },
-        overridden = ctx.state.isOverridden(modePath),
-        onReset = { ctx.state.reset(modePath) },
-    )
+    ControlGroup(stringResource(R.string.studio_dark_mode)) {
+        SegmentedRow(
+            null,
+            listOf(
+                Choice(DarkMode.AUTOMATIC, stringResource(R.string.studio_dark_auto)),
+                Choice(DarkMode.SAME_AS_LIGHT, stringResource(R.string.studio_dark_same)),
+                Choice(DarkMode.BACKGROUND_ONLY, stringResource(R.string.studio_dark_background)),
+            ),
+            selected,
+            onSelect = { ctx.state.set(modePath, json(it.key)) },
+            overridden = ctx.state.isOverridden(modePath),
+            onReset = { ctx.state.reset(modePath) },
+        )
+        Text(
+            stringResource(
+                when (selected) {
+                    DarkMode.AUTOMATIC -> R.string.studio_dark_auto_desc
+                    DarkMode.SAME_AS_LIGHT -> R.string.studio_dark_same_desc
+                    DarkMode.BACKGROUND_ONLY -> R.string.studio_dark_background_desc
+                },
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(bottom = Space.xs),
+        )
+    }
     ControlGroup(stringResource(R.string.studio_group_tokens)) {
         ColorTokens.forEachIndexed { i, (key, label) ->
             if (i > 0) Divider(inset = 0.dp)
