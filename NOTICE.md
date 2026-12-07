@@ -16,7 +16,7 @@ Velum 以 GPL-3.0-or-later 发布。下表列出参考或引用的项目及其�
 | [DONGDERS/SuperLiquid](https://github.com/DONGDERS/SuperLiquid) | MIT | 参考实现 |
 | [HaperWu/qqmoremd](https://github.com/HaperWu/qqmoremd) | 未声明 | 仅研究思路，不复制代码 |
 | [cinit/QAuxiliary](https://github.com/cinit/QAuxiliary) | GPL-3.0 附加 EULA | 仅研究思路，不复制代码 |
-| Kmeer 主题系统 | 闭源，维护者已获作者同意参考 | 参考功能设计与主题格式，实现主题兼容导入；不包含 Kmeer 程序或素材 |
+| Kmeer 主题系统 | 闭源，维护者已获作者许可 | 参考功能设计与主题格式，实现主题兼容导入；部分代码移植自 Kmeer，经作者许可；不分发 Kmeer 程序或素材 |
 
 逐文件的引用记录在 `docs/research/provenance.md`。
 
