@@ -343,6 +343,71 @@ class ZipBundleTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = ["velum.base.glass", "velum.sub.sakura"])
+    fun `page and parallax artwork use their declared light and dark sources on both hosts`(id: String) {
+        val themes = Path.of(System.getProperty("velum.root"), "themes")
+        val base = LoadedTheme.load(themes.resolve("velum.base.glass"))
+        val leaf = LoadedTheme.load(themes.resolve(id))
+        base.source.use {
+            leaf.source.use {
+                val resolved = ThemeResolver(InMemoryThemeRepository(listOf(base, leaf))).resolve(leaf)
+                val path = temp.resolve("$id-wallpapers.vbundle")
+                BundleWriter.write(resolved, path)
+                BundleReader.open(path, verify = true).use { bundle ->
+                    for (app in HostTarget.entries) for (dark in listOf(false, true)) {
+                        val mode = if (dark) "dark" else "light"
+                        val source = resolved.view(app, dark).model
+                        val runtime = bundle.view(app, dark).model
+                        fun assertAsset(original: String, packed: String, expected: LoadedTheme, path: String) {
+                            assertEquals("${expected.id}:$path", original, "$id $app $mode")
+                            assertContentEquals(expected.source.read(path), bundle.readAsset(packed), "$id $app $mode $path")
+                        }
+
+                        val paths = listOf("assets/deco/$mode.png",
+                            if (dark) "assets/fx/prism-wallpaper-dark.png" else "assets/fx/prism.png")
+                        val sourceLayers = assertNotNull(source.effects.liveWallpaper).layers
+                        val runtimeLayers = assertNotNull(runtime.effects.liveWallpaper).layers
+                        assertEquals(paths.size, sourceLayers.size)
+                        assertEquals(paths.size, runtimeLayers.size)
+                        for (index in paths.indices) {
+                            assertAsset(sourceLayers[index].src.normal!!.select(1080)!!,
+                                runtimeLayers[index].src.normal!!.select(1080)!!, base, paths[index])
+                        }
+
+                        val pages = listOf("global", "main", "chat", "drawer", "splash")
+                        for (page in pages) {
+                            val original = source.surface(page).background
+                            val packed = runtime.surface(page).background
+                            if (id == "velum.sub.sakura" && (page == "main" || page == "chat" && dark)) {
+                                assertIs<Background.Gradient>(original)
+                                assertIs<Background.Gradient>(packed)
+                                continue
+                            }
+                            fun image(background: Background?): Background.Image =
+                                if (page == "main") {
+                                    val layers = assertIs<Background.Layers>(background).layers
+                                    assertEquals(2, layers.size)
+                                    assertIs<Background.Gradient>(layers[1])
+                                    assertIs<Background.Image>(layers[0])
+                                } else assertIs<Background.Image>(background)
+
+                            val originalAsset = image(original).src.normal!!
+                            val packedAsset = image(packed).src.normal!!
+                            for ((edge, tier) in listOf(720 to "hd", 1080 to "fhd", 1440 to "qhd")) {
+                                val sakuraBloom = id == "velum.sub.sakura" && page == "chat"
+                                val assetPath = if (sakuraBloom) "assets/bg/bloom.png" else "assets/bg/$mode-$tier.png"
+                                assertAsset(originalAsset.select(edge)!!, packedAsset.select(edge)!!,
+                                    if (sakuraBloom) leaf else base, assetPath)
+                            }
+                        }
+                        assertIs<Background.Color>(runtime.surface("profile").background)
+                    }
+                }
+            }
+        }
+    }
+
     @Test fun `CLI validates, packs and bundles paths and reports offsets`() {
         val dir = Files.createDirectory(temp.resolve("test.cli"))
         Files.writeString(dir.resolve("manifest.json"), manifest("test.cli"))

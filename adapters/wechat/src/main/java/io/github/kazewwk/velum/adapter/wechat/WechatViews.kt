@@ -77,24 +77,93 @@ internal fun View.isShownWithin(root: View): Boolean {
 internal class WechatViews(private val sourceName: (View) -> String?) {
     val tabKeys = listOf("tab.message", "tab.contacts", "tab.discover", "tab.me")
 
-    fun title(root: View): View? {
-        val containers = root.tree().filter { it.isShownWithin(root) && it.isHostType(ACTION_BAR) }
-        for (container in containers) {
-            val toolbar = container.tree().drop(1).firstOrNull { it.isShownWithin(container) &&
+    fun title(root: View): View? = title(root, "main")
+
+    fun title(root: View, page: String): View? {
+        val bars = root.tree().filter { parent ->
+            parent.isShownWithin(root) && parent.isHostType(ACTION_BAR)
+        }.mapNotNull { parent ->
+            parent.tree().drop(1).firstOrNull { it.isShownWithin(parent) &&
                 (it.isHostType(TOOLBAR) || it.entryName() in setOf("action_bar", "action_context_bar") ||
-                    // The two children read by ActionBarContainer.onFinishInflate in 8.0.80.
                     it.id == 0x7f0a00ce && it.entryName() == "ef" ||
                     it.id == 0x7f0a00ee && it.entryName() == "f3")
             }
-            if (toolbar != null) return toolbar
+        }.toList().ifEmpty {
+            root.tree().filter { it.isHostType(TOOLBAR) && it.isShownWithin(root) }.toList()
         }
-        return root.tree().firstOrNull { it.isHostType(TOOLBAR) && it.isShownWithin(root) }
+        return when (page) {
+            "chat" -> bars.lastOrNull { titleIcons(it, page).any { icon -> icon.key == "titleBar.back" } }
+                ?: bars.lastOrNull()
+            "profile" -> bars.lastOrNull { toolbar -> toolbar.tree().any { view ->
+                view.isShownWithin(toolbar) && (view is TextView && view.text.isNotBlank() ||
+                    view is ImageView && view.drawable != null && !view.contentDescription.isNullOrBlank())
+            } }
+            else -> bars.lastOrNull()
+        }
+    }
+
+    fun titleContainers(title: View): List<View> {
+        val path = generateSequence(title.parent as? View) { it.parent as? View }.toList()
+        val container = path.indexOfFirst { it.isHostType(ACTION_BAR) }
+        return if (container >= 0) path.take(container + 1) else emptyList()
+    }
+
+    fun profileList(root: View): ViewGroup? = root.tree().filterIsInstance<ViewGroup>().firstOrNull {
+        it.id == android.R.id.list && it.isShownWithin(root)
+    }
+
+    fun backdropContainers(root: View, page: String, list: ViewGroup?): List<View> {
+        val content = root.findViewById<ViewGroup>(android.R.id.content) ?: return emptyList()
+        val anchor = when (page) {
+            "chat" -> root.tree().firstOrNull {
+                it.isShownWithin(root) && (it.isHostType(CHAT_CONTENT) || it.isHostType(CHAT_LIST))
+            }
+            in WechatRules.tabPages -> root.tree().firstOrNull {
+                it.isShownWithin(root) && (it.isHostType(WX_PAGER) || it.isHostType(MAIN_UI))
+            }
+            else -> null
+        } ?: return emptyList()
+        fun path(view: View) = generateSequence(view) { it.parent as? View }.takeWhile { it !== content }
+        // Restrict background suppression to the active content path. Toolbars, rows,
+        // click targets and inactive tabs keep their own drawables.
+        return (path(anchor) + list?.takeIf { it.isShownWithin(content) }?.let(::path).orEmpty())
+            .filter { it is ViewGroup && it.isShownWithin(content) }.distinct().toList()
     }
 
     fun avatars(root: View): List<ImageView> = root.tree().filterIsInstance<ImageView>().filter {
         it.entryName() in setOf("avatar_iv", "chatting_avatar_iv", "head_img", "head_image", "avatar") ||
-            it.isHostType("$WECHAT.ui.widget.AvatarImageView")
+            it.isHostType("$WECHAT.ui.widget.AvatarImageView") ||
+            it.id == 0x7f0a1728 && it.entryName() == "cki" ||
+            it.id == 0x7f0a16b1 && it.entryName() == "cip"
     }.toList()
+
+    fun rowAvatars(root: View, page: String): List<ImageView> {
+        val known = avatars(root).filter { it.isShownWithin(root) }
+        if (known.isNotEmpty()) return known
+        if (page !in setOf("main", "chat", "profile")) return emptyList()
+        val density = root.resources.displayMetrics.density
+        return root.tree().filterIsInstance<ImageView>().singleOrNull { image ->
+            image.isShownWithin(root) && image.drawable != null && image.width > 0 &&
+                kotlin.math.abs(image.width - image.height) <= density * 2 &&
+                image.width / density in (if (page == "profile") 56f..80f else 36f..52f)
+        }?.let(::listOf).orEmpty()
+    }
+
+    fun chatTimestamps(list: View): Sequence<TextView> = list.tree().filterIsInstance<TextView>().filter { label ->
+        label.isShownWithin(list) && (label.entryName() in CHAT_TIME_IDS ||
+            label.parent === list && label.gravity and android.view.Gravity.HORIZONTAL_GRAVITY_MASK ==
+                android.view.Gravity.CENTER_HORIZONTAL && CLOCK_LABEL.matches(label.text))
+    }
+
+    fun hasAvatarAccessory(avatar: ImageView): Boolean {
+        val parent = avatar.parent as? ViewGroup ?: return false
+        if (avatar.foreground != null) return true
+        return parent.tree().filterIsInstance<ImageView>().any { image ->
+            image !== avatar && image.isShownWithin(parent) && image.drawable != null &&
+                (image.semanticName(sourceName(image)).contains("pendant") ||
+                    image.semanticName(sourceName(image)).contains("avatar_frame"))
+        }
+    }
 
     fun tabs(root: View) = root.tree().filterIsInstance<ViewGroup>().firstOrNull {
         it.isHostType(BOTTOM_TAB) && it.isShownWithin(root)
@@ -111,11 +180,18 @@ internal class WechatViews(private val sourceName: (View) -> String?) {
             val item = generateSequence(icon.parent as? View) { it.parent as? View }.takeWhile { it !== bar }
                 .firstOrNull { it.isClickable && (it.tag as? Int) in tabKeys.indices } ?: return@mapNotNull null
             val labels = item.tree().filterIsInstance<TextView>().filter { it.isShownWithin(item) }.toList()
-            val label = labels.firstOrNull { it.entryName() == "icon_tv" }
+            val label = labels.firstOrNull { it.entryName() == "icon_tv" || it.id == 0x7f0a38e6 }
                 ?: labels.singleOrNull { it.text.any(Char::isLetter) }
             TabItem(item.tag as Int, item, icon, label)
         }
         .groupBy(TabItem::index).values.mapNotNull { it.singleOrNull() }
+
+    fun tabStrip(bar: ViewGroup, items: List<TabItem>): View? =
+        (0 until bar.childCount).asSequence().map(bar::getChildAt).firstOrNull { strip ->
+            items.size == tabKeys.size && strip is android.widget.LinearLayout &&
+                strip.background is android.graphics.drawable.ColorDrawable &&
+                items.all { it.container.isShownWithin(strip) }
+        }
 
     fun footer(root: View) = root.tree().filterIsInstance<ViewGroup>().firstOrNull {
         it.isHostType(CHAT_FOOTER) && it.isShownWithin(root)
@@ -170,6 +246,11 @@ internal class WechatViews(private val sourceName: (View) -> String?) {
     private fun identifiedRole(names: List<String>, resource: (String) -> String?, fallback: () -> String?): String? {
         val roles = names.mapNotNull { resource(it.lowercase(Locale.ROOT)) }.distinct()
         return if (roles.isEmpty()) fallback() else roles.singleOrNull()
+    }
+
+    private companion object {
+        val CHAT_TIME_IDS = setOf("chatting_time_tv", "chatting_item_time")
+        val CLOCK_LABEL = Regex(".*[0-9]{1,2}:[0-9]{2}(?:[ ]?[AaPp][Mm])?")
     }
 
     private fun View.description() = contentDescription?.toString()?.trim()?.lowercase(Locale.ROOT)

@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.graphics.Canvas;
 import com.tencent.mm.ui.FrostedContentView;
 import com.tencent.mm.ui.TabIconView;
+import com.tencent.mm.ui.conversation.ConversationListView;
+import com.tencent.mm.ui.widget.MMNeat7extView;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
@@ -48,6 +50,11 @@ final class WechatWindowFixture implements AutoCloseable {
     private final ThemeRuntime runtime;
     private final List<BundleAssets> bundles = new ArrayList<>();
     private final Backend backend = new Backend();
+    private final List<String> messages = new ArrayList<>();
+    private File publishedBundle;
+    private final Method messageBind = member(ChatRows.class, "bind", Holder.class, Message.class);
+    private final Method listDraw = method(ConversationListView.class, "onDraw");
+    private final Method tabSelected = member(Wechat3220Scene.PagerAdapter.class, "selected", int.class);
     private final Method tabDraw = method(TabIconView.class, "onDraw");
     private final Method frostedDraw = method(FrostedContentView.class, "dispatchDraw");
 
@@ -57,7 +64,7 @@ final class WechatWindowFixture implements AutoCloseable {
         WechatAdapter adapter = new WechatAdapter();
         pages = new PageTracker(adapter.getPages());
         pages.visible(activity, true);
-        var gate = new FeatureGate();
+        var gate = new FeatureGate(TestBundleSettings.settings(null));
         var fonts = new FontController(activity);
         var safe = new SafeHook(backend, gate, 3, key -> Unit.INSTANCE);
         governor = new HostRenderGovernor(activity, new RenderSettings());
@@ -67,18 +74,36 @@ final class WechatWindowFixture implements AutoCloseable {
             @Override public void abandon() {}
         }, 30_000);
         window = new WindowDecorator(activity, adapter, gate, safe, governor, fonts, media, () -> Unit.INSTANCE,
-            new Handler(Looper.getMainLooper()), view -> null, message -> Unit.INSTANCE);
+            new Handler(Looper.getMainLooper()), view -> null, message -> { messages.add(message); return Unit.INSTANCE; });
         runtime = new ThemeRuntime(backend.getConfig(), HostTarget.WECHAT, Runnable::run, Runnable::run,
-            (message, error) -> Unit.INSTANCE);
+            (message, error) -> { backend.log(message, error); return Unit.INSTANCE; });
         var app = activity.getApplication();
         var context = new EngineContext(app, activity.getClassLoader(), backend, safe, gate, runtime, pages,
             new ColorMapper(adapter.getColors()), fonts, new StatusReporter(new HostProvider(app),
-            adapter.getPackageName(), Runnable::run), owner -> window, owner -> Unit.INSTANCE,
+            adapter.getPackageName(), Runnable::run), owner -> window, owner -> {
+                window.update(runtime.getCurrent(), pages.page(owner), true);
+                return Unit.INSTANCE;
+            },
             active -> Unit.INSTANCE, () -> activity);
         try {
-            adapter.installHostHooks(context, BubbleFixture.found(Map.of(
-                "tabs.iconDraw", tabDraw, "frosted.draw", frostedDraw,
-                "frosted.bottomHeight", FrostedContentView.class.getDeclaredField("bottomHeight"))));
+            adapter.installHostHooks(context, BubbleFixture.found(Map.ofEntries(
+                Map.entry("tabs.iconDraw", tabDraw), Map.entry("frosted.draw", frostedDraw),
+                Map.entry("frosted.bottomHeight", FrostedContentView.class.getDeclaredField("bottomHeight")),
+                Map.entry("tabs.selected", tabSelected),
+                Map.entry("chat.bind", messageBind),
+                Map.entry("chat.recycle", member(ChatRows.class, "recycle", Holder.class)),
+                Map.entry("chat.direction", Message.class.getDeclaredField("field_isSend")),
+                Map.entry("chat.renderedText", member(MMNeat7extView.class, "renderedText")),
+                Map.entry("list.backgroundPaint.draw", listDraw),
+                Map.entry("list.backgroundPaint", ConversationListView.class.getDeclaredField("surfacePaint")))));
+            runtime.subscribe(snapshot -> {
+                window.update(snapshot, pages.page(activity), false);
+                return Unit.INSTANCE;
+            });
+            pages.subscribe((owner, page) -> {
+                window.update(runtime.getCurrent(), page, false);
+                return Unit.INSTANCE;
+            });
         } catch (NoSuchFieldException error) {
             throw new AssertionError(error);
         }
@@ -89,6 +114,41 @@ final class WechatWindowFixture implements AutoCloseable {
         var assets = new BundleAssets(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY), Map.of());
         bundles.add(assets);
         window.update(new ThemeRuntime.Snapshot(version, theme, theme, assets), pages.page(activity), false);
+    }
+
+    void publish(File bundle) {
+        publishedBundle = bundle;
+        runtime.loadInitial(backend.getConfig().settings());
+        if (runtime.getCurrent() == null) throw new AssertionError(messages.toString());
+    }
+
+    ThemeView selected() { return window.themeView$engine(); }
+    PageTracker.Page page() { return pages.page(activity); }
+    List<String> diagnostics() { return List.copyOf(messages); }
+
+    void showChat() {
+        pages.identify(activity, "com.tencent.mm.ui.chatting.ChattingUIFragment", "0", "wechat:fixture");
+    }
+
+    void tab(Wechat3220Scene.PagerAdapter pager, int index) {
+        backend.after(tabSelected, pager, new Object[]{index});
+    }
+
+    void bind(android.view.View row, boolean self) {
+        var args = new Object[]{new Holder(row), new Message(self ? 1 : 0)};
+        backend.after(messageBind, new ChatRows(), args);
+    }
+
+    void drawTab(TabIconView icon, Canvas canvas, Runnable original) {
+        backend.draw(tabDraw, icon, canvas, () -> { original.run(); return null; });
+    }
+
+    void drawFrosted(FrostedContentView view, Canvas canvas, Runnable original) {
+        backend.draw(frostedDraw, view, canvas, () -> { original.run(); return null; });
+    }
+
+    void drawList(ConversationListView view, Canvas canvas, Runnable original) {
+        backend.draw(listDraw, view, canvas, () -> { original.run(); return null; });
     }
 
     boolean usesThemedIconTint(TabIconView icon) {
@@ -103,9 +163,11 @@ final class WechatWindowFixture implements AutoCloseable {
         return height[0];
     }
 
-    private static Method method(Class<?> type, String name) {
+    private static Method method(Class<?> type, String name) { return member(type, name, Canvas.class); }
+
+    private static Method member(Class<?> type, String name, Class<?>... args) {
         try {
-            return type.getDeclaredMethod(name, Canvas.class);
+            return type.getDeclaredMethod(name, args);
         } catch (NoSuchMethodException error) {
             throw new AssertionError(error);
         }
@@ -118,17 +180,45 @@ final class WechatWindowFixture implements AutoCloseable {
         bundles.forEach(BundleAssets::close);
     }
 
-    private static final class Backend implements HookBackend {
+    public record Holder(android.view.View itemView) {
+        public android.view.View getMainContainerView() { return itemView; }
+    }
+
+    public static final class Message {
+        public final int field_isSend;
+        Message(int direction) { field_isSend = direction; }
+    }
+
+    static final class ChatRows {
+        void bind(Holder holder, Message message) {}
+        void recycle(Holder holder) {}
+    }
+
+    private final class Backend implements HookBackend {
         private final Map<Executable, HookCallbacks> hooks = new HashMap<>();
 
         void draw(Method method, Object view, Canvas canvas, Function0<Object> nativeDraw) {
             hooks.get(method).getReplace().invoke(new HookCall(view, new Object[]{canvas}), nativeDraw);
         }
 
+        void after(Method method, Object receiver, Object[] args) {
+            var callbacks = hooks.get(method);
+            var call = new HookCall(receiver, args);
+            if (callbacks.getBefore() != null) callbacks.getBefore().invoke(call);
+            if (callbacks.getAfter() != null) callbacks.getAfter().invoke(call, null);
+        }
+
         @Override public ConfigSource getConfig() {
             return new ConfigSource() {
-                @Override public EngineSettings settings() { return new EngineSettings(); }
-                @Override public ParcelFileDescriptor openBundle(String name) { return null; }
+                @Override public EngineSettings settings() {
+                    return publishedBundle == null ? new EngineSettings() : TestBundleSettings.settings(publishedBundle.getName());
+                }
+                @Override public ParcelFileDescriptor openBundle(String name) {
+                    if (publishedBundle == null || !publishedBundle.getName().equals(name)) return null;
+                    try {
+                        return ParcelFileDescriptor.open(publishedBundle, ParcelFileDescriptor.MODE_READ_ONLY);
+                    } catch (IOException error) { throw new AssertionError(error); }
+                }
                 @Override public ParcelFileDescriptor openAdaptation(String name) { return null; }
                 @Override public AutoCloseable listen(Function0<Unit> onChanged) { return () -> {}; }
             };
@@ -142,7 +232,11 @@ final class WechatWindowFixture implements AutoCloseable {
             throw new AssertionError("Unexpected original invocation");
         }
         @Override public void log(String message, Throwable error) {
-            if (error != null) throw new AssertionError(message, error);
+            messages.add(message);
+            if (error != null) {
+                messages.add(android.util.Log.getStackTraceString(error));
+                throw new AssertionError(message, error);
+            }
         }
     }
 }

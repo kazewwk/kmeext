@@ -9,6 +9,13 @@ internal const val WECHAT = "com.tencent.mm"
 internal const val LAUNCHER = "$WECHAT.ui.LauncherUI"
 internal const val CHAT_ACTIVITY = "$WECHAT.ui.chatting.ChattingUI"
 internal const val CHAT_FRAGMENT = "$WECHAT.ui.chatting.ChattingUIFragment"
+internal const val FROSTED = "$WECHAT.ui.FrostedContentView"
+internal const val MAIN_UI = "$WECHAT.ui.conversation.MainUIView"
+internal const val PROFILE_UI = "$WECHAT.ui.ProfileDispatchTouchEventLayout"
+internal const val CHAT_CONTENT = "$WECHAT.pluginsdk.ui.chat.ChattingContent"
+internal const val CHAT_LAYOUT = "$WECHAT.pluginsdk.ui.chat.ChattingUILayout"
+internal const val NESTED_BOUNCE = "$WECHAT.ui.widget.pulldown.NestedBounceView"
+internal const val CONTACTS_LIST = "$WECHAT.view.recyclerview.WxRecyclerView"
 internal const val BOTTOM_TAB = "$WECHAT.ui.LauncherUIBottomTabView"
 internal const val CHAT_FOOTER = "$WECHAT.pluginsdk.ui.chat.ChatFooter"
 internal const val CHAT_IMAGE_BG = "$WECHAT.ui.chatting.ChattingImageBGView"
@@ -56,12 +63,12 @@ internal object WechatRules {
     val transparency = TransparencySpec(
         containers = mapOf(
             "global" to listOf(RuleMatch(id = "content", depth = 0..5)),
-            "main" to containers(WX_PAGER, BOUNCE, CONVERSATIONS, DYNAMIC_BG, GRADIENT_BG, TASK_BOTTOM,
+            "main" to containers(FROSTED, WX_PAGER, BOUNCE, MAIN_UI, CONVERSATIONS, CONVERSATIONS_RECYCLER, DYNAMIC_BG, GRADIENT_BG, TASK_BOTTOM,
                 "$WECHAT.ui.HomeUI\$FitSystemWindowLayoutView"),
-            "contacts" to containers(WX_PAGER, BOUNCE),
-            "discover" to containers(WX_PAGER, BOUNCE),
-            "profile" to containers(WX_PAGER, BOUNCE, "$WECHAT.ui.widget.pulldown.NestedBounceView"),
-            "chat" to containers(BOUNCE, CHAT_IMAGE_BG, CHAT_LIST),
+            "contacts" to containers(FROSTED, WX_PAGER, BOUNCE, NESTED_BOUNCE),
+            "discover" to containers(FROSTED, WX_PAGER, BOUNCE, NESTED_BOUNCE),
+            "profile" to containers(FROSTED, WX_PAGER, BOUNCE, NESTED_BOUNCE, PROFILE_UI),
+            "chat" to containers(FROSTED, WX_PAGER, BOUNCE, CHAT_LAYOUT, CHAT_CONTENT, CHAT_IMAGE_BG, CHAT_LIST),
         ),
     )
 

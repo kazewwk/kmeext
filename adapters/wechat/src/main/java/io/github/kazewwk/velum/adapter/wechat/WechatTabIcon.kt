@@ -17,6 +17,14 @@ internal class WechatTabIcon(
     private val barTint: StateValue<ThemeColor>?,
     resolve: (IconSpec.Image) -> Drawable?,
 ) {
+    var readableTint: Int? = null
+
+    fun requestedTint(selected: Boolean, fallback: Int): Int {
+        val state = if (selected) VisualState.SELECTED else VisualState.NORMAL
+        return (spec?.forState(state) as? IconSpec.Tint)?.color?.get(state)?.argb
+            ?: barTint?.get(state)?.argb ?: fallback
+    }
+
     private val images = VisualState.entries.associateWith { state ->
         (spec?.forState(state) as? IconSpec.Image)?.let(resolve)
     }
@@ -36,6 +44,7 @@ internal class WechatTabIcon(
             selected -> VisualState.SELECTED
             else -> VisualState.NORMAL
         }
+        val contrast = readableTint.takeIf { barEnabled }
         val image = images[state]?.takeIf { iconsEnabled }
         val width = icon.width - icon.paddingLeft - icon.paddingRight
         val height = icon.height - icon.paddingTop - icon.paddingBottom
@@ -48,12 +57,14 @@ internal class WechatTabIcon(
             val left = icon.paddingLeft + (width - drawWidth) / 2
             val top = icon.paddingTop + (height - drawHeight) / 2
             image.setBounds(left, top, left + drawWidth, top + drawHeight)
-            image.draw(canvas)
+            val previous = image.colorFilter
+            if (contrast != null) image.colorFilter = PorterDuffColorFilter(contrast, PorterDuff.Mode.SRC_IN)
+            try { image.draw(canvas) } finally { if (contrast != null) image.colorFilter = previous }
             return null
         }
         val tint = if (iconsEnabled) (spec?.forState(state) as? IconSpec.Tint)?.color?.get(state) else null
-        val color = tint ?: barTint?.get(state)?.takeIf { barEnabled } ?: return native()
-        val filter = PorterDuffColorFilter(color.argb, PorterDuff.Mode.SRC_IN)
+        val color = contrast ?: tint?.argb ?: barTint?.get(state)?.argb?.takeIf { barEnabled } ?: return native()
+        val filter = PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN)
         val previous = brushes().map { it to it.colorFilter }
         previous.forEach { (paint, _) -> paint.colorFilter = filter }
         return try { native() } finally {

@@ -22,6 +22,8 @@ class TransparencyController(private val spec: TransparencySpec, private val sou
         else -> Mode.SURFACE
     }
 
+    internal val lockedCount: Int get() = records.size
+
     fun apply(root: View, page: String, explicit: List<View> = emptyList()) {
         val selectors = spec.containers["global"].orEmpty() + spec.containers[page.takeUnless { it == "global" }].orEmpty()
         val selected = explicit.toHashSet()

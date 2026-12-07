@@ -59,6 +59,11 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
         }
     }
 
+    internal fun nativeHeaderHeight(header: View?, requestedDp: Float): Float {
+        val native = header?.height?.takeIf { it > 0 } ?: return minOf(requestedDp, 56f)
+        return minOf(requestedDp, native / header.resources.displayMetrics.density)
+    }
+
     internal fun headerDecoration(view: View, heightDp: Float?, decoration: DecorationSpec): DecorationSpec? {
         if (heightDp == null || decoration.anchor.y != 0f) return decoration
         val density = view.resources.displayMetrics.density

@@ -1,6 +1,13 @@
 package io.github.kazewwk.velum.engine
 
 import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.SystemClock
@@ -13,6 +20,13 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import kotlin.math.roundToInt
 import io.github.kazewwk.velum.render.*
+import io.github.kazewwk.velum.render.asset.AssetRef
+import io.github.kazewwk.velum.render.asset.AssetSource
+import io.github.kazewwk.velum.render.bitmap.BitmapLoader
+import io.github.kazewwk.velum.render.bitmap.DecodeMath
+import io.github.kazewwk.velum.render.bitmap.FitMode
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.ConcurrentHashMap
 import io.github.kazewwk.velum.theme.ThemeView
 import io.github.kazewwk.velum.theme.model.Background
 import io.github.kazewwk.velum.theme.model.BarStyle
@@ -49,6 +63,24 @@ class OverlayLayer(context: android.content.Context) : FrameLayout(context), Eng
     override fun dispatchTouchEvent(event: MotionEvent): Boolean = false
 }
 
+/** The title material spans the status inset and blends into the first row. */
+private class WechatTopSurface(context: android.content.Context) : View(context) {
+    private val mask = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        val fade = 14 * resources.displayMetrics.density
+        mask.shader = LinearGradient(0f, (h - fade).coerceAtLeast(0f), 0f, h.toFloat().coerceAtLeast(1f),
+            -1, 0x00ffffff, Shader.TileMode.CLAMP)
+    }
+
+    override fun draw(canvas: Canvas) {
+        val layer = canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
+        super.draw(canvas)
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), mask)
+        canvas.restoreToCount(layer)
+    }
+}
+
 class WindowStylers internal constructor(
     val bubble: BubbleStyler,
     val avatar: AvatarStyler,
@@ -65,6 +97,65 @@ class WindowStylers internal constructor(
     fun drawable(view: View, value: Background?) = value?.let { visuals.drawable(view, it) }
 
     fun backgroundDrawable(view: View, drawable: Drawable) = visuals.setDrawable(view, drawable)
+
+    fun text(view: TextView, color: io.github.kazewwk.velum.theme.model.StateValue<io.github.kazewwk.velum.theme.model.ThemeColor>) =
+        visuals.text(view, color)
+
+    var hasScene: Boolean = false
+        internal set
+    internal var wechatBackdrop: ViewGroup? = null
+    val chromeBackdrop: View? get() = wechatBackdrop
+
+    /** Render bindings supply colors resolved against their painted backdrop. */
+    fun chromeForeground(view: View, color: Int, hint: Boolean = false) {
+        when (view) {
+            is TextView -> if (hint) {
+                val original = view.hintTextColors
+                visuals.remember(view, "hintColor") { (it as TextView).setHintTextColor(original) }
+                view.setHintTextColor(color)
+            } else {
+                val original = view.textColors
+                visuals.remember(view, "textColor") { (it as TextView).setTextColor(original) }
+                view.setTextColor(color)
+            }
+            is android.widget.ImageView -> visuals.tint(view, android.content.res.ColorStateList.valueOf(color))
+        }
+    }
+
+    fun wechatTitleBacking(title: View): View? {
+        val host = wechatBackdrop ?: return null
+        val surface = WechatTopSurface(title.context)
+        val root = title.rootView
+        val observer = root.viewTreeObserver
+        val origin = IntArray(2)
+        val target = IntArray(2)
+        val params = FrameLayout.LayoutParams(-1, 0)
+        val listener = ViewTreeObserver.OnGlobalLayoutListener {
+            host.getLocationInWindow(origin)
+            title.getLocationInWindow(target)
+            val fade = (14 * title.resources.displayMetrics.density).roundToInt()
+            val height = (target[1] - origin[1] + title.height + fade).coerceIn(0, host.height)
+            if (params.height != height) {
+                params.height = height
+                surface.layoutParams = params
+            }
+            if (height > 0 && host.width > 0) {
+                surface.measure(View.MeasureSpec.makeMeasureSpec(host.width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+                surface.layout(0, 0, host.width, height)
+            }
+        }
+        host.addView(surface, params)
+        observer.addOnGlobalLayoutListener(listener)
+        listener.onGlobalLayout()
+        onVisualRestore(title, "wechatTitleBacking") {
+            val current = if (observer.isAlive) observer else root.viewTreeObserver
+            current.removeOnGlobalLayoutListener(listener)
+            visuals.restore(surface)
+            host.removeView(surface)
+        }
+        return surface
+    }
 
     fun onVisualRestore(view: View, key: String, action: (View) -> Unit) =
         visuals.remember(view, key, action)
@@ -108,6 +199,8 @@ class WindowDecorator internal constructor(
     private val overlayBackground = OverlayLayer(activity).apply { alpha = MAX_OVERLAY_ALPHA }
     private val transparency = TransparencyController(adapter.transparency, sourceName)
     private val layout = LayoutTuner(log)
+    private val wechat = adapter.packageName == "com.tencent.mm"
+    private val wechatDiagnostics = mutableMapOf<String, Long>()
     private var root: ViewGroup? = null
     private var restoreSurface: (() -> Unit)? = null
     private var restoreBars: (() -> Unit)? = null
@@ -117,6 +210,7 @@ class WindowDecorator internal constructor(
     private var mode = TransparencyController.Mode.OFF
     private var styles: VisualStyles? = null
     private var assets: RenderAssets? = null
+    private var wechatAssets: WechatWallpaperAssets? = null
     private var mapper = SpecMapper()
     private var rules: RuleEngine? = null
     private var scroll: AutoCloseable? = null
@@ -185,32 +279,49 @@ class WindowDecorator internal constructor(
             clearContent()
             root = content
         }
-        val selected = snapshot?.view(adapter.isDark(activity))
+        val dark = adapter.isDark(activity)
+        val selected = snapshot?.view(dark)
+        if (wechat) when {
+            snapshot == null -> reportWechat("snapshot", "no installed snapshot")
+            selected?.app?.key != "wechat" -> reportWechat("snapshot", "selected view is not WeChat")
+            !tracked.recognized -> reportWechat("page", "activity has no recognized page")
+            else -> reportWechat("selection", "bundle ${snapshot.version}, ${if (dark) "dark" else "light"}, page=${tracked.key}",
+                verbose = true)
+        }
         val next = selected.takeIf { !tracked.excluded && tracked.key !in adapter.transparency.excluded && gate.mode != SafeMode.Level.DISABLED }
-        val appearanceChanged = force || next !== theme || tracked.copy(visible = page.visible) != page
+        val pageChanged = next !== theme || tracked.copy(visible = page.visible) != page
+        val appearanceChanged = force || pageChanged
         page = tracked
         val mounted = mountedParent
         val detached = mounted == null || back.parent !== mounted || front.parent !== mounted
         if (appearanceChanged || snapshot !== generation || next != null && (stylers == null || detached)) {
             cancelForcedUpdate()
-            if (snapshot !== generation) {
+            val newSnapshot = snapshot !== generation
+            if (newSnapshot) {
                 clearScenes()
                 clearLayers()
                 generation = snapshot
-                assets = snapshot?.let { RenderAssets(activity, it.assets) }
+                wechatAssets = snapshot?.takeIf { wechat }?.let { current ->
+                    WechatWallpaperAssets(activity, current.assets) {
+                        if (generation === current && root != null && activeScene != null && !swapsBackground) {
+                            update(current, page, force = true)
+                        }
+                    }
+                }
+                assets = snapshot?.let { RenderAssets(activity, wechatAssets ?: it.assets) }
                 mapper = assets?.let { SpecMapper(AssetResolver.forContext(activity, it.source)) } ?: SpecMapper()
             }
             theme = next
-            buildPage()
+            buildPage(animate = !wechat || pageChanged || newSnapshot)
         }
         updateVisibility(prioritize = true)
     }
 
-    private fun buildPage() {
+    private fun buildPage(animate: Boolean) {
         clearStyling()
         val model = theme?.model ?: run { clearScenes(); clearLayers(); unmount(); return }
-        val content = root ?: return
-        val renderAssets = assets ?: return
+        val content = root ?: return reportWechat("mount", "android content container unavailable")
+        val renderAssets = assets ?: return reportWechat("mount", "bundle assets unavailable")
         val surface = adapter.surface(activity, page.key, theme!!, page.conversation)
         val hostMode = adapter.hostMode(activity)
         val policy = adapter.transparencyPolicy(hostMode)
@@ -224,12 +335,27 @@ class WindowDecorator internal constructor(
         signals = adapter.pageBindings(activity, page.key)
         val parent = signals.backgroundContainer ?: content
         mount(parent)
-        val layoutSpec = model.layout[page.key]?.takeIf { gate.allows(Feature.LAYOUT) }
+        val layoutSpec = model.layout[page.key]?.takeIf { gate.allows(Feature.LAYOUT) }?.let { spec ->
+            if (wechat) spec.copy(headerClipTop = null, listOffset = null,
+                listInset = spec.listInset.takeUnless {
+                    page.key == "chat" || page.key == "main" &&
+                        (model.usesKmeerWechatLayout() || model.components.listItem?.card != null)
+                }) else spec
+        }
         layoutSpec?.let { layout.apply(signals, it, pageAvatars()) }
 
         if (background != null && background != Background.None) {
             if (mode == TransparencyController.Mode.BACKGROUND) {
-                safe.run(Feature.TRANSPARENCY) { transparency.apply(signals.backgroundContainer ?: activity.window.decorView, page.key, signals.transparentViews) }
+                safe.run(Feature.TRANSPARENCY) {
+                    transparency.apply(signals.backgroundContainer ?: activity.window.decorView, page.key, signals.transparentViews)
+                    if (wechat) {
+                        // The backing belongs below the animated scene and outside the
+                        // host ancestor chain, so text sampling can see the wallpaper.
+                        val native = if (theme?.dark == true) 0xff111111.toInt() else 0xffededed.toInt()
+                        val token = model.color("background") ?: model.color("surface")
+                        back.setBackgroundColor(token?.argb?.takeIf { it ushr 24 == 255 } ?: native)
+                    }
+                }
             } else if (mode == TransparencyController.Mode.SURFACE) {
                 val original: Drawable? = parent.background
                 TransparencyController.setVisualBackground(parent, null)
@@ -238,6 +364,9 @@ class WindowDecorator internal constructor(
         }
         val overlay = mode == TransparencyController.Mode.OVERLAY
         activeScene = scene(page.key, background, surface.dim, overlay)
+        if (wechat && activeScene == null) {
+            reportWechat("scene", "no renderable background on ${page.key} (mode=$mode)", verbose = true)
+        }
         activeScene?.view?.let {
             it.animate().cancel()
             it.alpha = if (swapsBackground) 0f else 1f
@@ -263,11 +392,20 @@ class WindowDecorator internal constructor(
             it.setScrollProgress(progress)
         }
 
-        val visual = VisualStyles(renderAssets, mapper, { specialScene?.view ?: activeScene?.view }, { safe.failed(Feature.GLASS.key, it) })
+        val backdrop = { specialScene?.view ?: activeScene?.view }
+        val visual = VisualStyles(renderAssets, mapper, backdrop, { safe.failed(Feature.GLASS.key, it) })
         styles = visual
         visual.budget = gatedBudget()
         stylers = WindowStylers(BubbleStyler(visual, model), AvatarStyler(io.github.kazewwk.velum.render.AvatarStyler(renderAssets),
-            model.components.avatar, mapper), BarStyler(visual, model), ComponentStyler(visual, model), IconStyler(renderAssets), visual)
+            model.components.avatar, mapper), BarStyler(visual, model, backdrop.takeIf { wechat }),
+            ComponentStyler(visual, model), IconStyler(renderAssets), visual)
+            .also {
+                it.hasScene = activeScene != null && mode == TransparencyController.Mode.BACKGROUND
+                if (wechat && it.hasScene) {
+                    it.bars.prepareWechatSurface(theme!!.dark)
+                    it.wechatBackdrop = back
+                }
+            }
         stylers?.let { safe.run(Feature.ADAPTATION) { adapter.stylePage(activity, page.key, it, gate) } }
         if (gate.allows(Feature.ICONS)) {
             val icons = IconStyler.mapping(model)
@@ -314,6 +452,23 @@ class WindowDecorator internal constructor(
         parent.doOnFirstFrame {
             if (stylers === installed) safe.isolate("window") {
                 val current = adapter.pageBindings(activity, page.key)
+                if (wechat && activeScene != null) {
+                    val view = activeScene?.view
+                    val mounted = back.parent === parent && front.parent === parent
+                    when {
+                        !mounted || view?.parent == null -> reportWechat("mount", "scene is detached on ${page.key}")
+                        parent.width == 0 || parent.height == 0 || view.width == 0 || view.height == 0 ->
+                            reportWechat("size", "scene has empty bounds on ${page.key}")
+                        else -> reportWechat("size", "scene ${view.width}x${view.height}, mode=$mode, page=${page.key}",
+                            verbose = true)
+                    }
+                    if (mode == TransparencyController.Mode.BACKGROUND) {
+                        val scrubRoot = current.backgroundContainer ?: activity.window.decorView
+                        transparency.apply(scrubRoot, page.key, current.transparentViews)
+                        val count = transparency.lockedCount
+                        reportWechat("transparency", "cleared $count bound containers on ${page.key}", verbose = count > 0)
+                    }
+                }
                 if (layoutSpec != null) safe.run(Feature.LAYOUT) {
                     layout.apply(current, layoutSpec, pageAvatars())
                 }
@@ -337,9 +492,9 @@ class WindowDecorator internal constructor(
         bindScroll(signals.scroll)
         applyBudget()
         scanFonts()
-        model.effects.transition?.takeIf { gate.allows(Feature.TRANSITION) && budget.fps > 0 }?.let { spec ->
-            val view = if (overlay) front else back
-            view.doOnFirstFrame {
+        model.effects.transition?.takeIf { animate && gate.allows(Feature.TRANSITION) && budget.fps > 0 }?.let { spec ->
+            val view = if (wechat) activeScene?.view else if (overlay) front else back
+            view?.doOnFirstFrame {
                 if (theme?.model === model) transition = EnterTransitions.play(view, mapper.transition(spec))
             }
         }
@@ -350,10 +505,16 @@ class WindowDecorator internal constructor(
         val model = theme?.model ?: return
         val renderAssets = assets ?: return
         val header = model.layout[page.key]?.takeIf { gate.allows(Feature.LAYOUT) }?.headerHeight
-            ?.coerceIn(LayoutSpec.HEADER_HEIGHT)
+            ?.coerceIn(LayoutSpec.HEADER_HEIGHT)?.let { value ->
+                if (wechat) layout.nativeHeaderHeight(signals.headerContainer, value) else value
+            }
         val next = if (gate.allows(Feature.DECORATIONS)) {
             model.decorationsFor(page.key)
-                .groupBy({ it.layer }, { mapper.decoration(it) })
+                .groupBy({ decoration ->
+                    if (wechat && page.key == "chat" && decoration.width == null && decoration.height == null &&
+                        decoration.scale == io.github.kazewwk.velum.theme.model.ScaleMode.STRETCH
+                    ) ParticleLayer.BACK else decoration.layer
+                }, { mapper.decoration(it) })
                 .mapValues { (_, specs) -> specs.filterNotNull().mapNotNull { layout.headerDecoration(parent, header, it) } }
                 .filterValues { it.isNotEmpty() }
         } else emptyMap()
@@ -420,11 +581,27 @@ class WindowDecorator internal constructor(
         val oldFlags = decor.systemUiVisibility
         val oldStatus = window.statusBarColor
         val oldNav = window.navigationBarColor
+        val oldDivider = if (android.os.Build.VERSION.SDK_INT >= 28) window.navigationBarDividerColor else 0
+        val oldNavContrast = android.os.Build.VERSION.SDK_INT >= 29 && window.isNavigationBarContrastEnforced
+        val oldStatusContrast = android.os.Build.VERSION.SDK_INT >= 29 && window.isStatusBarContrastEnforced
+        val edgeToEdge = wechat && stylers?.hasScene == true
         val status = model.components.statusBar
         val nav = model.components.navBar
         fun color(value: Background?) = (mapper.background(value).spec as? BackgroundSpec.Color)?.color
-        (surface.statusBar?.color?.normal?.argb ?: color(status?.background))?.let { window.statusBarColor = it }
-        color(nav?.background)?.let { window.navigationBarColor = it }
+        if (edgeToEdge) {
+            decor.systemUiVisibility = decor.systemUiVisibility or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            window.statusBarColor = 0
+            window.navigationBarColor = 0
+            if (android.os.Build.VERSION.SDK_INT >= 28) window.navigationBarDividerColor = 0
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                window.isNavigationBarContrastEnforced = false
+                window.isStatusBarContrastEnforced = false
+            }
+        } else {
+            (surface.statusBar?.color?.normal?.argb ?: color(status?.background))?.let { window.statusBarColor = it }
+            color(nav?.background)?.let { window.navigationBarColor = it }
+        }
         fun setFlag(flag: Int, value: BarStyle?) {
             val darkIcons = when (value) {
                 BarStyle.DARK -> true
@@ -434,9 +611,19 @@ class WindowDecorator internal constructor(
             }
             decor.systemUiVisibility = if (darkIcons) decor.systemUiVisibility or flag else decor.systemUiVisibility and flag.inv()
         }
-        setFlag(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR, surface.statusBar?.icons ?: status?.style)
-        setFlag(View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR, nav?.style)
-        restoreBars = { window.statusBarColor = oldStatus; window.navigationBarColor = oldNav; decor.systemUiVisibility = oldFlags }
+        val auto = BarStyle.AUTO.takeIf { edgeToEdge }
+        setFlag(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR, surface.statusBar?.icons ?: status?.style ?: auto)
+        setFlag(View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR, nav?.style ?: auto)
+        restoreBars = {
+            window.statusBarColor = oldStatus
+            window.navigationBarColor = oldNav
+            decor.systemUiVisibility = oldFlags
+            if (edgeToEdge && android.os.Build.VERSION.SDK_INT >= 28) window.navigationBarDividerColor = oldDivider
+            if (edgeToEdge && android.os.Build.VERSION.SDK_INT >= 29) {
+                window.isNavigationBarContrastEnforced = oldNavContrast
+                window.isStatusBarContrastEnforced = oldStatusContrast
+            }
+        }
     }
 
     private fun mount(parent: ViewGroup) {
@@ -459,8 +646,20 @@ class WindowDecorator internal constructor(
         mountedParent = null
     }
 
+    private fun pageWallpaper(value: Background?): BackgroundLayer {
+        val layer = mapper.background(value)
+        val wx = wechatAssets ?: return layer
+        val pictures = assets ?: return layer
+        val kmeer = theme?.model?.usesKmeerWechatLayout() == true
+        val metrics = activity.resources.displayMetrics
+        val decor = activity.window.decorView
+        val width = decor.width.takeIf { it > 0 } ?: metrics.widthPixels
+        val height = decor.height.takeIf { it > 0 } ?: metrics.heightPixels
+        return wx.place(layer, pictures, width, height, kmeer)
+    }
+
     private fun scene(key: String, value: Background?, dim: Float?, overlay: Boolean): Scene? {
-        val mapped = mapper.background(value)
+        val mapped = pageWallpaper(value)
         val layer = when {
             mapped.spec == BackgroundSpec.None -> return null
             dim == null || dim <= 0f -> mapped
@@ -573,7 +772,7 @@ class WindowDecorator internal constructor(
     private fun showSpecial(rule: SpecialBackground?) {
         val old = specialScene
         specialScene = rule?.let {
-            val layer = mapper.background(it.background).takeUnless { mapped -> mapped.spec == BackgroundSpec.None }
+            val layer = pageWallpaper(it.background).takeUnless { mapped -> mapped.spec == BackgroundSpec.None }
                 ?: return@let null
             val fade = LayerTiming(enter = LayerEnter.FADE, enterDurationMs = 800, showMs = 800, hideMs = 200)
             val overlay = mode == TransparencyController.Mode.OVERLAY
@@ -662,6 +861,7 @@ class WindowDecorator internal constructor(
         scenes.values.forEach { it.updateBudget() }
         specialScene?.updateBudget()
         styles?.budget = frame
+        stylers?.bars?.applyNativeBudget(frame)
         particles.forEach { it.applyBudget(frame) }
         wallpaper?.applyBudget(frame)
         burst?.applyBudget(frame)
@@ -691,6 +891,7 @@ class WindowDecorator internal constructor(
         stylers = null
         layout.restoreAll()
         transparency.restoreAll()
+        if (wechat) back.background = null
         restoreSurface?.invoke()
         restoreSurface = null
         restoreBars?.invoke()
@@ -744,6 +945,15 @@ class WindowDecorator internal constructor(
         root = null
     }
 
+    private fun reportWechat(stage: String, message: String, verbose: Boolean = false) {
+        if (!wechat || verbose && !gate.settings.verbose) return
+        val key = "$stage: ${page.key}: $verbose"
+        val now = SystemClock.uptimeMillis()
+        if (wechatDiagnostics[key]?.let { now - it < 10_000 } == true) return
+        wechatDiagnostics[key] = now
+        log("Velum WeChat $stage: $message")
+    }
+
     private fun delay(ms: Long, action: () -> Unit): AutoCloseable {
         val task = Runnable { safe.isolate("window", action) }
         handler.postDelayed(task, ms)
@@ -754,6 +964,98 @@ class WindowDecorator internal constructor(
         const val MAX_OVERLAY_ALPHA = .6f
         private val MEDIA_PAGES = setOf("main", "chat", "drawer")
         private fun full() = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+    }
+}
+
+/** Prepares fitted WeChat wallpaper variants on the renderer's decode worker. */
+private class WechatWallpaperAssets(
+    context: android.content.Context,
+    private val source: AssetSource,
+    private val onReady: () -> Unit,
+) : AssetSource by source {
+    private data class Geometry(val size: Long, val variant: String? = null)
+
+    private val loader = BitmapLoader.forContext(context, source)
+    private val geometry = mutableMapOf<String, Geometry>()
+    private val pending = mutableSetOf<String>()
+    private val variants = ConcurrentHashMap<String, ByteArray>()
+
+    override fun exists(path: String) = variants.containsKey(path) || source.exists(path)
+    override fun open(path: String) = variants[path]?.inputStream() ?: source.open(path)
+    override fun openFd(path: String) = if (variants.containsKey(path)) null else source.openFd(path)
+
+    fun place(layer: BackgroundLayer, assets: RenderAssets, width: Int, height: Int, kmeer: Boolean): BackgroundLayer {
+        return when (val spec = layer.spec) {
+            is BackgroundSpec.Layers -> layer.copy(spec = spec.copy(layers = spec.layers.map {
+                place(it, assets, width, height, kmeer)
+            }))
+            is BackgroundSpec.Image -> {
+                val path = assets.path(spec.asset) ?: return layer
+                // The converter encodes Kmeer modes 0/1/4 as scroll plus a short-image anchor.
+                val canScroll = kmeer && spec.placement.scale == ScaleMode.SCROLL && spec.placement.shortImageAnchor != null
+                val info = if (kmeer) geometry[path] ?: prepare(path) else null
+                val long = info?.size?.let { size ->
+                    DecodeMath.height(size).toLong() * width > DecodeMath.width(size).toLong() * height
+                } == true
+                val placement = if (canScroll && long) spec.placement else Placement(ScaleMode.CROP)
+                val asset = info?.variant?.let { AssetRef(path = it) } ?: spec.asset
+                layer.copy(spec = spec.copy(asset = asset, placement = placement))
+            }
+            else -> layer
+        }
+    }
+
+    private fun prepare(path: String): Geometry? {
+        if (pending.add(path)) RenderThreads.io.execute {
+            val info = runCatching { preparePicture(path) }.getOrElse { Geometry(0) }
+            RenderThreads.main.post {
+                geometry[path] = info
+                pending.remove(path)
+                if (info.size > 0) onReady()
+            }
+        }
+        return null
+    }
+
+    private fun preparePicture(path: String): Geometry {
+        val size = loader.bounds(path) ?: return Geometry(0)
+        val sample = loader.decode(path, 48, 120, FitMode.FIT) ?: return Geometry(size)
+        val keep = try { artworkRows(sample) } finally { sample.recycle() }
+        if (keep == 1f) return Geometry(size)
+        val bitmap = loader.decode(path, 0, 0, FitMode.NATIVE) ?: return Geometry(size)
+        try {
+            val rows = (bitmap.height * keep).roundToInt().coerceIn(1, bitmap.height)
+            val crop = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, rows)
+            try {
+                val output = ByteArrayOutputStream()
+                if (!crop.compress(Bitmap.CompressFormat.PNG, 100, output)) return Geometry(size)
+                val key = "wechat-artwork/$path.png"
+                variants[key] = output.toByteArray()
+                return Geometry(DecodeMath.pack(crop.width, crop.height), key)
+            } finally {
+                if (crop !== bitmap) crop.recycle()
+            }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private fun artworkRows(bitmap: Bitmap): Float {
+        val width = bitmap.width
+        val height = bitmap.height
+        val reference = bitmap.getPixel(width / 2, height - 1)
+        fun same(pixel: Int): Boolean = (0..24 step 8).all { shift ->
+            kotlin.math.abs((pixel ushr shift and 255) - (reference ushr shift and 255)) <= 5
+        }
+        var first = height
+        val pixels = IntArray(width)
+        while (first > 0) {
+            bitmap.getPixels(pixels, 0, width, 0, first - 1, width, 1)
+            if (pixels.any { !same(it) }) break
+            first--
+        }
+        // Require a substantial, uniform terminal region and a substantial illustrated area.
+        return if (first in height / 4..height * 3 / 4 && first > 0) first.toFloat() / height else 1f
     }
 }
 
@@ -786,3 +1088,7 @@ private fun View.doOnFirstFrame(action: () -> Unit) {
         }
     })
 }
+
+/** Converted WeChat compatibility layouts carry the original pixel-based fade distances. */
+fun io.github.kazewwk.velum.theme.model.ThemeModel.usesKmeerWechatLayout(): Boolean =
+    layout.values.any { it.kmeerModule != null || it.fadeUnit == io.github.kazewwk.velum.theme.model.FadeUnit.PX }

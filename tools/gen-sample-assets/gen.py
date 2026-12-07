@@ -95,16 +95,22 @@ def bloom(w, h):
     return png(w, h, paint)
 
 
-def petal(color, angle=0.0):
+def petal(color, angle=0.0, *, size=32, alpha=224):
     def paint(x, y):
-        u, v = (x - 15.5) / 13, (y - 15.5) / 13
+        u = ((x + 0.5) * 32 / size - 16) / 13
+        v = ((y + 0.5) * 32 / size - 16) / 13
         s, t = u * math.cos(angle) - v * math.sin(angle), u * math.sin(angle) + v * math.cos(angle)
         if s * s / 0.55 + (t + 0.12) ** 2 > 1 or (t < -0.42 and abs(s) < (-t - 0.42) * 0.43):
             return CLEAR
         shine = 24 if s < -0.17 else 0
-        return (*(min(255, c + shine) for c in color), 224)
+        return (*(min(255, c + shine) for c in color), alpha)
 
-    return png(32, 32, paint)
+    return png(size, size, paint)
+
+
+def save_dark_wallpaper_prism():
+    # Full-screen wallpaper uses a larger, muted variant than the touch sprite.
+    save(GLASS, "fx/prism-wallpaper-dark.png", petal((87, 74, 135), math.pi / 4, size=512, alpha=92))
 
 
 def ribbon(dark=False, rosy=False):
@@ -217,6 +223,7 @@ def generate():
         }.items():
             save(GLASS, f"panels/{mode}-{slot}.9.png", rounded(colors[dark], nine_patch=True))
     save(GLASS, "fx/prism.png", petal((135, 200, 251), math.pi / 4))
+    save_dark_wallpaper_prism()
 
     for side in ("self", "peer"):
         for state in ("normal", "pressed"):
