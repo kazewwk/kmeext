@@ -1,5 +1,7 @@
 package io.github.kazewwk.velum.theme
 
+import io.github.kazewwk.velum.theme.model.ThemeColor
+import io.github.kazewwk.velum.theme.model.VisualState
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -79,8 +81,8 @@ object ThemeJson {
 
     /** 解析并要求顶层为对象。 */
     fun parseObject(bytes: ByteArray, name: String): JsonObject {
-        val element = parse(bytes, name)
-        return element as? JsonObject ?: throw ThemeFormatException("JSON 顶层必须是对象", name)
+        val element = parse(bytes, name) as? JsonObject ?: throw ThemeFormatException("JSON 顶层必须是对象", name)
+        return if (name == LoadedTheme.THEME) textColorOverrides(element) else element
     }
 
     /** 格式化输出（两空格缩进，末尾换行）。 */
@@ -89,6 +91,41 @@ object ThemeJson {
     fun formatBytes(element: JsonElement): ByteArray = format(element).toByteArray(Charsets.UTF_8)
 
     fun compact(element: JsonElement): String = compact.encodeToString(JsonElement.serializer(), element)
+
+    private val textColorFields = setOf("textColor", "linkColor", "nickname", "nicknameExtra")
+    private val colorStates = VisualState.entries.mapTo(mutableSetOf(), VisualState::key) + JsonMerge.DARK
+
+    // Remove invalid overrides before inheritance, while keeping null as an explicit deletion.
+    private fun textColorOverrides(theme: JsonObject): JsonObject = JsonObject(theme.mapValues { (key, value) ->
+        if (value !is JsonObject) value
+        else when (key) {
+            "components" -> componentTextColors(value)
+            "apps" -> JsonObject(value.mapValues { (_, app) -> app.asObject?.let(::textColorOverrides) ?: app })
+            JsonMerge.DARK -> textColorOverrides(value)
+            else -> value
+        }
+    })
+
+    private fun componentTextColors(component: JsonObject): JsonObject = JsonObject(buildMap {
+        for ((key, value) in component) {
+            val field = if (key in textColorFields) usableColor(value)
+                else value.asObject?.let(::componentTextColors) ?: value
+            if (field != null) put(key, field)
+        }
+    })
+
+    private fun usableColor(value: JsonElement): JsonElement? {
+        if (value is JsonObject) {
+            return JsonObject(buildMap {
+                for ((key, state) in value) {
+                    val usable = if (key in colorStates) usableColor(state) else state
+                    if (usable != null) put(key, usable)
+                }
+            }).takeIf { it.isNotEmpty() }
+        }
+        val text = value.asString ?: return value
+        return value.takeIf { text.startsWith("@") || ThemeColor.isColor(text) }
+    }
 
     private fun decodeUtf8(bytes: ByteArray, name: String): String {
         var start = 0

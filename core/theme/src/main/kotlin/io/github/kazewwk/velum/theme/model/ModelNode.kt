@@ -1,6 +1,7 @@
 package io.github.kazewwk.velum.theme.model
 
 import io.github.kazewwk.velum.theme.AssetRefs
+import io.github.kazewwk.velum.theme.model.VisualState.*
 import io.github.kazewwk.velum.theme.IssueCollector
 import io.github.kazewwk.velum.theme.LocalizedText
 import io.github.kazewwk.velum.theme.PathRules
@@ -109,7 +110,10 @@ internal class ModelNode(
             ?: run { if (value is JsonObject) warn("没有有效的语言值"); null }
     }
 
-    fun color(): ThemeColor? = read("无效的颜色值") { it.asString?.let(ThemeColor::parseOrNull) }
+    fun color(): ThemeColor? {
+        if (value?.asString?.trim() == "#") return null
+        return read("无效的颜色值") { it.asString?.let(ThemeColor::parseOrNull) }
+    }
     fun colors(): StateValue<ThemeColor>? = states(ModelNode::color)
 
     fun asset(): AssetRef? {
@@ -118,7 +122,10 @@ internal class ModelNode(
                 ?.let(::AssetRef)
         }
         fun band(key: String) = this[key].read("应为有效的素材路径") { it.asString?.takeIf(::validAssetPath) }
-        val asset = AssetRef(hd = band("hd"), fhd = band("fhd"), qhd = band("qhd"))
+        val asset = AssetRef(
+            hd = band("hd"), fhd = band("fhd"), qhd = band("qhd"),
+            preferred = this["preferred"].choice(AssetTier.entries, AssetTier::key),
+        )
         if (asset.paths.isNotEmpty()) return asset
         warn("分辨率对象须含一个有效的 hd、fhd 或 qhd 路径")
         return null
@@ -130,9 +137,11 @@ internal class ModelNode(
 
     fun <T> states(parse: (ModelNode) -> T?): StateValue<T>? {
         if (!hasStates()) return parse(this)?.let { StateValue(normal = it) }
-        val states = VisualState.entries.map { parse(this[it.key]) }
-        if (states.all { it == null }) return null
-        return StateValue(states[0], states[1], states[2], states[3])
+        fun state(state: VisualState) = parse(this[state.key])
+        return StateValue(
+            state(NORMAL), state(PRESSED), state(SELECTED), state(DISABLED),
+            state(FOCUSED), state(WINDOW_FOCUSED), state(ENABLED_FOCUSED),
+        ).takeIf { it.normal != null || it.hasVariants }
     }
 
     fun insets(): Insets? = tuple(4)?.map { it.float() }?.let { values ->

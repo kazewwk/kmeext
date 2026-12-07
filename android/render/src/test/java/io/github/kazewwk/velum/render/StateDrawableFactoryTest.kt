@@ -54,4 +54,20 @@ class StateDrawableFactoryTest {
         assertTrue(padding.isEmpty)
         assertEquals(0, drawable.minimumWidth)
     }
+
+    @Test fun focusedLinkAndTextColorsUseSpecificStateBeforeWindowFocus() {
+        val text = android.widget.TextView(org.robolectric.RuntimeEnvironment.getApplication())
+        val fallback = android.content.res.ColorStateList.valueOf(Color.GRAY)
+        val states = VisualStates<Int?>(null, pressed = Color.GREEN, disabled = Color.RED,
+            focused = Color.CYAN, enabledFocused = Color.MAGENTA, windowFocused = Color.YELLOW)
+        text.setLinkTextColor(StateDrawableFactory.textColors(states, fallback))
+        val list = text.linkTextColors
+        assertEquals(Color.GRAY, list.defaultColor)
+        assertEquals(Color.RED, list.getColorForState(intArrayOf(STATE_FOCUSED), 0))
+        assertEquals(Color.GREEN, list.getColorForState(intArrayOf(STATE_ENABLED, STATE_FOCUSED, STATE_PRESSED), 0))
+        assertEquals(Color.MAGENTA, list.getColorForState(intArrayOf(STATE_ENABLED, STATE_FOCUSED, STATE_WINDOW_FOCUSED), 0))
+        assertEquals(Color.YELLOW, list.getColorForState(intArrayOf(STATE_ENABLED, STATE_WINDOW_FOCUSED), 0))
+        val focused = StateDrawableFactory.textColors(states.copy(enabledFocused = null), fallback)
+        assertEquals(Color.CYAN, focused.getColorForState(intArrayOf(STATE_ENABLED, STATE_FOCUSED, STATE_WINDOW_FOCUSED), 0))
+    }
 }

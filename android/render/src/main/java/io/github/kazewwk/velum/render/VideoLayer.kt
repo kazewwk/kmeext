@@ -18,13 +18,16 @@ internal class VideoLayer(
     context: Context,
     private val source: AssetSource,
     private val spec: BackgroundSpec.Video,
-    private val path: String,
+    private val paths: List<String>,
+    private val timing: LayerTiming,
 ) : TextureView(context), TextureView.SurfaceTextureListener {
     private var player: MediaPlayer? = null
     private var prepared = false
     private var running = false
     private var firstFrame = false
-    private var failed = false
+    private var pathIndex = 0
+    private val entrance = LayerMotion(this)
+    private var entered = false
     private var completed = false
     private var scroll = 0f
     private var videoWidth = 0
@@ -56,9 +59,10 @@ internal class VideoLayer(
     fun setRunning(value: Boolean) {
         if (running == value) return
         running = value
-        if (value && player == null && !failed) surfaceTexture?.let { prepare(it) }
+        if (value && player == null) surfaceTexture?.let(::prepare)
         updatePlayback()
         if (!value) {
+            entrance.stop()
             animate().cancel()
             alpha = 0f
         } else if (firstFrame) {
@@ -72,11 +76,12 @@ internal class VideoLayer(
     }
 
     private fun prepare(texture: SurfaceTexture) {
-        if (!running || failed || player != null) return
-        val media = MediaPlayer()
-        player = media
+        if (!running || player != null) return
+        val path = paths.getOrNull(pathIndex) ?: return
         try {
-            val fd = source.openFd(path) ?: throw java.io.FileNotFoundException()
+            val media = MediaPlayer()
+            player = media
+            val fd = source.openFd(path) ?: throw java.io.FileNotFoundException(path)
             fd.use { media.setDataSource(it.fileDescriptor, it.offset, it.length) }
             Surface(texture).useSurface { media.setSurface(it) }
             media.isLooping = spec.loop
@@ -104,7 +109,7 @@ internal class VideoLayer(
             }
             media.prepareAsync()
         } catch (e: Exception) {
-            fail(e)
+            fail(e, texture)
         }
     }
 
@@ -113,6 +118,7 @@ internal class VideoLayer(
         if (!prepared) return
         try {
             updateVolume()
+            if (player !== media) return
             if (running && !completed) {
                 media.start()
                 val speed = spec.speed.coerceIn(.25f, 4f)
@@ -143,7 +149,8 @@ internal class VideoLayer(
 
     private fun transform() {
         if (width <= 0 || height <= 0 || videoWidth <= 0 || videoHeight <= 0) return
-        ImagePlacement.bounds(dest, videoWidth.toFloat(), videoHeight.toFloat(), width.toFloat(), height.toFloat(), spec.placement, scroll)
+        ImagePlacement.bounds(dest, videoWidth.toFloat(), videoHeight.toFloat(), width.toFloat(), height.toFloat(),
+            spec.placement, scroll, videoGeometry = spec.geometry)
         ImagePlacement.matrix(matrix, dest, width, height)
         setTransform(matrix)
         if (spec.placement.scale == ScaleMode.TILE && Build.VERSION.SDK_INT >= 33 && !tileFailed) {
@@ -158,10 +165,11 @@ internal class VideoLayer(
         }
     }
 
-    private fun fail(error: Exception) {
-        RenderLog.w("Video unavailable; showing the poster", error)
-        failed = true
+    private fun fail(error: Exception, retryTexture: SurfaceTexture? = surfaceTexture) {
+        RenderLog.w("Video unavailable at ${paths.getOrNull(pathIndex)}", error)
         releasePlayer()
+        pathIndex++
+        retryTexture?.let(::prepare)
     }
 
     fun releasePlayer() {
@@ -170,6 +178,9 @@ internal class VideoLayer(
         prepared = false
         firstFrame = false
         completed = false
+        videoWidth = 0
+        videoHeight = 0
+        entrance.stop()
         animate().cancel()
         alpha = 0f
         old?.release()
@@ -187,7 +198,14 @@ internal class VideoLayer(
     private fun reveal() {
         if (running && prepared && !firstFrame) {
             firstFrame = true
-            animate().alpha(1f).setDuration(250).start()
+            when {
+                timing.enter == LayerEnter.NONE -> animate().alpha(1f).setDuration(250).start()
+                entered -> alpha = 1f
+                else -> {
+                    entered = true
+                    entrance.show(timing)
+                }
+            }
         }
     }
 

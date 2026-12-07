@@ -1,5 +1,7 @@
 package io.github.kazewwk.velum.theme.model
 
+import io.github.kazewwk.velum.theme.AssetRefs
+
 internal fun effects(n: ModelNode) = Effects(
     particles = n["particles"].items().orEmpty().mapNotNull { it.obj(::particle) },
     touch = n["touch"].obj(::touch),
@@ -29,7 +31,23 @@ internal fun effects(n: ModelNode) = Effects(
             sensor = this["sensor"].choice(WallpaperSensor.entries, WallpaperSensor::key) ?: WallpaperSensor.GYRO,
         )
     },
+    audio = n["audio"].entries().mapNotNull { (key, node) ->
+        val event = AudioEvent.entries.firstOrNull { it.key == key }
+        val asset = node.asset()
+        when {
+            event == null -> { node.warn("未知的音频事件 $key"); null }
+            asset == null -> null
+            // Bundle asset names keep the original extension.
+            asset.paths.any { AssetRefs.extension(it) !in AUDIO_EXTENSIONS } -> {
+                node.warn("应为支持的音频文件")
+                null
+            }
+            else -> event to asset
+        }
+    }.toMap(),
 )
+
+private val AUDIO_EXTENSIONS = setOf("mp3", "ogg", "wav", "m4a", "aac", "flac")
 
 private fun particle(n: ModelNode): ParticleEffect {
     val preset = n["preset"].choice(ParticlePreset.entries, ParticlePreset::key) ?: ParticlePreset.CUSTOM

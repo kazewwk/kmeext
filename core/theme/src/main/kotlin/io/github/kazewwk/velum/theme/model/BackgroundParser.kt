@@ -1,6 +1,7 @@
 package io.github.kazewwk.velum.theme.model
 
 import io.github.kazewwk.velum.theme.AssetRefs
+import io.github.kazewwk.velum.theme.asNumber
 import kotlinx.serialization.json.JsonObject
 
 internal fun ModelNode.background(): Background? {
@@ -32,16 +33,26 @@ internal fun ModelNode.background(): Background? {
             "color" -> colorBackground(this["color"].required().colors(), motion)
             "gradient" -> gradient(this, motion)
             "image" -> this["src"].required().assets()?.let { src ->
+                val blur = this["blur"]
                 Background.Image(
                     src = src,
                     scale = scale(),
                     align = align(),
-                    blur = this["blur"].float() ?: 0f,
+                    blur = if (blur.value is JsonObject) 0f else blur.float() ?: 0f,
                     dim = this["dim"].bounded(0f..1f) ?: 0f,
                     parallax = this["parallax"].bounded(0f..Background.MAX_PARALLAX) ?: 0f,
                     anchor = anchor(),
                     follow = this["follow"].bool() ?: false,
                     motion = motion,
+                    shortImageAnchor = this["shortImageAnchor"].choice(ScrollAnchor.entries, ScrollAnchor::key),
+                    blurMode = if (blur.value is JsonObject) {
+                        blur["mode"].required().choice(BlurMode.entries, BlurMode::key) ?: BlurMode.DISPLAY
+                    } else BlurMode.DISPLAY,
+                    particles = this["particles"].obj {
+                        this["mode"].required().choice("kmeer")?.let {
+                            SpriteParticles(this["spriteScale"].bounded(.01f..16f) ?: 1f)
+                        }
+                    },
                 )
             }
             "animated" -> this["src"].required().assets()?.let {
@@ -55,15 +66,22 @@ internal fun ModelNode.background(): Background? {
                     speed = this["speed"].float() ?: 1f,
                     scale = scale(),
                     align = align(),
-                    volume = this["volume"].bounded(0f..1f) ?: 0f,
+                    volume = this["volume"].bounded(0f..1f) ?: this["volumeSwitch"]
+                        .read("应为有限数字") { it.asNumber }?.let { if (it == 1.0) 1f else 0f } ?: 0f,
                     anchor = anchor(),
                     follow = this["follow"].bool() ?: false,
                     motion = motion,
+                    geometry = this["geometry"].choice(VideoGeometry.entries, VideoGeometry::key) ?: VideoGeometry.STANDARD,
                 )
             }
             "slideshow" -> slideshow(this, motion)
             "layers" -> this["layers"].required().items(Background.MAX_LAYERS)?.let { nodes ->
-                Background.Layers(nodes.mapNotNull { it.background() }, motion)
+                val layers = nodes.mapNotNull { node ->
+                    val background = node.background() ?: return@mapNotNull null
+                    val z = node["z"].int() ?: 0
+                    if (node["visible"].bool() == false) null else z to background
+                }.sortedBy { it.first }.map { it.second }
+                Background.Layers(layers, motion)
             }
             "material" -> this["ref"].required().obj(::material)?.let { Background.MaterialFill(it, motion) }
             else -> {
@@ -75,7 +93,7 @@ internal fun ModelNode.background(): Background? {
 }
 
 private fun mediaBackground(asset: StateValue<AssetRef>): Background {
-    val extensions = listOfNotNull(asset.normal, asset.pressed, asset.selected, asset.disabled)
+    val extensions = asset.variants
         .flatMap { it.paths }.map(AssetRefs::extension)
     return when {
         extensions.all { it == "mp4" || it == "webm" } -> Background.Video(asset)
@@ -87,17 +105,14 @@ private fun mediaBackground(asset: StateValue<AssetRef>): Background {
 internal fun Background.forSurface(): Background = when (this) {
     is Background.MaterialFill -> colorBackground(material.tint, motion) ?: Background.None
     is Background.Layers -> copy(layers = layers.map(Background::forSurface))
-    is Background.Stateful -> copy(states = with(states) {
-        StateValue(normal?.forSurface(), pressed?.forSurface(), selected?.forSurface(), disabled?.forSurface())
-    })
+    is Background.Stateful -> copy(states = states.map(Background::forSurface))
     else -> this
 }
 
 private fun colorBackground(colors: StateValue<ThemeColor>?, motion: LayerMotion): Background? {
     colors ?: return null
-    fun fill(color: ThemeColor?) = color?.let { Background.Color(it, motion) }
-    if (colors.pressed == null && colors.selected == null && colors.disabled == null) return fill(colors.normal)
-    return Background.Stateful(StateValue(fill(colors.normal), fill(colors.pressed), fill(colors.selected), fill(colors.disabled)))
+    val states = colors.map { Background.Color(it, motion) }
+    return if (colors.hasVariants) Background.Stateful(states) else states.normal
 }
 
 private fun ModelNode.scale() = this["scale"].choice(ScaleMode.entries, ScaleMode::key) ?: ScaleMode.CROP

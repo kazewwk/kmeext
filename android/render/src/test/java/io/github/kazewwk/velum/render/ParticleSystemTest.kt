@@ -130,4 +130,34 @@ class ParticleSystemTest {
         assertEquals(0f, clock.tick(800, 0), 0f)
         assertEquals(0f, clock.tick(5_000_000_000, 60), 0f)
     }
+
+    @Test fun kmeerSpritesFallWithoutRotatingUseByteAlphaAndRespawn() {
+        val system = ParticleSystem(ParticleSpec.kmeer(io.github.kazewwk.velum.render.asset.AssetRef("sprite")), Random(42))
+        system.resize(200f, 200f)
+        assertEquals(16, system.activeCount)
+        repeat(16) {
+            val particle = system.particle(it)
+            assertTrue(particle.vy in 40f..80f)
+            assertEquals(0f, particle.vx, 0f)
+            assertEquals(0f, particle.rotation, 0f)
+            assertEquals(0f, particle.spin, 0f)
+            assertTrue(particle.scale in .2f..1f)
+            assertTrue(particle.alpha in 100f / 255f..254f / 255f)
+            assertEquals(kotlin.math.round(particle.alpha * 255f), particle.alpha * 255f, .0001f)
+        }
+        val sprite = system.particle(0)
+        sprite.x = 30f
+        sprite.y = 10f
+        val speed = sprite.vy
+        system.advance(.2f, horizontalOffset = .5f)
+        assertEquals(30.5f, sprite.x, .0001f)
+        assertEquals(10f + speed * .2f, sprite.y, .0001f)
+        sprite.y = 199f
+        system.advance(.2f)
+        assertEquals(0f, sprite.y, 0f)
+        sprite.x = 199.9f
+        system.advance(.2f, horizontalOffset = .5f)
+        assertEquals(0f, sprite.y, 0f)
+        assertTrue(sprite.x in 0f..200f)
+    }
 }

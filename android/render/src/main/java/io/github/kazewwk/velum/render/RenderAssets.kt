@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import io.github.kazewwk.velum.render.asset.AssetRef
 import io.github.kazewwk.velum.render.asset.AssetSource
+import io.github.kazewwk.velum.render.asset.DensityPicker
 import io.github.kazewwk.velum.render.bitmap.BitmapCache
 import io.github.kazewwk.velum.render.bitmap.BitmapLoader
 import io.github.kazewwk.velum.render.bitmap.DecodeMath
@@ -23,12 +24,33 @@ class RenderAssets(context: Context, val source: AssetSource, private val cache:
     fun path(ref: AssetRef): String? = ref.resolve(source, shortEdge)
 
     fun bitmap(ref: AssetRef, width: Int = 0, height: Int = 0, mode: FitMode = FitMode.NATIVE): Bitmap? =
-        path(ref)?.let { bitmap(it, width, height, mode, 0f) }
+        firstUsable(ref) { bitmap(it, width, height, mode, 0f) }
+
+    internal fun paths(ref: AssetRef): List<String> =
+        DensityPicker.candidates(ref, shortEdge).filter(source::exists)
+
+    internal fun <T : Any> firstUsable(ref: AssetRef, load: (String) -> T?): T? {
+        for (path in DensityPicker.candidates(ref, shortEdge)) {
+            try {
+                if (source.exists(path)) load(path)?.let { return it }
+            } catch (e: Exception) {
+                RenderLog.w("Could not load $path", e)
+            }
+        }
+        return null
+    }
 
     internal fun patch(path: String): Bitmap? =
         cache.getOrPut("$namespace/patch/$path") { loader.decodePatch(path) }
 
-    internal fun bitmap(path: String, width: Int, height: Int, mode: FitMode, blurPx: Float): Bitmap? {
+    internal fun bitmap(
+        path: String, width: Int, height: Int, mode: FitMode, blurPx: Float, blurMode: BlurMode = BlurMode.DISPLAY,
+    ): Bitmap? {
+        if (blurMode == BlurMode.KMEER) {
+            return cache.getOrPut("$namespace/kmeer-blur/$path") {
+                loader.decodeKmeerBlur(path)?.also { StackBlur().blur(it, 25, clampToImage = false) }
+            }
+        }
         val key = BitmapCache.key("$namespace/$path", width, height, "/$mode/$blurPx")
         return cache.getOrPut(key) {
             val downsample = DecodeMath.blurDownscale(blurPx)

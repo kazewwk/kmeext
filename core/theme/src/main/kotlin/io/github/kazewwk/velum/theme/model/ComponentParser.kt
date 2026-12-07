@@ -2,7 +2,8 @@ package io.github.kazewwk.velum.theme.model
 
 internal fun components(n: ModelNode) = Components(
     titleBar = n["titleBar"].obj {
-        TitleBarStyle(this["background"].background(), this["textColor"].colors(), this["iconTint"].tint(), this["divider"].divider())
+        TitleBarStyle(this["background"].background(), this["textColor"].colors(), this["iconTint"].tint(),
+            this["divider"].divider(), this["linkColor"].colors())
     },
     tabBar = n["tabBar"].obj(::tabBar),
     inputBar = n["inputBar"].obj(::inputBar),
@@ -18,7 +19,8 @@ internal fun components(n: ModelNode) = Components(
     navBar = n["navBar"].obj(::systemBar),
     popupMenu = n["popupMenu"].obj(::visual),
     chatTitle = n["chatTitle"].obj {
-        ChatTitleStyle(this["textColor"].colors(), this["nickname"].colors(), this["nicknameExtra"].colors())
+        ChatTitleStyle(this["textColor"].colors(), this["nickname"].colors(), this["nicknameExtra"].colors(),
+            this["linkColor"].colors())
     },
     chatTips = n["chatTips"].obj { ChatTipsStyle(this["unread"].obj(::visual), this["newMessage"].obj(::visual)) },
     messageMenu = n["messageMenu"].obj(::visual),
@@ -85,9 +87,12 @@ private fun inputBar(n: ModelNode) = InputBarStyle(
 
 private fun bubble(n: ModelNode): BubbleStyle {
     val insets = n["insets"].insets()
+    val autoNinePatch = n["autoNinePatch"].bool() ?: false
     fun valid(asset: AssetRef?): AssetRef? {
-        if (asset == null || insets != null || asset.paths.all { it.endsWith(".9.png", ignoreCase = true) }) return asset
-        return AssetRef(
+        if (asset == null) return null
+        if (autoNinePatch) return asset.copy(preferred = AssetTier.QHD)
+        if (insets != null || asset.paths.all { it.endsWith(".9.png", ignoreCase = true) }) return asset
+        return asset.copy(
             hd = asset.hd?.takeIf { it.endsWith(".9.png", ignoreCase = true) },
             fhd = asset.fhd?.takeIf { it.endsWith(".9.png", ignoreCase = true) },
             qhd = asset.qhd?.takeIf { it.endsWith(".9.png", ignoreCase = true) },
@@ -96,12 +101,12 @@ private fun bubble(n: ModelNode): BubbleStyle {
     val image = n["image"].states { node ->
         val asset = node.asset()
         val ninePatch = valid(asset)
-        if (asset != ninePatch) node.warn("普通气泡图片需要 insets，已忽略缺少 insets 的档位")
+        if (!autoNinePatch && asset != ninePatch) node.warn("普通气泡图片需要 insets，已忽略缺少 insets 的档位")
         ninePatch
     }
     val pressed = n["pressedImage"].asset()
     val pressedValid = valid(pressed)
-    if (pressed != pressedValid) n["pressedImage"].warn("普通气泡图片需要 insets，已忽略缺少 insets 的档位")
+    if (!autoNinePatch && pressed != pressedValid) n["pressedImage"].warn("普通气泡图片需要 insets，已忽略缺少 insets 的档位")
     return BubbleStyle(
         image = image,
         pressedImage = pressedValid,
@@ -112,6 +117,7 @@ private fun bubble(n: ModelNode): BubbleStyle {
         linkColor = n["linkColor"].colors(),
         padding = n["padding"].insets(),
         maxWidthRatio = n["maxWidthRatio"].bounded(0f..1f),
+        autoNinePatch = autoNinePatch,
     )
 }
 

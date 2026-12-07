@@ -62,6 +62,7 @@ data class SurfaceStyle(
     val logo: StateValue<AssetRef>? = null,
     val loginButton: StateValue<AssetRef>? = null,
     val special: List<SpecialBackground> = emptyList(),
+    val specialEnabled: Boolean = true,
 ) {
     companion object {
         const val GLOBAL = "global"
@@ -77,6 +78,9 @@ data class SurfaceStyle(
 data class SurfaceStatusBar(val color: StateValue<ThemeColor>? = null, val icons: BarStyle? = null)
 
 enum class MessageScope(val key: String) { INPUT("input"), RECEIVED("received"), SENT("sent"), ANY("any") }
+enum class SpecialDisplay(val key: String) { SWAP("swap"), OVERLAY("overlay") }
+enum class KeywordEditMode { APPEND, OVERRIDE }
+data class SpecialKeywordEdit(val words: List<String>, val mode: KeywordEditMode = KeywordEditMode.APPEND)
 
 data class SpecialBackground(
     val keywords: List<String>,
@@ -85,13 +89,22 @@ data class SpecialBackground(
     val duration: Long = 0,
     val scope: MessageScope = MessageScope.ANY,
     val caseSensitive: Boolean = false,
+    val display: SpecialDisplay = SpecialDisplay.SWAP,
 ) {
     fun matches(text: String, received: Boolean): Boolean =
         matches(text, if (received) MessageScope.RECEIVED else MessageScope.SENT)
 
     fun matches(text: CharSequence, source: MessageScope): Boolean =
         (scope == MessageScope.ANY || scope == source) && match == "contains" &&
-            keywords.take(MAX_KEYWORDS).any { it.isNotBlank() && text.contains(it, ignoreCase = !caseSensitive) }
+            keywords.take(MAX_KEYWORDS * 2).any { it.isNotBlank() && text.contains(it, ignoreCase = !caseSensitive) }
+
+    internal fun withKeywords(edit: SpecialKeywordEdit?): SpecialBackground {
+        val defaults = if (edit?.mode == KeywordEditMode.OVERRIDE) emptyList() else keywords.take(MAX_KEYWORDS)
+        val custom = edit?.words.orEmpty().asSequence().map(String::trim).filter(String::isNotEmpty)
+            .distinctBy { if (caseSensitive) it else it.lowercase() }.take(MAX_KEYWORDS)
+        return copy(keywords = (defaults.asSequence() + custom)
+            .distinctBy { if (caseSensitive) it else it.lowercase() }.toList())
+    }
 
     companion object {
         const val MAX_GROUPS = 16
@@ -106,6 +119,7 @@ data class TitleBarStyle(
     val textColor: StateValue<ThemeColor>? = null,
     val iconTint: Tint? = null,
     val divider: Divider? = null,
+    val linkColor: StateValue<ThemeColor>? = null,
 )
 
 enum class TabBarStyleKind(val key: String) { DOCKED("docked"), FLOATING("floating") }
@@ -152,6 +166,7 @@ data class BubbleStyle(
     val linkColor: StateValue<ThemeColor>? = null,
     val padding: Insets? = null,
     val maxWidthRatio: Float? = null,
+    val autoNinePatch: Boolean = false,
 ) {
     fun imageFor(state: VisualState): AssetRef? =
         if (state == VisualState.PRESSED) pressedImage ?: image?.get(state) else image?.get(state)
@@ -163,7 +178,7 @@ data class BubbleSetStyle(
     val applyTo: List<String>? = null,
 ) {
     companion object {
-        val APPLY_TARGETS: Set<String> = setOf("text", "reply", "link")
+        val APPLY_TARGETS: Set<String> = setOf("text", "reply", "link", "voice")
     }
 }
 
@@ -242,6 +257,7 @@ data class ChatTitleStyle(
     val textColor: StateValue<ThemeColor>? = null,
     val nickname: StateValue<ThemeColor>? = null,
     val nicknameExtra: StateValue<ThemeColor>? = null,
+    val linkColor: StateValue<ThemeColor>? = null,
 )
 
 data class ChatTipsStyle(val unread: VisualStyle? = null, val newMessage: VisualStyle? = null)
@@ -392,14 +408,19 @@ data class LiveWallpaper(
     val sensor: WallpaperSensor = WallpaperSensor.GYRO,
 )
 
+enum class AudioEvent(val key: String) {
+    RING_1("ring.1"), RING_10000("ring.10000"), RING_10001("ring.10001"), RING_10002("ring.10002"),
+}
+
 data class Effects(
     val particles: List<ParticleEffect> = emptyList(),
     val touch: TouchEffects? = null,
     val transition: TransitionEffect? = null,
     val listAnimation: ListAnimation? = null,
     val liveWallpaper: LiveWallpaper? = null,
+    val audio: Map<AudioEvent, AssetRef> = emptyMap(),
 ) {
     companion object {
-        val KEYS: Set<String> = setOf("particles", "touch", "transition", "listAnimation", "liveWallpaper")
+        val KEYS: Set<String> = setOf("particles", "touch", "transition", "listAnimation", "liveWallpaper", "audio")
     }
 }

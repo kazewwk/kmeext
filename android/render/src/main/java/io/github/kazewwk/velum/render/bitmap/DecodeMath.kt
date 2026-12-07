@@ -99,6 +99,9 @@ object DecodeMath {
         return pack(w.toInt(), h.toInt())
     }
 
+    /** Kmeer samples each source axis independently, before any display sizing. */
+    fun kmeerBlurSize(srcW: Int, srcH: Int): Long = pack(max(1, srcW / 8), max(1, srcH / 8))
+
     /**
      * Factor by which a blurred background is decoded below its display size. Blurring hides the lost
      * detail, and a smaller bitmap keeps the CPU blur cheap: one step per 8 px of blur radius, up to 1/8.

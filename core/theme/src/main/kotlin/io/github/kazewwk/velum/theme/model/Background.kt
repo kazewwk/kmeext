@@ -81,6 +81,10 @@ enum class SlideshowOrder(val key: String) {
 }
 
 enum class ScrollAnchor(val key: String) { TOP("top"), BOTTOM("bottom") }
+enum class BlurMode(val key: String) { DISPLAY("display"), KMEER("kmeer") }
+enum class VideoGeometry(val key: String) { STANDARD("standard"), KMEER("kmeer") }
+
+data class SpriteParticles(val spriteScale: Float = 1f)
 
 enum class LayerEnter(val key: String) { NONE("none"), FADE("fade"), RISE("rise") }
 
@@ -121,6 +125,9 @@ sealed interface Background {
         val anchor: ScrollAnchor = ScrollAnchor.TOP,
         val follow: Boolean = false,
         override val motion: LayerMotion = LayerMotion(),
+        val shortImageAnchor: ScrollAnchor? = null,
+        val blurMode: BlurMode = BlurMode.DISPLAY,
+        val particles: SpriteParticles? = null,
     ) : Background
 
     data class Animated(
@@ -140,6 +147,7 @@ sealed interface Background {
         val anchor: ScrollAnchor = ScrollAnchor.TOP,
         val follow: Boolean = false,
         override val motion: LayerMotion = LayerMotion(),
+        val geometry: VideoGeometry = VideoGeometry.STANDARD,
     ) : Background
 
     data class Slideshow(
