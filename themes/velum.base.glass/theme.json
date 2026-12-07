@@ -23,17 +23,6 @@
       "bubble": 18,
       "bar": 24
     },
-    "font": {
-      "default": "assets/fonts/body.ttf",
-      "title": "assets/fonts/title.ttf",
-      "scale": 1,
-      "applyTo": [
-        "chat",
-        "list",
-        "title",
-        "input"
-      ]
-    },
     "material": {
       "glass": {
         "type": "liquid",
@@ -404,50 +393,50 @@
       "icons": {
         "message": {
           "normal": "assets/icons/light/tab.message.png",
-          "selected": "assets/icons/light/titleBar.logo.png",
+          "selected": "assets/icons/light/tab.message.selected.png",
           "dark": {
             "normal": "assets/icons/dark/tab.message.png",
-            "selected": "assets/icons/dark/titleBar.logo.png"
+            "selected": "assets/icons/dark/tab.message.selected.png"
           }
         },
         "contacts": {
           "normal": "assets/icons/light/tab.contacts.png",
-          "selected": "assets/icons/light/titleBar.logo.png",
+          "selected": "assets/icons/light/tab.contacts.selected.png",
           "dark": {
             "normal": "assets/icons/dark/tab.contacts.png",
-            "selected": "assets/icons/dark/titleBar.logo.png"
+            "selected": "assets/icons/dark/tab.contacts.selected.png"
           }
         },
         "discover": {
           "normal": "assets/icons/light/tab.discover.png",
-          "selected": "assets/icons/light/titleBar.logo.png",
+          "selected": "assets/icons/light/tab.discover.selected.png",
           "dark": {
             "normal": "assets/icons/dark/tab.discover.png",
-            "selected": "assets/icons/dark/titleBar.logo.png"
+            "selected": "assets/icons/dark/tab.discover.selected.png"
           }
         },
         "me": {
           "normal": "assets/icons/light/tab.me.png",
-          "selected": "assets/icons/light/titleBar.logo.png",
+          "selected": "assets/icons/light/tab.me.selected.png",
           "dark": {
             "normal": "assets/icons/dark/tab.me.png",
-            "selected": "assets/icons/dark/titleBar.logo.png"
+            "selected": "assets/icons/dark/tab.me.selected.png"
           }
         },
         "channel": {
           "normal": "assets/icons/light/tab.channel.png",
-          "selected": "assets/icons/light/titleBar.logo.png",
+          "selected": "assets/icons/light/tab.channel.selected.png",
           "dark": {
             "normal": "assets/icons/dark/tab.channel.png",
-            "selected": "assets/icons/dark/titleBar.logo.png"
+            "selected": "assets/icons/dark/tab.channel.selected.png"
           }
         },
         "video": {
           "normal": "assets/icons/light/tab.video.png",
-          "selected": "assets/icons/light/titleBar.logo.png",
+          "selected": "assets/icons/light/tab.video.selected.png",
           "dark": {
             "normal": "assets/icons/dark/tab.video.png",
-            "selected": "assets/icons/dark/titleBar.logo.png"
+            "selected": "assets/icons/dark/tab.video.selected.png"
           }
         }
       },
@@ -796,13 +785,28 @@
     "titleBar.avatarFrame": "assets/icons/light/titleBar.avatarFrame.png",
     "tab.message": {
       "normal": "assets/icons/light/tab.message.png",
-      "selected": "assets/icons/light/titleBar.logo.png"
+      "selected": "assets/icons/light/tab.message.selected.png"
     },
-    "tab.contacts": "assets/icons/light/tab.contacts.png",
-    "tab.discover": "assets/icons/light/tab.discover.png",
-    "tab.me": "assets/icons/light/tab.me.png",
-    "tab.channel": "assets/icons/light/tab.channel.png",
-    "tab.video": "assets/icons/light/tab.video.png",
+    "tab.contacts": {
+      "normal": "assets/icons/light/tab.contacts.png",
+      "selected": "assets/icons/light/tab.contacts.selected.png"
+    },
+    "tab.discover": {
+      "normal": "assets/icons/light/tab.discover.png",
+      "selected": "assets/icons/light/tab.discover.selected.png"
+    },
+    "tab.me": {
+      "normal": "assets/icons/light/tab.me.png",
+      "selected": "assets/icons/light/tab.me.selected.png"
+    },
+    "tab.channel": {
+      "normal": "assets/icons/light/tab.channel.png",
+      "selected": "assets/icons/light/tab.channel.selected.png"
+    },
+    "tab.video": {
+      "normal": "assets/icons/light/tab.video.png",
+      "selected": "assets/icons/light/tab.video.selected.png"
+    },
     "popup.groupChat": "assets/icons/light/popup.groupChat.png",
     "popup.addFriend": "assets/icons/light/popup.addFriend.png",
     "popup.scan": "assets/icons/light/popup.scan.png",
@@ -829,7 +833,7 @@
     "input.more": "assets/icons/light/input.more.png",
     "input.send": {
       "normal": "assets/icons/light/input.send.png",
-      "disabled": "assets/icons/light/list.muted.png"
+      "disabled": "assets/icons/light/input.send.disabled.png"
     },
     "input.panel": "assets/icons/light/input.panel.png",
     "panel.file": "assets/icons/light/panel.file.png",
@@ -842,13 +846,13 @@
     "drawer.scan": "assets/icons/light/drawer.scan.png",
     "drawer.checkIn": "assets/icons/light/drawer.checkIn.png",
     "drawer.checkedIn": "assets/icons/light/drawer.checkedIn.png",
-    "drawer.avatarFrame": "assets/icons/light/drawer.avatarFrame.png",
+    "drawer.avatarFrame": "assets/icons/light/titleBar.avatarFrame.png",
     "drawer.back": "assets/icons/light/drawer.back.png",
     "contacts.newFriend": "assets/icons/light/contacts.newFriend.png",
     "contacts.groupNotice": "assets/icons/light/contacts.groupNotice.png",
     "contacts.arrow": "assets/icons/light/contacts.arrow.png",
     "settings.arrow": "assets/icons/light/settings.arrow.png",
-    "settings.avatarFrame": "assets/icons/light/settings.avatarFrame.png",
+    "settings.avatarFrame": "assets/icons/light/titleBar.avatarFrame.png",
     "settings.item.profile": "assets/icons/light/settings.item.profile.png",
     "secondary.left": "assets/icons/light/secondary.left.png",
     "secondary.right": "assets/icons/light/secondary.right.png",
@@ -863,13 +867,28 @@
       "titleBar.avatarFrame": "assets/icons/dark/titleBar.avatarFrame.png",
       "tab.message": {
         "normal": "assets/icons/dark/tab.message.png",
-        "selected": "assets/icons/dark/titleBar.logo.png"
+        "selected": "assets/icons/dark/tab.message.selected.png"
       },
-      "tab.contacts": "assets/icons/dark/tab.contacts.png",
-      "tab.discover": "assets/icons/dark/tab.discover.png",
-      "tab.me": "assets/icons/dark/tab.me.png",
-      "tab.channel": "assets/icons/dark/tab.channel.png",
-      "tab.video": "assets/icons/dark/tab.video.png",
+      "tab.contacts": {
+        "normal": "assets/icons/dark/tab.contacts.png",
+        "selected": "assets/icons/dark/tab.contacts.selected.png"
+      },
+      "tab.discover": {
+        "normal": "assets/icons/dark/tab.discover.png",
+        "selected": "assets/icons/dark/tab.discover.selected.png"
+      },
+      "tab.me": {
+        "normal": "assets/icons/dark/tab.me.png",
+        "selected": "assets/icons/dark/tab.me.selected.png"
+      },
+      "tab.channel": {
+        "normal": "assets/icons/dark/tab.channel.png",
+        "selected": "assets/icons/dark/tab.channel.selected.png"
+      },
+      "tab.video": {
+        "normal": "assets/icons/dark/tab.video.png",
+        "selected": "assets/icons/dark/tab.video.selected.png"
+      },
       "popup.groupChat": "assets/icons/dark/popup.groupChat.png",
       "popup.addFriend": "assets/icons/dark/popup.addFriend.png",
       "popup.scan": "assets/icons/dark/popup.scan.png",
@@ -896,7 +915,7 @@
       "input.more": "assets/icons/dark/input.more.png",
       "input.send": {
         "normal": "assets/icons/dark/input.send.png",
-        "disabled": "assets/icons/dark/list.muted.png"
+        "disabled": "assets/icons/dark/input.send.disabled.png"
       },
       "input.panel": "assets/icons/dark/input.panel.png",
       "panel.file": "assets/icons/dark/panel.file.png",
@@ -909,13 +928,13 @@
       "drawer.scan": "assets/icons/dark/drawer.scan.png",
       "drawer.checkIn": "assets/icons/dark/drawer.checkIn.png",
       "drawer.checkedIn": "assets/icons/dark/drawer.checkedIn.png",
-      "drawer.avatarFrame": "assets/icons/dark/drawer.avatarFrame.png",
+      "drawer.avatarFrame": "assets/icons/dark/titleBar.avatarFrame.png",
       "drawer.back": "assets/icons/dark/drawer.back.png",
       "contacts.newFriend": "assets/icons/dark/contacts.newFriend.png",
       "contacts.groupNotice": "assets/icons/dark/contacts.groupNotice.png",
       "contacts.arrow": "assets/icons/dark/contacts.arrow.png",
       "settings.arrow": "assets/icons/dark/settings.arrow.png",
-      "settings.avatarFrame": "assets/icons/dark/settings.avatarFrame.png",
+      "settings.avatarFrame": "assets/icons/dark/titleBar.avatarFrame.png",
       "settings.item.profile": "assets/icons/dark/settings.item.profile.png",
       "secondary.left": "assets/icons/dark/secondary.left.png",
       "secondary.right": "assets/icons/dark/secondary.right.png",
