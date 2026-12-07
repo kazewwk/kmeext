@@ -60,7 +60,7 @@ class WechatScreenshotTest {
         ShadowChoreographer.setPaused(true)
         val phase = System.getenv("VELUM_WECHAT_SHOT_PHASE")
         assumeNotNull(phase)
-        return requireNotNull(phase).also { require(it in setOf("before", "after", "after-r2")) }
+        return requireNotNull(phase).also { require(it in setOf("before", "after", "after-r2", "after-r3")) }
     }
 
     @Test fun sakura() = render("sakura", "velum.sub.sakura")
@@ -124,13 +124,16 @@ class WechatScreenshotTest {
                 assertEquals(page, window.page().key)
                 assertEquals(HostTarget.WECHAT, window.selected().app)
                 assertEquals(dark, window.selected().dark)
+                val checkChrome = phase == "after-r3" &&
+                    (name == "miku" && (page == "main" || page == "chat" && dark) ||
+                        name == "rrine" && page == "main" && dark)
                 snapshot(decor, "$page-$name-${mode(dark)}-$phase")
                 if (phase.startsWith("after")) {
                     assertEquals(oldTitleTop, windowTop(scene.title))
                     assertEquals(oldTitleHeight, scene.title.height)
                     assertTrue(TransparencyController.isLocked(scene.root))
                     if (page == "profile") assertNull(scene.title.background)
-                    if (phase == "after-r2") {
+                    if (phase in setOf("after-r2", "after-r3")) {
                         @Suppress("DEPRECATION")
                         val windowChrome = (scene.root.context as android.app.Activity).window
                         @Suppress("DEPRECATION")
@@ -158,6 +161,15 @@ class WechatScreenshotTest {
                 if (page == "chat" && name == "miku") {
                     scene.root.tree().filterIsInstance<EditText>().first().setText("miku")
                     snapshot(decor, "chat-miku-egg-${mode(dark)}-$phase")
+                }
+                if (checkChrome) {
+                    val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+                    try {
+                        decor.draw(Canvas(bitmap))
+                        WechatChromeRenderCheck.verify(scene, decor, bitmap)
+                    } finally {
+                        bitmap.recycle()
+                    }
                 }
                 val diagnostics = output.resolve("$page-$name-${mode(dark)}-$phase.txt")
                 Files.write(diagnostics, window.diagnostics())
@@ -246,9 +258,12 @@ class WechatScreenshotTest {
             frame(decor)
         }
         val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
-        decor.draw(Canvas(bitmap))
-        Files.newOutputStream(output.resolve("$name.png")).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        bitmap.recycle()
+        try {
+            decor.draw(Canvas(bitmap))
+            WechatScreenshotPng.write(bitmap, output.resolve("$name.png"))
+        } finally {
+            bitmap.recycle()
+        }
     }
 
     private fun mode(dark: Boolean) = if (dark) "dark" else "light"

@@ -104,6 +104,23 @@ class WindowStylers internal constructor(
     var hasScene: Boolean = false
         internal set
     internal var wechatBackdrop: ViewGroup? = null
+    val chromeBackdrop: View? get() = wechatBackdrop
+
+    /** Render bindings supply colors resolved against their painted backdrop. */
+    fun chromeForeground(view: View, color: Int, hint: Boolean = false) {
+        when (view) {
+            is TextView -> if (hint) {
+                val original = view.hintTextColors
+                visuals.remember(view, "hintColor") { (it as TextView).setHintTextColor(original) }
+                view.setHintTextColor(color)
+            } else {
+                val original = view.textColors
+                visuals.remember(view, "textColor") { (it as TextView).setTextColor(original) }
+                view.setTextColor(color)
+            }
+            is android.widget.ImageView -> visuals.tint(view, android.content.res.ColorStateList.valueOf(color))
+        }
+    }
 
     fun wechatTitleBacking(title: View): View? {
         val host = wechatBackdrop ?: return null

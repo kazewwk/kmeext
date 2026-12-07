@@ -18,7 +18,13 @@ class TabIconView(context: Context) : ImageView(context) {
     @JvmField val paint = Paint()
     var drawHook: ((Canvas, () -> Unit) -> Unit)? = null
     override fun onDraw(canvas: Canvas) {
-        val original = { super.onDraw(canvas) }
+        val original = {
+            if (paint.colorFilter == null) super.onDraw(canvas) else {
+                val layer = canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), paint)
+                super.onDraw(canvas)
+                canvas.restoreToCount(layer)
+            }
+        }
         drawHook?.invoke(canvas, original) ?: original()
     }
 }

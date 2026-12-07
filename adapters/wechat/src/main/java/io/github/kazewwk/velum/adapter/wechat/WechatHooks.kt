@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Dialog
 import android.content.res.ColorStateList
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.os.Bundle
 import android.view.View
@@ -28,9 +29,11 @@ import io.github.kazewwk.velum.engine.TransparencyController
 import io.github.kazewwk.velum.engine.WindowStylers
 import io.github.kazewwk.velum.theme.ThemeView
 import io.github.kazewwk.velum.theme.model.Background
+import io.github.kazewwk.velum.theme.model.IconSpec
 import io.github.kazewwk.velum.theme.model.StateValue
 import io.github.kazewwk.velum.theme.model.ThemeColor
 import io.github.kazewwk.velum.theme.model.Tint
+import io.github.kazewwk.velum.theme.model.VisualState
 import java.lang.ref.WeakReference
 import java.lang.reflect.Field
 import java.util.WeakHashMap
@@ -619,30 +622,57 @@ internal class WechatHooks(
             val complete = items.size == WechatRules.tabPages.size
             if (!complete) renderDiagnostic("tabs", "found ${items.size} native tab targets")
             val labels = items.mapNotNull { it.label }.toSet()
-            if (complete && features.allows(Feature.BAR)) {
+            val barEnabled = complete && features.allows(Feature.BAR)
+            val protect = barEnabled && stylers.hasScene
+            if (barEnabled) {
                 val strip = views.tabStrip(bar, items)
                 stylers.bars.tabInWechatLayout(bar, strip)
-                stylers.bars.tabItems(labels.toList(), emptyList())
+                if (!protect) stylers.bars.tabItems(labels.toList(), emptyList())
                 if (features.allows(Feature.COMPONENTS)) bar.tree().filterIsInstance<TextView>()
                     .filter { it !in labels && it.isShownWithin(bar) && it.text.any(Char::isDigit) }
                     .forEach { stylers.components.badge(it, muted = false) }
             }
-            if (found.method("tabs.iconDraw") != null) {
-                val stale = tabIcons.filterValues { it.bar.get() === bar }.keys
-                stale.forEach { tabIcons.remove(it); it.invalidate() }
-                val icons = IconStyler.mapping(theme.model)
-                val tint = (theme.model.components.tabBar?.iconTint as? Tint.Color)?.color
-                for (item in items.takeIf { complete }.orEmpty()) {
-                    val appearance = WechatTabIcon(icons[views.tabKeys[item.index]], tint) {
-                        stylers.icons.image(item.icon, it)
+
+            val stale = tabIcons.filterValues { it.bar.get() === bar }.keys
+            stale.forEach { tabIcons.remove(it); it.invalidate() }
+            val draw = found.method("tabs.iconDraw")
+            val icons = IconStyler.mapping(theme.model)
+            val spec = theme.model.components.tabBar
+            val tint = (spec?.iconTint as? Tint.Color)?.color
+            val targets = mutableListOf<WechatChromeTarget>()
+            for (item in items.takeIf { complete }.orEmpty()) {
+                val selected = item.page == page
+                val state = if (selected) VisualState.SELECTED else VisualState.NORMAL
+                val appearance = draw?.let {
+                    WechatTabIcon(icons[views.tabKeys[item.index]], tint) { spec ->
+                        stylers.icons.image(item.icon, spec)
+                    }.also { icon ->
+                        tabIcons[item.icon] = TabIcon(item.page, theme, WeakReference(item.container), WeakReference(bar), icon)
+                        item.icon.invalidate()
                     }
-                    tabIcons[item.icon] = TabIcon(item.page, theme, WeakReference(item.container), WeakReference(bar), appearance)
-                    item.icon.invalidate()
+                }
+                if (protect) {
+                    val native = item.label?.currentTextColor ?: if (theme.dark) Color.WHITE else Color.BLACK
+                    val labelColor = spec?.labelColor?.get(state)?.argb ?: native
+                    item.label?.let { label ->
+                        targets += WechatChromeTarget(label, labelColor, 4.5) { stylers.chromeForeground(label, it) }
+                    }
+                    val iconColor = appearance?.requestedTint(selected, native) ?: tint?.get(state)?.argb ?: native
+                    targets += WechatChromeTarget(item.icon, iconColor, 3.0) {
+                        if (appearance != null) {
+                            appearance.readableTint = it
+                            item.icon.invalidate()
+                        } else stylers.chromeForeground(item.icon, it)
+                    }
                 }
             }
+            if (protect) stylers.bindChromeColors(bar, theme.dark, targets)
         }
         if (page == "chat") {
-            views.footer(root)?.let(views::edit)?.let { activeInputs[activity] = WeakReference(it) }
+            views.footer(root)?.let { footer ->
+                views.edit(footer)?.let { activeInputs[activity] = WeakReference(it) }
+                if (theme != null && features.allows(Feature.BAR) && stylers.hasScene) styleInputColors(footer, stylers, theme)
+            }
             val conversation = ctx.pages.page(activity).conversation
             val background = theme?.model?.surfaces?.get("chat")?.background
             val override = conversation?.let { theme?.model?.perConversation?.get(it)?.background }
@@ -694,6 +724,35 @@ internal class WechatHooks(
                 it.isShownWithin(root) && it.semanticName().contains("address") && it.semanticName().contains("header")
             }?.let { stylers.components.contactTopCard(it) }
         }
+    }
+
+    private fun styleInputColors(footer: ViewGroup, stylers: WindowStylers, theme: ThemeView) {
+        val targets = mutableListOf<WechatChromeTarget>()
+        val input = theme.model.components.inputBar
+        val fieldStyle = theme.model.components.inputField
+        views.edit(footer)?.let { field ->
+            val text = fieldStyle?.textColor?.normal ?: input?.textColor?.normal
+            val hint = fieldStyle?.hintColor?.normal ?: input?.hintColor?.normal
+            targets += WechatChromeTarget(field, text?.argb ?: field.currentTextColor, 4.5) { stylers.chromeForeground(field, it) }
+            targets += WechatChromeTarget(field, hint?.argb ?: field.currentHintTextColor, 4.5) { stylers.chromeForeground(field, it, hint = true) }
+        }
+        views.send(footer)?.let { send ->
+            val color = input?.sendButton?.textColor?.normal
+            targets += WechatChromeTarget(send, color?.argb ?: send.currentTextColor, 4.5) { stylers.chromeForeground(send, it) }
+        }
+        val inputTint = (input?.iconTint as? Tint.Color)?.color
+        for (slot in views.inputIcons(footer)) {
+            val icon = slot.view as? ImageView ?: continue
+            val state = if (icon.isEnabled) VisualState.NORMAL else VisualState.DISABLED
+            val original = icon.imageTintList
+            val requested = (theme.model.icons[slot.key]?.forState(state) as? IconSpec.Tint)?.color?.get(state)?.argb
+                ?: inputTint?.get(state)?.argb
+                ?: original?.getColorForState(icon.drawableState, original.defaultColor)
+                ?: theme.model.color("icon")?.argb
+                ?: if (theme.dark) Color.WHITE else Color.BLACK
+            targets += WechatChromeTarget(icon, requested, 3.0) { stylers.chromeForeground(icon, it) }
+        }
+        stylers.bindChromeColors(footer, theme.dark, targets)
     }
 
     private fun styleDialog(dialog: Dialog) {

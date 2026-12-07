@@ -95,8 +95,13 @@ class WechatAdapter : HostAdapter, PageAvatarSource {
             if (page == "chat") views.footer(root)?.let { footer ->
                 val edit = views.edit(footer)
                 stylers.bars.input(footer, edit, views.send(footer))
-                stylers.bars.inputIcons(views.inputIcons(footer).map(IconTarget::view))
-                if (edit != null) stylers.components.inputField(edit, restore = false)
+                val icons = views.inputIcons(footer).map(IconTarget::view)
+                if (stylers.hasScene) icons.filterIsInstance<ImageView>().forEach { icon ->
+                    val nativeTint = icon.imageTintList
+                    stylers.onVisualRestore(icon, "tint") { (it as ImageView).imageTintList = nativeTint }
+                }
+                stylers.bars.inputIcons(icons)
+                if (edit != null) stylers.components.inputField(edit, restore = false, colorFromBackdrop = stylers.hasScene)
             }
         }
         host?.styleAfterLayout(activity, page, stylers, features)
