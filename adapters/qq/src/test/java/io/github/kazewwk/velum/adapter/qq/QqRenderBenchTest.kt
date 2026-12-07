@@ -39,6 +39,7 @@ import io.github.kazewwk.velum.theme.ThemeResolver
 import io.github.kazewwk.velum.theme.model.ColorContrast
 import io.github.kazewwk.velum.theme.model.ThemeColor
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -251,6 +252,32 @@ class QqRenderBenchTest {
                 host.awaitArtwork()
                 assertTrue("Text mode can be restyled on the same button", send.background is QqGlyphDrawable)
                 assertEquals(Color.TRANSPARENT, send.currentTextColor)
+            }
+        }
+    }
+
+    @Test fun sakuraDarkGradientShowsThroughTheNativeMessageViewport() = withThemes { loaded ->
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("velum.sub.sakura")
+        Host(temp.root, theme).use { host ->
+            RuntimeEnvironment.setQualifiers("+night")
+            val fixture = host.show("chat-enabled", true)
+            host.awaitArtwork()
+            val viewport = checkNotNull(QqViewSignals(host.activity).chatList)
+            assertNull("The selected message viewport must reveal the page wallpaper", viewport.background)
+            val root = fixture.root
+            val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+            try {
+                root.draw(Canvas(bitmap))
+                val upper = bitmap.getPixel(fixture.dp(6), fixture.dp(162))
+                val lower = bitmap.getPixel(fixture.dp(6), fixture.dp(700))
+                for (color in listOf(upper, lower)) {
+                    assertTrue("Expected an opaque purple gradient, found ${Integer.toHexString(color)}",
+                        Color.alpha(color) == 255 && Color.red(color) in 44..59 &&
+                            Color.green(color) in 30..43 && Color.blue(color) in 55..75)
+                }
+                assertTrue("The lower gradient stop must be lighter", Color.red(lower) > Color.red(upper))
+            } finally {
+                bitmap.recycle()
             }
         }
     }

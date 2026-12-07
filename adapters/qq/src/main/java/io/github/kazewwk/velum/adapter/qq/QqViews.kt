@@ -250,7 +250,7 @@ internal class QqViewSignals(activity: Activity) {
                         twoLevelBackgrounds(twoLevel)).distinct()
                 } else twoLevelBackgrounds(twoLevel)
                 "channel" -> if (kmeerModule != null) channelBackdropViews(channelRoot) else listOfNotNull(channelRoot)
-                "chat" -> (listOfNotNull(chatRoot, notificationList, notificationBackdrop) +
+                "chat" -> (listOfNotNull(chatRoot, chatList, notificationList, notificationBackdrop) +
                     chatList?.parents()?.takeWhile { it !== (root ?: content) }?.filterIsInstance<ViewGroup>().orEmpty()).distinct()
                 "contacts" -> listOfNotNull(contactsHeader, contactsPager) + contactBackdrops
                 "secondary" -> listOfNotNull(secondaryList)
