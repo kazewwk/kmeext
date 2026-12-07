@@ -10,7 +10,7 @@ from pathlib import Path
 
 from PIL import Image, ImageColor
 
-from glyphs import GLYPHS, SUPERSAMPLE, Pen, icon, scaled
+from glyphs import GLYPHS, SUPERSAMPLE, Pen, curve, icon, scaled
 
 ROOT = Path(__file__).resolve().parents[2]
 GLASS = ROOT / "themes" / "velum.base.glass"
@@ -116,7 +116,7 @@ FRAME_SIZE = 384
 FRAME_KEYS = {"titleBar.avatarFrame", "drawer.avatarFrame", "settings.avatarFrame"}
 
 
-def avatar_frame(palette):
+def avatar_frame(palette, sakura):
     pen = Pen(FRAME_SIZE)
     pen.draw.ellipse(scaled((18, 18, 366, 366)), outline=255, width=23 * SUPERSAMPLE)
     alpha = pen.mask.resize((FRAME_SIZE, FRAME_SIZE), Image.Resampling.LANCZOS)
@@ -130,6 +130,21 @@ def avatar_frame(palette):
     image = Image.new("RGB", alpha.size)
     image.putdata([colors[x + y] for y in range(FRAME_SIZE) for x in range(FRAME_SIZE)])
     image.putalpha(alpha)
+    if sakura:
+        petals = Pen(FRAME_SIZE)
+        petals.polygon(
+            *curve((280, 62), (281, 50), (285, 40), (294, 40)),
+            (296, 46),
+            *curve((301, 42), (310, 45), (311, 61), (280, 62)),
+        )
+        petals.polygon(
+            *curve((315, 82), (317, 70), (319, 65), (326, 63)),
+            (329, 69),
+            *curve((335, 68), (341, 76), (332, 82), (315, 82)),
+        )
+        layer = Image.new("RGBA", alpha.size, palette["primary"])
+        layer.putalpha(petals.mask.resize(alpha.size, Image.Resampling.LANCZOS))
+        image.alpha_composite(layer)
     return image
 
 
@@ -160,7 +175,7 @@ def generate_icons(theme, base, leaf):
                 elif state == "disabled":
                     color = "textSecondary"
                 save_png(theme, path, icon(key, palette[color]))
-        save_png(theme, icons["titleBar.avatarFrame"], avatar_frame(palette))
+        save_png(theme, icons["titleBar.avatarFrame"], avatar_frame(palette, theme == SAKURA))
 
 
 def save_png(theme, path, image):
@@ -171,7 +186,9 @@ def save_png(theme, path, image):
 
 def generate():
     base = json.loads((GLASS / "theme.json").read_text(encoding="utf-8"))
+    leaf = json.loads((SAKURA / "theme.json").read_text(encoding="utf-8"))
     generate_icons(GLASS, base, base)
+    generate_icons(SAKURA, base, leaf)
     for mode in ("light", "dark"):
         dark = mode == "dark"
         for tier, (w, h) in {"hd": (160, 104), "fhd": (240, 156), "qhd": (320, 208)}.items():
