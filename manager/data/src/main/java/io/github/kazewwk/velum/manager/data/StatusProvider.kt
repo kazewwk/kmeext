@@ -11,7 +11,6 @@ import android.os.ParcelFileDescriptor
 import io.github.kazewwk.velum.manager.api.Adaptation
 import io.github.kazewwk.velum.manager.api.FeatureIssue
 import io.github.kazewwk.velum.manager.api.HostApp
-import io.github.kazewwk.velum.manager.api.LogEntry
 import io.github.kazewwk.velum.manager.api.SafeModeState
 import java.io.FileNotFoundException
 
@@ -45,12 +44,10 @@ class StatusProvider internal constructor(private val suppliedStorage: ManagerSt
                 val loaded = if (payload.containsKey("loadedBundleVersion")) {
                     payload.getLong("loadedBundleVersion").takeIf { it > 0 }
                 } else current.loadedBundle
-                current.copy(lastSeen = now, loadedBundle = loaded)
+                current.copy(lastSeen = now, loadedBundle = loaded,
+                    versionCode = payload.getLong("versionCode").takeIf { it > 0 } ?: current.versionCode)
             }
-            "log" -> storage.logs.add(
-                LogEntry(now, app, enumValue(payload.getString("level")?.uppercase(), LogEntry.Level.INFO),
-                    payload.getString("tag").orEmpty().take(128), payload.getString("message").orEmpty().take(16_384)),
-            )
+            "log" -> storage.logs.add(readLog(app, payload, now))
             "adaptReport" -> {
                 val report = readAdaptation(payload, now)
                 storage.reports.update(app) { it.copy(adaptation = report) }
@@ -78,26 +75,14 @@ class StatusProvider internal constructor(private val suppliedStorage: ManagerSt
                     is Boolean -> putBoolean(key, value)
                 }
             }
+            putString("bundle", local.text("bundle"))
+            putLong("cleanupSeq", local.number("cleanupSeq") ?: 0)
             putLong("bundleVersion", local.number("bundleVersion") ?: 0)
             putString("bundleSha256", local.text("bundleSha256"))
             putString(Delivery.adaptKey(app), local.text(Delivery.adaptKey(app)))
             putLong("reloadSeq", local.number(Delivery.reloadKey(app)) ?: 0)
             putLong("safeModeResetSeq", local.number("safeModeResetSeq") ?: 0)
         }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun readAdaptation(payload: Bundle, now: Long): Adaptation {
-        val located = payload.getInt("located")
-        val total = payload.getInt("total")
-        require(located in 0..total) { "Invalid adaptation counts" }
-        val status = payload.getString("status")?.uppercase()?.let(Adaptation.Status::valueOf)
-            ?: adaptationStatus(located, total)
-        val missing = payload.getParcelableArrayList<Bundle>("missing").orEmpty().take(512).map {
-            FeatureIssue(it.getString("key").orEmpty().take(128), it.getString("title").orEmpty().take(256),
-                it.getString("detail").orEmpty().take(1024))
-        }
-        return Adaptation(status, located, total, missing, payload.getLong("computedAtMillis", now))
     }
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
@@ -126,4 +111,18 @@ class StatusProvider internal constructor(private val suppliedStorage: ManagerSt
     companion object {
         const val AUTHORITY = "io.github.kazewwk.velum.status"
     }
+}
+
+@Suppress("DEPRECATION")
+internal fun readAdaptation(payload: Bundle, now: Long): Adaptation {
+    val located = payload.getInt("located")
+    val total = payload.getInt("total")
+    require(located in 0..total) { "Invalid adaptation counts" }
+    val status = payload.getString("status")?.uppercase()?.let(Adaptation.Status::valueOf)
+        ?: adaptationStatus(located, total)
+    val missing = payload.getParcelableArrayList<Bundle>("missing").orEmpty().take(512).map {
+        FeatureIssue(it.getString("key").orEmpty().take(128), it.getString("title").orEmpty().take(256),
+            it.getString("detail").orEmpty().take(1024))
+    }
+    return Adaptation(status, located, total, missing, payload.getLong("computedAtMillis", now))
 }

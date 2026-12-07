@@ -95,7 +95,7 @@ internal class DefaultSchemeRepository(
     private fun startLiveSync(worker: CoroutineScope) = worker.launch {
         combine(active, liveSync) { scheme, enabled -> scheme.takeIf { enabled } }
             .debounce(400)
-            .collect { if (it != null && _liveSync.value) publishNow() }
+            .collect { if (it != null) publish(liveOnly = true) }
     }
 
     override suspend fun preview(app: HostApp, dark: Boolean): ResolvedPreview = withContext(io) {
@@ -149,7 +149,10 @@ internal class DefaultSchemeRepository(
     override suspend fun importUserAsset(source: Uri, kind: UserAssetKind): Result<String> =
         ioResult(io) { assets.import(source, kind) }
 
-    override suspend fun publishNow(): Result<Unit> = publishing.withLock {
+    override suspend fun publishNow(): Result<Unit> = publish(liveOnly = false)
+
+    private suspend fun publish(liveOnly: Boolean): Result<Unit> = publishing.withLock {
+        if (liveOnly && !_liveSync.value) return@withLock Result.success(Unit)
         _publish.value = PublishState.Building
         try {
             val published = ioResult(io) {
@@ -168,6 +171,16 @@ internal class DefaultSchemeRepository(
             published.map { Unit }
         } finally {
             if (_publish.value == PublishState.Building) _publish.value = PublishState.Idle
+        }
+    }
+
+    suspend fun cleanupHosts(): Result<Unit> = publishing.withLock {
+        ioResult(io) {
+            synchronized(library.lock) {
+                if (_liveSync.value) store(_active.value, false)
+                delivery.cleanupHosts()
+                _publish.value = PublishState.Idle
+            }
         }
     }
 

@@ -17,6 +17,7 @@ internal data class HostReport(
     val loadedBundle: Long? = null,
     val adaptation: Adaptation = Adaptation.Unknown,
     val safeMode: SafeModeState = SafeModeState.Normal,
+    val versionCode: Long? = null,
 )
 
 internal class StatusStore(root: File) {
@@ -25,6 +26,17 @@ internal class StatusStore(root: File) {
         HostApp.entries.mapNotNull { app -> json.objectAt(app.packageName)?.let { app to decodeReport(it) } }.toMap()
     }.orEmpty())
     val reports = _reports.asStateFlow()
+    val queries = MutableStateFlow<Map<HostApp, HostQueryResult>>(emptyMap())
+
+    fun effectiveReports(provider: Map<HostApp, HostReport>, pull: Map<HostApp, HostQueryResult>): Map<HostApp, HostReport> {
+        val now = System.currentTimeMillis()
+        return HostApp.entries.associateWith { app ->
+            val report = provider[app] ?: HostReport()
+            val queried = pull[app]
+            val fresh = report.lastSeen?.let { now - it in 0..30_000 && it >= (queried?.requestedAt ?: 0) } == true
+            queried?.report ?: if (fresh) report else report.copy(lastSeen = null, loadedBundle = null)
+        }
+    }
 
     @Synchronized
     fun update(app: HostApp, change: (HostReport) -> HostReport) {
@@ -40,6 +52,7 @@ internal class StatusStore(root: File) {
     private fun encodeReport(report: HostReport) = buildJsonObject {
         put("lastSeenMillis", report.lastSeen)
         put("loadedBundleVersion", report.loadedBundle)
+        put("versionCode", report.versionCode)
         put("adaptation", buildJsonObject {
             val adapt = report.adaptation
             put("status", adapt.status.name)
@@ -80,7 +93,7 @@ internal class StatusStore(root: File) {
         val safeMode = safe?.let {
             SafeModeState(enumValue(it.text("level"), SafeModeState.Level.NORMAL), it.text("reason"), it.number("sinceMillis"))
         } ?: SafeModeState.Normal
-        return HostReport(json.number("lastSeenMillis"), json.number("loadedBundleVersion"), adaptation, safeMode)
+        return HostReport(json.number("lastSeenMillis"), json.number("loadedBundleVersion"), adaptation, safeMode, json.number("versionCode"))
     }
 }
 

@@ -12,6 +12,8 @@ import io.github.kazewwk.velum.manager.api.FrameworkState
 import io.github.kazewwk.velum.manager.api.HostApp
 import io.github.kazewwk.velum.manager.api.HostRepository
 import io.github.kazewwk.velum.manager.api.HostState
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +38,8 @@ internal class DefaultHostRepository(
 ) : HostRepository {
     private val packages = MutableStateFlow<Map<HostApp, PackageInfo>>(emptyMap())
     private val running = MutableStateFlow<Set<HostApp>>(emptySet())
+    private val queryClient = HostQueryClient(context)
+    private val queryLock = Mutex()
     private val adaptLocks = HostApp.entries.associateWith { Mutex() }
     private val _hosts = MutableStateFlow(HostApp.entries.map {
         HostState(it, false, null, null, null, false, Adaptation.Unknown,
@@ -45,15 +49,29 @@ internal class DefaultHostRepository(
 
     init {
         worker.launch {
-            combine(packages, framework.state, status.reports, running, ::buildState).collect { _hosts.value = it }
+            combine(packages, framework.state,
+                combine(status.reports, status.queries, status::effectiveReports), running, ::buildState).collect { _hosts.value = it }
         }
-        worker.launch { refresh() }
     }
 
     override suspend fun refresh() = withContext(Dispatchers.IO) {
         framework.refreshScope()
         packages.value = HostApp.entries.mapNotNull { app -> packageInfo(app.packageName)?.let { app to it } }.toMap()
-        _hosts.value = buildState(packages.value, framework.state.value, status.reports.value, running.value)
+        _hosts.value = buildState(packages.value, framework.state.value,
+            status.effectiveReports(status.reports.value, status.queries.value), running.value)
+    }
+
+    override suspend fun queryStatus() = withContext(Dispatchers.IO) {
+        queryLock.withLock {
+            status.queries.value = if (delivery.preferences().flag(HOST_QUERY_ENABLED) == true) coroutineScope {
+                val pending = HostApp.entries.associateWith { app -> async { queryClient.query(app) } }
+                val previous = status.queries.value
+                pending.mapValues { (app, query) ->
+                    val result = query.await()
+                    if (result.report != null) result else result.copy(logs = previous[app]?.logs.orEmpty())
+                }
+            } else emptyMap()
+        }
     }
 
     private fun buildState(
@@ -66,7 +84,7 @@ internal class DefaultHostRepository(
             val label = pkg?.applicationInfo?.loadLabel(context.packageManager)?.toString()
             val report = reports[app] ?: HostReport()
             val adaptation = if (app in running) report.adaptation.copy(status = Adaptation.Status.RUNNING) else report.adaptation
-            HostState(app, pkg != null, label, pkg?.versionName, pkg?.versionCodeCompat(), app.packageName in scope,
+            HostState(app, pkg != null, label, pkg?.versionName, report.versionCode ?: pkg?.versionCodeCompat(), app.packageName in scope,
                 adaptation, report.safeMode, report.lastSeen, report.loadedBundle)
         }
     }

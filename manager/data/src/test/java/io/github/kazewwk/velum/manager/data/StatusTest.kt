@@ -192,7 +192,8 @@ class StatusTest : ManagerTest() {
         installHost(HostApp.QQ, 4100)
         f.service.scopes += HostApp.QQ.packageName
         f.framework.connect(f.service)
-        f.storage.reports.update(HostApp.QQ) { it.copy(lastSeen = 123, loadedBundle = 40) }
+        val heartbeatAt = System.currentTimeMillis()
+        f.storage.reports.update(HostApp.QQ) { it.copy(lastSeen = heartbeatAt, loadedBundle = 40) }
         val hosts = DefaultHostRepository(context, f.framework, f.storage.reports, f.storage.delivery, FinderCatalog.Empty, backgroundScope)
         runCurrent()
         hosts.refresh()
@@ -202,9 +203,19 @@ class StatusTest : ManagerTest() {
         assertEquals("9.0", qq.versionName)
         assertEquals(501L, qq.versionCode)
         assertTrue(qq.inScope)
-        assertEquals(123L, qq.lastSeenMillis)
+        assertEquals(heartbeatAt, qq.lastSeenMillis)
         assertEquals(40L, qq.loadedBundleVersion)
         assertFalse(hosts.hosts.value.first { it.app == HostApp.WECHAT }.installed)
+    }
+
+    @Test fun queryTimeoutSupersedesAnEarlierHeartbeatButAcceptsANewProviderReport() {
+        val store = StatusStore(temp.newFolder())
+        val now = System.currentTimeMillis()
+        val query = mapOf(HostApp.QQ to HostQueryResult(now - 2_500, null))
+        val old = HostReport(lastSeen = now - 5_000, loadedBundle = 6)
+        val newer = old.copy(lastSeen = now - 500, loadedBundle = 7)
+        assertNull(store.effectiveReports(mapOf(HostApp.QQ to old), query).getValue(HostApp.QQ).lastSeen)
+        assertEquals(newer, store.effectiveReports(mapOf(HostApp.QQ to newer), query).getValue(HostApp.QQ))
     }
 
     @Test fun emptyFinderCatalogPublishesSchemaWithBaseAndSplitMetadata() = runTest {

@@ -19,6 +19,11 @@ interface VelumManager {
     val scheme: SchemeRepository
     val settings: SettingsRepository
     val logs: LogRepository
+    val legacy: Boolean
+    val frameworkScopeCleared: StateFlow<Boolean>
+
+    suspend fun restoreScopeAndTheme(): Result<Unit>
+    suspend fun cleanupHosts(): Result<Unit>
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -66,7 +71,7 @@ data class HostState(
     val inScope: Boolean,
     val adaptation: Adaptation,
     val safeMode: SafeModeState,
-    /** Last heartbeat the host process wrote, null if it never ran with the module. */
+    /** Time of the latest host report, if available. */
     val lastSeenMillis: Long?,
     /** Version of the active bundle the host reported as loaded. */
     val loadedBundleVersion: Long?,
@@ -110,6 +115,8 @@ interface HostRepository {
     val hosts: StateFlow<List<HostState>>
 
     suspend fun refresh()
+
+    suspend fun queryStatus()
 
     /** Re-runs DexKit for the installed host APK inside the manager and publishes the cache. */
     suspend fun readapt(app: HostApp): Result<Adaptation>
@@ -323,12 +330,15 @@ data class ManagerSettings(
     val pauseOnPowerSave: Boolean = true,
     val features: Map<Feature, Boolean> = Feature.entries.associateWith { true },
     val verboseLog: Boolean = false,
+    val hostQueryEnabled: Boolean = false,
 )
 
 interface SettingsRepository {
     val settings: StateFlow<ManagerSettings>
 
     suspend fun update(transform: (ManagerSettings) -> ManagerSettings)
+
+    suspend fun resetSafeMode(): Result<Unit>
 
     suspend fun clearAdaptationCache(app: HostApp?): Result<Unit>
 

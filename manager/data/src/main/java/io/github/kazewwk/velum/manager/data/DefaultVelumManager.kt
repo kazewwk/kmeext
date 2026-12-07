@@ -1,8 +1,14 @@
 package io.github.kazewwk.velum.manager.data
 
+import android.app.Activity
+import android.app.Application
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.util.Log
 import io.github.kazewwk.velum.manager.api.VelumManager
 import io.github.kazewwk.velum.manager.api.FrameworkRepository
+import io.github.kazewwk.velum.manager.api.HostApp
 import io.github.kazewwk.velum.manager.api.HostRepository
 import io.github.kazewwk.velum.manager.api.LogRepository
 import io.github.kazewwk.velum.manager.api.SchemeRepository
@@ -11,6 +17,8 @@ import io.github.kazewwk.velum.manager.api.ThemeLibrary
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileNotFoundException
 
@@ -34,6 +42,7 @@ class DefaultVelumManager internal constructor(
     ) : this(context, worker, storage, DefaultFrameworkRepository(worker), catalog)
 
     override val framework: FrameworkRepository get() = frameworkRepository
+    override val legacy = storage.legacy
     private val userAssets = UserAssets(context, storage.root)
 
     init {
@@ -42,15 +51,60 @@ class DefaultVelumManager internal constructor(
 
     private val library = DefaultThemeLibrary(context, File(storage.root, "themes"), userAssets)
     override val themes: ThemeLibrary get() = library
-    override val scheme: SchemeRepository = DefaultSchemeRepository(context, storage.root, library, userAssets, storage.delivery, worker)
+    private val schemes = DefaultSchemeRepository(context, storage.root, library, userAssets, storage.delivery, worker)
+    override val scheme: SchemeRepository get() = schemes
+    private val recovery = FrameworkRecovery(legacy, frameworkRepository, storage.delivery, schemes::publishNow) {
+        HostApp.entries.filterTo(linkedSetOf()) { app ->
+            try {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(app.packageName, 0)
+                true
+            } catch (_: PackageManager.NameNotFoundException) {
+                false
+            }
+        }
+    }
+    override val frameworkScopeCleared = recovery.scopeCleared
+
+    override suspend fun restoreScopeAndTheme(): Result<Unit> = withContext(Dispatchers.IO) { recovery.restore() }
+    override suspend fun cleanupHosts(): Result<Unit> = schemes.cleanupHosts()
+
     override val hosts: HostRepository = DefaultHostRepository(context, frameworkRepository, storage.reports, storage.delivery, catalog, worker)
     override val settings: SettingsRepository =
         DefaultSettingsRepository(context, storage.delivery, storage.reports, frameworkRepository, worker, catalog)
-    override val logs: LogRepository = DefaultLogRepository(context, storage.logs)
+    override val logs: LogRepository = DefaultLogRepository(context, storage.logs, storage.reports)
+
+    init {
+        (context.applicationContext as? Application)?.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            private var started = 0
+            override fun onActivityStarted(activity: Activity) {
+                if (started++ == 0) worker.launch { refresh() }
+            }
+            override fun onActivityStopped(activity: Activity) { started-- }
+            override fun onActivityCreated(activity: Activity, state: Bundle?) {}
+            override fun onActivityResumed(activity: Activity) {}
+            override fun onActivityPaused(activity: Activity) {}
+            override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) {}
+            override fun onActivityDestroyed(activity: Activity) {}
+        })
+        worker.launch { refresh() }
+        if (!legacy) worker.launch {
+            frameworkRepository.remote.collect { if (it != null) checkDelivery() }
+        }
+    }
+
+    private suspend fun refresh() {
+        hosts.refresh()
+        checkDelivery()
+    }
+
+    private suspend fun checkDelivery() {
+        recovery.refresh().onFailure { Log.w("VelumDelivery", "无法检查框架交付状态", it) }
+    }
 }
 
 /** The provider can access host storage before the activity or framework service starts. */
-internal class ManagerStorage(val root: File, legacy: Boolean) {
+internal class ManagerStorage(val root: File, val legacy: Boolean) {
     @Volatile var framework: () -> FrameworkService? = { null }
     val delivery = Delivery(root, { framework() }, legacy)
     val reports = StatusStore(root)

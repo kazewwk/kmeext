@@ -51,12 +51,16 @@ internal class DefaultSettingsRepository(
             )
             if (next != _settings.value) {
                 try {
-                    delivery.settings(next.preferences())
+                    delivery.settings(next.preferences(), mapOf(HOST_QUERY_ENABLED to next.hostQueryEnabled))
                 } finally {
                     _settings.value = decodeSettings(delivery.preferences())
                 }
             }
         }
+    }
+
+    override suspend fun resetSafeMode(): Result<Unit> = ioResult {
+        delivery.increment("safeModeResetSeq")
     }
 
     override suspend fun clearAdaptationCache(app: HostApp?): Result<Unit> = ioResult {
@@ -80,6 +84,8 @@ internal class DefaultSettingsRepository(
     }
 }
 
+internal const val HOST_QUERY_ENABLED = "hostQueryEnabled"
+
 internal fun ManagerSettings.preferences(): Map<String, Any> = mapOf(
     "quality" to quality.name,
     "fpsCap" to fpsCap,
@@ -96,5 +102,6 @@ internal fun decodeSettings(json: JsonObject): ManagerSettings {
         json.flag("pauseOnPowerSave") ?: true,
         Feature.entries.associateWith { it.name.lowercase() !in disabled },
         json.flag("verbose") ?: false,
+        json.flag(HOST_QUERY_ENABLED) ?: false,
     )
 }

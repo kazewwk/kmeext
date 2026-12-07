@@ -49,7 +49,13 @@ class FakeVelumManager(
     frameworkState: FrameworkState = DefaultFramework,
     hosts: List<HostState> = DefaultHosts,
     themes: List<ThemeSummary> = DefaultThemes,
+    scopeCleared: Boolean = false,
 ) : VelumManager {
+    override val legacy = false
+    override val frameworkScopeCleared = MutableStateFlow(scopeCleared)
+    override suspend fun restoreScopeAndTheme() = Result.success(Unit)
+    override suspend fun cleanupHosts() = Result.success(Unit)
+
 
     override val framework = object : FrameworkRepository {
         override val state = MutableStateFlow(frameworkState)
@@ -60,6 +66,7 @@ class FakeVelumManager(
         private val flow = MutableStateFlow(hosts)
         override val hosts: StateFlow<List<HostState>> = flow.asStateFlow()
         override suspend fun refresh() = Unit
+        override suspend fun queryStatus() = Unit
         override suspend fun readapt(app: HostApp): Result<Adaptation> {
             val current = flow.value.first { it.app == app }.adaptation
             return Result.success(current)
@@ -160,6 +167,7 @@ class FakeVelumManager(
     override val settings = object : SettingsRepository {
         override val settings = MutableStateFlow(ManagerSettings())
         override suspend fun update(transform: (ManagerSettings) -> ManagerSettings) = settings.update(transform)
+        override suspend fun resetSafeMode() = Result.success(Unit)
         override suspend fun clearAdaptationCache(app: HostApp?) = Result.success(Unit)
         override suspend fun importAdaptationOverride(source: Uri) = Result.success(Unit)
     }
