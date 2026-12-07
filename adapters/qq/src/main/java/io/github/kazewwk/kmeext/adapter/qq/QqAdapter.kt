@@ -24,6 +24,8 @@ import io.github.kazewwk.kmeext.engine.PageAvatarSource
 import io.github.kazewwk.kmeext.engine.PageBindings
 import io.github.kazewwk.kmeext.engine.TransparencyPolicy
 import io.github.kazewwk.kmeext.engine.WindowStylers
+import io.github.kazewwk.kmeext.engine.withKmeerChatBackground
+import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.ThemeView
 import java.io.File
 import java.lang.reflect.Executable
@@ -57,6 +59,8 @@ class QqAdapter : HostAdapter, PageAvatarSource {
             "contacts" -> theme.qqContactsSurface()
             "secondary" -> theme.qqSecondarySurface()
             "channel" -> theme.qqChannelSurface()
+            "chat" -> super.surface(activity, page, theme, conversation)
+                .withKmeerChatBackground(runtime?.ctx?.kmeerLab?.overrides ?: KmeerLab())
             else -> super.surface(activity, page, theme, conversation)
         }).let(theme::qqWallpaperGeometry)
 
@@ -128,6 +132,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
     private val rows = QqRows(this)
     private val kmeerLayout = QqKmeerLayout(this)
     private val bubbles = QqBubbles(this)
+    private val chatLab = QqChatLab(this)
     private val colorHooks = QqColors.Hooks(this)
     private var loadAssets: QqAssets? = null
 
@@ -153,6 +158,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         colorHooks.install()
         rows.install()
         bubbles.install()
+        chatLab.install()
         kmeerLayout.install()
         bootstrap.install()
         if (!registered) {
@@ -238,6 +244,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
     fun styleChatPage(activity: Activity) {
         val signals = signals(activity)
         bootstrap.apply(activity, "chat", signals)
+        chatLab.apply(activity, signals)
         bubbles.rebindVisible(signals.chatList)
     }
 

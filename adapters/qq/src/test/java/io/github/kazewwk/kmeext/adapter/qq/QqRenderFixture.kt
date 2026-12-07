@@ -61,6 +61,7 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
     var panel: FrameLayout? = null
     var title: TextView? = null
     var shortcuts: PanelIconLinearLayout? = null
+    var lastClickedShortcut: String? = null
     var composer: ViewGroup? = null
     var editor: AIOEditText? = null
     var send: AIOInputSendBtn? = null
@@ -312,7 +313,7 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
         val tools = LinearLayout(activity)
         strip.put(tools)
         listOf("语音", "图片", "拍摄", "红包", "表情", "更多").forEachIndexed { index, label ->
-            val cell = FrameLayout(activity)
+            val cell = FrameLayout(activity).apply { setOnClickListener { lastClickedShortcut = label } }
             cell.put(glyph(label, index, muted), 25, 25, gravity = Gravity.CENTER)
             tools.addView(cell, LinearLayout.LayoutParams(0, -1, 1f))
         }

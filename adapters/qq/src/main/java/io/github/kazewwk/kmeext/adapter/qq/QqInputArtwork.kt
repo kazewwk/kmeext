@@ -1,5 +1,6 @@
 package io.github.kazewwk.kmeext.adapter.qq
 
+import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -13,6 +14,8 @@ import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.ImageView
 import android.widget.TextView
+import io.github.kazewwk.kmeext.engine.Feature
+import io.github.kazewwk.kmeext.engine.HookCallbacks
 import io.github.kazewwk.kmeext.engine.WindowStylers
 import io.github.kazewwk.kmeext.render.StateDrawableFactory
 import io.github.kazewwk.kmeext.render.VisualStates
@@ -207,3 +210,66 @@ internal class QqGlyphDrawable(private val artwork: Drawable, private val glyphS
         super.draw(canvas)
     }
 }
+
+/** Ported from Kmeer (red.lolita.aoba) with the author's permission. */
+internal class QqChatLab(private val runtime: QqRuntime) {
+    fun install() {
+        val callbacks = HookCallbacks(before = { call ->
+            val send = call.receiver as? View ?: return@HookCallbacks
+            if (!send.isEnabled || !send.isType("${QqFinders.AIO}.input.AIOInputSendBtn")) return@HookCallbacks
+            val activity = send.context.activity() ?: return@HookCallbacks
+            val ctx = runtime.ctx
+            if (ctx.pages.page(activity).key != "chat" || ctx.theme(activity) == null) return@HookCallbacks
+            val signals = QqViewSignals(activity)
+            if (send !== signals.send) return@HookCallbacks
+            if (qqOpenVoice(ctx.kmeerLab.overrides.chat?.longPressSendVoice != false, signals.inputIcons)) {
+                call.returnEarly(true)
+            }
+        })
+        for (params in listOf(emptyArray(), arrayOf(Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!))) {
+            runtime.hook(View::class.java.getMethod("performLongClick", *params), Feature.ADAPTATION, callbacks)
+        }
+    }
+
+    fun apply(activity: Activity, signals: QqViewSignals) {
+        val ctx = runtime.ctx
+        if (ctx.theme(activity) == null) return
+        val lab = ctx.kmeerLab.overrides
+        ctx.style(activity, Feature.ADAPTATION) { styler ->
+            val send = signals.send
+            val voice = qqInputControl(signals.inputIcons, "input.voice")
+            if (lab.chat?.longPressSendVoice != false && send != null && !send.isLongClickable && voice != null) {
+                send.isLongClickable = true
+                styler.onVisualRestore(send, "qq:sendLongClick") { it.isLongClickable = false }
+            }
+            lab.chat?.inputHint?.takeIf(String::isNotEmpty)?.let { hint ->
+                signals.edit?.let { editor ->
+                    val original = editor.hint
+                    styler.onVisualRestore(editor, "qq:inputHint") {
+                        val input = it as TextView
+                        if (input.hint?.toString() == hint) input.hint = original
+                    }
+                    editor.hint = hint
+                }
+            }
+            if (lab.display?.cameraEntry == false) {
+                qqInputControl(signals.inputIcons, "input.camera")?.takeIf { it.visibility == View.VISIBLE }?.let { camera ->
+                    camera.visibility = View.INVISIBLE
+                    styler.onVisualRestore(camera, "qq:cameraEntry") {
+                        if (it.visibility == View.INVISIBLE) it.visibility = View.VISIBLE
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun qqInputControl(strip: android.view.ViewGroup?, key: String): View? =
+    QqIcons.inputTargets(strip, emptyList()).filter { it.key == key }.mapNotNull { target ->
+        target.view.parents().takeWhile { it !== strip }.firstOrNull(View::hasOnClickListeners)
+    }.distinct().singleOrNull()
+
+internal fun qqOpenVoice(enabled: Boolean, strip: android.view.ViewGroup?): Boolean =
+    enabled && qqInputControl(strip, "input.voice")
+        ?.takeIf { it.isEnabled && it.visibleOnScreen() }
+        ?.performClick() == true
