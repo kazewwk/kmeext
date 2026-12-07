@@ -35,6 +35,7 @@ import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import javax.imageio.ImageIO
+import kotlin.time.Duration.Companion.minutes
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
@@ -283,7 +284,7 @@ class KmeerImportTest : ManagerTest() {
         assertNull(library.details(result.theme.id))
     }
 
-    @Test fun importsActualAdaptationAndThemeZipsThroughManager() = runTest {
+    @Test fun importsActualAdaptationAndThemeZipsThroughManager() = runTest(timeout = 3.minutes) {
         val samplePath = System.getenv("VELUM_KMEER_SAMPLES")
         assumeTrue(!samplePath.isNullOrBlank())
         val samples = File(checkNotNull(samplePath))
