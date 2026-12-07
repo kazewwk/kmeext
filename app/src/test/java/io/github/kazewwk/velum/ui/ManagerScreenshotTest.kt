@@ -58,6 +58,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.awt.image.BufferedImage
 import java.io.File
 import javax.imageio.ImageIO
 
@@ -80,6 +81,33 @@ class ManagerScreenshotTest {
     }
 
     @get:Rule(order = 1) val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun studioDarkModeLight() = darkMode(false)
+    @Test fun studioDarkModeDark() = darkMode(true)
+    @Test fun conversionReportLight() = conversionReport(false)
+    @Test fun conversionReportDark() = conversionReport(true)
+
+
+    private fun darkMode(dark: Boolean) {
+        studio(screenshotManager(), StudioCategory.COLORS, dark)
+        val anchor = "深色模式"
+        waitForText(anchor)
+        compose.onNodeWithText(anchor).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("自动暗化").assertIsDisplayed()
+        compose.onNodeWithText("与浅色相同").assertIsDisplayed()
+        compose.onNodeWithText("只用背景图").assertIsDisplayed()
+        shoot("studio-dark-mode", dark, "after")
+    }
+
+    private fun conversionReport(dark: Boolean) {
+        content(dark) { VelumApp(screenshotManager(KMEER_FIXTURE), startDestination = Routes.themeDetail(KMEER_FIXTURE), animateBackground = false) }
+        waitForText("真正未映射")
+        compose.onAllNodesWithText("查看原因")[0].performScrollTo().performClick()
+        compose.onNodeWithText("查看原因").performScrollTo().performClick()
+        compose.onNodeWithText("主题和底包均缺少对应的素材文件").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("使用底包").assertIsDisplayed()
+        shoot("theme-detail-conversion", dark, "after")
+    }
 
     @Test fun studioGlassLight() = glass(false)
     @Test fun studioGlassDark() = glass(true)
@@ -312,7 +340,7 @@ class ManagerScreenshotTest {
     }
 
     @OptIn(ExperimentalRoborazziApi::class)
-    private fun shoot(name: String, dark: Boolean): java.awt.image.BufferedImage {
+    private fun shoot(name: String, dark: Boolean, phase: String? = null): BufferedImage {
         compose.waitForIdle()
         compose.waitUntil(10_000) {
             compose.onAllNodes(SemanticsMatcher.expectValue(PreviewAssetLoading, true), useUnmergedTree = true)
@@ -322,6 +350,9 @@ class ManagerScreenshotTest {
         assertEquals(420, compose.activity.resources.displayMetrics.densityDpi)
         val file = File("build/screenshots/$name-${if (dark) "dark" else "light"}.png")
         captureScreenRoboImage(file)
+        if (phase != null) System.getenv("VELUM_STYLE_SHOTS")?.let { directory ->
+            file.copyTo(File(directory, "$name-${if (dark) "dark" else "light"}-$phase.png"), overwrite = true)
+        }
         val image = ImageIO.read(file)
         assertEquals(1080, image.width)
         assertEquals(2400, image.height)
