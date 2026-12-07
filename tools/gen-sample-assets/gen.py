@@ -65,15 +65,20 @@ def backdrop(w, h, dark=False):
         ((177, 220, 250), (223, 249, 248), (211, 203, 252))
     )
 
+    def ease(t):
+        t = min(1.0, max(0.0, t))
+        return t * t * (3 - 2 * t)
+
     def paint(x, y):
-        u, v = x / w, y / h
-        horizon = v + 0.12 * math.sin(u * 8)
-        band = min(23, max(0, int(24 * horizon))) / 23
-        accent = min(15, int(u * 16)) / 15
-        rgb = tuple(int((a * (1 - band) + b * band) * (1 - accent) + c * accent)
-                    for a, b, c in zip(*palette))
-        ring = 0.275 < math.hypot(u - 0.71, (v - 0.39) * 0.53) < 0.288
-        return (*((min(255, c + 13) for c in rgb) if ring else rgb), 255)
+        # Continuous bands (the old 24- and 16-step quantisation turned into visible stairs once the
+        # small source was stretched across a phone screen) and an anti-aliased ring.
+        u, v = (x + 0.5) / w, (y + 0.5) / h
+        band = ease(v + 0.12 * math.sin(u * 8))
+        accent = ease(u) * 0.92
+        rgb = [(a * (1 - band) + b * band) * (1 - accent) + c * accent for a, b, c in zip(*palette)]
+        distance = abs(math.hypot(u - 0.71, (v - 0.39) * 0.53) - 0.2815)
+        ring = max(0.0, 1 - distance / (0.0065 + 1.2 / w))
+        return (*(min(255, round(c + 13 * ring)) for c in rgb), 255)
 
     return png(w, h, paint)
 
