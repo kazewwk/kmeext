@@ -48,7 +48,7 @@ class RenderAssets(context: Context, val source: AssetSource, private val cache:
     ): Bitmap? {
         if (blurMode == BlurMode.KMEER) {
             return cache.getOrPut("$namespace/kmeer-blur/$path") {
-                loader.decodeKmeerBlur(path)?.also { StackBlur().blur(it, 25, clampToImage = false) }
+                loader.decodeKmeerBlur(path)?.also { StackBlur().blurKmeer(it) }
             }
         }
         val key = BitmapCache.key("$namespace/$path", width, height, "/$mode/$blurPx")

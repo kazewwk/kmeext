@@ -245,7 +245,8 @@ internal class QqBubbles(private val runtime: QqRuntime) {
 
     private fun applyBubble(activity: Activity, row: View, bubble: View, self: Boolean, text: TextView?,
                             reply: TextView? = null, voice: Boolean = false) {
-        val model = ctx.theme(activity)?.model ?: return
+        val theme = ctx.theme(activity) ?: return
+        val model = theme.model
         val set = model.components.bubble ?: return
         val kmeer = (model.layout["chat"]?.kmeerModule ?: model.layout["main"]?.kmeerModule) != null
         if (voice && "voice" !in (set.applyTo ?: BubbleSetStyle.APPLY_TARGETS)) return
@@ -271,20 +272,32 @@ internal class QqBubbles(private val runtime: QqRuntime) {
                 val margins = requireNotNull(ctx.kmeerLab.resolve(KmeerLab(bubbleMargin = themeMargin)).bubbleMargin)
                 val paintMargins = Insets(margins.left!!.toFloat(), margins.top!!.toFloat(),
                     margins.right!!.toFloat(), margins.bottom!!.toFloat())
-                if (!stylers.bubble.applyKmeer(owner, self, paintMargins)) return@style
-                stylers.symmetricQqPadding(nativeOwner, self)
+                val targets = set.applyTo ?: BubbleSetStyle.APPLY_TARGETS
+                fun bindSkin(fallback: Int? = null): Boolean? {
+                    stylers.bubble.restore(owner, nativeOwner, text, reply)
+                    if (!stylers.bubble.applyKmeer(owner, self, paintMargins, fallback)) return null
+                    stylers.symmetricQqPadding(nativeOwner, self)
+                    val messageReadable = text == null || "text" !in targets ||
+                        stylers.bubble.readableKmeerText(owner, text, spec.textColor)
+                    val replyReadable = reply == null || "reply" !in targets ||
+                        stylers.bubble.readableKmeerText(owner, reply, spec.textColor)
+                    return messageReadable && replyReadable
+                }
+                val fallback = if (theme.dark) 0xff2b2630.toInt() else 0xe6ffebeb.toInt()
+                val readable = bindSkin() ?: return@style
+                if (!readable && bindSkin(fallback) != true) {
+                    stylers.bubble.restore(owner, nativeOwner, text, reply)
+                    return@style
+                }
+                if (text != null && "link" in targets) {
+                    stylers.linkSpans(text, spec.linkColor?.normal?.argb ?: 0xfff57882.toInt())
+                }
                 if (listOf(paintMargins.left, paintMargins.top, paintMargins.right, paintMargins.bottom).any { it < 0f }) {
                     (owner.parent as? ViewGroup)?.takeIf { it.clipChildren }?.let { parent ->
                         parent.clipChildren = false
                         stylers.onVisualRestore(parent, "qq:bubbleOverflow") { (it as ViewGroup).clipChildren = true }
                     }
                 }
-                val targets = set.applyTo ?: BubbleSetStyle.APPLY_TARGETS
-                if (text != null && "text" in targets) {
-                    stylers.bubble.readableKmeerText(owner, text, spec.textColor)
-                    if ("link" in targets) stylers.linkSpans(text, spec.linkColor?.normal?.argb ?: 0xfff57882.toInt())
-                }
-                if (reply != null && "reply" in targets) stylers.bubble.readableKmeerText(owner, reply, spec.textColor)
                 return@style
             }
             val nativeInsets = bubble.background?.opticalInsetsCompat(bubble.resources.displayMetrics.density)

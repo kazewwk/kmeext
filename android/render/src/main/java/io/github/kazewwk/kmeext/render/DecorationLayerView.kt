@@ -4,9 +4,12 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LightingColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.drawable.Drawable
 import android.graphics.Shader
 import io.github.kazewwk.kmeext.render.asset.AssetRef
 import io.github.kazewwk.kmeext.render.bitmap.DecodeMath
@@ -21,6 +24,8 @@ data class DecorationSpec(
     val placement: Placement = Placement(),
     val fadeOnScroll: Boolean = false,
     val timing: LayerTiming = LayerTiming(),
+    val fillBounds: Boolean = false,
+    val imageDim: Float = 0f,
 )
 
 /** The engine places this View behind or in front of its content according to the decoration slot. */
@@ -77,6 +82,7 @@ class DecorationLayerView(context: Context, private val assets: RenderAssets) : 
 
     private data class Picture(
         val bitmap: Bitmap,
+        val patch: Drawable?,
         val sourceWidth: Float,
         val sourceHeight: Float,
         val boxWidth: Float,
@@ -85,12 +91,17 @@ class DecorationLayerView(context: Context, private val assets: RenderAssets) : 
 
     private inner class Decoration(val spec: DecorationSpec) : VisualView(context) {
         val motion = LayerMotion(this)
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val tint = spec.imageDim.takeIf { it > 0f }?.let {
+            val light = ((1f - it) * 255).roundToInt().coerceIn(0, 255)
+            LightingColorFilter(Color.rgb(light, light, light), 0)
+        }
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { colorFilter = tint }
         private val dest = RectF()
         private val region = RectF()
         private val inset = spec.insetDp.px(density)
         private val matrix = Matrix()
         private var bitmap: Bitmap? = null
+        private var patch: Drawable? = null
         private var shader: BitmapShader? = null
         private var generation = 0
         private var pending: java.util.concurrent.Future<*>? = null
@@ -104,26 +115,32 @@ class DecorationLayerView(context: Context, private val assets: RenderAssets) : 
             val token = ++generation
             pending?.cancel(false)
             pending = RenderThreads.io.submit {
-                val (image, sourceWidth, sourceHeight, boxWidth, boxHeight) = assets.firstUsable(spec.asset) { path ->
+                val (image, ninePatch, sourceWidth, sourceHeight, boxWidth, boxHeight) = assets.firstUsable(spec.asset) { path ->
                     val size = assets.loader.bounds(path) ?: return@firstUsable null
                     val sourceWidth = DecodeMath.width(size).toFloat()
                     val sourceHeight = DecodeMath.height(size).toFloat()
                     val ratio = sourceWidth / sourceHeight
                     val boxWidth = spec.widthDp?.let { it * density }
                         ?: spec.heightDp?.let { it * density * ratio } ?: availableWidth.toFloat()
-                    val boxHeight = spec.heightDp?.let { it * density } ?: boxWidth / ratio
-                    val image = assets.bitmap(path, boxWidth.roundToInt(), boxHeight.roundToInt(),
+                    val boxHeight = spec.heightDp?.let { it * density }
+                        ?: if (spec.fillBounds) availableHeight.toFloat() else boxWidth / ratio
+                    val raw = if (spec.fillBounds && path.endsWith(".9.png", ignoreCase = true)) assets.patch(path) else null
+                    val patch = raw?.let { NinePatchFactory.createKmeer(it) }
+                    val image = raw?.takeIf { patch != null } ?: assets.bitmap(path, boxWidth.roundToInt(), boxHeight.roundToInt(),
                         decodeMode(spec.placement.scale), 0f) ?: return@firstUsable null
-                    Picture(image, sourceWidth, sourceHeight, boxWidth, boxHeight)
+                    Picture(image, patch, sourceWidth, sourceHeight, boxWidth, boxHeight)
                 } ?: return@submit
                 RenderThreads.main.post {
                     if (token != generation) return@post
                     bitmap = image
+                    patch = ninePatch?.apply { colorFilter = tint }
                     val x = inset.left + (availableWidth - boxWidth) * spec.anchor.x
                     val y = inset.top + (availableHeight - boxHeight) * spec.anchor.y
                     region.set(x, y, x + boxWidth, y + boxHeight)
                     ImagePlacement.bounds(dest, sourceWidth, sourceHeight, boxWidth, boxHeight, spec.placement)
                     dest.offset(x, y)
+                    ninePatch?.setBounds(region.left.roundToInt(), region.top.roundToInt(),
+                        region.right.roundToInt(), region.bottom.roundToInt())
                     shader = if (spec.placement.scale == ScaleMode.TILE) {
                         BitmapShader(image, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT).also {
                             ImagePlacement.matrix(matrix, dest, image.width, image.height)
@@ -141,7 +158,12 @@ class DecorationLayerView(context: Context, private val assets: RenderAssets) : 
             val save = canvas.save()
             canvas.clipRect(region)
             paint.shader = shader
-            if (shader == null) canvas.drawBitmap(image, null, dest, paint) else canvas.drawRect(region, paint)
+            val artwork = patch
+            if (artwork != null) {
+                artwork.alpha = paint.alpha
+                artwork.draw(canvas)
+            } else if (shader == null) canvas.drawBitmap(image, null, dest, paint)
+            else canvas.drawRect(region, paint)
             canvas.restoreToCount(save)
         }
 

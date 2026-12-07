@@ -590,7 +590,17 @@ class WindowDecorator internal constructor(
                         decoration.scale == io.github.kazewwk.kmeext.theme.model.ScaleMode.STRETCH
                     ) ParticleLayer.BACK else decoration.layer
                 }, { mapper.decoration(it) })
-                .mapValues { (_, specs) -> specs.filterNotNull().mapNotNull { layout.headerDecoration(parent, header, it) } }
+                .mapValues { (layer, specs) ->
+                    val chatBack = !wechat && page.key == "chat" && layer == ParticleLayer.BACK &&
+                        (model.layout["chat"]?.kmeerModule ?: model.layout["main"]?.kmeerModule) != null
+                    specs.filterNotNull().mapNotNull {
+                        if (chatBack && it.widthDp == null && it.heightDp == null) {
+                            val dim = if (theme?.dark == true) maxOf(.40f, model.surface("chat").dim ?: 0f) else 0f
+                            it.copy(fillBounds = true, imageDim = dim)
+                        }
+                        else layout.headerDecoration(parent, header, it)
+                    }
+                }
                 .filterValues { it.isNotEmpty() }
         } else emptyMap()
         if (next == decorationSpecs) return

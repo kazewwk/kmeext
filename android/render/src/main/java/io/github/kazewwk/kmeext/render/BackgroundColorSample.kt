@@ -33,6 +33,61 @@ class BackgroundColorSample {
         }
     }
 
+    private val inkTile by lazy { Bitmap.createBitmap(128, 64, Bitmap.Config.ARGB_8888) }
+    private val skinTile by lazy { Bitmap.createBitmap(128, 64, Bitmap.Config.ARGB_8888) }
+    private val inkPixels = IntArray(128 * 64)
+    private val skinPixels = IntArray(128 * 64)
+
+    /** Bounds luminance under the actual glyphs, including translucent artwork over wallpaper. */
+    fun drawableRange(
+        drawable: Drawable, bounds: Rect, region: RectF, drawInk: (Canvas) -> Unit,
+    ): Pair<Int, Int>? {
+        if (region.isEmpty || bounds.isEmpty) return null
+        fun capture(target: Bitmap, output: IntArray, draw: (Canvas) -> Unit) {
+            target.eraseColor(Color.TRANSPARENT)
+            val targetCanvas = Canvas(target)
+            targetCanvas.scale(target.width / region.width(), target.height / region.height())
+            targetCanvas.translate(-region.left, -region.top)
+            draw(targetCanvas)
+            target.getPixels(output, 0, target.width, 0, 0, target.width, target.height)
+        }
+        val original = drawable.copyBounds()
+        try {
+            if (original.isEmpty) drawable.bounds = bounds
+            capture(inkTile, inkPixels, drawInk)
+            capture(skinTile, skinPixels, drawable::draw)
+            fun composite(color: Int, background: Int): Int {
+                val alpha = Color.alpha(color)
+                fun channel(value: Int) = (value * alpha + background * (255 - alpha) + 127) / 255
+                return Color.rgb(channel(Color.red(color)), channel(Color.green(color)), channel(Color.blue(color)))
+            }
+            var darkest = Color.WHITE
+            var darkLuminance = 1f
+            var brightest = Color.BLACK
+            var lightLuminance = 0f
+            var found = false
+            for (i in inkPixels.indices) {
+                if (Color.alpha(inkPixels[i]) < 96) continue
+                found = true
+                val dark = composite(skinPixels[i], 0)
+                val light = composite(skinPixels[i], 255)
+                val low = Color.luminance(dark)
+                val high = Color.luminance(light)
+                if (low < darkLuminance) {
+                    darkLuminance = low
+                    darkest = dark
+                }
+                if (high > lightLuminance) {
+                    lightLuminance = high
+                    brightest = light
+                }
+            }
+            return if (found) darkest to brightest else null
+        } finally {
+            if (original.isEmpty) drawable.bounds = original
+        }
+    }
+
     fun scene(scene: BackgroundLayerView, region: RectF): Int? {
         if (scene.width == 0 || scene.height == 0 || scene.alpha == 0f || region.isEmpty) return null
         val key = SampleKey(Rect(0, 0, scene.width, scene.height), RectF(region), 255, 0, scene.revision)
@@ -45,7 +100,7 @@ class BackgroundColorSample {
             cache[key] = it
         }
 
-    private fun sample(region: RectF, draw: (Canvas) -> Unit): Int {
+    private fun rasterize(region: RectF, draw: (Canvas) -> Unit) {
         tile.eraseColor(Color.TRANSPARENT)
         val saved = canvas.save()
         try {
@@ -56,6 +111,10 @@ class BackgroundColorSample {
             canvas.restoreToCount(saved)
         }
         tile.getPixels(pixels, 0, tile.width, 0, 0, tile.width, tile.height)
+    }
+
+    private fun sample(region: RectF, draw: (Canvas) -> Unit): Int {
+        rasterize(region, draw)
         var alpha = 0
         var red = 0.0
         var green = 0.0
