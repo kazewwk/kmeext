@@ -24,7 +24,7 @@ class BubbleStyler internal constructor(private val styles: VisualStyles, privat
         ) {
             styles.background(view, bubble.background, bubble.radius ?: 18f)
         } else {
-            styles.mapper.bubble(bubble, budget)?.let { styles.bubble(view, it) }
+            styles.mapper.bubble(bubble, budget)?.let { styles.bubble(view, it, bubble.imageDim) }
         }
         val targets = set.applyTo ?: BubbleSetStyle.APPLY_TARGETS
         if ("text" in targets) styles.text(text, bubble.textColor)
@@ -40,8 +40,20 @@ class BubbleStyler internal constructor(private val styles: VisualStyles, privat
         val spec = styles.mapper.bubble(bubble, budget) ?: return null
         if (spec.fill is io.github.kazewwk.velum.render.BubbleFill.Glass ||
             spec.pressed is io.github.kazewwk.velum.render.BubbleFill.Glass) return null
-        return io.github.kazewwk.velum.render.BubbleDrawableFactory(styles.assets).create(view, spec)?.drawable
+        return io.github.kazewwk.velum.render.BubbleDrawableFactory(styles.assets).create(view, spec)?.drawable?.apply {
+            if (spec.fill is io.github.kazewwk.velum.render.BubbleFill.Patch) dimImage(bubble.imageDim)
+        }
     }
+
+    /** For native message bindings which install their own bubble drawable or text spans. */
+    fun text(view: TextView, color: StateValue<ThemeColor>?) = styles.text(view, color)
+
+    fun link(view: TextView, color: StateValue<ThemeColor>?) = styles.link(view, color)
+
+    fun readableColor(view: View, color: Int, original: Int): Int = styles.readableColor(view, color, original)
+
+    fun customText(view: View, color: StateValue<ThemeColor>?, original: ColorStateList, setter: (View, ColorStateList) -> Unit) =
+        styles.customText(view, color, original, setter)
 
     fun rememberTextColor(view: View, restore: (View) -> Unit) = styles.remember(view, "textColor", restore)
 
@@ -125,8 +137,8 @@ class BarStyler internal constructor(private val styles: VisualStyles, private v
         styles.text(field, spec.textColor)
         styles.hint(field, spec.hintColor)
         tint(icon, spec.iconTint)
-        styles.text(send, spec.sendButton?.textColor)
         styles.background(send, spec.sendButton?.background)
+        styles.text(send, spec.sendButton?.textColor)
     }
 
     fun titleItems(labels: List<TextView>, icons: List<View>) {
@@ -262,6 +274,10 @@ data class ConversationViews(
 }
 
 class ComponentStyler internal constructor(private val styles: VisualStyles, private val theme: ThemeModel) {
+    init { styles.surfaceColor(theme.tokens.colors["surface"]?.normal) }
+
+    fun readableColor(view: View, color: Int, original: Int): Int = styles.readableColor(view, color, original)
+
     fun conversation(views: ConversationViews, muted: Boolean, pinned: Boolean) {
         restore(*views.all().toTypedArray())
         val spec = theme.components.listItem ?: return
@@ -275,8 +291,8 @@ class ComponentStyler internal constructor(private val styles: VisualStyles, pri
             styles.background(container, background, theme.tokens.radius["card"] ?: 0f, spec.card?.inset)
             styles.text(title, spec.titleColor)
             styles.text(subtitle, spec.subtitleColor)
-            styles.text(time, spec.timeColor)
             styles.background(time, spec.timeBackground)
+            styles.text(time, spec.timeColor)
             styles.text(content, spec.contentColor)
             styles.text(extra, spec.extraColor)
             badge?.let { badge(it, muted, spec.badge ?: theme.components.badge) }
@@ -300,9 +316,7 @@ class ComponentStyler internal constructor(private val styles: VisualStyles, pri
     fun timeBackgroundDrawable(view: View) = theme.components.listItem?.timeBackground?.let { styles.drawable(view, it) }
 
     fun customText(view: View, color: StateValue<ThemeColor>?, original: ColorStateList, setter: (View, ColorStateList) -> Unit) {
-        val next = color?.colorList(original) ?: return
-        styles.remember(view, "textColor") { setter(it, original) }
-        setter(view, next)
+        styles.customText(view, color, original, setter)
     }
 
     fun clearSolidImage(view: ImageView) {
@@ -320,7 +334,8 @@ class ComponentStyler internal constructor(private val styles: VisualStyles, pri
         val fill = (if (muted) spec.mutedColor ?: spec.color else spec.color)
         val original = view.background
         val drawable = original?.constantState?.newDrawable(view.resources)?.mutate()
-        fill?.colorList()?.let { colors ->
+        val tint = fill?.colorList()
+        tint?.let { colors ->
             if (drawable != null) {
                 drawable.setTintList(colors)
                 styles.setDrawable(view, drawable)
@@ -329,7 +344,8 @@ class ComponentStyler internal constructor(private val styles: VisualStyles, pri
                 styles.background(view, Background.Color(ThemeColor(colors.defaultColor)), radius)
             }
         }
-        styles.text(view, if (muted) spec.mutedTextColor ?: spec.textColor else spec.textColor)
+        styles.text(view, if (muted) spec.mutedTextColor ?: spec.textColor else spec.textColor,
+            tint?.getColorForState(view.drawableState, tint.defaultColor))
     }
 
     fun chatTitle(title: TextView?, nickname: TextView?, extra: TextView?, restore: Boolean = true) {

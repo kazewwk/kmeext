@@ -66,7 +66,19 @@ class WechatRebindTest {
         WechatWindowFixture(activity, temporary.root).use { window ->
             window.update(1, theme("#AA0055", 6, "docked"))
             root.viewTreeObserver.dispatchOnPreDraw()
-            assertEquals(0xffaa0055.toInt(), time.currentTextColor)
+            fun assertReadableTimestamp(themeColor: Int) {
+                val background = (time.background as android.graphics.drawable.GradientDrawable).color!!.defaultColor
+                val foreground = time.currentTextColor
+                val contrast = io.github.kazewwk.velum.theme.model.ColorContrast.ratio(
+                    io.github.kazewwk.velum.theme.model.ThemeColor(foreground),
+                    io.github.kazewwk.velum.theme.model.ThemeColor(background),
+                )
+                assertTrue("Timestamp contrast was $contrast:1", contrast >= 4.5)
+                val expectedHue = FloatArray(3).also { Color.colorToHSV(themeColor, it) }[0]
+                val actualHue = FloatArray(3).also { Color.colorToHSV(foreground, it) }[0]
+                assertEquals("Timestamp hue after RGB rounding", expectedHue, actualHue, 1f)
+            }
+            assertReadableTimestamp(0xffaa0055.toInt())
             assertNotNull(time.background)
             assertTrue(list.paddingLeft > 0)
             assertTrue(window.usesThemedIconTint(icon))
@@ -85,7 +97,7 @@ class WechatRebindTest {
             root.viewTreeObserver.dispatchOnPreDraw()
 
             assertNotNull(time.background)
-            assertEquals(0xffff4488.toInt(), time.currentTextColor)
+            assertReadableTimestamp(0xffff4488.toInt())
             assertTrue(list.paddingLeft > 0)
             assertTrue(BarStyler.ownsTabBackground(bar))
             assertTrue(window.usesThemedIconTint(icon))

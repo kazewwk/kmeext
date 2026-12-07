@@ -88,7 +88,7 @@ class RulesAndViewsTest {
         item.text = "hello"
         root.addView(item)
         val original = item.currentTextColor
-        val rules = listOf("#ffff0000", "#ff00ff00").map { color ->
+        val rules = listOf("#ff9a0000", "#ff007900").map { color ->
             io.github.kazewwk.velum.theme.ThemeRule(io.github.kazewwk.velum.theme.HostTarget.QQ, "chat",
                 RuleMatch(text = "hello"), ThemeJson.parse("""{"textColor":"$color","visibility":"gone"}""", "test") as JsonObject,
                 JsonObject(emptyMap()))
@@ -98,7 +98,7 @@ class RulesAndViewsTest {
         val engine = RuleEngine(styles(), { null }, { it() })
         engine.bind(controller.get().window.decorView, "chat", rules, ThemeModel())
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-        assertEquals(0xff00ff00.toInt(), item.currentTextColor)
+        assertEquals(0xff007900.toInt(), item.currentTextColor)
         assertEquals(View.VISIBLE, item.visibility)
         engine.clear()
         assertEquals(original, item.currentTextColor)

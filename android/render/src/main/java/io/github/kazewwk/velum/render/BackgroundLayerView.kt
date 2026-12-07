@@ -27,6 +27,7 @@ import kotlin.math.sin
 /** A non-interactive scene shared by the host and preview. Drive page visibility from the engine. */
 class BackgroundLayerView(context: Context, private val assets: RenderAssets) : VisualView(context) {
     private var tree: Layer? = null
+    private val pictureListeners = linkedSetOf<() -> Unit>()
     private var requestedVisible = false
     private var active = false
     private var released = false
@@ -57,6 +58,16 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
     private var l1Height = 0
 
     init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+
+    internal fun drawForContrast(canvas: Canvas) {
+        tree?.drawBackdrop(canvas, alpha, stable = true)
+    }
+
+    /** Runs on main after a decoded image has been posted to the scene. */
+    fun onPictureReady(listener: () -> Unit): AutoCloseable {
+        pictureListeners.add(listener)
+        return AutoCloseable { pictureListeners.remove(listener) }
+    }
 
     fun setBackgroundSpec(spec: BackgroundSpec, timing: LayerTiming = LayerTiming()) {
         check(!released)
@@ -105,6 +116,7 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
     fun releaseVideoDecoders() { tree?.releaseVideos() }
 
     fun release() {
+        pictureListeners.clear()
         if (released) return
         released = true
         syncVisibility()
@@ -532,6 +544,7 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
                     syncPlayback()
                     invalidate()
                     changed()
+                    if (picture != null) pictureListeners.toList().forEach { it() }
                 }
             }
         }
