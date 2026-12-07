@@ -81,6 +81,37 @@ class QqLiveChatTest {
         assertChatColors(host, bubble, "#335577", "#557799", "#bbddff", "#778899")
     }
 
+    @Test fun peerSelfAndTipsUseSeparateStylesOnNativeTemplateViews() {
+        val host = start(bundle(1, "112233", "445566", "aabbcc", "123456"))
+        val afterBind = host.backend.hooks.getValue(ROW_BIND).after!!
+        val peer = BubbleLayoutCompatPress(host.activity)
+        val self = BubbleLayoutCompatPress(host.activity)
+        for ((view, isSelf) in listOf(peer to false, self to true)) {
+            val row = FrameLayout(host.activity)
+            host.list.addView(row, FrameLayout.LayoutParams(-1, 65))
+            row.addView(view, FrameLayout.LayoutParams(120, 60))
+            host.layout()
+            afterBind(HookCall(RowBinder(row, isSelf), emptyArray()), null)
+        }
+        val tips = FrameLayout(host.activity)
+        val template = host.backend.hooks.getValue(MAKE_TIPS).after!!
+        template(HookCall(null, emptyArray()), tips)
+        host.list.addView(tips, FrameLayout.LayoutParams(-1, 55))
+        host.layout()
+        fun colorOf(view: View): Int {
+            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            return try {
+                view.draw(Canvas(bitmap))
+                bitmap.getPixel(view.width / 2, view.height / 2)
+            } finally {
+                bitmap.recycle()
+            }
+        }
+        assertEquals(Color.parseColor("#123456"), colorOf(peer))
+        assertEquals(Color.parseColor("#226699"), colorOf(self))
+        assertEquals(Color.parseColor("#553311"), colorOf(tips))
+    }
+
     @Test fun nativeBlurIsSuppressedOnlyOnTheWrapperWithAnInstalledStyle() {
         val host = start(bundle(1, "112233", "445566", "aabbcc", "123456"))
         assertTrue(wrapperHasReplacement(host.composer))
@@ -142,6 +173,7 @@ class QqLiveChatTest {
                 engine = ctx
                 val descriptors = mapOf(
                     "qq.bubble.bind" to ROW_BIND,
+                    "qq.aio.templateTips" to MAKE_TIPS,
                     "qq.bubble.item" to RowBinder::class.java.getMethod("item"),
                     "qq.skin.blur" to ENABLE_BLUR,
                     "qq.skin.blurEnabled" to QQBlurViewWrapper::class.java.getMethod("getEnabled"),
@@ -174,7 +206,8 @@ class QqLiveChatTest {
             {"surfaces":{"chat":{"background":"#$wallpaper","transparent":true}},
              "components":{"titleBar":{"background":"#$title"},"inputBar":{"background":"#$input"},
              "card":{"background":"#345678"},
-             "bubble":{"peer":{"background":"#$bubble","radius":0}}}}
+             "bubble":{"peer":{"background":"#$bubble","radius":0},"self":{"background":"#226699","radius":0}},
+             "chatTips":{"newMessage":{"background":"#553311"}}}}
         """.trimIndent())
         val file = temp.root.resolve("b-$version.vbundle")
         ThemeSource.open(themeDir.toPath()).use { source ->
@@ -215,14 +248,18 @@ class QqLiveChatTest {
 
     class BubbleLayoutCompatPress(context: Context) : View(context)
 
-    class Message {
-        fun isSelf() = false
+    class Message(private val self: Boolean) {
+        fun isSelf() = self
     }
 
-    class RowBinder(private val row: View) {
+    class RowBinder(private val row: View, private val self: Boolean = false) {
         fun getHostView() = row
         fun handleUIState() {}
-        fun item() = Message()
+        fun item() = Message(self)
+    }
+
+    class Templates {
+        fun makeTips() {}
     }
 
     class FakeNotification(context: Context) : View(context) {
@@ -253,6 +290,7 @@ class QqLiveChatTest {
     }
 
     companion object {
+        private val MAKE_TIPS = Templates::class.java.getMethod("makeTips")
         private val ROW_BIND = RowBinder::class.java.getMethod("handleUIState")
         private val ENABLE_BLUR = QQBlurViewWrapper::class.java.getMethod("setEnableBlur", Boolean::class.javaPrimitiveType)
         private val DRAW_NOTIFICATION = FakeNotification::class.java.getMethod("drawNative")

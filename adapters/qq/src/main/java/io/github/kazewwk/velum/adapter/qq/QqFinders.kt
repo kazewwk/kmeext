@@ -6,7 +6,7 @@ import org.luckypray.dexkit.query.matchers.MethodMatcher
 
 /** Shared by the host, manager and desktop verifier. Keys form the adaptation cache schema. */
 object QqFinders {
-    const val VERSION = 1
+    const val VERSION = 2
     const val PACKAGE = "com.tencent.mobileqq"
     const val MOBILE = PACKAGE
     const val NT = "com.tencent.qqnt"
@@ -15,6 +15,7 @@ object QqFinders {
     const val MSG = "$AIO.msg.AIOMsgItem"
     const val CONVERSATION = "$MOBILE.activity.home.Conversation"
     const val TWO_LEVEL_HEADER = "$NT.chats.view.QQChatListTwoLevelHeader"
+    const val CONTACTS_PAGER = "$MOBILE.activity.contacts.base.tabs.ContactsViewPager"
     const val LIST_BG = "$MOBILE.activity.home.view.ListViewBackgroundView"
     const val ROW_HOLDER = "$NT.chats.core.adapter.holder.RecentContactItemHolder"
     const val SWIPE = "$NT.widget.SwipeMenuLayout"
@@ -64,6 +65,7 @@ object QqFinders {
 
     val queries: List<Query> = buildList {
         Region("主页 / 会话列表", this).apply {
+            method("list.draw", "列表渐隐绘制", "androidx.recyclerview.widget.RecyclerView", "void", "android.graphics.Canvas", name = "draw")
             method("main.listBg", "会话列表背景", LIST_BG, "void", "float", required = true) {
                 usingStrings("set bg_texture_theme_version2")
             }
@@ -214,6 +216,7 @@ object QqFinders {
                 "int", "int", "boolean", VIEW, GROUP, name = "getChildView")
             method("contacts.friendChild", "好友联系人行", "$MOBILE.friend.group.GroupListFriend", VIEW,
                 "int", "int", VIEW, GROUP, "android.view.View\$OnClickListener")
+            method("contacts.listDraw", "联系人分页渐隐绘制", "androidx.viewpager.widget.ViewPager", "void", "android.graphics.Canvas", name = "draw")
             method("contacts.controller", "联系人页配色", "$MOBILE.activity.contacts.base.ContactsViewController", "void", "int") {
                 addInvoke { name("getFillLightPrimaryStaticDrawable") }
             }
