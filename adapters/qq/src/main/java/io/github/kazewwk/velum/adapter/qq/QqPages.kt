@@ -47,6 +47,7 @@ internal object QqPages {
             add(PageRule("drawer", SPLASH, HOME, DRAWER_VISIBLE))
             add(PageRule("contacts", SPLASH, HOME, "contacts"))
             add(PageRule("discover", SPLASH, HOME, "discover"))
+            add(PageRule("channel", SPLASH, HOME, "channel"))
             add(PageRule("main", SPLASH, HOME))
             add(PageRule("login", SPLASH))
             add(PageRule("settings", PUBLIC, "$MOBILE.setting.*"))
@@ -72,16 +73,17 @@ internal object QqPages {
 
     val transparency = TransparencySpec(
         containers = mapOf(
-            "main" to classes(TAB_FRAME, TAB_HOST, TAB_LAYOUT, "androidx.viewpager2.widget.ViewPager2",
+            "main" to classes(TAB_FRAME, TAB_HOST, "androidx.viewpager2.widget.ViewPager2",
                 "$MOBILE.activity.recent.DrawerFrame", "$MOBILE.activity.recent.cur.DragFrameLayout",
                 QqFinders.LIST_BG, HOME_LIST, "$MOBILE.springhb.widget.HongBaoSmartRefreshLayout",
                 QqFinders.TWO_LEVEL_HEADER, "$MOBILE.widget.CommonLoadingView") + ids("b9o", "r3d"),
             "chat" to classes("$CHAT_ROOT*", CHAT_LIST, CHAT_TITLE, MORE_PANEL,
                 NOTIFICATION_LIST, NOTIFICATION_LIST_LEGACY) + ids("mko", "mxt"),
-            "contacts" to classes(TAB_FRAME, TAB_HOST, TAB_LAYOUT, "androidx.viewpager2.widget.ViewPager2",
+            "contacts" to classes(TAB_FRAME, TAB_HOST, "androidx.viewpager2.widget.ViewPager2",
                 "$MOBILE.activity.recent.cur.DragFrameLayout", "$MOBILE.widget.CommonLoadingView") +
                 ids("b8a", "b8c", "b8d", "x99", "xfk", "p40"),
-            "discover" to classes(TAB_FRAME, TAB_HOST, TAB_LAYOUT, "$MOBILE.activity.recent.cur.DragFrameLayout"),
+            "discover" to classes(TAB_FRAME, TAB_HOST, "$MOBILE.activity.recent.cur.DragFrameLayout"),
+            "channel" to classes(TAB_FRAME, TAB_HOST, "$MOBILE.activity.recent.cur.DragFrameLayout"),
             "drawer" to classes(DRAWER, DRAWER_LEGACY, "$MOBILE.settingme.QQSettingMeBackgroundView") +
                 RuleMatch(srcName = "qui_common_bg_bottom_light_bg"),
             "secondary" to classes("com.tencent.aio.part.root.panel.mvx.widget.PanelContainer", SECONDARY_NAV) + ids("ckj"),
@@ -94,8 +96,8 @@ internal object QqPages {
         val value = tag?.lowercase().orEmpty()
         return when {
             value in setOf("contact", "contacts", "联系人") || pageClass?.contains("Contacts") == true -> "contacts"
-            value in setOf("leba", "qzone", "discover", "动态", "频道") ||
-                pageClass?.endsWith(".Leba") == true || pageClass?.contains("GuildMainFrame") == true -> "discover"
+            value in setOf("guild", "channel", "频道") || pageClass?.contains("GuildMainFrame") == true -> "channel"
+            value in setOf("leba", "qzone", "discover", "动态") || pageClass?.endsWith(".Leba") == true -> "discover"
             value in setOf("conversation", "message", "messages", "消息") ||
                 pageClass?.endsWith(".Conversation") == true -> "main"
             else -> null

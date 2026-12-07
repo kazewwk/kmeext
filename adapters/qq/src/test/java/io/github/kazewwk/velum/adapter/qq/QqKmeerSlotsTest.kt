@@ -7,7 +7,6 @@ import android.view.View
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
-import io.github.kazewwk.velum.theme.model.FloatingTabBarSpec
 import io.github.kazewwk.velum.theme.model.LayoutSpec
 import io.github.kazewwk.velum.theme.model.StateValue
 import io.github.kazewwk.velum.theme.model.ThemeColor
@@ -72,11 +71,31 @@ class QqKmeerSlotsTest {
         QqFoldPreference(prefs, "ocha").setFolded(false)
         assertFalse(QqFoldPreference(prefs, "ocha").folded(true))
         assertTrue(QqFoldPreference(prefs, "usagi").folded(true))
+        assertTrue(LayoutSpec(kmeerModule = "rrine").qqFoldedByDefault())
+        assertFalse(LayoutSpec(kmeerModule = "hana").qqFoldedByDefault())
+        assertTrue(LayoutSpec(kmeerModule = "ocha").qqFoldedByDefault())
         assertEquals(445f, foldedHeightDp(LayoutSpec(kmeerModule = "ocha", collapsedListHeight = 405f)))
         assertEquals(445f, foldedHeightDp(LayoutSpec(kmeerModule = "ocha", collapsedListHeight = 445f, foldControlHeight = 40f)))
         assertEquals(405f, foldedHeightDp(LayoutSpec(kmeerModule = "usagi", collapsedListHeight = 405f)))
-        assertEquals(FloatingTabBarSpec(60f, 35f, 35f), qqFloatingTabBar(LayoutSpec(kmeerModule = "amai")))
-        assertEquals(FloatingTabBarSpec(82f, 25f, 25f, 180f), qqFloatingTabBar(LayoutSpec(kmeerModule = "breeze")))
+    }
+
+    @Test fun portraitFrameNeedsATransparentCenterAndChromeTextMeetsContrastInBothModes() {
+        val frame = android.graphics.Bitmap.createBitmap(81, 81, android.graphics.Bitmap.Config.ARGB_8888)
+        try {
+            assertTrue(qqFrameHasOpenCenter(frame))
+            frame.setPixel(40, 40, android.graphics.Color.WHITE)
+            assertFalse(qqFrameHasOpenCenter(frame))
+        } finally { frame.recycle() }
+
+        for ((foreground, background) in listOf(
+            android.graphics.Color.WHITE to 0xfff0f0f2.toInt(),
+            0xff202124.toInt() to 0xff202126.toInt(),
+        )) {
+            val protected = qqReadableColor(foreground, background)
+            val a = android.graphics.Color.luminance(protected)
+            val b = android.graphics.Color.luminance(background)
+            assertTrue((maxOf(a, b) + .05f) / (minOf(a, b) + .05f) >= 4.5f)
+        }
     }
 
     @Test fun threeSearchFillsOnlyTargetTheRealSearchChildren() {

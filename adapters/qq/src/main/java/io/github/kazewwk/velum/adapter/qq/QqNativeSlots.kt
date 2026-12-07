@@ -109,37 +109,44 @@ internal class QqSlotOverlays {
     private val owned = WeakHashMap<View, MutableMap<String, Entry>>()
 
     fun bind(stylers: WindowStylers, view: View, key: String, drawable: Drawable?, edge: QqSlotEdge) {
-        clear(view, key)
-        drawable ?: return
-        fun layout(host: View) {
-            val width = host.width
-            val height = host.height
-            val density = host.resources.displayMetrics.density
-            val rtl = host.layoutDirection == View.LAYOUT_DIRECTION_RTL
-            when (edge) {
-                QqSlotEdge.START, QqSlotEdge.END -> {
-                    val intrinsic = if (drawable.intrinsicHeight > 0 && drawable.intrinsicWidth > 0) {
-                        (height * drawable.intrinsicWidth.toFloat() / drawable.intrinsicHeight).roundToInt()
-                    } else width / 2
-                    val size = intrinsic.coerceIn(0, width)
-                    val left = if ((edge == QqSlotEdge.START) != rtl) 0 else width - size
-                    drawable.setBounds(left, 0, left + size, height)
-                }
-                QqSlotEdge.BOTTOM -> {
-                    val size = drawable.intrinsicHeight.takeIf { it > 0 } ?: density.roundToInt().coerceAtLeast(1)
-                    drawable.setBounds(0, (height - size).coerceAtLeast(0), width, height)
-                }
-                QqSlotEdge.TEXT_START -> {
-                    val size = (2f * density).roundToInt().coerceIn(0, width)
-                    val left = if (rtl) width - size else 0
-                    drawable.setBounds(left, 0, left + size, height)
-                }
+        bind(stylers, view, key, drawable) { host, art ->
+            layoutEdge(host, art, edge)
+        }
+    }
+
+    private fun layoutEdge(host: View, drawable: Drawable, edge: QqSlotEdge) {
+        val width = host.width
+        val height = host.height
+        val density = host.resources.displayMetrics.density
+        val rtl = host.layoutDirection == View.LAYOUT_DIRECTION_RTL
+        when (edge) {
+            QqSlotEdge.START, QqSlotEdge.END -> {
+                val intrinsic = if (drawable.intrinsicHeight > 0 && drawable.intrinsicWidth > 0) {
+                    (height * drawable.intrinsicWidth.toFloat() / drawable.intrinsicHeight).roundToInt()
+                } else width / 2
+                val size = intrinsic.coerceIn(0, width)
+                val left = if ((edge == QqSlotEdge.START) != rtl) 0 else width - size
+                drawable.setBounds(left, 0, left + size, height)
+            }
+            QqSlotEdge.BOTTOM -> {
+                val size = drawable.intrinsicHeight.takeIf { it > 0 } ?: density.roundToInt().coerceAtLeast(1)
+                drawable.setBounds(0, (height - size).coerceAtLeast(0), width, height)
+            }
+            QqSlotEdge.TEXT_START -> {
+                val size = (2f * density).roundToInt().coerceIn(0, width)
+                val left = if (rtl) width - size else 0
+                drawable.setBounds(left, 0, left + size, height)
             }
         }
-        val listener = View.OnLayoutChangeListener { changed, _, _, _, _, _, _, _, _ -> layout(changed) }
+    }
+
+    fun bind(stylers: WindowStylers, view: View, key: String, drawable: Drawable?, position: (View, Drawable) -> Unit) {
+        clear(view, key)
+        drawable ?: return
+        val listener = View.OnLayoutChangeListener { changed, _, _, _, _, _, _, _, _ -> position(changed, drawable) }
         owned.getOrPut(view, ::mutableMapOf)[key] = Entry(drawable, listener)
         view.addOnLayoutChangeListener(listener)
-        layout(view)
+        position(view, drawable)
         view.overlay.add(drawable)
         stylers.onVisualRestore(view, "qq:$key") { clear(it, key) }
     }
@@ -201,71 +208,4 @@ internal fun qqContactGroupInset(row: View, inset: Float, stylers: WindowStylers
     val geometry = QqViewGeometry(row)
     stylers.onVisualRestore(row, "qq:contactGroupInset") { geometry.restorePadding(it) }
     geometry.padding(row, Rect(sides, row.paddingTop, sides, row.paddingBottom))
-}
-
-internal fun qqFloatingTabBar(layout: io.github.kazewwk.velum.theme.model.LayoutSpec?):
-    io.github.kazewwk.velum.theme.model.FloatingTabBarSpec? =
-    layout?.floatingTabBar ?: when (layout?.kmeerModule) {
-        "amai" -> io.github.kazewwk.velum.theme.model.FloatingTabBarSpec(60f, 35f, 35f)
-        "breeze" -> io.github.kazewwk.velum.theme.model.FloatingTabBarSpec(82f, 25f, 25f, 180f)
-        else -> null
-    }
-
-internal fun placeQqTabBar(view: ViewGroup, spec: io.github.kazewwk.velum.theme.model.FloatingTabBarSpec,
-                           stylers: WindowStylers) {
-    val params = view.layoutParams ?: return
-    val parent = view.parent as? View ?: return
-    val density = view.resources.displayMetrics.density
-    val width = params.width
-    val height = params.height
-    val originalX = view.translationX
-    val originalY = view.translationY
-    val location = IntArray(2)
-    val side = (spec.side * density).roundToInt()
-    val bottom = (spec.bottom * density).roundToInt()
-    fun update() {
-        if (parent.width <= side * 2 || view.layoutParams !== params) return
-        val safeWidth = parent.width - side * 2
-        val tapTargets = (48f * density * view.childCount).roundToInt()
-        val exactWidth = spec.width?.let { maxOf((it * density).roundToInt(), tapTargets).coerceAtMost(safeWidth) } ?: safeWidth
-        val exactHeight = (spec.height * density).roundToInt()
-        if (params.width != exactWidth || params.height != exactHeight) {
-            params.width = exactWidth
-            params.height = exactHeight
-            view.layoutParams = params
-        }
-        val left = if (spec.width == null) side else parent.width - side - exactWidth
-        view.translationX = (left - view.left).toFloat()
-        val decor = view.rootView
-        val insets = decor.rootWindowInsets
-        val nav = when {
-            insets == null -> 0
-            android.os.Build.VERSION.SDK_INT >= 30 -> insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom
-            else -> {
-                @Suppress("DEPRECATION")
-                insets.stableInsetBottom
-            }
-        }
-        decor.getLocationInWindow(location)
-        val safeBottom = location[1] + decor.height - nav
-        parent.getLocationInWindow(location)
-        val parentBottom = location[1] + parent.height - parent.paddingBottom
-        val target = minOf(safeBottom, parentBottom) - bottom
-        view.translationY = (target - location[1] - view.top - exactHeight).coerceAtMost(0).toFloat()
-    }
-    val observer = view.viewTreeObserver
-    val listener = android.view.ViewTreeObserver.OnGlobalLayoutListener(::update)
-    observer.addOnGlobalLayoutListener(listener)
-    update()
-    stylers.onVisualRestore(view, "qq:floatingTabBar") {
-        val current = if (observer.isAlive) observer else view.viewTreeObserver
-        current.removeOnGlobalLayoutListener(listener)
-        view.translationX = originalX
-        view.translationY = originalY
-        if (view.layoutParams === params) {
-            params.width = width
-            params.height = height
-            view.layoutParams = params
-        }
-    }
 }

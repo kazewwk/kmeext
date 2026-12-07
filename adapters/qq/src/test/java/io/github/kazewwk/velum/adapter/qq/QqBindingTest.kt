@@ -56,7 +56,7 @@ class QqBindingTest {
         assertEquals("contacts", QqPages.tab("联系人"))
         assertEquals("discover", QqPages.tab("leba"))
         assertEquals("discover", QqPages.tab("动态"))
-        assertEquals("discover", QqPages.tab(null, "com.tencent.mobileqq.guild.GuildMainFrame"))
+        assertEquals("channel", QqPages.tab(null, "com.tencent.mobileqq.guild.GuildMainFrame"))
         assertNull(QqPages.tab("unknown"))
     }
 
@@ -69,11 +69,11 @@ class QqBindingTest {
         assertEquals(TransparencyPolicy.PREFER_VELUM, adapter.transparencyPolicy(HostMode.SUPER_THEME))
     }
 
-    @Test fun bothTabFrameworksHaveTransparencyTargets() {
+    @Test fun backgroundTransparencyLeavesNativeBottomBarAvailable() {
         val selectors = QqPages.transparency.containers.getValue("main")
         assertTrue(selectors.any { it.className == QqPages.TAB_FRAME })
         assertTrue(selectors.any { it.className == QqPages.TAB_HOST })
-        assertTrue(selectors.any { it.className == QqPages.TAB_LAYOUT })
+        assertFalse(selectors.any { it.className == QqPages.TAB_LAYOUT })
         assertTrue(selectors.any { it.className == QqFinders.LIST_BG })
     }
 

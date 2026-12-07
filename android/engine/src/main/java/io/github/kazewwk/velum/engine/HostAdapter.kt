@@ -54,6 +54,10 @@ data class PageBindings(
     val chatInput: android.widget.EditText? = null,
     val backgroundContainer: ViewGroup? = null,
     val transparentViews: List<View> = emptyList(),
+    /** Hide retained wallpaper views when a host changes pages inside the same window. */
+    val showOnlyCurrentWallpaper: Boolean = false,
+    /** Lets a host decline a decoration if it would obscure an interactive or message surface. */
+    val showDecoration: ((io.github.kazewwk.velum.theme.model.Decoration) -> Boolean)? = null,
 )
 
 fun interface ScrollSource {

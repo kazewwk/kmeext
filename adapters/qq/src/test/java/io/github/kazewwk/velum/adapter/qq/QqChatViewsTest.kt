@@ -62,6 +62,29 @@ class QqChatViewsTest {
         assertNull(chatInputBar(root, edit, icons))
     }
 
+    @Test fun resolves17090InputRowWhenShortcutsAndTimelineAreSiblings() {
+        AIORefreshLayout(activity).place(screen, 765, 0)
+        val input = FrameLayout(activity).place(screen, 49, 701)
+        val send = AIOInputSendBtn(activity).apply { isEnabled = false }
+        edit.place(input, 36, 7)
+        send.place(input, 36, 7)
+        icons.place(screen, 50, 750)
+        layout()
+        assertSame(input, chatInputBar(root, edit, icons, send = send))
+        assertSame(input, chatInputBar(root, edit, null, send = send))
+    }
+
+    @Test fun rejectsAnInputRowPlacedOverTheMiddleOfTheTimeline() {
+        AIORefreshLayout(activity).place(screen, 765, 0)
+        val input = FrameLayout(activity).place(screen, 49, 290)
+        val send = AIOInputSendBtn(activity)
+        edit.place(input, 36, 7)
+        send.place(input, 36, 7)
+        icons.place(screen, 50, 339)
+        layout()
+        assertNull(chatInputBar(root, edit, icons, send = send))
+    }
+
     @Test fun shortcutLabelsAndTypedSendUseDistinctKmeerSlots() {
         val descriptions = listOf("语音", "相册", "拍照", "红包", "表情", "展开更多功能面板", "折叠更多功能面板")
         val shortcuts = descriptions.map { description ->

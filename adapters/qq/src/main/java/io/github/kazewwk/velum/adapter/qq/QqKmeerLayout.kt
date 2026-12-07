@@ -17,6 +17,8 @@ import io.github.kazewwk.velum.engine.HookCallbacks
 import io.github.kazewwk.velum.theme.ThemeView
 import io.github.kazewwk.velum.theme.model.Background
 import io.github.kazewwk.velum.theme.model.SurfaceStyle
+import io.github.kazewwk.velum.theme.model.ScaleMode
+import io.github.kazewwk.velum.theme.model.ScrollAnchor
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -44,8 +46,25 @@ internal fun ThemeView.qqLayoutPreset(page: String): Int? {
 internal fun ThemeView.qqDefaultTransparency(page: String, surface: SurfaceStyle): SurfaceStyle {
     if (surface.transparent != null || surface.background == null || surface.background == Background.None) return surface
     val kmeer = model.layout[page]?.kmeerModule != null ||
-        page in setOf("contacts", "secondary", "splash") && model.layout["main"]?.kmeerModule != null
+        page in setOf("chat", "contacts", "discover", "channel", "secondary", "splash") &&
+        model.layout["main"]?.kmeerModule != null
     return if (kmeer) surface.copy(transparent = true) else surface
+}
+
+internal fun ThemeView.qqWallpaperGeometry(surface: SurfaceStyle): SurfaceStyle {
+    if (model.layout["main"]?.kmeerModule == null) return surface
+    fun position(value: Background): Background = when (value) {
+        is Background.Layers -> value.copy(layers = value.layers.map(::position))
+        // Static mode 0 inverts both viewport and content. A short image rests at
+        // the bottom of the inverted viewport as well as a long image's first frame.
+        is Background.Image -> if (value.scale == ScaleMode.SCROLL && value.anchor == ScrollAnchor.BOTTOM)
+            value.copy(shortImageAnchor = ScrollAnchor.BOTTOM) else value
+        else -> value
+    }
+    return surface.copy(
+        background = surface.background?.let(::position),
+        special = surface.special.map { it.copy(background = position(it.background)) },
+    )
 }
 
 internal fun ThemeView.qqContactsSurface(): SurfaceStyle {
@@ -56,6 +75,13 @@ internal fun ThemeView.qqContactsSurface(): SurfaceStyle {
     if (configured != null && !paletteDefault) return contacts
     val home = model.surface("main").background
     return if (home == null || home == Background.None) contacts else contacts.copy(background = home)
+}
+
+internal fun ThemeView.qqChannelSurface(): SurfaceStyle {
+    val discover = model.surface("discover")
+    if (model.surfaces["discover"]?.background != null || model.layout["main"]?.kmeerModule == null) return discover
+    val backdrop = model.surfaces["other"]?.background ?: model.surface("main").background
+    return discover.copy(background = backdrop)
 }
 
 internal fun ThemeView.qqSecondarySurface(): SurfaceStyle {
@@ -126,7 +152,6 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
         val layout = QqKmeerLayoutSpec.from(theme?.layoutFields(page), page, density)
         val typed = theme?.model?.layout?.get(page)
         val enabled = theme != null && runtime.ctx.features.allows(Feature.LAYOUT)
-        controls.tab(activity, page, signals, theme.takeIf { enabled })
         val collapsedHeight = if (enabled && page == "main") {
             val height = typed?.let(::foldedHeightDp)?.let { (it * density).roundToInt() } ?: layout.collapsedHeightPx
             controls.foldedHeight(activity, signals, theme, height)
@@ -157,7 +182,17 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
                 Rect(padding[0], padding[1], padding[2], padding[3]))
         }
         if (list == null) return
-        if (preset != null && spacer != null && spacer.width > 0) {
+        if (page == "main" && spacer != null && typed != null && spacer.width > 0) {
+            val view = checkNotNull(theme)
+            val titleHeight = signals.homeTitle?.height?.takeIf { it > 0 } ?: (60f * density).roundToInt()
+            val top = qqHomeContentTop(typed, spacer.width, density)
+            val gap = if (runtime.hasHomeArtwork(activity) && runtime.homeArtReachesTop(spacer, view.model.surface("main").background)) {
+                (top - titleHeight).coerceAtLeast(0)
+            } else 0
+            val adjust = ((typed.listOffset ?: 0f) * density).roundToInt()
+            val binding = layouts.getOrPut(spacer) { QqViewGeometry(spacer) }
+            binding.listPadding(spacer, (gap + adjust).coerceAtLeast(0), ((typed.listInset ?: 0f) * density).roundToInt())
+        } else if (preset != null && spacer != null && spacer.width > 0) {
             val spec = theme?.model?.layout?.get(page)
             val width = signals.content?.width?.takeIf { it > 0 } ?: spacer.width
             val offset = spec?.listOffset ?: 0f
@@ -184,7 +219,7 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
         val hideScrollBar = page == "secondary" && signals.isGroupAssistant
         if (collapsedHeight != null || layouts[list] != null || hideScrollBar || spacer === list && preset != null) {
             val binding = layouts.getOrPut(list) { QqViewGeometry(list) }
-            if (preset == null) binding.restorePadding(list)
+            if (preset == null && !(page == "main" && typed != null)) binding.restorePadding(list)
             binding.collapse(list, collapsedHeight)
             binding.scrollBar(list, hide = hideScrollBar)
         } else restore(list)
@@ -200,10 +235,7 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
     }
 
     fun restore(activity: Activity, releaseControls: Boolean = false) {
-        if (releaseControls) {
-            controls.removeFold(activity)
-            controls.removeTab(activity)
-        }
+        if (releaseControls) controls.removeFold(activity)
         layouts.keys.toList().filter { it.context.activity() === activity }.forEach(::restore)
         fades.keys.toList().filter { it.context.activity() === activity }.forEach {
             fades.remove(it)
@@ -226,6 +258,40 @@ internal fun kmeerHeaderSpace(preset: Int, page: String, width: Int, density: Fl
         if (preset == 0) 80f * density + width / 2.5f else 168f * density
     } else {
         if (preset == 0) 50f * density + width / 2.5f else 185f * density
+    }
+
+/** HomeMarginTop contributes the themed spacer; the NT controller supplies the page offset. */
+internal fun qqHomeContentTop(layout: io.github.kazewwk.velum.theme.model.LayoutSpec, width: Int, density: Float): Int {
+    val height = layout.headerHeight
+    val mode = layout.preset ?: 0
+    val dp = when (layout.kmeerModule) {
+        "hana" -> 80f + (height ?: 160f)
+        "amai" -> 90f + (height ?: 190f)
+        "breeze" -> 65f + (height ?: 10f)
+        "scarlet" -> {
+            val top = if (mode == 0) 60f + width / density / 2.5f else 185f
+            top + (height?.takeUnless { it == if (mode == 0) 119f else 110f } ?: 60f)
+        }
+        else -> height ?: 0f
+    }
+    return (dp * density).roundToInt()
+}
+
+private fun QqRuntime.homeArtReachesTop(view: View, fill: Background?): Boolean =
+    when (val bg = fill?.forState(io.github.kazewwk.velum.theme.model.VisualState.NORMAL)) {
+        is Background.Layers -> bg.layers.asReversed().takeWhile { layer ->
+            layer !is Background.Color || layer.color.argb ushr 24 < 255
+        }.any { homeArtReachesTop(view, it) }
+        is Background.Image -> bg.src.normal?.let { image(view, it)?.bitmap }?.let { bitmap ->
+            if (bg.scale == ScaleMode.SCROLL && bg.anchor == ScrollAnchor.BOTTOM) {
+                val hostHeight = (view.rootView.height).coerceAtLeast(view.height)
+                bitmap.height * view.width.toLong() >= bitmap.width * hostHeight.toLong()
+            } else true
+        } == true
+        is Background.Video -> bg.src.normal?.let { ref -> assets()?.let { it.render.path(it.resolve(ref)) } } != null
+        is Background.Animated -> bg.src.normal?.let { image(view, it) } != null
+        is Background.Slideshow -> bg.items.any { it.normal?.let { frame -> image(view, frame) } != null }
+        else -> false
     }
 
 internal fun qqContactHeaderSpace(module: String?, preset: Int, width: Int, density: Float): Float =

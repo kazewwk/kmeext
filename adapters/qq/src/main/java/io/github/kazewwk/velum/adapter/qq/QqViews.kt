@@ -125,7 +125,7 @@ internal class QqViewSignals(activity: Activity) {
     val homeList = type(QqPages.HOME_LIST) as? ViewGroup
     val homeSearch = views.firstOrNull { it.isType(QqFinders.SEARCH_BAR) && it.isShown } as? ViewGroup
     val homeTitle = type(QqPages.TOP_TITLE) as? ViewGroup
-    val homeAvatar = homeTitle?.tree()?.firstOrNull { it.idName() == "conversation_head" }
+    val homeAvatar = homeTitle?.tree()?.firstOrNull { it.idName() == "conversation_head" || it.isQqAvatarImage() }
     private val homeRoot by lazy {
         (type("${QqFinders.MOBILE}.activity.recent.cur.DragFrameLayout")
             ?: type(QqPages.TAB_FRAME) ?: type(QqPages.TAB_HOST)) as? ViewGroup
@@ -179,7 +179,7 @@ internal class QqViewSignals(activity: Activity) {
         val list = visible.firstOrNull { it.isType(QqPages.CHAT_LIST) } ?: visible.firstOrNull()
         (list?.messageViewport() ?: list) as? ViewGroup
     }
-    val inputBar by lazy { chatInputBar(chatContainer, edit, inputIcons, messageLists) }
+    val inputBar by lazy { chatInputBar(chatContainer, edit, inputIcons, messageLists, send) }
     val blurWrappers by lazy { views.filter { it.isType(QqFinders.BLUR) } }
     val secondaryNav = type(QqPages.SECONDARY_NAV)
     val isGroupAssistant = secondaryNav?.tree()?.any { it.label().contains("群助手设置") } == true
@@ -191,9 +191,13 @@ internal class QqViewSignals(activity: Activity) {
         else -> emptyList()
     }
 
+    val channelRoot = views.firstOrNull {
+        it.javaClass.name.endsWith(".GuildMainFrameLayout") && it.visibleOnScreen()
+    }
+
     fun tabKey(fragment: String?): String? {
         val tag = (tab as? TabHost)?.currentTabTag ?: QqReflect.call(tab, "getCurrentTabTag") as? String
-        return QqPages.tab(tag, fragment) ?: tab?.tree()?.filter { it.isSelected }?.firstNotNullOfOrNull {
+        return if (channelRoot != null) "channel" else QqPages.tab(tag, fragment) ?: tab?.tree()?.filter { it.isSelected }?.firstNotNullOfOrNull {
             QqPages.tab(it.label()) ?: (it as? ViewGroup)?.tree()?.firstNotNullOfOrNull { child -> QqPages.tab(child.label()) }
         }
     }
@@ -203,6 +207,7 @@ internal class QqViewSignals(activity: Activity) {
         configuredIcons: Set<String> = emptySet(),
         homeArtwork: Boolean = false,
         homeTitleArea: View? = null,
+        kmeerModule: String? = null,
     ): PageBindings {
         val list = when (page) {
             "main" -> homeList
@@ -218,14 +223,14 @@ internal class QqViewSignals(activity: Activity) {
             "main" -> if (homeArtwork) {
                 sharedHomeBackground(homeRoot, content, listOfNotNull(homeList, homeTitleArea ?: homeTitle, twoLevel))
             } else homeRoot
-            "contacts", "discover" -> homeRoot
+            "contacts", "discover", "channel" -> homeRoot
             "chat" -> chatRoot?.parent as? ViewGroup ?: chatRoot
             "drawer" -> drawer
             "splash" -> activeSplash
             else -> null
         }
         return PageBindings(
-            icons = QqIcons.page(this, page, configuredIcons),
+            icons = QqIcons.page(this, page, configuredIcons, kmeerModule),
             listContainer = list,
             headerContainer = when (page) {
                 "main" -> homeTitleArea as? ViewGroup ?: homeTitle
@@ -235,13 +240,18 @@ internal class QqViewSignals(activity: Activity) {
             },
             scroll = list?.let { QqScrollSource(it, canStartAtBottom = page == "chat") },
             chatInput = edit.takeIf { page == "chat" },
+            showOnlyCurrentWallpaper = true,
+            showDecoration = if (page == "chat" && kmeerModule in setOf("amai", "rrine")) ::qqChatDecorationVisible else null,
             backgroundContainer = root?.takeIf { it.isAttachedToWindow },
             transparentViews = when (page) {
                 "main" -> if (homeArtwork) {
-                    (listOfNotNull(listBackdrop, homeTitle, homeTitleArea ?: homeTitle?.parent as? View) +
+                    (listOfNotNull(listBackdrop) + listOfNotNull(homeTitle, homeTitleArea, homeList)
+                        .flatMap { it.parents().takeWhile { parent -> parent !== root }.toList() } +
                         twoLevelBackgrounds(twoLevel)).distinct()
-                } else emptyList()
-                "chat" -> listOfNotNull(inputBar, notificationList, notificationBackdrop)
+                } else twoLevelBackgrounds(twoLevel)
+                "channel" -> if (kmeerModule != null) channelBackdropViews(channelRoot) else listOfNotNull(channelRoot)
+                "chat" -> (listOfNotNull(chatRoot, notificationList, notificationBackdrop) +
+                    chatList?.parents()?.takeWhile { it !== (root ?: content) }?.filterIsInstance<ViewGroup>().orEmpty()).distinct()
                 "contacts" -> listOfNotNull(contactsHeader, contactsPager) + contactBackdrops
                 "secondary" -> listOfNotNull(secondaryList)
                 "drawer" -> drawer?.tree()?.filter { it is android.widget.FrameLayout && it !== drawer &&
@@ -252,6 +262,14 @@ internal class QqViewSignals(activity: Activity) {
         )
     }
 }
+
+// Bundle assets are content-addressed. Recognize ChatFG's unbounded NinePatch at its
+// recorded 66dp top inset, which covers QQ's messages when used as a front sprite.
+private fun qqChatDecorationVisible(decoration: io.github.kazewwk.velum.theme.model.Decoration): Boolean =
+    decoration.layer != io.github.kazewwk.velum.theme.model.ParticleLayer.FRONT ||
+        decoration.scale != io.github.kazewwk.velum.theme.model.ScaleMode.STRETCH ||
+        decoration.height != null || decoration.inset?.top != 66f ||
+        decoration.src.normal?.paths.orEmpty().none { it.endsWith(".9.png", true) }
 
 private fun chatMessageLists(root: ViewGroup): List<View> =
     root.tree { it.isChatList() || it.isQqNotificationList() || it.isType(QqPages.MORE_PANEL) }
@@ -270,18 +288,35 @@ internal fun chatInputBar(
     edit: EditText?,
     icons: ViewGroup?,
     messageLists: List<View> = root?.let(::chatMessageLists).orEmpty(),
+    send: View? = null,
 ): View? {
-    if (root == null || root.height == 0 || edit == null || icons == null) return null
-    val messages = messageLists.mapNotNull { it.messageViewport().visibleBounds() }
-    if (messages.isEmpty()) return null
+    if (root == null || root.height == 0 || edit == null) return null
+    val editor = edit.visibleBounds() ?: return null
+    val viewport = messageLists.mapNotNull { it.messageViewport().visibleBounds() }
+    if (viewport.isEmpty()) return null
+    val rootBounds = root.visibleBounds() ?: return null
+    val shortcutAncestors = icons?.parents()?.drop(1)?.toSet().orEmpty()
+    val sendAncestors = send?.takeIf(View::visibleOnScreen)?.parents()?.drop(1)?.toSet().orEmpty()
 
-    val iconAncestors = icons.parents().drop(1).toSet()
-    // Ancestors come nearest-first. A qualified ancestor contains all smaller candidates.
-    return edit.parents().drop(1).takeWhile { it !== root }.firstOrNull { candidate ->
-        if (candidate !in iconAncestors || candidate.height * 100L > root.height * 35L) return@firstOrNull false
-        val bounds = candidate.visibleBounds() ?: return@firstOrNull false
-        messages.none { Rect.intersects(bounds, it) } && candidate.tree().none(View::isChatList)
-    }?.takeIf { candidate -> candidate.parents().any { it === root } }
+    val candidates = edit.parents().drop(1).takeWhile { it !== root }.filterIsInstance<ViewGroup>()
+        .mapNotNull { candidate ->
+            val bounds = candidate.visibleBounds() ?: return@mapNotNull null
+            if (candidate.height * 100L > root.height * 35L ||
+                bounds.width() * 4 < rootBounds.width() * 3 ||
+                candidate.tree().any(View::isChatList)) return@mapNotNull null
+            candidate to bounds
+        }.toList()
+    if (edit.parents().none { it === root }) return null
+    // Keep the common wrapper when QQ actually provides one and it is below the list.
+    candidates.firstOrNull { (candidate, bounds) ->
+        candidate in shortcutAncestors && viewport.none { Rect.intersects(bounds, it) }
+    }?.let { return it.first }
+    // In 17090 the 60×36dp Send button and editor share the input row. The shortcut
+    // strip can be a sibling and the message viewport can extend under both.
+    return candidates.firstOrNull { (candidate, bounds) ->
+        candidate in sendAncestors && bounds.top >= rootBounds.centerY() &&
+            bounds.contains(editor) && viewport.all { it.top < bounds.top }
+    }?.first
 }
 
 internal fun ThemeModel.hasHomeArtwork(home: io.github.kazewwk.velum.theme.model.SurfaceStyle = surface("main")): Boolean {
@@ -302,15 +337,28 @@ private fun sharedHomeBackground(home: ViewGroup?, content: ViewGroup?, foregrou
         .firstOrNull { parent -> branches.all { parent in it } } ?: content
 }
 
+/** dt5's full-height rail and content frame are behind the channel controls. */
+private fun channelBackdropViews(root: View?): List<View> {
+    root ?: return emptyList()
+    return root.tree().filter { view ->
+        if (view === root) return@filter true
+        if (view.javaClass.simpleName in setOf("GuildDragFrameLayout", "GuildRoundRectLayout")) return@filter true
+        view is ViewGroup && !view.isClickable && view.layoutParams?.height == ViewGroup.LayoutParams.MATCH_PARENT &&
+            view.parents().drop(1).take(2).any { it === root }
+    }.toList()
+}
+
 private fun twoLevelBackgrounds(panel: ViewGroup?): List<View> {
     panel ?: return emptyList()
-    // QQ sets the background on the header and its full-size underlay and refresh content roots.
-    return listOf(panel) + (0 until panel.childCount).map(panel::getChildAt).filter { child ->
+    // QQ has used nested full-size refresh and mini-app surfaces. Keep the cards and controls.
+    fun backdrop(child: View): Boolean {
         val params = child.layoutParams
-        child.isType("${QqFinders.NT}.chats.view.ConversationPullRefreshHeaderView") ||
+        return child.isType("${QqFinders.NT}.chats.view.ConversationPullRefreshHeaderView") ||
             child.isType("${QqFinders.NT}.chats.view.AnimRefreshHeaderView") ||
-            params?.width == ViewGroup.LayoutParams.MATCH_PARENT && params.height == ViewGroup.LayoutParams.MATCH_PARENT
+            params?.width == ViewGroup.LayoutParams.MATCH_PARENT &&
+            params.height == ViewGroup.LayoutParams.MATCH_PARENT
     }
+    return panel.tree { it !== panel && !backdrop(it) }.filter { it === panel || backdrop(it) }.toList()
 }
 
 

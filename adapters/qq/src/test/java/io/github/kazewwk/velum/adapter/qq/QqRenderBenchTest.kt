@@ -1,0 +1,421 @@
+package io.github.kazewwk.velum.adapter.qq
+
+import android.app.Application
+import android.app.Instrumentation
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.os.Looper
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.widget.Button
+import com.tencent.mobileqq.activity.SplashActivity
+import io.github.kazewwk.velum.engine.AdaptationCache
+import io.github.kazewwk.velum.engine.AdaptationIdentity
+import io.github.kazewwk.velum.engine.ConfigSource
+import io.github.kazewwk.velum.engine.Engine
+import io.github.kazewwk.velum.engine.EngineContext
+import io.github.kazewwk.velum.engine.EngineSettings
+import io.github.kazewwk.velum.engine.FinderMatches
+import io.github.kazewwk.velum.engine.FinderResults
+import io.github.kazewwk.velum.engine.FinderSpec
+import io.github.kazewwk.velum.engine.HookBackend
+import io.github.kazewwk.velum.engine.HookCall
+import io.github.kazewwk.velum.engine.HookCallbacks
+import io.github.kazewwk.velum.engine.HostAdapter
+import io.github.kazewwk.velum.engine.PageAvatarSource
+import io.github.kazewwk.velum.render.RenderQuality
+import io.github.kazewwk.velum.render.RenderSettings
+import io.github.kazewwk.velum.render.RenderThreads
+import io.github.kazewwk.velum.theme.BundleWriter
+import io.github.kazewwk.velum.theme.HostTarget
+import io.github.kazewwk.velum.theme.InMemoryThemeRepository
+import io.github.kazewwk.velum.theme.LoadedTheme
+import io.github.kazewwk.velum.theme.ResolvedTheme
+import io.github.kazewwk.velum.theme.ThemeResolver
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowChoreographer
+import java.io.File
+import java.lang.reflect.Executable
+import java.lang.reflect.Method
+import java.time.Duration
+import java.util.concurrent.TimeUnit
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = QqLiveChatTest.QqApplication::class, qualifiers = "w411dp-h891dp-xxhdpi",
+    shadows = [QqBenchFileDescriptor::class])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class QqRenderBenchTest {
+    @get:Rule val temp = TemporaryFolder()
+
+    private val themes = generateSequence(File(".").canonicalFile) { it.parentFile }
+        .map { it.resolve("themes") }.first(File::isDirectory)
+    private val phase = System.getProperty("velum.qq.shotPhase")
+    private val suffix = System.getProperty("velum.qq.shotSuffix").orEmpty()
+    private val bases = listOf("amai", "breeze", "hana", "ocha", "rrine", "scarlet", "usagi")
+    private val homeScreens = listOf("home", "contacts", "discover", "channel")
+    private val allScreens = homeScreens + listOf("home-half", "home-open", "chat-disabled", "chat-enabled", "drawer")
+
+    private data class ShotTheme(val label: String, val name: String, val theme: ResolvedTheme)
+
+    @Test fun captureBuiltInsAndVelumExamples() {
+        assumeTrue("Run with -PqqShotPhase=before or after", phase != null)
+        withThemes { loaded ->
+            val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
+            capture(loaded.map { ShotTheme(it.id.substringAfterLast('.'), it.manifest.name.get(), resolver.resolve(it)) })
+        }
+    }
+
+    @Test fun captureReleaseVariants() {
+        val prepared = System.getProperty("velum.qq.samplesConverted")?.let(::File)
+        assumeTrue("Set VELUM_KMEER_SAMPLES and -PqqShotPhase to capture release samples", phase != null && prepared != null)
+        withThemes { loaded ->
+            val candidates = listOf("hana", "scarlet").flatMap { module ->
+                checkNotNull(prepared).resolve(module).listFiles(File::isDirectory).orEmpty().map { LoadedTheme.load(it.toPath()) }
+            }
+            try {
+                val resolver = ThemeResolver(InMemoryThemeRepository(loaded + candidates))
+                capture(candidates.map { theme ->
+                    val original = theme.manifest.name.get()
+                    val label = if ("初音" in original) {
+                        if ("无漂浮" in original) "miku-static" else "miku-floating"
+                    } else {
+                        val variant = Regex("动态([123])").find(original)?.groupValues?.get(1)
+                        if (variant == null) "marisa-static" else if (suffix in setOf("r2", "r3")) "marisa-dynamic$variant" else "marisa-motion$variant"
+                    }
+                    ShotTheme(label, original, resolver.resolve(theme))
+                })
+            } finally { candidates.forEach { it.source.close() } }
+        }
+    }
+
+    @Test fun mikuNinePatchesKeepEveryMessageLineVisible() {
+        val folder = System.getProperty("velum.qq.samplesConverted")?.let(::File)?.resolve("hana")
+        assumeTrue("Set VELUM_KMEER_SAMPLES to exercise the Miku NinePatch", folder != null)
+        withThemes { loaded ->
+            val samples = checkNotNull(folder).listFiles(File::isDirectory).orEmpty().map { LoadedTheme.load(it.toPath()) }
+            try {
+                val miku = samples.single { "无漂浮" in it.manifest.name.get() }
+                val theme = ThemeResolver(InMemoryThemeRepository(loaded + samples)).resolve(miku)
+                Host(temp.root, theme).use { host ->
+                    val chat = host.show("chat-enabled", false)
+                    val first = chat.messages.first().bubble
+                    val drawableMargin = chat.dp(3)
+                    assertEquals(47 + drawableMargin, first.paddingLeft)
+                    assertEquals(39 + drawableMargin, first.paddingRight)
+                    assertEquals(67 + drawableMargin, first.paddingTop)
+                    assertEquals(37 + drawableMargin, first.paddingBottom)
+                    for (message in chat.messages) {
+                        val text = message.text
+                        val layout = checkNotNull(text.layout)
+                        val required = text.compoundPaddingTop + layout.height + text.compoundPaddingBottom
+                        val visible = android.graphics.Rect()
+                        assertTrue("${text.text} has no visible area (row ${message.row.top}…${message.row.bottom})",
+                            text.getLocalVisibleRect(visible))
+                        assertTrue("${text.text}: needs ${required}px but only ${visible.height()}px are visible",
+                            visible.top == 0 && visible.bottom == text.height && visible.height() >= required)
+                        assertTrue("${text.text} is taller than the available bubble content",
+                            message.bubble.height - message.bubble.paddingTop - message.bubble.paddingBottom >= required)
+                    }
+                    val icons = checkNotNull(chat.shortcuts).tree().filterIsInstance<android.widget.ImageView>().toList()
+                    assertEquals(6, icons.size)
+                    for (icon in icons) {
+                        val bitmap = (icon.drawable.current as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                        assertTrue("${icon.contentDescription} needs a colorful base-theme glyph", bitmap != null &&
+                            (0 until bitmap.width step 5).any { x ->
+                                (0 until bitmap.height step 5).any { y ->
+                                    val pixel = bitmap.getPixel(x, y)
+                                    Color.alpha(pixel) == 255 && (Color.red(pixel) != Color.green(pixel) ||
+                                        Color.green(pixel) != Color.blue(pixel))
+                                }
+                            })
+                    }
+                    assertTrue("chat_edit_bg must span the editor and send control",
+                        chat.composer?.background is android.graphics.drawable.LayerDrawable)
+                }
+            } finally { samples.forEach { it.source.close() } }
+        }
+    }
+
+    @Test fun allFourNativeTabsCanBeTappedOnEveryKmeerBase() {
+        assumeTrue("The original adapter is captured separately", phase != "before")
+        withThemes { loaded ->
+            val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
+            val cases = bases.map { resolver.resolve("kmeer.compat.$it") }
+            Host(temp.root, cases.first()).use { host ->
+                for (theme in cases) {
+                    host.publish(theme)
+                    for (screen in homeScreens) {
+                        val fixture = host.show(screen, false)
+                        assertTrue("${theme.sources.last().id} $screen tab bar", fixture.tab.visibleOnScreen())
+                        assertEquals(fixture.dp(54), fixture.tab.height)
+                        assertEquals(0f, fixture.tab.translationY)
+                        if (theme.sources.last().id == "kmeer.compat.rrine" && screen == "home") {
+                            val content = host.activity.findViewById<View>(android.R.id.content)
+                            val unfold = content.tree().filterIsInstance<Button>().single { it.text == "展开会话" }
+                            assertTrue("fold button must be visible", unfold.visibleOnScreen())
+                            val list = checkNotNull(fixture.list)
+                            val collapsed = list.height
+                            assertTrue(unfold.height >= fixture.dp(48))
+                            assertEquals(1, unfold.lineCount)
+                            val buttonBounds = android.graphics.Rect()
+                            val listBounds = android.graphics.Rect()
+                            assertTrue(unfold.getGlobalVisibleRect(buttonBounds))
+                            assertTrue(list.getGlobalVisibleRect(listBounds))
+                            assertTrue("fold button must stay below every row", buttonBounds.top >= listBounds.bottom)
+                            assertTrue(unfold.performClick())
+                            host.awaitArtwork()
+                            assertTrue("tap must expand QQ's native list", checkNotNull(fixture.list).height > collapsed)
+                        }
+                        for ((index, item) in fixture.tabButtons.withIndex()) {
+                            assertTrue("$screen tab $index must stay visible and enabled", item.visibleOnScreen() && item.isEnabled)
+                            val location = IntArray(2)
+                            item.getLocationInWindow(location)
+                            val origin = IntArray(2)
+                            val content = host.activity.findViewById<View>(android.R.id.content)
+                            content.getLocationInWindow(origin)
+                            val now = SystemClock.uptimeMillis()
+                            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                                val event = MotionEvent.obtain(now, now, action, location[0] - origin[0] + item.width / 2f,
+                                    location[1] - origin[1] + item.height / 2f, 0)
+                                content.dispatchTouchEvent(event)
+                                event.recycle()
+                            }
+                            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(48))
+                            assertEquals("$screen tab $index must receive a tap",
+                                listOf("conversation", "频道", "contacts", "leba")[index], fixture.lastClickedTab)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun withThemes(block: (List<LoadedTheme>) -> Unit) {
+        val loaded = (bases.map { "kmeer.compat.$it" } + listOf("velum.base.glass", "velum.sub.sakura"))
+            .map { LoadedTheme.load(themes.resolve(it).toPath()) }
+        try { block(loaded) } finally { loaded.forEach { it.source.close() } }
+    }
+
+    private fun capture(themes: List<ShotTheme>) {
+        val filters = System.getProperty("velum.qq.shotThemes").orEmpty().split(',').filter { it.isNotBlank() }
+        val pageFilters = System.getProperty("velum.qq.shotPages").orEmpty().split(',').filter { it.isNotBlank() }
+        val cases = System.getProperty("velum.qq.shotCases").orEmpty().split(',').filter { it.isNotBlank() }
+        val pages = allScreens.filter { pageFilters.isEmpty() || it in pageFilters }
+        val selected = themes.filter { filters.isEmpty() || it.label in filters }
+        if (selected.isEmpty()) return
+        val referenceAssets = System.getProperty("velum.qq.referenceDir")?.let { KmeerReferenceAssets(File(it)) }
+        val output = File(checkNotNull(System.getProperty("velum.qq.shotDirectory")))
+        check(output.isDirectory || output.mkdirs())
+        Host(temp.root, selected.first().theme).use { host ->
+            for ((label, name, theme) in selected) {
+                host.publish(theme)
+                val module = theme.sources.firstOrNull { it.id.startsWith("kmeer.compat.") }?.id?.substringAfterLast('.')
+                val source = module?.let { referenceAssets?.source(it, name, qhd = true) }
+                for (dark in listOf(false, true)) {
+                    RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
+                    for (screen in pages) {
+                        val mode = if (dark) "dark" else "light"
+                        val key = "$screen-$label-$mode"
+                        if (cases.isNotEmpty() && key !in cases) continue
+                        host.show(screen, dark)
+                        host.awaitArtwork()
+                        val content = host.activity.findViewById<View>(android.R.id.content)
+                        val reference = if (module != null) host.newFixture(screen, dark).also {
+                            KmeerRenderReference(theme, theme.view(HostTarget.QQ, dark), it, source).assemble(screen)
+                            host.layout(it.root, content.width, content.height)
+                        } else null
+                        val postfix = suffix.takeIf { it.isNotEmpty() }?.let { "-$it" }.orEmpty()
+                        save(output.resolve("$key-$phase$postfix.png"), content, reference?.root)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun save(file: File, velum: View, reference: View?) {
+        val columns = if (reference == null) 1 else 2
+        val width = if (suffix == "r3") 1080 / columns else if (reference == null) 620 else 600
+        val scale = width.toFloat() / velum.width
+        val height = (velum.height * scale).toInt()
+        val bitmap = Bitmap.createBitmap(width * columns, height + 32, Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = Canvas(bitmap)
+            canvas.drawColor(0xFF292D37.toInt())
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 16f }
+            for ((index, content) in listOfNotNull(velum, reference).withIndex()) {
+                canvas.drawText(if (index == 0) "Velum · $phase" else "Kmeer · reference", (width * index + 12).toFloat(), 22f, paint)
+                canvas.save()
+                canvas.translate((width * index).toFloat(), 32f)
+                canvas.scale(scale, scale)
+                content.draw(canvas)
+                canvas.restore()
+            }
+            file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        } finally { bitmap.recycle() }
+    }
+
+    private class Host(private val folder: File, initial: ResolvedTheme) : AutoCloseable {
+        private val app = RuntimeEnvironment.getApplication()
+        private val backend = Backend()
+        private lateinit var ctx: EngineContext
+        private val qq = QqAdapter()
+        private var version = 0L
+        private val controller = Robolectric.buildActivity(SplashActivity::class.java)
+        val activity: SplashActivity
+
+        init {
+            ShadowChoreographer.setPaused(true)
+            ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+            backend.settings = prepare(initial)
+            val delegate = object : HostAdapter by qq, PageAvatarSource by qq {
+                override val finders = emptyList<FinderSpec>()
+                override fun installHostHooks(ctx: EngineContext, found: FinderResults) {
+                    this@Host.ctx = ctx
+                    val methods = mapOf(
+                        "qq.bubble.bind" to BIND,
+                        "qq.bubble.item" to Binder::class.java.getMethod("item"),
+                        "qq.list.itemBgInject" to ROW_FILL,
+                        "qq.list.pinned" to Conversation::class.java.getMethod("isPinned"),
+                    )
+                    val identity = AdaptationIdentity(packageName, 17090, 0, 0, "", finderSetVersion, Engine.VELUM_VERSION)
+                    val matches = FinderMatches(methods.mapValues { (_, method) -> method.descriptor() }, emptyMap())
+                    qq.installHostHooks(ctx, AdaptationCache(identity, matches).restore(qq.finders, ctx.hostClassLoader))
+                }
+            }
+            Engine.start(delegate, app, backend)
+            val create = Instrumentation::class.java.getMethod("callApplicationOnCreate", Application::class.java)
+            backend.hooks.getValue(create).after!!.invoke(HookCall(null, arrayOf(app)), null)
+            activity = controller.create().start().resume().visible().get()
+        }
+
+        fun publish(theme: ResolvedTheme) {
+            val previous = backend.settings.bundle
+            backend.settings = prepare(theme)
+            ctx.themes.loadInitial(backend.settings)
+            if (previous != null) folder.resolve(previous).delete()
+        }
+
+        private fun prepare(theme: ResolvedTheme): EngineSettings {
+            version++
+            val file = folder.resolve("bench-$version.vbundle")
+            BundleWriter.write(theme, file.toPath(), app = HostTarget.QQ, bundleVersion = version)
+            return EngineSettings(file.name, bundleVersion = version, render = RenderSettings(quality = RenderQuality.MEDIUM))
+        }
+
+        fun newFixture(screen: String, dark: Boolean) = QqRenderFixture(activity, dark).apply {
+            if (screen.startsWith("chat")) chat(screen == "chat-enabled") else home(screen)
+        }
+
+        fun show(screen: String, dark: Boolean): QqRenderFixture {
+            val fixture = newFixture(screen, dark)
+            activity.setContentView(fixture.root)
+            settle()
+            fixture.rows.forEach { row ->
+                backend.hooks.getValue(ROW_FILL).after!!.invoke(HookCall(null, arrayOf(Conversation(row.pinned), row.fill)), null)
+            }
+            fixture.messages.forEach { message ->
+                val hook = backend.hooks.getValue(BIND)
+                hook.after!!.invoke(HookCall(Binder(message.row, message.self), emptyArray()), null)
+            }
+            settle()
+            return fixture
+        }
+
+        fun awaitArtwork() {
+            RenderThreads.io.submit {}.get(15, TimeUnit.SECONDS)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(320))
+            settle()
+        }
+
+        private fun settle() {
+            val decor = activity.window.decorView
+            repeat(3) {
+                layout(decor)
+                decor.viewTreeObserver.dispatchOnGlobalLayout()
+                decor.viewTreeObserver.dispatchOnPreDraw()
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(32))
+            }
+        }
+
+        fun layout(root: View, w: Int = pixels(411), h: Int = pixels(891)) {
+            root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+            root.layout(0, 0, w, h)
+        }
+
+        private fun pixels(dp: Int) = (dp * activity.resources.displayMetrics.density).toInt()
+
+        override fun close() {
+            controller.pause().stop().destroy()
+            ctx.themes.close()
+        }
+
+        inner class Backend : HookBackend {
+            val hooks = mutableMapOf<Executable, HookCallbacks>()
+            var settings = EngineSettings()
+            override val config = object : ConfigSource {
+                override fun settings() = this@Backend.settings
+                override fun openBundle(name: String) =
+                    QqBenchFileDescriptor.open(folder.resolve(name))
+                override fun openAdaptation(name: String): ParcelFileDescriptor? = null
+                override fun listen(onChanged: () -> Unit) = AutoCloseable {}
+            }
+
+            override fun hook(member: Executable, callbacks: HookCallbacks): AutoCloseable {
+                hooks[member] = callbacks
+                return AutoCloseable { hooks.remove(member, callbacks) }
+            }
+
+            override fun invokeOriginal(member: Executable, receiver: Any?, args: Array<Any?>): Any? =
+                (member as Method).invoke(receiver, *args)
+
+            override fun log(message: String, error: Throwable?) {
+                if (error != null) throw AssertionError(message, error)
+            }
+        }
+    }
+
+    class Binder(private val root: View, private val self: Boolean) {
+        fun getHostView() = root
+        fun handleUIState() {}
+        fun item() = QqLiveChatTest.Message(self)
+    }
+
+    class Conversation(private val pinned: Boolean) {
+        fun isPinned() = pinned
+    }
+
+    class RecentBackground {
+        fun bind(item: Conversation, view: View) {}
+    }
+
+    companion object {
+        private val ROW_FILL = RecentBackground::class.java.getMethod("bind", Conversation::class.java, View::class.java)
+        private val BIND = Binder::class.java.getMethod("handleUIState")
+
+        private fun Method.descriptor(): String = "${declaringClass.descriptor()}->$name" +
+            parameterTypes.joinToString(separator = "", prefix = "(", postfix = ")") { it.descriptor() } + returnType.descriptor()
+
+        private fun Class<*>.descriptor(): String = when (this) {
+            Void.TYPE -> "V"
+            Boolean::class.javaPrimitiveType -> "Z"
+            else -> "L${name.replace('.', '/')};"
+        }
+    }
+}

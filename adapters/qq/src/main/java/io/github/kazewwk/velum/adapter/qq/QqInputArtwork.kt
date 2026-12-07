@@ -1,0 +1,180 @@
+package io.github.kazewwk.velum.adapter.qq
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Rect
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.DrawableWrapper
+import android.graphics.drawable.InsetDrawable
+import android.view.View
+import android.widget.ImageView
+import android.widget.TextView
+import io.github.kazewwk.velum.engine.WindowStylers
+import io.github.kazewwk.velum.render.StateDrawableFactory
+import io.github.kazewwk.velum.render.VisualStates
+import io.github.kazewwk.velum.theme.model.Background
+import io.github.kazewwk.velum.theme.model.IconSpec
+import io.github.kazewwk.velum.theme.model.VisualState
+import kotlin.math.roundToInt
+
+/** QQ controls keep their original hit targets and drawable geometry. */
+internal class QqInputArtwork(private val runtime: QqRuntime) {
+    private val images = QqDrawableOverrides()
+    private val defaults = mutableMapOf<Pair<String, String>, Bitmap?>()
+    private val shortcuts = mapOf(
+        "input.voice" to "yy", "input.album" to "xc", "input.camera" to "xj",
+        "input.redPacket" to "hb", "input.emoji" to "bq", "input.more" to "gd",
+    )
+
+    fun apply(styler: WindowStylers, signals: QqViewSignals, icons: Map<String, IconSpec>) {
+        val module = runtime.theme((signals.inputIcons ?: signals.edit)?.context)?.model?.layout?.get("main")?.kmeerModule
+        val strip = signals.inputIcons
+        strip?.tree()?.filterIsInstance<ImageView>()?.forEach(images::restore)
+        if (strip != null) {
+            val native = strip.tree().filterIsInstance<ImageView>().filter {
+                it.visibleOnScreen() && (it.drawable != null || it.contentDescription != null)
+            }.toList()
+            val targets = QqIcons.inputTargets(strip, emptyList()).associateBy { it.view }
+            val candidates = native.mapNotNull { view ->
+                val key = targets[view]?.key ?: return@mapNotNull null
+                Triple(view, key, icons[key]?.let { drawable(view, it) })
+            }
+            // The old flower ZIP importer promoted its six grey loose files into the
+            // runtime slots. C1950/m3914 reads the embedded media and falls back to the base.
+            val legacyFlowerStrip = module == "hana" && shortcuts.keys.all { key ->
+                val bitmap = (candidates.firstOrNull { it.second == key }?.third as? BitmapDrawable)?.bitmap
+                bitmap != null && isLegacyFlowerGlyph(bitmap)
+            }
+            val replacements = candidates.mapNotNull { (view, key, themeIcon) ->
+                val artwork = if (legacyFlowerStrip || themeIcon == null) {
+                    module?.let { builtIn(view, it, key) } ?: themeIcon
+                } else themeIcon
+                if (artwork == null) return@mapNotNull null
+                val bounds = nativeGlyphBounds(view)
+                Triple(view, artwork, minOf(bounds.width(), bounds.height()).takeIf { it > 0 }
+                    ?: minOf(view.width, view.height))
+            }
+            val glyphSize = replacements.minOfOrNull { it.third } ?: 0
+            if (glyphSize > 0) {
+                for ((view, artwork) in replacements) {
+                    images.override(view, QqGlyphDrawable(artwork, glyphSize), image = true)
+                    styler.onVisualRestore(view, "qq:inputIcon") { images.restore(it) }
+                }
+            }
+        }
+
+        val send = signals.send as? TextView ?: return
+        val artwork = icons["input.send"]?.let { drawable(send, it, sendStates = true) } ?: return
+        val colors = send.textColors
+        val contentDescription = send.contentDescription
+        val density = send.resources.displayMetrics.density
+        val kmeer = runtime.theme(send.context)?.model?.layout?.get("main")?.kmeerModule
+        val padding = if (kmeer == "hana") 0 else (density * 3).roundToInt()
+        styler.backgroundDrawable(send, QqGlyphDrawable(artwork, 0, padding, square = kmeer == "hana"))
+        styler.onVisualRestore(send, "qq:sendLabel") {
+            val button = it as TextView
+            button.setTextColor(colors)
+            button.contentDescription = contentDescription
+        }
+        send.setTextColor(Color.TRANSPARENT)
+        if (contentDescription.isNullOrBlank()) send.contentDescription = send.text
+    }
+
+    fun field(styler: WindowStylers, signals: QqViewSignals, fill: Background) {
+        val row = signals.inputBar ?: return
+        val editor = signals.edit ?: return
+        val send = signals.send ?: return
+        if (!editor.visibleOnScreen() || !send.visibleOnScreen()) return
+        val artwork = styler.drawable(row, fill) ?: return
+        val origin = IntArray(2)
+        row.getLocationInWindow(origin)
+        fun bounds(child: View): Rect {
+            val xy = IntArray(2)
+            child.getLocationInWindow(xy)
+            val left = xy[0] - origin[0]
+            val top = xy[1] - origin[1]
+            return Rect(left, top, left + child.width, top + child.height)
+        }
+        val editorBounds = bounds(editor)
+        val sendBounds = bounds(send)
+        if (maxOf(editorBounds.top, sendBounds.top) >= minOf(editorBounds.bottom, sendBounds.bottom)) return
+        val capsule = Rect(editorBounds).apply { union(sendBounds) }
+        if (!Rect(0, 0, row.width, row.height).contains(capsule)) return
+        styler.layerOnBackground(row, InsetDrawable(artwork, capsule.left, capsule.top,
+            row.width - capsule.right, row.height - capsule.bottom))
+        styler.background(editor, Background.None)
+    }
+
+    private fun builtIn(view: View, module: String, key: String): Drawable? {
+        val slot = shortcuts[key] ?: return null
+        val bitmap = defaults.getOrPut(module to slot) {
+            javaClass.getResourceAsStream("/velum-qq-input/$module/chat_input_ico_menu$slot.qhd.png")
+                ?.use { BitmapFactory.decodeStream(it) }
+        } ?: return null
+        return BitmapDrawable(view.resources, bitmap)
+    }
+
+    private fun drawable(view: View, spec: IconSpec, sendStates: Boolean = false): Drawable? {
+        fun image(state: VisualState) = (spec.forState(state) as? IconSpec.Image)?.src?.let { runtime.image(view, it) }
+        val normal = image(VisualState.NORMAL) ?: return null
+        if (spec !is IconSpec.States && !sendStates) return normal
+        val disabled = image(VisualState.DISABLED)?.also {
+            if (sendStates && spec.forState(VisualState.DISABLED) == spec.forState(VisualState.NORMAL)) it.alpha = 120
+        } ?: if (sendStates) return null else null
+        return StateDrawableFactory.drawables(
+            VisualStates(normal, image(VisualState.PRESSED), image(VisualState.SELECTED), disabled)
+        )
+    }
+}
+
+internal fun isLegacyFlowerGlyph(bitmap: Bitmap): Boolean {
+    if (bitmap.width != 250 || bitmap.height != 250) return false
+    var detectedGrey = false
+    for (y in 25 until bitmap.height step 10) for (x in 25 until bitmap.width step 10) {
+        val pixel = bitmap.getPixel(x, y)
+        if (Color.alpha(pixel) < 248) continue
+        val grey = Color.red(pixel)
+        if (grey !in 116..118 || Color.green(pixel) != grey || Color.blue(pixel) != grey) return false
+        detectedGrey = true
+    }
+    return detectedGrey
+}
+
+internal fun nativeGlyphBounds(view: ImageView): Rect {
+    val bounds = view.drawable?.bounds ?: return Rect()
+    val mapped = android.graphics.RectF(bounds)
+    view.imageMatrix.mapRect(mapped)
+    val result = Rect()
+    mapped.round(result)
+    val available = Rect(0, 0, view.width - view.paddingLeft - view.paddingRight,
+        view.height - view.paddingTop - view.paddingBottom)
+    return if (result.intersect(available)) result else Rect()
+}
+
+/** Ignores the replacement file's intrinsic dimensions when QQ uses CENTER or CENTER_INSIDE. */
+internal class QqGlyphDrawable(private val artwork: Drawable, private val glyphSize: Int, private val inset: Int = 0,
+                               private val square: Boolean = false) :
+    DrawableWrapper(artwork) {
+    override fun getIntrinsicWidth() = glyphSize.takeIf { it > 0 } ?: super.getIntrinsicWidth()
+    override fun getIntrinsicHeight() = glyphSize.takeIf { it > 0 } ?: super.getIntrinsicHeight()
+    override fun getCurrent(): Drawable = artwork.current
+
+    override fun draw(canvas: Canvas) {
+        val current = artwork.current
+        val width = current.intrinsicWidth
+        val height = current.intrinsicHeight
+        if (width <= 0 || height <= 0) return
+        val availableHeight = bounds.height() - inset * 2
+        val availableWidth = if (square) minOf(bounds.width() - inset * 2, availableHeight) else bounds.width() - inset * 2
+        val scale = minOf(availableWidth / width.toFloat(), availableHeight / height.toFloat())
+        if (scale <= 0f) return
+        val left = bounds.exactCenterX() - width * scale / 2
+        val top = bounds.exactCenterY() - height * scale / 2
+        artwork.setBounds(left.roundToInt(), top.roundToInt(),
+            (left + width * scale).roundToInt(), (top + height * scale).roundToInt())
+        super.draw(canvas)
+    }
+}

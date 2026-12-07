@@ -11,7 +11,7 @@ internal object QqIcons {
     private val input = labels(
         "voice" to "语音|语音消息|按住说话|voice",
         "album" to "相册|照片|图片|album",
-        "camera" to "拍照|相机|camera",
+        "camera" to "拍照|拍摄|相机|camera",
         "redPacket" to "红包|red packet",
         "emoji" to "表情|emoji",
         "more" to "更多|更多功能|展开更多功能|展开更多功能面板|more",
@@ -41,7 +41,7 @@ internal object QqIcons {
         "groups" to "我的群聊|群聊|groups", "wallet" to "我的钱包|QQ钱包|钱包|wallet",
         "files" to "我的文件|文件|files", "favorites" to "我的收藏|收藏|favorites",
         "scan" to "扫一扫|scan", "checkIn" to "打卡|签到|check in", "checkedIn" to "已打卡|已签到|checked in",
-        "back" to "返回|back", "avatarFrame" to "头像|我的头像|avatar",
+        "back" to "返回|back",
         "expand" to "展开|展开菜单|expand", "refresh" to "刷新|refresh",
     )
     private val contacts = labels("newFriend" to "新朋友|new friends", "groupNotice" to "群通知|group notifications")
@@ -58,7 +58,7 @@ internal object QqIcons {
         "about" to "关于QQ|about", "storage" to "存储空间|storage",
         "settings" to "设置|settings", "help" to "帮助|关于QQ与帮助|帮助与反馈|help",
         "lab" to "实验室|QQ实验室|lab", "qrCode" to "我的二维码|二维码|QR code",
-        "avatarFrame" to "头像|我的头像|avatar", "arrow" to "返回|back",
+        "arrow" to "返回|back",
     )
     private val status = labels(
         "online" to "在线|online", "away" to "离开|away", "busy" to "忙碌|busy",
@@ -66,9 +66,10 @@ internal object QqIcons {
         "listening" to "正在听歌|听歌中|listening", "typing" to "对方正在输入|正在输入|typing",
     )
 
-    fun page(signals: QqViewSignals, page: String, configured: Set<String>): List<IconTarget> = buildList {
-        if (page in setOf("main", "contacts", "discover")) {
-            val pane = signals.tab?.tree()?.toList().orEmpty()
+    fun page(signals: QqViewSignals, page: String, configured: Set<String>, kmeerModule: String? = null): List<IconTarget> = buildList {
+        if (page in setOf("main", "contacts", "discover", "channel")) {
+            // Kmeer's launcher assets target its three custom actions. QQ keeps four native glyphs.
+            val pane = signals.tab?.takeIf { kmeerModule == null }?.tree()?.toList().orEmpty()
             for (label in pane.filterIsInstance<TextView>()) {
                 val key = when (label.label()) {
                     "频道" -> if ("tab.channel" in configured) "channel" else "discover"
@@ -84,23 +85,16 @@ internal object QqIcons {
                 if (key != null) (label.icon("tab.$key") ?: imageSibling(label, "tab.$key"))?.let(::add)
             }
             signals.homeTitle?.let { title ->
-                find(title, "titleBar", labels("avatarFrame" to "头像|我的头像", "logo" to "QQ",
-                    "search" to "搜索|search", "add" to "添加|更多功能|add")).let(::addAll)
-                title.tree().firstOrNull { it.idName() == "conversation_head" }?.icon("titleBar.avatarFrame")?.let(::add)
+                find(title, "titleBar", labels("logo" to "QQ",
+                    "search" to "搜索|search", "add" to "添加|更多功能|add"))
+                    .filterNot { it.key == "titleBar.add" && kmeerModule == "rrine" }.let(::addAll)
             }
         }
         when (page) {
             "chat" -> {
                 signals.chatTitle?.let { title ->
-                    for (view in title.tree()) {
-                        val text = view.label()
-                        val key = when {
-                            text.contains("返回消息") && (view as? TextView)?.text?.any(Char::isDigit) == true -> "backUnread"
-                            text.contains("返回消息") || text in setOf("返回", "Back") -> "back"
-                            text in setOf("聊天设置", "聊天信息", "Chat settings") -> "menu"
-                            else -> null
-                        }
-                        if (key != null) view.icon("titleBar.$key")?.let(::add)
+                    if (kmeerModule == null) {
+                        for (view in title.tree()) chatAction(view)?.let { key -> view.icon(key)?.let(::add) }
                     }
                     addAll(find(title, "chatStatus", status))
                     title.tree().firstOrNull { it.javaClass.name.endsWith(".OnlineStatusLyricView") }
@@ -109,7 +103,6 @@ internal object QqIcons {
                         it.idName()?.contains("online_status", true) == true && status[it.label().lowercase()] == null
                     }?.icon("chatStatus.other")?.let(::add)
                 }
-                addAll(inputTargets(signals.inputIcons, signals.views))
                 signals.panel?.let { addAll(find(it, "panel", panel)) }
             }
             "drawer" -> signals.drawer?.let { root ->
@@ -129,7 +122,7 @@ internal object QqIcons {
             }
             "settings" -> signals.content?.let {
                 addAll(find(it, "settings", settings, prefixKey = { key ->
-                    if (key == "avatarFrame" || key == "arrow") key else "item.$key"
+                    if (key == "arrow") key else "item.$key"
                 }))
                 for (row in signals.views.filter(::settingRow)) {
                     val arrow = row.tree().filterIsInstance<ImageView>().lastOrNull { image ->
@@ -144,6 +137,16 @@ internal object QqIcons {
             }
         }
     }.distinctBy { it.view to it.compound }
+
+    internal fun chatAction(view: View): String? {
+        val text = view.label()
+        return when {
+            text.contains("返回消息") && (view as? TextView)?.text?.any(Char::isDigit) == true -> "titleBar.backUnread"
+            text.contains("返回消息") || text in setOf("返回", "Back") -> "titleBar.back"
+            text in setOf("聊天设置", "聊天信息", "Chat settings") -> "titleBar.menu"
+            else -> null
+        }
+    }
 
     internal fun inputTargets(shortcuts: ViewGroup?, chat: List<View>): List<IconTarget> = buildList {
         val send = chat.firstOrNull { it.isType("${QqFinders.AIO}.input.AIOInputSendBtn") && it.isShown }

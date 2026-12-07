@@ -27,7 +27,8 @@ import io.github.kazewwk.velum.theme.model.*
 import kotlin.math.roundToInt
 
 class BubbleStyler internal constructor(private val styles: VisualStyles, private val theme: ThemeModel) {
-    fun apply(view: View, self: Boolean, text: TextView? = null, reply: TextView? = null, links: TextView? = text) {
+    fun apply(view: View, self: Boolean, text: TextView? = null, reply: TextView? = null, links: TextView? = text,
+              preserveHostPadding: Boolean = false) {
         restore(view, text, reply, links)
         val set = theme.components.bubble ?: return
         val bubble = (if (self) set.self else set.peer) ?: return
@@ -37,7 +38,9 @@ class BubbleStyler internal constructor(private val styles: VisualStyles, privat
         ) {
             styles.background(view, bubble.background, bubble.radius ?: 18f)
         } else {
-            styles.mapper.bubble(bubble, budget)?.let { styles.bubble(view, it, bubble.imageDim) }
+            styles.mapper.bubble(bubble, budget)?.let {
+                styles.bubble(view, it, preserveHostPadding = preserveHostPadding)
+            }
         }
         val targets = set.applyTo ?: BubbleSetStyle.APPLY_TARGETS
         if ("text" in targets) styles.text(text, bubble.textColor)
@@ -122,6 +125,15 @@ class AvatarStyler internal constructor(private val render: RenderAvatarStyler, 
         restore(view)
         spec?.let { render.apply(view, mapper.avatar(it)); views += view }
     }
+    /** Applies a host frame only when its center leaves the portrait visible. */
+    fun applyFrameAroundContent(view: View, acceptsFrame: (android.graphics.Bitmap) -> Boolean) {
+        restore(view)
+        spec?.let {
+            render.applyFrameAroundContent(view, mapper.avatar(it), acceptsFrame)
+            views += view
+        }
+    }
+
     private val hidden = mutableMapOf<View, AutoCloseable>()
 
     fun hide(view: View) {

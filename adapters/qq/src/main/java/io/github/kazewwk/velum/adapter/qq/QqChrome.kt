@@ -27,6 +27,8 @@ import java.util.WeakHashMap
 internal class QqChrome(private val runtime: QqRuntime) {
     private val ctx get() = runtime.ctx
     private val splash = QqDrawableOverrides()
+    private val inputArtwork = QqInputArtwork(runtime)
+    private val surfaces = QqChromeSurfaces(runtime)
     private val contactImages = QqDrawableOverrides()
     private val contactColors = QqRowColors()
     private val overlays = QqSlotOverlays()
@@ -161,35 +163,23 @@ internal class QqChrome(private val runtime: QqRuntime) {
         restoreSplash(activity)
         if (page != "contacts") restoreContacts(activity)
         if (ctx.pages.page(activity).excluded) return
-        if (page in setOf("main", "contacts", "discover")) {
+        if (page in setOf("main", "contacts", "discover", "channel")) {
             (signals.homeTitle?.parent as? View)?.let { homeTitle(it) }
             signals.tab?.let { bar ->
-                val labels = bar.tree().filterIsInstance<TextView>().filter { QqPages.tab(it.label()) != null }.toList()
-                style(bar, Feature.BAR) {
-                    val theme = runtime.theme(activity)
-                    val frame = qqFloatingTabBar(theme?.model?.layout?.get("main"))
-                        .takeIf { ctx.features.allows(Feature.LAYOUT) }
-                    if (frame == null) {
-                        it.bars.tabInNativeLayout(bar)
-                    } else {
-                        it.bars.restore(bar)
-                        val skin = theme?.model?.components?.tabBar
-                        it.background(bar, skin?.background, skin?.radius ?: 0f)
-                        placeQqTabBar(bar, frame, it)
-                    }
-                    it.bars.tabItems(labels, emptyList())
-                }
+                val theme = runtime.theme(activity)
+                if (theme != null) style(bar, Feature.BAR) { surfaces.tab(it, bar, theme) }
             }
             signals.homeAvatar?.let { avatar ->
-                style(avatar, Feature.AVATAR) { it.avatar.apply(avatar) }
+                style(avatar, Feature.AVATAR) { it.avatar.qqAvatar(avatar) }
             }
         }
         when (page) {
             "main" -> {
-                val model = runtime.theme(activity)?.model
+                val theme = runtime.theme(activity)
+                val model = theme?.model
                 val search = signals.homeSearch
-                val searchStyle = model?.components?.searchBar
-                if (search != null && searchStyle != null) style(search) { it.searchBar(search, searchStyle) }
+                if (search != null && theme != null) style(search) { surfaces.search(it, search, theme) }
+                if (theme != null) ctx.style(activity, Feature.ICONS) { surfaces.homeLauncher(it, signals, theme) }
                 val title = homeTitleArea(activity) as? ViewGroup ?: signals.homeTitle
                 if (title != null && ctx.features.allows(Feature.LAYOUT)) {
                     model?.layout?.get("main")?.menuAtRight?.let { end -> style(title, Feature.LAYOUT) {
@@ -203,14 +193,27 @@ internal class QqChrome(private val runtime: QqRuntime) {
                     val label = bar.tree().filterIsInstance<TextView>()
                         .filter { it.isShown && it.text.isNotBlank() && it.javaClass.simpleName == "CommonTextView" }
                         .maxByOrNull { it.textSize }
-                    if (label != null) style(bar) { it.components.chatTitle(label, null, null) }
+                    if (label != null) style(bar) { styler ->
+                        val theme = runtime.theme(activity) ?: return@style
+                        styler.components.chatTitle(label, null, null)
+                        val title = theme.model.components.titleBar
+                        val base = runtime.qqTitleSurfaceColor(bar, title?.background, theme.dark)
+                        styler.qqReadableText(label, theme.model.components.chatTitle?.textColor ?: title?.textColor, base)
+                    }
+                    style(bar, Feature.ICONS) { styler ->
+                        runtime.theme(activity)?.let { surfaces.chatActions(styler, bar, it) }
+                    }
                 }
                 val inputBar = signals.inputBar
                 if (inputBar != null) {
                     style(inputBar, Feature.BAR) { it.bars.input(inputBar, signals.edit, signals.send as? TextView) }
-                    val shortcuts = signals.inputIcons?.takeIf { it !== inputBar && it.parents().any { parent -> parent === inputBar } }
-                    val fill = runtime.theme(activity)?.model?.components?.inputBar?.buttonsBackground
-                    if (shortcuts != null && fill != null) style(shortcuts, Feature.BAR) { it.background(shortcuts, fill) }
+                    val shortcuts = signals.inputIcons
+                    val inputStyle = runtime.theme(activity)?.model?.components?.inputBar
+                    if (shortcuts != null && shortcuts !== inputBar) {
+                        val nested = shortcuts.parents().any { it === inputBar }
+                        val fill = inputStyle?.buttonsBackground ?: inputStyle?.background.takeUnless { nested }
+                        if (fill != null) style(shortcuts, Feature.BAR) { it.background(shortcuts, fill) }
+                    }
                 } else if ((signals.edit?.visibleOnScreen() == true || signals.chatList?.visibleOnScreen() == true) &&
                     ctx.features.allows(Feature.BAR) &&
                     runtime.theme(activity)?.model?.components?.inputBar?.background != null
@@ -221,8 +224,39 @@ internal class QqChrome(private val runtime: QqRuntime) {
                         ctx.backend.log("Velum QQ skipped styling the chat input bar because its bounds could not be verified")
                     }
                 }
-                signals.edit?.let { input -> style(input) { it.components.inputField(input, restore = false) } }
+                signals.edit?.let { input ->
+                    style(input) { styler ->
+                        styler.components.inputField(input, restore = false)
+                        val theme = runtime.theme(activity) ?: return@style
+                        val field = theme.model.components.inputField
+                        val bar = theme.model.components.inputBar
+                        val background = field?.background ?: bar?.fieldBackground ?: return@style
+                        if (theme.model.layout["main"]?.kmeerModule == "hana" && field?.background != null) {
+                            inputArtwork.field(styler, signals, background)
+                        }
+                        val surface = runtime.qqTitleSurfaceColor(input, background, theme.dark)
+                        styler.qqReadableText(input, field?.textColor ?: bar?.textColor, surface)
+                        styler.hint(input, qqReadableStates(field?.hintColor ?: bar?.hintColor,
+                            input.currentHintTextColor, surface))
+                    }
+                }
+                ctx.style(activity, Feature.ICONS) {
+                    inputArtwork.apply(it, signals, runtime.theme(activity)?.model?.icons.orEmpty())
+                }
                 signals.panel?.let { panel -> style(panel) { it.components.morePanel(panel) } }
+            }
+            "channel" -> signals.channelRoot?.let { channel ->
+                val theme = runtime.theme(activity) ?: return@let
+                val pageColor = runtime.qqTitleSurfaceColor(channel, theme.qqChannelSurface().background, theme.dark)
+                style(channel) { styler ->
+                    for (label in channel.tree().filterIsInstance<TextView>().filter { it.visibleOnScreen() && it.text.isNotBlank() }) {
+                        val surface = label.parents().takeWhile { it !== channel }.firstNotNullOfOrNull {
+                            (it.background as? ColorDrawable)?.color?.takeIf { color -> Color.alpha(color) == 255 }
+                        } ?: pageColor
+                        styler.components.restore(label)
+                        styler.qqReadableText(label, theme.model.components.listItem?.titleColor, surface)
+                    }
+                }
             }
             "contacts" -> applyContacts(activity, signals)
             "drawer" -> signals.drawer?.let { drawer(it, signals.drawerList) }
