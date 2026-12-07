@@ -128,6 +128,54 @@ class KmeerSceneRenderTest {
         }
     }
 
+    @Test fun aDimmedImageLayerKeepsTheGradientVisibleOutsideItsGlow() {
+        val root = temp.newFolder()
+        val glow = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+        Canvas(glow).drawRect(4f, 4f, 12f, 12f, android.graphics.Paint().apply { color = Color.WHITE })
+        File(root, "glow.png").outputStream().use { glow.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        glow.recycle()
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val view = BackgroundLayerView(activity, RenderAssets(activity, DirectoryAssetSource(root)))
+            val gradient = BackgroundSpec.Gradient(listOf(
+                GradientStop(0xff2c1e37.toInt(), 0f),
+                GradientStop(0xff3b2b4b.toInt(), 1f),
+            ), angle = 165f)
+            val container = FrameLayout(activity)
+            container.addView(view, FrameLayout.LayoutParams(80, 80))
+            activity.setContentView(container)
+            view.setBackgroundSpec(gradient)
+            view.onVisible()
+            size(container, 80, 80)
+            shadowOf(Looper.getMainLooper()).idle()
+            val baseline = draw(view, 80, 80)
+            val overlay = BackgroundSpec.Image(AssetRef("glow.png"), Placement(ScaleMode.STRETCH), dim = .50f)
+            var ready = false
+            view.onPictureReady { ready = true }.use {
+                view.setBackgroundSpec(BackgroundSpec.Layers(listOf(BackgroundLayer(gradient), BackgroundLayer(overlay))))
+                size(container, 80, 80)
+                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+                while (!ready && System.nanoTime() < deadline) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    if (!ready) Thread.sleep(10)
+                }
+                assertTrue("Glow bitmap must finish decoding", ready)
+            }
+            assertEquals(80, view.width)
+            assertEquals(80, view.height)
+            val rendered = draw(view, 80, 80)
+            try {
+                assertEquals(baseline.getPixel(8, 8), rendered.getPixel(8, 8))
+                assertEquals(baseline.getPixel(40, 70), rendered.getPixel(40, 70))
+                assertEquals(Color.rgb(128, 128, 128), rendered.getPixel(40, 40))
+            } finally {
+                baseline.recycle()
+                rendered.recycle()
+                view.release()
+            }
+        }
+    }
+
     @Test fun videoRiseStartsOnlyAtFirstFrameWithASingleFade() {
         val root = temp.newFolder()
         val context = RuntimeEnvironment.getApplication()

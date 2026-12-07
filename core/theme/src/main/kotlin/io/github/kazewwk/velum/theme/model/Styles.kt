@@ -63,6 +63,7 @@ data class SurfaceStyle(
     val loginButton: StateValue<AssetRef>? = null,
     val special: List<SpecialBackground> = emptyList(),
     val specialEnabled: Boolean = true,
+    val liveWallpaper: Boolean? = null,
 ) {
     companion object {
         const val GLOBAL = "global"

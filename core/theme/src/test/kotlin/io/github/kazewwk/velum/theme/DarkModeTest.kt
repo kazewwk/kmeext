@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test
 import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -71,12 +72,38 @@ class DarkModeTest {
                 for (page in SurfaceStyle.KNOWN_PAGES) {
                     val backdrop = dark.model.surface(page)
                     assertNotNull(backdrop.background, "${theme.id} ${host.key}: $page")
-                    assertTrue((backdrop.dim ?: 0f) in .30f..0.55f, page)
+                    val dimRange = if (theme.id == sakura.id && page == "chat") 0f..0f else .30f..0.55f
+                    assertTrue((backdrop.dim ?: 0f) in dimRange, page)
                 }
             }
         } finally {
             glass.source.close()
             sakura.source.close()
+        }
+    }
+
+    @Test fun sakuraChatUsesOpaqueDarkGradientWithItsOwnGlow() {
+        val root = Path.of("../../themes")
+        val glass = LoadedTheme.load(root.resolve("velum.base.glass"))
+        val sakura = LoadedTheme.load(root.resolve("velum.sub.sakura"))
+        glass.source.use {
+            sakura.source.use {
+                val resolved = ThemeResolver(InMemoryThemeRepository(listOf(glass, sakura))).resolve(sakura)
+                for (host in HostTarget.entries) {
+                    val model = resolved.view(host, true).model
+                    val chat = model.surface("chat")
+                    val layers = assertIs<Background.Layers>(chat.background).layers
+                    assertEquals(2, layers.size)
+                    val gradient = assertIs<Background.Gradient>(layers.first())
+                    assertEquals(listOf("#FF2C1E37", "#FF3B2B4B"), gradient.stops.map { it.color.normal?.toHex() })
+                    assertEquals(listOf(0f, 1f), gradient.stops.map { it.position })
+                    assertEquals(.52f, assertIs<Background.Image>(layers.last()).dim)
+                    assertEquals(0f, chat.dim)
+                    assertEquals(false, chat.liveWallpaper)
+                    assertNull(model.surface("main").liveWallpaper)
+                    assertNotNull(model.effects.liveWallpaper)
+                }
+            }
         }
     }
 }

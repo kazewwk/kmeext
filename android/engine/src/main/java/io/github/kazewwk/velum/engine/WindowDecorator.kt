@@ -441,7 +441,9 @@ class WindowDecorator internal constructor(
             it.setScrollProgress(progress)
         }
         val live = model.effects.liveWallpaper
-            ?.takeIf { gate.allows(Feature.BACKGROUND) && mode != TransparencyController.Mode.OFF }
+            ?.takeIf {
+                surface.liveWallpaper != false && gate.allows(Feature.BACKGROUND) && mode != TransparencyController.Mode.OFF
+            }
             ?.let(mapper::wallpaper)
         if (live != wallpaperSpec || wallpaper?.parent?.let { it !== if (overlay) overlayBackground else back } == true) {
             wallpaper?.let { it.release(); (it.parent as? ViewGroup)?.removeView(it) }
@@ -1053,8 +1055,11 @@ private class WechatWallpaperAssets(
 
     fun place(layer: BackgroundLayer, assets: RenderAssets, width: Int, height: Int, kmeer: Boolean): BackgroundLayer {
         return when (val spec = layer.spec) {
-            is BackgroundSpec.Layers -> layer.copy(spec = spec.copy(layers = spec.layers.map {
-                place(it, assets, width, height, kmeer)
+            is BackgroundSpec.Layers -> layer.copy(spec = spec.copy(layers = spec.layers.map { child ->
+                val image = child.spec as? BackgroundSpec.Image
+                // Keep authored overlays such as a centered glow at their intended size.
+                if (!kmeer && image?.placement?.scale == ScaleMode.INSIDE) child
+                else place(child, assets, width, height, kmeer)
             }))
             is BackgroundSpec.Image -> {
                 val path = assets.path(spec.asset) ?: return layer

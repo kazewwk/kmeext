@@ -379,6 +379,10 @@ class ZipBundleTest {
                             val original = source.surface(page).background
                             val packed = runtime.surface(page).background
                             val sakuraBloom = id == "velum.sub.sakura" && page == "chat"
+                            if (sakuraBloom) {
+                                assertEquals(false, runtime.surface(page).liveWallpaper)
+                                assertEquals(0f, runtime.surface(page).dim)
+                            }
                             if (id == "velum.sub.sakura" && page == "main") {
                                 assertIs<Background.Gradient>(original)
                                 assertIs<Background.Gradient>(packed)

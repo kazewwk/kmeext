@@ -5,6 +5,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LightingColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
@@ -314,18 +316,26 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
 
     private class LayerLimit(var remaining: Int = 6)
 
-    private inner class Layer(private val layer: BackgroundLayer, limit: LayerLimit) : VisualView(context),
-        Choreographer.FrameCallback, Drawable.Callback {
+    private inner class Layer(
+        private val layer: BackgroundLayer,
+        limit: LayerLimit,
+        private val inGroup: Boolean = false,
+    ) : VisualView(context), Choreographer.FrameCallback, Drawable.Callback {
         private val spec = layer.spec
         private val imagePlacement = resolvePlacement()
         private val group = if (spec is BackgroundSpec.Layers) buildList {
             for (child in spec.layers.take(6).sortedBy { it.z }) {
                 if (limit.remaining == 0) break
                 limit.remaining--
-                if (child.visible) add(Layer(child, limit))
+                if (child.visible) add(Layer(child, limit, inGroup = true))
             }
         } else emptyList()
         private val foreground = layer.foreground || (spec as? BackgroundSpec.Image)?.particleScale != null
+        private val imageDim = if (foreground) 0f else (spec as? BackgroundSpec.Image)?.dim?.coerceIn(0f, 1f) ?: 0f
+        private val imageDimFilter = if (inGroup && imageDim > 0f) {
+            val channel = ((1f - imageDim) * 255).roundToInt()
+            LightingColorFilter(Color.rgb(channel, channel, channel), 0)
+        } else null
         private val maskColor = if (foreground) 0 else (layer.wallpaperDim.coerceIn(0f, 1f) * 255).roundToInt() shl 24
         private val maskIndex = group.indexOfFirst { it.foreground }.takeIf { it >= 0 } ?: group.size
         private val motion = LayerMotion(this) { changed(false) }
@@ -629,8 +639,8 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
                         outgoing?.let { drawPicture(canvas, it, opacity) }
                         image?.let { drawPicture(canvas, it, opacity * crossfade) }
                     }
-                    if (content is BackgroundSpec.Image && !foreground && content.dim > 0f) {
-                        drawColor(canvas, (content.dim.coerceIn(0f, 1f) * 255).roundToInt() shl 24, opacity)
+                    if (!inGroup && imageDim > 0f) {
+                        drawColor(canvas, (imageDim * 255).roundToInt() shl 24, opacity)
                     }
                 }
                 else -> Unit
@@ -679,6 +689,7 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
             ImagePlacement.bounds(dest, picture.sourceWidth, picture.sourceHeight, width.toFloat(), height.toFloat(),
                 imagePlacement, scroll, gyroX * range, gyroY * range, range)
             paint.alpha = (alpha * 255).roundToInt()
+            paint.colorFilter = imageDimFilter
             val tile = picture.tile
             if (tile != null) {
                 ImagePlacement.matrix(matrix, dest, picture.bitmap.width, picture.bitmap.height)
@@ -689,6 +700,7 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
             } else {
                 canvas.drawBitmap(picture.bitmap, null, dest, paint)
             }
+            paint.colorFilter = null
         }
 
         // AnimatedImageDrawable also schedules its native updates; only the capped frame loop invalidates this View.

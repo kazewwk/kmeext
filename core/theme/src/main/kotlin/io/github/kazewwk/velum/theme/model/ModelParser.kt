@@ -60,6 +60,7 @@ internal class ModelParser(
         loginButton = n["loginButton"].assets(),
         special = n["special"].items(SpecialBackground.MAX_GROUPS).orEmpty().mapNotNull { it.obj(::special) },
         specialEnabled = n["specialEnabled"].bool() ?: true,
+        liveWallpaper = n["liveWallpaper"].bool(),
     )
 
     private fun special(n: ModelNode): SpecialBackground? {

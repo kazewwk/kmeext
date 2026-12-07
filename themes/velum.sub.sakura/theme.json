@@ -66,6 +66,11 @@
       }
     },
     "chat": {
+      "dim": 0,
+      "liveWallpaper": false,
+      "dark": {
+        "dim": 0
+      },
       "background": {
         "$replace": true,
         "type": "layers",
