@@ -223,4 +223,47 @@ class RenderAssetsTest {
             DataOutputStream(buffer).use(action)
             buffer.toByteArray()
         }
+
+    @Test fun kmeerBlurSamplesTheEncodedAxesAndReusesCacheAcrossTargets() {
+        val root = temp.newFolder()
+        File(root, "blur.png").writeBytes(png(129, 81, Color.MAGENTA))
+        val assets = RenderAssets(RuntimeEnvironment.getApplication(), DirectoryAssetSource(root))
+        val small = assets.bitmap("blur.png", 20, 10, FitMode.FIT, 0f, BlurMode.KMEER)!!
+        val large = assets.bitmap("blur.png", 400, 700, FitMode.FILL, 0f, BlurMode.KMEER)!!
+        assertEquals(16, small.width)
+        assertEquals(10, small.height)
+        assertSame(small, large)
+        assertNotSame(small, assets.bitmap("blur.png", 20, 10, FitMode.FIT, 0f))
+    }
+
+    @Test fun kmeerBlurKeepsRadius25OnSmallSamples() {
+        val source = Bitmap.createBitmap(64, 8, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.BLACK)
+            Canvas(this).drawRect(32f, 0f, 64f, 8f, android.graphics.Paint().apply { color = Color.WHITE })
+        }
+        val root = temp.newFolder()
+        File(root, "stripe.png").outputStream().use { source.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val assets = RenderAssets(RuntimeEnvironment.getApplication(), DirectoryAssetSource(root))
+        val bitmap = assets.bitmap("stripe.png", 100, 100, FitMode.FIT, 0f, BlurMode.KMEER)!!
+        assertEquals(8, bitmap.width)
+        assertEquals(1, bitmap.height)
+        // Three radius-25 passes over a clamped 4 black / 4 white pixel row.
+        val expected = intArrayOf(126, 126, 126, 126, 127, 127, 127, 127)
+        assertArrayEquals(expected, IntArray(8) { Color.red(bitmap.getPixel(it, 0)) })
+    }
+
+    @Test fun unavailablePreferredImageFallsThroughCorruptQhdToFhdAndHd() {
+        val root = temp.newFolder()
+        File(root, "qhd.png").writeText("broken")
+        File(root, "fhd.png").writeBytes(png(16, 12, Color.CYAN))
+        File(root, "hd.png").writeBytes(png(10, 8, Color.YELLOW))
+        val assets = RenderAssets(RuntimeEnvironment.getApplication(), DirectoryAssetSource(root))
+        val ref = io.github.kazewwk.velum.render.asset.AssetRef(
+            hd = "hd.png", fhd = "fhd.png", qhd = "qhd.png",
+            preferred = io.github.kazewwk.velum.render.asset.AssetTier.QHD,
+        )
+        assertEquals(Color.CYAN, assets.bitmap(ref)!!.getPixel(0, 0))
+        File(root, "fhd.png").delete()
+        assertEquals(Color.YELLOW, assets.bitmap(ref)!!.getPixel(0, 0))
+    }
 }

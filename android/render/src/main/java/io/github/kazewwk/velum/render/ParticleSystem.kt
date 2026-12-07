@@ -25,7 +25,15 @@ data class ParticleSpec(
     val alpha: ClosedFloatingPointRange<Float> = if (preset == ParticlePreset.FLOAT) .25f..1f else .6f..1f,
     val fps: Int = 30,
     val sensor: ParticleSensor = ParticleSensor.NONE,
-)
+    val kmeerSpriteScale: Float? = null,
+) {
+    companion object {
+        fun kmeer(sprite: AssetRef, scale: Float = 1f): ParticleSpec = ParticleSpec(
+            preset = ParticlePreset.FLOAT, sprites = listOf(sprite), speed = 40f..80f, rotation = false,
+            kmeerSpriteScale = scale,
+        )
+    }
+}
 
 /** Space is measured in dp; this simulation has no Android runtime dependencies. */
 class ParticleSystem(
@@ -100,7 +108,7 @@ class ParticleSystem(
         return emitted
     }
 
-    fun advance(seconds: Float) {
+    fun advance(seconds: Float, horizontalOffset: Float = 0f) {
         if (!seconds.isFinite() || seconds <= 0f || width <= 0f || height <= 0f) return
         elapsed += seconds
         var index = 0
@@ -108,6 +116,7 @@ class ParticleSystem(
             val p = pool[index]
             p.age += seconds
             p.x += (p.vx + spec.wind * 20f) * seconds
+            if (spec.kmeerSpriteScale != null) p.x += horizontalOffset
             p.y += p.vy * seconds
             p.rotation += p.spin * seconds
             val margin = p.size * p.scale
@@ -117,10 +126,16 @@ class ParticleSystem(
                 continue
             }
             if (persistent && p.life == 0f) {
-                if (p.x < -margin) p.x = width + margin
-                if (p.x > width + margin) p.x = -margin
-                if (p.y > height + margin || p.y < -margin) {
-                    spawn(p, random.nextFloat() * width, if (p.vy >= 0f) -margin else height + margin, 0f, false)
+                if (spec.kmeerSpriteScale != null) {
+                    if (p.x < -margin || p.x > width || p.y > height) {
+                        spawn(p, random.nextFloat() * width, 0f, 0f, false)
+                    }
+                } else {
+                    if (p.x < -margin) p.x = width + margin
+                    if (p.x > width + margin) p.x = -margin
+                    if (p.y > height + margin || p.y < -margin) {
+                        spawn(p, random.nextFloat() * width, if (p.vy >= 0f) -margin else height + margin, 0f, false)
+                    }
                 }
             }
             index++
@@ -138,11 +153,12 @@ class ParticleSystem(
         val speed = within(spec.speed).coerceAtLeast(0f)
         p.x = x
         p.y = y
-        p.vx = cos(angle) * speed
+        p.vx = if (spec.kmeerSpriteScale != null) 0f else cos(angle) * speed
         p.vy = sin(angle) * speed
         p.size = within(spec.size).coerceAtLeast(1f)
         p.scale = if (spec.preset == ParticlePreset.FLOAT) .2f + random.nextFloat() * .8f else 1f
-        p.alpha = within(spec.alpha).coerceIn(0f, 1f)
+        p.alpha = if (spec.kmeerSpriteScale != null) random.nextInt(100, 255) / 255f
+            else within(spec.alpha).coerceIn(0f, 1f)
         p.rotation = if (spec.rotation) random.nextFloat() * 360f else 0f
         p.spin = if (spec.rotation) (random.nextFloat() - .5f) * 150f else 0f
         p.sprite = if (spec.sprites.isEmpty()) 0 else random.nextInt(spec.sprites.size)

@@ -38,7 +38,9 @@ class StackBlur {
     private var pixels = IntArray(0)
     private var temp = IntArray(0)
 
-    fun blur(bmp: Bitmap, radius: Int) {
+    fun blur(bmp: Bitmap, radius: Int) = blur(bmp, radius, clampToImage = true)
+
+    internal fun blur(bmp: Bitmap, radius: Int, clampToImage: Boolean) {
         val w = bmp.width
         val h = bmp.height
         if (w <= 0 || h <= 0 || radius < 1 || !bmp.isMutable) return
@@ -48,16 +50,18 @@ class StackBlur {
             temp = IntArray(n)
         }
         bmp.getPixels(pixels, 0, w, 0, 0, w, h)
-        blurPixels(pixels, temp, w, h, radius)
+        blurWithRadius(pixels, temp, w, h, if (clampToImage) minOf(radius, maxOf(w, h)) else radius)
         bmp.setPixels(pixels, 0, w, 0, 0, w, h)
     }
 
     companion object {
         /** Blurs [pixels] (ARGB, row-major, w*h) in place; [temp] must hold at least w*h. */
         @JvmStatic
-        fun blurPixels(pixels: IntArray, temp: IntArray, w: Int, h: Int, radius: Int) {
-            if (w <= 0 || h <= 0 || radius < 1) return
-            val r = minOf(radius, maxOf(w, h))
+        fun blurPixels(pixels: IntArray, temp: IntArray, w: Int, h: Int, radius: Int) =
+            blurWithRadius(pixels, temp, w, h, minOf(radius, maxOf(w, h)))
+
+        private fun blurWithRadius(pixels: IntArray, temp: IntArray, w: Int, h: Int, r: Int) {
+            if (w <= 0 || h <= 0 || r < 1) return
             val div = r + r + 1
             for (pass in 0 until 3) {
                 boxBlurH(pixels, temp, w, h, r, w - 1, div)

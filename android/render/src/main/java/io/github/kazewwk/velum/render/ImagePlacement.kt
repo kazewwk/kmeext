@@ -18,6 +18,7 @@ object ImagePlacement {
         parallaxX: Float = 0f,
         parallaxY: Float = 0f,
         overscan: Float = 0f,
+        videoGeometry: VideoGeometry = VideoGeometry.STANDARD,
     ) {
         if (sourceWidth <= 0 || sourceHeight <= 0 || width <= 0 || height <= 0) {
             out.setEmpty()
@@ -29,7 +30,9 @@ object ImagePlacement {
         val scale = when (placement.scale) {
             ScaleMode.CROP -> max(sx, sy)
             ScaleMode.FIT -> min(sx, sy)
-            ScaleMode.INSIDE -> min(1f, min(sx, sy))
+            ScaleMode.INSIDE -> if (videoGeometry == VideoGeometry.KMEER) {
+                if (sourceHeight <= width && sourceHeight <= height) 1f else min(sx, sy)
+            } else min(1f, min(sx, sy))
             ScaleMode.SCROLL -> sx
             else -> 1f
         }
@@ -40,7 +43,8 @@ object ImagePlacement {
             val start = if (placement.anchor == ScrollAnchor.TOP) 0f else 1f
             val progress = if (placement.follow) scroll.coerceIn(0f, 1f) else 0f
             val anchor = if (start == 0f) progress else 1f - progress
-            (height - h) * if (h > height) anchor else start
+            val shortAnchor = placement.shortImageAnchor ?: placement.anchor
+            (height - h) * if (h > height) anchor else if (shortAnchor == ScrollAnchor.BOTTOM) 1f else 0f
         } else {
             -padding + (height + 2f * padding - h) * placement.align.y + parallaxY
         }

@@ -6,6 +6,11 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import io.github.kazewwk.velum.render.bitmap.DecodeMath
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -14,7 +19,7 @@ import kotlin.math.sin
 class ParticleLayerView(context: Context, private val spec: ParticleSpec, assets: RenderAssets? = null) : VisualView(context) {
     private val density = resources.displayMetrics.density
     private val system = ParticleSystem(spec)
-    private val painter = ParticlePainter(spec.preset, density)
+    private val painter = ParticlePainter(spec.preset, density, kmeerScale = spec.kmeerSpriteScale)
     private var enabled = true
     private var parallax = true
     private var visibleByHost = true
@@ -22,8 +27,12 @@ class ParticleLayerView(context: Context, private val spec: ParticleSpec, assets
     private var gyroX = 0f
     private var released = false
     private val gyro = GyroInput(context) { x, _ -> gyroX = x; invalidate() }
+    private var accelerationOffset = 0f
+    private val acceleration = spec.kmeerSpriteScale?.let {
+        AccelerometerInput(context) { axis -> accelerationOffset = axis / 20f }
+    }
     private val loop = FrameLoop {
-        system.advance(it)
+        system.advance(it, accelerationOffset)
         invalidate()
         true
     }
@@ -59,6 +68,7 @@ class ParticleLayerView(context: Context, private val spec: ParticleSpec, assets
     override fun onDetachedFromWindow() {
         loop.stop()
         gyro.setEnabled(false)
+        acceleration?.setEnabled(false)
         super.onDetachedFromWindow()
     }
 
@@ -72,6 +82,7 @@ class ParticleLayerView(context: Context, private val spec: ParticleSpec, assets
             windowVisibility == VISIBLE && system.activeCount > 0 && cap > 0
         loop.setFps(if (active) cap else 0)
         gyro.setEnabled(active && parallax && spec.sensor == ParticleSensor.GYRO)
+        acceleration?.setEnabled(active && parallax)
         if (active) loop.start()
     }
 
@@ -80,7 +91,34 @@ class ParticleLayerView(context: Context, private val spec: ParticleSpec, assets
     }
 }
 
-internal class ParticlePainter(private val preset: ParticlePreset, private val density: Float, private val tint: Int? = null) {
+private class AccelerometerInput(context: Context, private val changed: (Float) -> Unit) : SensorEventListener {
+    private val manager = context.getSystemService(SensorManager::class.java)
+    private val sensor = manager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+    private var registered = false
+
+    fun setEnabled(value: Boolean) {
+        if (manager == null || sensor == null || value == registered) return
+        if (value) {
+            registered = manager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME)
+        } else {
+            registered = false
+            manager.unregisterListener(this, sensor)
+            changed(0f)
+        }
+    }
+
+    override fun onSensorChanged(event: SensorEvent) {
+        if (registered) changed(event.values.firstOrNull()?.takeIf(Float::isFinite) ?: 0f)
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+}
+
+internal class ParticlePainter(
+    private val preset: ParticlePreset, private val density: Float, private val tint: Int? = null,
+    private val kmeerScale: Float? = null,
+) {
+    private data class Sprite(val bitmap: Bitmap, val originalWidth: Int, val originalHeight: Int)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val bounds = RectF()
     private val shape = Path().apply {
@@ -103,14 +141,22 @@ internal class ParticlePainter(private val preset: ParticlePreset, private val d
         }
         close()
     }
-    private var sprites: Array<Bitmap?>? = null
+    private var sprites: Array<Sprite?>? = null
     @Volatile private var released = false
 
     fun loadSprites(assets: RenderAssets, refs: List<io.github.kazewwk.velum.render.asset.AssetRef>, view: VisualView) {
         if (refs.isEmpty()) return
         val size = (64 * density).roundToInt().coerceAtLeast(1)
         RenderThreads.io.execute {
-            val decoded = Array(refs.size) { assets.bitmap(refs[it], size, size, io.github.kazewwk.velum.render.bitmap.FitMode.FIT) }
+            val decoded = Array(refs.size) { index ->
+                assets.firstUsable(refs[index]) { path ->
+                    val bitmap = assets.bitmap(path, size, size, io.github.kazewwk.velum.render.bitmap.FitMode.FIT, 0f)
+                        ?: return@firstUsable null
+                    val source = if (kmeerScale != null) assets.loader.bounds(path) else null
+                    Sprite(bitmap, source?.let(DecodeMath::width) ?: bitmap.width,
+                        source?.let(DecodeMath::height) ?: bitmap.height)
+                }
+            }
             RenderThreads.main.post {
                 if (!released) {
                     sprites = decoded
@@ -140,15 +186,20 @@ internal class ParticlePainter(private val preset: ParticlePreset, private val d
             val radius = p.size * density * p.scale / 2f
             val saved = canvas.save()
             canvas.translate(p.x * density + offsetX, p.y * density)
-            if (preset != ParticlePreset.RAIN) canvas.rotate(p.rotation)
+            if (preset != ParticlePreset.RAIN && kmeerScale == null) canvas.rotate(p.rotation)
             val sprite = sprites?.getOrNull(p.sprite)
             if (sprite != null) {
-                val ratio = sprite.width.toFloat() / sprite.height
-                val w = radius * minOf(1f, ratio)
-                val h = radius * minOf(1f, 1f / ratio)
-                bounds.set(-w, -h, w, h)
-                canvas.drawBitmap(sprite, null, bounds, paint)
-            } else {
+                if (kmeerScale != null) {
+                    val scale = kmeerScale * p.scale
+                    bounds.set(0f, 0f, sprite.originalWidth * scale, sprite.originalHeight * scale)
+                } else {
+                    val ratio = sprite.bitmap.width.toFloat() / sprite.bitmap.height
+                    val w = radius * minOf(1f, ratio)
+                    val h = radius * minOf(1f, 1f / ratio)
+                    bounds.set(-w, -h, w, h)
+                }
+                canvas.drawBitmap(sprite.bitmap, null, bounds, paint)
+            } else if (kmeerScale == null) {
                 when (preset) {
                     ParticlePreset.SAKURA, ParticlePreset.STARS -> {
                         canvas.scale(radius, radius)

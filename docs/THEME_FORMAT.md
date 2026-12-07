@@ -355,9 +355,38 @@ preview/*.webp       可选，预览截图
 - `fadeOnScroll`：主列表向下滚动时淡出。
 - 每个页面最多 8 个装饰。
 
-### 3.10 暂不支持
+### 3.10 页面背景叠层与 Kmeer 兼容字段
 
-铃声、提示音等非视觉内容不在主题格式范围内。
+主页、聊天和侧栏分别写入 `surfaces.main`、`surfaces.chat`、`surfaces.drawer`。背景数组最多六层，数组顺序从后往前绘制。子层可设 `z`（整数，默认 0）和 `visible`（布尔值，默认 true）。按 `z` 由小到大排序，同值保持数组顺序。各层分别使用自己的缩放和锚点。静态图放在视频下层，会在视频首帧前、视频空白区和视频不可用时继续显示。额外的前景图可放在更高的 `z`。独立的前景控件仍可通过 `decorations` 设置。
+
+```json
+{
+  "type": "layers",
+  "layers": [
+    { "type": "image", "src": "assets/base.png", "scale": "scroll", "anchor": "bottom", "shortImageAnchor": "bottom", "follow": true, "blur": { "mode": "kmeer" } },
+    { "type": "video", "src": "assets/loop.mp4", "z": 10, "scale": "inside", "geometry": "kmeer", "volumeSwitch": 1, "enter": "rise" },
+    { "type": "image", "src": "assets/front.png", "z": 20, "scale": "fit", "align": "top" },
+    { "type": "image", "src": "assets/sprite.png", "z": 30, "particles": { "mode": "kmeer", "spriteScale": 1 } }
+  ]
+}
+```
+
+- 滚动图片的 `anchor` 决定长图的初始端，`follow: true` 随宿主列表从该端滚向另一端。`shortImageAnchor` 可独立指定短图的 `top` 或 `bottom`，省略时沿用 `anchor`。导入 mode 0 用长图底部、短图顶部，mode 1 用顶部，mode 4 用长图及短图底部。
+- `blur: {"mode":"kmeer"}` 将原图宽高分别取整除以 8（每轴至少 1 像素），再施加半径 25 像素的位图模糊。此模式共享解码缓存，不依赖视图尺寸，并受单张图片的像素上限约束。数字形式的 `blur` 沿用原先以 dp 指定半径的行为。
+- 视频的 `geometry: "kmeer"` 仅修改 `inside`。视频高度同时不超过视图宽和高时保持原尺寸，否则使用两轴适配比中的较小值。`volumeSwitch` 接受有限数字，1 为满音量，其他值静音。显式 `volume` 优先。视频 `rise` 从第一个可显示的画面开始，位移和缩放默认 888ms，透明度默认 999ms。
+- `particles: {"mode":"kmeer","spriteScale":1}` 将图片作为漂浮精灵绘制。16 个精灵使用 0.2–1.0 的随机缩放、40–80dp/s 的下落速度及 100–254 的 8 位透明度。精灵不旋转，出界后从顶部重生。`spriteScale` 乘到原图尺寸上。加速度计第 0 轴除以 20 作为横向偏移量，离页或隐藏时停止更新。
+
+### 3.11 素材选择、气泡和文字
+
+- 档位对象可加 `"preferred": "hd"`、`"fhd"` 或 `"qhd"`。依次尝试首选档、QHD、FHD、HD 并去掉重复路径。该选项可用于 Kmeer 的指定首选档。渲染器的图片、视频及九宫格在首选媒体读取或解码失败后继续回退。
+- `components.bubble.self/peer.autoNinePatch: true` 对普通 PNG 路径也尝试九宫格解析，强制首选 QHD，并用于 `image` 的各状态及 `pressedImage`。优先用有效的 compiled chunk，其次用黑色引导边，最后用显式 `insets`。原始图片像素决定边距和引导坐标。按压图和普通图共用普通图的布局边距。`components.bubble.applyTo` 可包含 `voice`。
+- 文字状态另支持 `focused`、`windowFocused` 和 `enabledFocused`。Android 按 `disabled`、`pressed`、`selected`、`enabledFocused`、`focused`、`windowFocused`、`normal` 顺序匹配已定义的状态。气泡的 `textColor` / `linkColor`、标题的 `textColor` / `linkColor`、聊天标题的 `textColor` / `nickname` / `nicknameExtra` / `linkColor` 可分别配置。无效颜色视为未设置。读取主题时会从组件文字色覆盖项中去掉无效字符串，保留底包的有效颜色。运行时缺少正常色时沿用该 View 的原色。
+
+### 3.12 彩蛋、列表布局与实验性音频
+
+- `surfaces.<page>.specialEnabled` 为布尔值，缺省为 true。关闭时清理彩蛋和计时器。规则的 `keywords` 为主题默认词，宿主可按规则传入自定义词，使用追加或覆盖。空的覆盖列表停用该规则。主题默认词和自定义词各最多 8 个，按规则的大小写设置去重。`display: "swap"` 将主背景换为彩蛋背景，退出后恢复。`"overlay"` 显示在主背景上。缺省 `swap`，保持原有页面行为。默认以 800ms 显示、200ms 隐藏。
+- `layout.<page>.preset` 保留导入的布局模式整数，供宿主选择视图排列。`listTopFade` 是列表顶部的透明过渡高度（dp），`headerClipTop` 是头部顶部裁切量（dp），`avatarVisible` 可控制该页面头像显隐。均可省略。裁切量与渐隐高度范围为 0–320dp。宿主需提供列表、头部和头像绑定。
+- `effects.audio`（实验性）是事件到音频素材的对象，键为 `ring.1`、`ring.10000`、`ring.10001`、`ring.10002`，值为素材路径或档位对象。可用扩展名为 `mp3`、`ogg`、`wav`、`m4a`、`aac`、`flac`。当前解析并保存这些资源，供后续宿主音频接入。
 
 ## 4. 合并语义
 

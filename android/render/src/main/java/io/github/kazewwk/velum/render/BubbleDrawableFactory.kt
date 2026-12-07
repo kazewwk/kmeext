@@ -11,9 +11,13 @@ import android.graphics.drawable.DrawableWrapper
 import android.graphics.drawable.GradientDrawable
 import android.view.View
 import io.github.kazewwk.velum.render.asset.AssetRef
+import io.github.kazewwk.velum.render.asset.AssetTier
 
 sealed interface BubbleFill {
-    data class Patch(val asset: AssetRef, val insetsPx: Rect? = null, val uncompiled: Boolean? = null) : BubbleFill
+    data class Patch(
+        val asset: AssetRef, val insetsPx: Rect? = null, val uncompiled: Boolean? = null,
+        val autoNinePatch: Boolean = false,
+    ) : BubbleFill
     data class Color(val color: Int) : BubbleFill
     data class Gradient(val spec: BackgroundSpec.Gradient) : BubbleFill
     data class Glass(val material: MaterialSpec) : BubbleFill
@@ -49,17 +53,17 @@ class BubbleDrawableFactory(private val assets: RenderAssets) {
         return Result(PaddingDrawable(drawable, padding), Rect(padding), glass)
     }
 
-    private fun buildPatch(fill: BubbleFill.Patch): Drawable? = try {
-        val path = assets.path(fill.asset)
-        val bitmap = path?.let { assets.patch(it) }
-        if (path == null || bitmap == null) null else NinePatchFactory.create(
-            bitmap,
-            uncompiled = fill.uncompiled ?: path.endsWith(".9.png", ignoreCase = true),
-            insets = fill.insetsPx,
-        )
-    } catch (e: Exception) {
-        RenderLog.w("Bubble NinePatch could not be loaded", e)
-        null
+    private fun buildPatch(fill: BubbleFill.Patch): Drawable? {
+        val ref = if (fill.autoNinePatch) fill.asset.copy(preferred = AssetTier.QHD) else fill.asset
+        return assets.firstUsable(ref) { path ->
+            val bitmap = assets.patch(path) ?: return@firstUsable null
+            NinePatchFactory.create(
+                bitmap,
+                uncompiled = fill.uncompiled ?: path.endsWith(".9.png", ignoreCase = true),
+                insets = fill.insetsPx,
+                autoNinePatch = fill.autoNinePatch,
+            )
+        }
     }
 
     private class PaddingDrawable(drawable: Drawable, private val padding: Rect) : DrawableWrapper(drawable) {
