@@ -266,7 +266,8 @@ class BarStyler internal constructor(
         fun ownsTabBackground(view: View) = view.getTag(THEMED_TAB_TAG) == true
     }
 
-    fun input(view: View, field: TextView? = null, send: TextView? = null, icon: View? = null) {
+    fun input(view: View, field: TextView? = null, send: TextView? = null, icon: View? = null,
+              behindContent: Boolean = false) {
         restore(view, field, send, icon)
         val spec = theme.components.inputBar ?: (if (wechatSurface != null) InputBarStyle() else return)
         if (nativeBackdrop != null) {
@@ -275,7 +276,7 @@ class BarStyler internal constructor(
                 val placement = FloatingTabPlacement(view, Insets(0f, 0f, 0f, 0f))
                 styles.remember(view, "wechatInputSafeArea") { placement.close() }
             }
-        } else styles.background(view, spec.background, includeHost = true)
+        } else styles.background(view, spec.background, includeHost = !behindContent, behindContent = behindContent)
         styles.background(field, spec.fieldBackground ?: wechatSurface, spec.fieldRadius ?: if (wechatSurface != null) 8f else 0f)
         if (wechatSurface == null) {
             styles.text(field, spec.textColor)

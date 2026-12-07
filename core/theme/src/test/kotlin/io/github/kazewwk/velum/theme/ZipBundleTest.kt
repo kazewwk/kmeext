@@ -364,8 +364,7 @@ class ZipBundleTest {
                             assertContentEquals(expected.source.read(path), bundle.readAsset(packed), "$id $app $mode $path")
                         }
 
-                        val paths = listOf("assets/deco/$mode.png",
-                            if (dark) "assets/fx/prism-wallpaper-dark.png" else "assets/fx/prism.png")
+                        val paths = listOf("assets/deco/$mode.png", "assets/fx/prism-wallpaper-$mode.png")
                         val sourceLayers = assertNotNull(source.effects.liveWallpaper).layers
                         val runtimeLayers = assertNotNull(runtime.effects.liveWallpaper).layers
                         assertEquals(paths.size, sourceLayers.size)
@@ -379,23 +378,33 @@ class ZipBundleTest {
                         for (page in pages) {
                             val original = source.surface(page).background
                             val packed = runtime.surface(page).background
+                            val sakuraBloom = id == "velum.sub.sakura" && page == "chat"
                             if (id == "velum.sub.sakura" && page == "main") {
                                 assertIs<Background.Gradient>(original)
                                 assertIs<Background.Gradient>(packed)
                                 continue
                             }
-                            fun image(background: Background?): Background.Image =
-                                if (page == "main") {
+                            fun image(background: Background?): Background.Image = when {
+                                sakuraBloom -> {
+                                    val layers = assertIs<Background.Layers>(background).layers
+                                    assertEquals(2, layers.size)
+                                    val gradient = assertIs<Background.Gradient>(layers[0])
+                                    val stops = if (dark) listOf("#FF2C1E37", "#FF3B2B4B") else listOf("#FFF7DCE8", "#FFE2DBF8")
+                                    assertEquals(stops, gradient.stops.map { it.color.normal?.toHex() })
+                                    assertIs<Background.Image>(layers[1]).also { assertEquals(if (dark) 0.52f else 0f, it.dim) }
+                                }
+                                page == "main" -> {
                                     val layers = assertIs<Background.Layers>(background).layers
                                     assertEquals(2, layers.size)
                                     assertIs<Background.Gradient>(layers[1])
                                     assertIs<Background.Image>(layers[0])
-                                } else assertIs<Background.Image>(background)
+                                }
+                                else -> assertIs<Background.Image>(background)
+                            }
 
                             val originalAsset = image(original).src.normal!!
                             val packedAsset = image(packed).src.normal!!
                             for ((edge, tier) in listOf(720 to "hd", 1080 to "fhd", 1440 to "qhd")) {
-                                val sakuraBloom = id == "velum.sub.sakura" && page == "chat"
                                 val assetPath = if (sakuraBloom) "assets/bg/bloom.png" else "assets/bg/$mode-$tier.png"
                                 assertAsset(originalAsset.select(edge)!!, packedAsset.select(edge)!!,
                                     if (sakuraBloom) leaf else base, assetPath)

@@ -10,6 +10,7 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.DrawableWrapper
 import android.graphics.drawable.InsetDrawable
 import android.view.View
+import android.view.ViewTreeObserver
 import android.widget.ImageView
 import android.widget.TextView
 import io.github.kazewwk.velum.engine.WindowStylers
@@ -17,6 +18,7 @@ import io.github.kazewwk.velum.render.StateDrawableFactory
 import io.github.kazewwk.velum.render.VisualStates
 import io.github.kazewwk.velum.theme.model.Background
 import io.github.kazewwk.velum.theme.model.IconSpec
+import io.github.kazewwk.velum.theme.model.Tint
 import io.github.kazewwk.velum.theme.model.VisualState
 import kotlin.math.roundToInt
 
@@ -30,7 +32,8 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
     )
 
     fun apply(styler: WindowStylers, signals: QqViewSignals, icons: Map<String, IconSpec>) {
-        val module = runtime.theme((signals.inputIcons ?: signals.edit)?.context)?.model?.layout?.get("main")?.kmeerModule
+        val theme = runtime.theme((signals.inputIcons ?: signals.edit)?.context)
+        val module = theme?.model?.layout?.get("main")?.kmeerModule
         val strip = signals.inputIcons
         strip?.tree()?.filterIsInstance<ImageView>()?.forEach(images::restore)
         if (strip != null) {
@@ -64,19 +67,42 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
                     styler.onVisualRestore(view, "qq:inputIcon") { images.restore(it) }
                 }
             }
+            if (theme?.dark == true && module == null) {
+                val tint = theme.model.components.inputBar?.iconTint
+                val colors = (tint as? Tint.Color)?.color ?: theme.model.tokens.colors["icon"]
+                if (tint != Tint.None && colors != null) {
+                    candidates.forEach { (icon, _, _) -> styler.readableIconTint(icon, colors) }
+                }
+            }
         }
 
         val send = signals.send as? TextView ?: return
+        if (send.hasQqSendIcon()) return
         val artwork = icons["input.send"]?.let { drawable(send, it, sendStates = true) } ?: return
+        // The bar's text binding can reapply its foreground on the next wallpaper frame.
+        // Move both the label and background to artwork ownership only after decoding succeeds.
+        styler.bars.restore(send)
         val colors = send.textColors
         val contentDescription = send.contentDescription
         val density = send.resources.displayMetrics.density
         val kmeer = runtime.theme(send.context)?.model?.layout?.get("main")?.kmeerModule
         val padding = if (kmeer == "hana") 0 else (density * 3).roundToInt()
-        styler.backgroundDrawable(send, QqGlyphDrawable(artwork, 0, padding, square = kmeer == "hana"))
+        val graphic = QqGlyphDrawable(artwork, 0, padding, square = kmeer == "hana")
+        styler.backgroundDrawable(send, graphic)
+        if (send.background !== graphic) return
+
+        // QUIButton can refresh its native text color or switch to a compound icon.
+        val observer = send.viewTreeObserver
+        val onPreDraw = ViewTreeObserver.OnPreDrawListener {
+            if (send.background !== graphic || send.hasQqSendIcon()) styler.bars.restore(send)
+            else if (send.currentTextColor != Color.TRANSPARENT) send.setTextColor(Color.TRANSPARENT)
+            true
+        }
+        observer.addOnPreDrawListener(onPreDraw)
         styler.onVisualRestore(send, "qq:sendLabel") {
             val button = it as TextView
-            button.setTextColor(colors)
+            (if (observer.isAlive) observer else button.viewTreeObserver).removeOnPreDrawListener(onPreDraw)
+            if (button.currentTextColor == Color.TRANSPARENT) button.setTextColor(colors)
             button.contentDescription = contentDescription
         }
         send.setTextColor(Color.TRANSPARENT)
@@ -129,6 +155,9 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
         )
     }
 }
+
+internal fun TextView.hasQqSendIcon(): Boolean =
+    compoundDrawables.any { it != null } || compoundDrawablesRelative.any { it != null }
 
 internal fun isLegacyFlowerGlyph(bitmap: Bitmap): Boolean {
     if (bitmap.width != 250 || bitmap.height != 250) return false

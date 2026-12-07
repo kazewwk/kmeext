@@ -91,8 +91,8 @@ class WindowStylers internal constructor(
 ) {
     /** Applies a theme slot to a host-specific view with the window's normal restore lifecycle. */
     fun background(view: View, value: Background?, radius: Float = 0f,
-                   insets: io.github.kazewwk.velum.theme.model.Insets? = null) =
-        visuals.background(view, value, radius, insets)
+                   insets: io.github.kazewwk.velum.theme.model.Insets? = null, behindContent: Boolean = false) =
+        visuals.background(view, value, radius, insets, behindContent = behindContent)
 
     fun drawable(view: View, value: Background?) = value?.let { visuals.drawable(view, it) }
 
@@ -182,8 +182,11 @@ class WindowStylers internal constructor(
 
     fun tint(view: View, colors: android.content.res.ColorStateList) = visuals.tint(view, colors)
 
-    fun hint(view: android.widget.TextView, colors: io.github.kazewwk.velum.theme.model.StateValue<io.github.kazewwk.velum.theme.model.ThemeColor>) =
-        visuals.hint(view, colors)
+    fun hint(view: android.widget.TextView, colors: io.github.kazewwk.velum.theme.model.StateValue<io.github.kazewwk.velum.theme.model.ThemeColor>,
+             minimumRatio: Double? = null) = visuals.hint(view, colors, minimumRatio = minimumRatio)
+
+    fun readableIconTint(view: android.widget.ImageView, colors: io.github.kazewwk.velum.theme.model.StateValue<io.github.kazewwk.velum.theme.model.ThemeColor>) =
+        visuals.readableIconTint(view, colors)
 
     fun onVisualRestore(view: View, key: String, action: (View) -> Unit) =
         visuals.remember(view, key, action)

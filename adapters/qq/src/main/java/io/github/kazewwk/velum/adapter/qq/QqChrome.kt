@@ -21,6 +21,7 @@ import io.github.kazewwk.velum.render.VisualStates
 import io.github.kazewwk.velum.theme.model.AssetRef
 import io.github.kazewwk.velum.theme.model.Background
 import io.github.kazewwk.velum.theme.model.StateValue
+import io.github.kazewwk.velum.theme.model.ThemeColor
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
@@ -206,13 +207,13 @@ internal class QqChrome(private val runtime: QqRuntime) {
                 }
                 val inputBar = signals.inputBar
                 if (inputBar != null) {
-                    style(inputBar, Feature.BAR) { it.bars.input(inputBar, signals.edit, signals.send as? TextView) }
+                    style(inputBar, Feature.BAR) { it.bars.input(inputBar, signals.edit, signals.send as? TextView, behindContent = true) }
                     val shortcuts = signals.inputIcons
                     val inputStyle = runtime.theme(activity)?.model?.components?.inputBar
                     if (shortcuts != null && shortcuts !== inputBar) {
                         val nested = shortcuts.parents().any { it === inputBar }
                         val fill = inputStyle?.buttonsBackground ?: inputStyle?.background.takeUnless { nested }
-                        if (fill != null) style(shortcuts, Feature.BAR) { it.background(shortcuts, fill) }
+                        if (fill != null) style(shortcuts, Feature.BAR) { it.background(shortcuts, fill, behindContent = true) }
                     }
                 } else if ((signals.edit?.visibleOnScreen() == true || signals.chatList?.visibleOnScreen() == true) &&
                     ctx.features.allows(Feature.BAR) &&
@@ -230,14 +231,18 @@ internal class QqChrome(private val runtime: QqRuntime) {
                         val theme = runtime.theme(activity) ?: return@style
                         val field = theme.model.components.inputField
                         val bar = theme.model.components.inputBar
+                        val module = theme.model.layout["main"]?.kmeerModule
                         val background = field?.background ?: bar?.fieldBackground ?: return@style
-                        if (theme.model.layout["main"]?.kmeerModule == "hana" && field?.background != null) {
+                        if (module == "hana" && field?.background != null) {
                             inputArtwork.field(styler, signals, background)
+                        } else if (theme.dark && module == null && bar?.fieldBackground != null) {
+                            // Use the chat field's surface instead of the generic input
+                            // NinePatch when the example supplies a dedicated dark field.
+                            styler.background(input, bar.fieldBackground, bar.fieldRadius ?: 0f, behindContent = true)
                         }
-                        val surface = runtime.qqTitleSurfaceColor(input, background, theme.dark)
-                        styler.qqReadableText(input, field?.textColor ?: bar?.textColor, surface)
-                        styler.hint(input, qqReadableStates(field?.hintColor ?: bar?.hintColor,
-                            input.currentHintTextColor, surface))
+                        styler.text(input, field?.textColor ?: bar?.textColor ?: StateValue(ThemeColor(input.currentTextColor)))
+                        styler.hint(input, field?.hintColor ?: bar?.hintColor ?: StateValue(ThemeColor(input.currentHintTextColor)),
+                            minimumRatio = 4.5)
                     }
                 }
                 ctx.style(activity, Feature.ICONS) {
