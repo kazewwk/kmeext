@@ -504,7 +504,13 @@ fun ThemeCover(theme: ThemeSummary, modifier: Modifier = Modifier) {
     if (image != null) {
         Image(image, null, modifier, contentScale = ContentScale.Crop)
     } else {
-        val palette = CoverPalettes[(theme.id.hashCode()).absoluteValue % CoverPalettes.size]
+        // Preserve the fallback colors of the renamed built-in themes.
+        val paletteIndex = when (theme.id) {
+            "kmeext.base.glass" -> 0
+            "kmeext.sub.sakura" -> 2
+            else -> theme.id.hashCode().absoluteValue % CoverPalettes.size
+        }
+        val palette = CoverPalettes[paletteIndex]
         Box(modifier.background(Brush.linearGradient(palette)), contentAlignment = Alignment.Center) {
             Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.35f), Color.Transparent))))
             Text(
