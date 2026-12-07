@@ -1,0 +1,86 @@
+// Ported from Kmeer (red.lolita.aoba) with the author's permission.
+package io.github.kazewwk.kmeext.adapter.qq
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.view.View
+import java.lang.reflect.Method
+import java.lang.reflect.Modifier
+
+internal interface QqNavigationLayer
+
+internal sealed interface QqNavigationAction {
+    fun open(activity: Activity)
+
+    data class Native(val target: View) : QqNavigationAction {
+        override fun open(activity: Activity) {
+            if (target.isAttachedToWindow && target.isShown && target.isEnabled) target.performClick()
+        }
+    }
+
+    data class Route(val intent: Intent) : QqNavigationAction {
+        override fun open(activity: Activity) {
+            runCatching { activity.startActivity(intent) }.getOrNull()
+        }
+    }
+
+    class HostMethod(val method: Method, private val invoke: (Activity) -> Unit) : QqNavigationAction {
+        override fun open(activity: Activity) = invoke(activity)
+    }
+}
+
+internal fun Activity.qqRoute(uri: String): QqNavigationAction? =
+    route(Intent(Intent.ACTION_VIEW, Uri.parse(uri)).setPackage(packageName))
+
+private fun Activity.route(intent: Intent): QqNavigationAction? =
+    QqNavigationAction.Route(intent).takeIf { intent.resolveActivity(packageManager)?.packageName == packageName }
+
+internal fun Activity.qqDrawerRoute(role: String): QqNavigationAction? = when (role) {
+    "wallet" -> qqRoute("mqqapi://wallet/open?src_type=web&viewtype=0&version=1")
+    "scan" -> route(Intent().setClassName(packageName, "${QqFinders.MOBILE}.qrscan.activity.ScannerActivity")
+        .putExtra("from", "Conversation").putExtra("from_+", true).putExtra("leftViewText", "相册")
+        .putExtra("selfSet_leftViewText", "相册").putExtra("start_time", System.currentTimeMillis()))
+    "favorites" -> route(Intent().setClassName(packageName, "com.qqfav.activity.FavoritesListActivity"))
+    "groups" -> qqCreateGroup()
+    "files" -> qqFileAssistant()
+    else -> null
+}
+
+private fun Activity.qqCreateGroup(): QqNavigationAction? = runCatching {
+    val fragment = classLoader.loadClass("${QqFinders.MOBILE}.troop.createNewTroop.NewTroopCreateFragmentV2")
+    val host = classLoader.loadClass("${QqFinders.MOBILE}.activity.QPublicFragmentActivity")
+    val method = host.getMethod("start", android.content.Context::class.java, Intent::class.java, Class::class.java)
+    if (!Modifier.isStatic(method.modifiers)) return null
+    QqNavigationAction.HostMethod(method) { activity ->
+        runCatching { method.invoke(null, activity, Intent(), fragment) }.getOrNull()
+    }
+}.getOrNull()
+
+private fun Activity.qqFileAssistant(): QqNavigationAction? = runCatching {
+    val owner = classLoader.loadClass("${QqFinders.MOBILE}.filemanager.api.impl.QQFileSelectorUtilImpl")
+    val method = owner.getMethod("openFileAssistant", android.content.Context::class.java, Boolean::class.javaPrimitiveType)
+    val constructor = if (Modifier.isStatic(method.modifiers)) null else owner.getConstructor()
+    QqNavigationAction.HostMethod(method) { activity ->
+        runCatching { method.invoke(constructor?.newInstance(), activity, true) }.getOrNull()
+    }
+}.getOrNull()
+
+internal fun Activity.qqSearchRoute(): QqNavigationAction? = runCatching {
+    val owner = classLoader.loadClass("${QqFinders.MOBILE}.search.activity.UniteSearchActivity")
+    val signature = arrayOf(Context::class.java, String::class.java, Int::class.javaPrimitiveType)
+    val method = owner.methods.singleOrNull {
+        Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE && it.parameterTypes.contentEquals(signature)
+    } ?: return null
+    QqNavigationAction.HostMethod(method) { activity ->
+        runCatching { method.invoke(null, activity, null, 2) }.getOrNull()
+    }
+}.getOrNull()
+
+internal fun View.qqNativeAction(matches: (View) -> Boolean): View? =
+    tree().filter { it.isShown && matches(it) }.mapNotNull { match ->
+        match.parents().takeWhile { it !== parent }.firstOrNull {
+            it.isEnabled && it.isClickable && it.hasOnClickListeners()
+        }
+    }.distinct().singleOrNull()

@@ -1,15 +1,16 @@
+// Ported from Kmeer (red.lolita.aoba) with the author's permission.
 package io.github.kazewwk.kmeext.adapter.qq
 
 import android.app.Activity
 import android.app.Dialog
 import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
 import android.widget.ImageView
 import android.widget.PopupWindow
 import android.widget.TextView
@@ -33,6 +34,8 @@ internal class QqChrome(private val runtime: QqRuntime) {
     private val contactImages = QqDrawableOverrides()
     private val contactColors = QqRowColors()
     private val overlays = QqSlotOverlays()
+    private val themedRefresh = WeakHashMap<View, Boolean>()
+    private val paintingRefresh = ThreadLocal<Boolean>()
     private val homeTitleAreas = WeakHashMap<Activity, WeakReference<View>>()
     private var nextInputBarWarning = 0L
 
@@ -86,6 +89,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
                 if (guide != null) style(guide) { it.components.card(guide) }
             }
         }
+        installRefreshGuide()
         for (name in listOf("refreshTip", "refreshTipLegacy")) {
             runtime.after("main.$name", Feature.BAR) { call, _ ->
                 val root = call.receiver as? View ?: return@after
@@ -139,8 +143,46 @@ internal class QqChrome(private val runtime: QqRuntime) {
         runtime.after("splash.image", Feature.BACKGROUND) { call, _ -> runtime.schedule((call.receiver as? View)?.context, true) }
     }
 
+    private fun installRefreshGuide() {
+        val layout = runtime.method("list.hongBaoDraw") ?: return
+        val guide = runtime.method("list.hongBaoGuide") ?: return
+        runtime.hook(layout, Feature.TRANSPARENCY, HookCallbacks(replace = { call, next ->
+            val view = call.receiver as? View
+            val activity = view?.context?.activity()
+            if (activity == null || themedRefresh[view] != true || ctx.pages.page(activity).key != "main") next()
+            else {
+                paintingRefresh.set(true)
+                try { next() } finally { paintingRefresh.remove() }
+            }
+        }))
+        runtime.hook(guide, Feature.TRANSPARENCY, HookCallbacks(replace = { call, next ->
+            val canvas = call.args.firstOrNull() as? Canvas
+            if (paintingRefresh.get() != true || canvas == null) next()
+            else {
+                // The holiday painter can keep advancing the original QQ refresh animation.
+                val save = canvas.save()
+                try {
+                    canvas.clipRect(0, 0, 0, 0)
+                    next()
+                } finally {
+                    canvas.restoreToCount(save)
+                }
+            }
+        }))
+    }
+
+    private val shortcuts = QqHomeShortcuts(runtime)
+
+    fun homeNavigation(activity: Activity, page: String, signals: QqViewSignals) {
+        val theme = runtime.theme(activity).takeIf { ctx.features.allows(Feature.ICONS) }
+        shortcuts.bind(activity, page, signals, theme)
+    }
+
+    fun restoreNavigation(activity: Activity) = shortcuts.remove(activity)
+
     fun apply(activity: Activity, page: String, signals: QqViewSignals) {
         if (page == "login") {
+            restoreSplash(activity)
             applyLogin(activity, signals)
             return
         }
@@ -178,9 +220,16 @@ internal class QqChrome(private val runtime: QqRuntime) {
             "main" -> {
                 val theme = runtime.theme(activity)
                 val model = theme?.model
+                signals.hongBaoRefresh?.let { refresh ->
+                    val hasBackdrop = theme != null && runtime.allowsWallpaper(activity) && ctx.features.allows(Feature.BACKGROUND) &&
+                        theme.qqDefaultTransparency("main", theme.model.surface("main")).let {
+                            it.transparent == true && it.background != null && it.background != Background.None
+                        }
+                    if (hasBackdrop) themedRefresh[refresh] = true else themedRefresh.remove(refresh)
+                }
                 val search = signals.homeSearch
                 if (search != null && theme != null) style(search) { surfaces.search(it, search, theme) }
-                if (theme != null) ctx.style(activity, Feature.ICONS) { surfaces.homeLauncher(it, signals, theme) }
+                if (theme != null) ctx.style(activity, Feature.COMPONENTS) { surfaces.refresh(it, signals, theme) }
                 val title = homeTitleArea(activity) as? ViewGroup ?: signals.homeTitle
                 if (title != null && ctx.features.allows(Feature.LAYOUT)) {
                     model?.layout?.get("main")?.menuAtRight?.let { end -> style(title, Feature.LAYOUT) {
@@ -189,6 +238,12 @@ internal class QqChrome(private val runtime: QqRuntime) {
                 }
             }
             "chat" -> {
+                signals.notificationContainer?.takeIf(View::visibleOnScreen)?.let { todo ->
+                    val theme = runtime.theme(activity)
+                    if (theme?.model?.layout?.get("main")?.kmeerModule != null) style(todo) {
+                        surfaces.groupTodo(it, todo, theme)
+                    }
+                }
                 signals.chatTitle?.let { bar ->
                     title(bar)
                     val label = bar.tree().filterIsInstance<TextView>()
@@ -275,12 +330,30 @@ internal class QqChrome(private val runtime: QqRuntime) {
             "contacts" -> applyContacts(activity, signals)
             "drawer" -> signals.drawer?.let { drawer(it, signals.drawerList) }
             "settings", "secondary" -> {
+                val theme = runtime.theme(activity)
+                val backdrop = theme?.takeIf { page == "secondary" }?.qqSecondarySurface()?.background
+                if (page == "secondary" && theme != null) signals.secondaryNav?.let { nav ->
+                    style(nav) { styler ->
+                        val base = runtime.qqTitleSurfaceColor(nav, backdrop, theme.dark)
+                        nav.tree().filterIsInstance<TextView>().forEach {
+                            styler.qqReadableText(it, theme.model.tokens.colors["textPrimary"], base)
+                        }
+                    }
+                }
                 for (row in signals.views) {
                     if (page == "settings" && !QqIcons.settingRow(row)) continue
                     if (page == "secondary" && !row.isType(QqFinders.SWIPE) &&
                         !row.javaClass.simpleName.endsWith("RecentContactItemLayout")) continue
                     style(row) {
-                        if (page == "settings") it.components.settingsItem(row) else it.components.secondaryItem(row)
+                        if (page == "settings") it.components.settingsItem(row) else {
+                            it.components.secondaryItem(row)
+                            if (theme != null) {
+                                val base = runtime.qqTitleSurfaceColor(row, backdrop, theme.dark)
+                                row.tree().filterIsInstance<TextView>().forEach { label ->
+                                    it.qqReadableText(label, theme.model.tokens.colors["textPrimary"], base)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -288,14 +361,38 @@ internal class QqChrome(private val runtime: QqRuntime) {
     }
 
     private fun applyLogin(activity: Activity, signals: QqViewSignals) {
-        val spec = runtime.assets()?.snapshot?.view(QqColors.nightTheme(activity.classLoader) == true)
-            ?.model?.surface("splash")?.loginButton
-        val button = signals.views.firstOrNull {
-            it is Button && (it.label().lowercase() in setOf("登录", "登 录", "log in", "login") ||
-                it.idName() in setOf("login", "login_btn", "login_button"))
-        } ?: return
-        if (ctx.features.allows(Feature.ICONS)) splash.override(button, spec?.let { drawable(button, it) }, false)
-        else splash.restore(button)
+        val theme = runtime.theme(activity) ?: return
+        val spec = theme.qqLoginSurface()
+        val button = signals.loginButton
+        val graphic = if (button != null && ctx.features.allows(Feature.ICONS)) {
+            spec.loginButton?.let { drawable(button, it) }?.let { QqGlyphDrawable(it, glyphSize = 1) }
+        } else null
+        if (button != null) splash.override(button, graphic, false)
+        signals.loginLogo?.let { logo ->
+            val image = spec.logo?.takeIf { ctx.features.allows(Feature.ICONS) }?.let { drawable(logo, it) }
+            splash.override(logo, image, true)
+        }
+        signals.loginFields.forEach { view ->
+            style(view) { styler ->
+                val surface = qqChromeTint(theme)
+                val fill = Background.Color(ThemeColor(surface))
+                styler.background(view, fill, radius = 28f)
+                val readable = qqSurfaceColor(fill, theme.dark)
+                view.tree().filterIsInstance<android.widget.EditText>().forEach { field ->
+                    styler.qqReadableText(field, null, readable)
+                    styler.hint(field, StateValue(ThemeColor(qqReadableColor(field.currentHintTextColor, readable))))
+                }
+            }
+        }
+        if (button is TextView) style(button) { styler ->
+            if (graphic != null) {
+                val original = button.textColors
+                styler.onVisualRestore(button, "qq:login-glyph") { (it as TextView).setTextColor(original) }
+                button.setTextColor(Color.TRANSPARENT)
+            } else if (spec.background != null && spec.background != Background.None) {
+                styler.qqReadableText(button, null, runtime.qqTitleSurfaceColor(button, spec.background, theme.dark))
+            }
+        }
     }
 
     fun restoreSplash(activity: Activity) = splash.restore(activity)
@@ -403,15 +500,16 @@ internal class QqChrome(private val runtime: QqRuntime) {
             parts.profile?.let { styler.components.drawerProfile(it, parts.nickname) }
             parts.groups.forEachIndexed { index, group ->
                 styler.components.drawerMenu(group, index)
-                val text = skin?.menuTextColor
+                val theme = runtime.theme(root.context) ?: return@forEachIndexed
+                val base = runtime.qqTitleSurfaceColor(group, skin?.menuBackgrounds?.getOrNull(index), theme.dark)
                 group.tree().filterIsInstance<TextView>().forEach { label ->
-                    styler.components.customText(label, text, label.textColors) {
-                        host, colors -> (host as TextView).setTextColor(colors)
-                    }
+                    styler.qqReadableText(label, skin?.menuTextColor, base)
                 }
             }
             parts.footer?.let(styler.components::drawerBottom)
             if (skin != null) styler.drawerDetails(root, parts, skin, overlays)
+            val theme = runtime.theme(root.context) ?: return@style
+            if (theme.model.layout["main"]?.kmeerModule != null) surfaces.drawerActions(styler, root, menu, theme)
         }
     }
 

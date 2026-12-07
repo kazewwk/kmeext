@@ -90,10 +90,8 @@ class QqBindingTest {
         assertTrue(ids.containsAll(listOf("b8c", "b8d", "x99")))
     }
 
-    @Test fun loginAndScannerCannotMountBackground() {
+    @Test fun scannerCannotMountBackground() {
         val controller = TransparencyController(QqPages.transparency) { null }
-        assertEquals(TransparencyController.Mode.OFF,
-            controller.mode(PageTracker.Page("login", true, true, true, null), true, TransparencyPolicy.ALLOW))
         assertEquals(TransparencyController.Mode.OFF,
             controller.mode(PageTracker.Page("excluded", true, true, true, null), true, TransparencyPolicy.PREFER_KMEEXT))
     }

@@ -18,6 +18,8 @@
     "qq.list.recycle": "Lcom/tencent/qqnt/chats/core/adapter/holder/RecentContactItemHolder;->onRecycled()V",
     "qq.list.color": "Lcom/tencent/qqnt/chats/utils/ChatsColorCache;->m(Landroid/content/Context;I)I",
     "qq.list.littleEar": "Lcom/tencent/qqnt/chats/main/func/littleear/j;->a(Landroid/content/Context;Ljava/util/Map;)Landroid/view/View;",
+    "qq.list.hongBaoDraw": "Lcom/tencent/mobileqq/springhb/widget/HongBaoSmartRefreshLayout;->draw(Landroid/graphics/Canvas;)V",
+    "qq.list.hongBaoGuide": "Lcom/tencent/mobileqq/springhb/widget/HongBaoPendantHolder;->draw(Landroid/graphics/Canvas;)Z",
     "qq.list.twoLevelCreate": "Lcom/tencent/qqnt/chats/view/QQChatListTwoLevelHeader;-><init>(Landroid/content/Context;Landroid/util/AttributeSet;)V",
     "qq.list.twoLevel": "Lcom/tencent/mobileqq/activity/home/chats/biz/MiniAppRefreshPart;->Ya(Lcom/tencent/qqnt/chats/view/QQChatListTwoLevelHeader;)V",
     "qq.badge.red": "Lcom/tencent/mobileqq/quibadge/QUIBadge;->setRedNum(I)V",

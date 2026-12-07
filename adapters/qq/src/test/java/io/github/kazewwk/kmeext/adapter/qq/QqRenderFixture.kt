@@ -29,11 +29,19 @@ import com.tencent.mobileqq.aio.input.edit.AIOEditText
 import com.tencent.mobileqq.aio.widget.AIOTitleRelativeLayout
 import com.tencent.mobileqq.aio.widget.CommonTextView
 import com.tencent.mobileqq.guild.mainframe.centerpanel.GuildMainFrameLayout
+import com.tencent.biz.qui.quisecnavbar.QUISecNavBar
+import com.tencent.mobileqq.aio.notification.list.AIONotificationScrollLayout
+import com.tencent.mobileqq.splashad.SplashWidget
+import com.tencent.mobileqq.springhb.widget.HongBaoSmartRefreshLayout
+import com.tencent.mobileqq.widget.InputMethodRelativeLayout
+import com.tencent.mobileqq.widget.NewStyleDropdownView
+import com.tencent.mobileqq.widget.PastablePwdEditText
 import com.tencent.mobileqq.widget.QQSettingMeFloatingViewV3
 import com.tencent.mobileqq.widget.QQTabLayout
 import com.tencent.mobileqq.widget.search.QUISearchBar
 import com.tencent.qqnt.aio.shortcutbar.PanelIconLinearLayout
 import com.tencent.qqnt.chats.view.ClipSkinnableRecycleView
+import com.tencent.qqnt.chats.view.ConversationPullRefreshHeaderView
 import com.tencent.qqnt.chats.view.QQChatListTwoLevelHeader
 import com.tencent.qqnt.widget.SwipeMenuLayout
 import com.tencent.qui.quiblurview.QQBlurViewWrapper
@@ -55,6 +63,7 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
     val tab = QQTabLayout(activity)
     val tabButtons = mutableListOf<View>()
     var lastClickedTab: String? = null
+    var lastClickedHostControl: String? = null
     val rows = mutableListOf<HomeRow>()
     val messages = mutableListOf<MessageRow>()
     var list: ViewGroup? = null
@@ -124,10 +133,12 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
 
         val body = ClipSkinnableRecycleView(activity).apply { setBackgroundColor(paper) }
         list = body
-        page.put(body, top = 60)
+        val refresh = HongBaoSmartRefreshLayout(activity).apply { setBackgroundColor(paper) }
+        page.put(refresh, top = 60)
+        refresh.put(body, top = if (screen == "home-pull") 77 else 0)
         val stack = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         body.put(stack)
-        val search = QUISearchBar(activity)
+        val search = QUISearchBar(activity).apply { setOnClickListener { lastClickedHostControl = "搜索" } }
         search.put(text("⌕  搜索", 14f, muted).apply {
             gravity = Gravity.CENTER
             background = rounded(secondary, 11)
@@ -135,7 +146,7 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
         stack.addView(search, LinearLayout.LayoutParams(-1, dp(46)))
         val names = listOf("静物摄影", "沐雨", "山岚", "城市漫步", "小满", "纸飞机", "晚风", "天文社", "读书会")
         for ((index, name) in names.withIndex()) {
-            val row = SwipeMenuLayout(activity)
+            val row = SwipeMenuLayout(activity).apply { setOnClickListener { lastClickedHostControl = name } }
             val fill = FrameLayout(activity).apply {
                 setBackgroundColor(when (index) {
                     0, 1 -> tint("#F2F5FA", "#292C37")
@@ -160,6 +171,12 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
             rows += HomeRow(row, fill, avatar, label, index < 2, divider)
         }
 
+        if (screen == "home-pull") {
+            val pulling = ConversationPullRefreshHeaderView(activity).apply { setBackgroundColor(paper) }
+            refresh.put(pulling, height = 74)
+            pulling.put(glyph("刷新", 3, muted), 24, 24, top = 6, gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+            pulling.put(text("松开刷新", 13f, muted).apply { gravity = Gravity.CENTER }, height = 36, top = 33)
+        }
         val header = QQChatListTwoLevelHeader(activity)
         panel = header
         val panelHeight = when (screen) {
@@ -177,10 +194,18 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
         val apps = LinearLayout(activity)
         panelContent.put(apps, height = 94, start = 20, end = 20, top = 131)
         listOf("天气", "阅读", "旅行", "日历").forEachIndexed { i, name ->
-            val item = LinearLayout(activity).apply { gravity = Gravity.CENTER; orientation = LinearLayout.VERTICAL }
+            val item = LinearLayout(activity).apply {
+                gravity = Gravity.CENTER
+                orientation = LinearLayout.VERTICAL
+                background = rounded(paper, 4)
+                setOnClickListener { lastClickedHostControl = name }
+            }
             item.addView(avatar(i + 2), LinearLayout.LayoutParams(dp(40), dp(40)))
             item.addView(text(name, 13f), LinearLayout.LayoutParams(-2, dp(24)))
-            apps.addView(item, LinearLayout.LayoutParams(0, -1, 1f))
+            apps.addView(item, LinearLayout.LayoutParams(0, -1, 1f).apply {
+                marginStart = dp(3)
+                marginEnd = dp(3)
+            })
         }
         panelContent.put(text("下滑查看全部", 13f, muted).apply { gravity = Gravity.CENTER }, height = 40, top = 239)
         page.put(header, height = panelHeight)
@@ -236,15 +261,97 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
         parent.put(drawer, width = 334)
         val scrolling = ScrollView(activity).apply { setBackgroundColor(paper) }
         drawer.put(scrolling)
-        val body = FrameLayout(activity).apply { setBackgroundColor(paper) }
-        scrolling.addView(body, FrameLayout.LayoutParams(-1, dp(756)))
-        body.put(avatar(0), 72, 72, start = 24, top = 36)
-        body.put(text("南星", 23f), height = 47, start = 24, top = 114)
-        body.put(text("在线 · 周末在路上", 13f, muted), height = 25, start = 24, top = 159)
-        listOf("我的会员", "收藏", "相册", "文件", "设置").forEachIndexed { i, item ->
-            body.put(glyph(item, i, muted), 24, 24, start = 24, top = 216 + 60 * i)
-            body.put(text(item, 16f), height = 54, start = 66, top = 201 + 60 * i)
+        val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        scrolling.addView(body, FrameLayout.LayoutParams(-1, -2))
+        val profile = FrameLayout(activity)
+        body.addView(profile, LinearLayout.LayoutParams(-1, dp(226)))
+        profile.put(avatar(0), 72, 72, start = 23, top = 32)
+        profile.put(text("南星", 23f), height = 45, start = 24, top = 104)
+        profile.put(text("个人资料", 14f).apply {
+            setOnClickListener { lastClickedHostControl = "个人资料" }
+        }, width = 92, height = 40, gravity = Gravity.TOP or Gravity.END, top = 37, end = 18)
+        profile.put(text("在线 · 周末在路上", 13f, muted), height = 25, start = 24, top = 146)
+        profile.put(text("编辑签名", 14f, muted).apply {
+            setOnClickListener { lastClickedHostControl = "编辑签名" }
+        }, width = 105, height = 36, start = 24, top = 180)
+        val sections = listOf(listOf("切换账号", "打卡", "扫一扫"), listOf("群聊", "QQ钱包", "文件", "收藏"))
+        for (section in sections) {
+            val group = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+            body.addView(group, LinearLayout.LayoutParams(-1, -2))
+            section.forEachIndexed { i, item ->
+                val action = FrameLayout(activity).apply { setOnClickListener { lastClickedHostControl = item } }
+                action.put(glyph(item, i, muted), 24, 24, start = 24, top = 12)
+                action.put(text(item, 16f), height = 49, start = 66)
+                group.addView(action, LinearLayout.LayoutParams(-1, dp(49)))
+            }
         }
+    }
+
+    fun login() {
+        val form = InputMethodRelativeLayout(activity).apply { setBackgroundColor(paper) }
+        root.put(form)
+        val logo = glyph("QQ标志", 0, accent)
+        form.put(logo, 144, 76, top = 119, gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+        val account = NewStyleDropdownView(activity).apply { setBackgroundColor(secondary) }
+        account.put(android.widget.EditText(activity).apply { hint = "QQ 号 / 手机号"; setSingleLine() })
+        form.put(account, height = 56, start = 48, end = 48, top = 288)
+        form.put(PastablePwdEditText(activity).apply {
+            hint = "密码"
+            setSingleLine()
+            setTextColor(ink)
+            setHintTextColor(muted)
+            setPadding(dp(14), 0, dp(14), 0)
+            setBackgroundColor(secondary)
+        }, height = 56, start = 48, end = 48, top = 356)
+        form.put(android.widget.Button(activity).apply {
+            text = "登录"
+            setOnClickListener { lastClickedHostControl = "登录" }
+        }, height = 55, start = 90, end = 90, top = 451)
+    }
+
+    fun startup() {
+        val splash = SplashWidget(activity).apply { setBackgroundColor(paper) }
+        root.put(splash)
+        splash.put(glyph("QQ", 0, accent), 88, 88, top = 210, gravity = Gravity.CENTER_HORIZONTAL or Gravity.TOP)
+    }
+
+    fun secondary(assistant: Boolean) {
+        val heading = if (assistant) "群助手设置" else "转发的聊天记录"
+        val bar = QUISecNavBar(activity).apply { setBackgroundColor(paper) }
+        root.put(bar, height = 64)
+        bar.put(text(heading, 21f).apply { gravity = Gravity.CENTER }, height = 64)
+        bar.put(glyph("返回", 6, ink).apply {
+            setOnClickListener { lastClickedHostControl = "返回" }
+        }, 40, 48, start = 9, top = 8)
+        val history = RecyclerView(activity).apply {
+            setBackgroundColor(paper)
+            isVerticalScrollBarEnabled = true
+        }
+        list = history
+        root.put(history, top = 64)
+        val items = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        history.put(items, height = -2)
+        repeat(10) { i ->
+            val row = SwipeMenuLayout(activity)
+            row.put(avatar(i), 39, 39, start = 21, top = 16)
+            row.put(text(if (assistant) listOf("静物摄影", "城市漫步", "读书会")[i % 3]
+                else listOf("沐雨", "南星", "山岚")[i % 3], 17f), height = 35, start = 76, top = 7)
+            row.put(text(if (assistant) "已收进群助手" else "明天下午在展馆入口见。", 13f, muted),
+                height = 30, start = 76, top = 38)
+            items.addView(row, LinearLayout.LayoutParams(-1, dp(75)))
+        }
+    }
+
+    fun groupTodo() {
+        chat(false)
+        val timeline = chatRoot as FrameLayout
+        val todo = AIONotificationScrollLayout(activity).apply { setBackgroundColor(paper) }
+        timeline.put(todo, height = 194, start = 12, end = 12, top = 98)
+        val body = FrameLayout(activity)
+        todo.addView(body, FrameLayout.LayoutParams(-1, -1))
+        body.put(text("群待办", 20f), height = 50, start = 20, top = 9)
+        body.put(text("周六摄影活动报名", 17f), height = 52, start = 20, top = 62)
+        body.put(text("周五 18:00 截止", 14f, muted), height = 42, start = 20, top = 115)
     }
 
     fun chat(enabled: Boolean) {

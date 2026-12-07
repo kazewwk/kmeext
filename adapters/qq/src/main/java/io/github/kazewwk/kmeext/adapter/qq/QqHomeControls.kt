@@ -21,8 +21,9 @@ import io.github.kazewwk.kmeext.theme.model.VisualState
 import java.util.WeakHashMap
 import kotlin.math.roundToInt
 
-internal class QqFoldPreference(private val prefs: SharedPreferences, private val module: String?) {
-    private val key = module ?: "qq"
+internal class QqFoldPreference(prefs: SharedPreferences, module: String?, scope: String? = null) {
+    private val prefs = prefs
+    private val key = listOfNotNull(module ?: "qq", scope).joinToString(":")
     fun folded(default: Boolean) = prefs.getBoolean(key, default)
     fun setFolded(value: Boolean) { prefs.edit().putBoolean(key, value).apply() }
 }
@@ -41,16 +42,21 @@ internal class QqHomeControls(private val runtime: QqRuntime) {
     private data class CapsuleStyle(val surface: Int, val accent: Int, val folded: Boolean)
     private val folds = WeakHashMap<Activity, Fold>()
 
-    fun foldedHeight(activity: Activity, signals: QqViewSignals, theme: ThemeView, height: Int?): Int? {
+    fun foldedHeight(
+        activity: Activity, signals: QqViewSignals, theme: ThemeView, height: Int?, initial: Boolean,
+        initialOverride: Boolean?, secondary: Boolean,
+    ): Int? {
         val host = signals.content as? FrameLayout
-        val list = signals.homeList
+        val list = if (secondary) signals.secondaryList else signals.homeList
         if (host == null || list == null || height == null || height <= 0) {
             removeFold(activity)
             return null
         }
         val layout = theme.model.layout["main"]
-        val preference = QqFoldPreference(runtime.ctx.app.getSharedPreferences("kmeext_qq_home_fold", 0), layout?.kmeerModule)
-        val centered = layout?.kmeerModule == "rrine"
+        val scope = listOfNotNull("secondary".takeIf { secondary }, initialOverride?.toString()).joinToString(":")
+        val preference = QqFoldPreference(runtime.ctx.app.getSharedPreferences("kmeext_qq_home_fold", 0),
+            layout?.kmeerModule, scope.takeIf(String::isNotEmpty))
+        val centered = secondary || layout?.kmeerModule == "rrine"
         val fold = folds[activity]?.takeIf { it.host === host && it.list === list && it.centered == centered } ?: run {
             removeFold(activity)
             Fold(Button(activity).apply {
@@ -72,8 +78,9 @@ internal class QqHomeControls(private val runtime: QqRuntime) {
                 folds[activity] = it
             }
         }
-        val folded = preference.folded(layout.qqFoldedByDefault())
-        val label = if (folded) "展开会话" else "收起会话"
+        val folded = preference.folded(initial)
+        val noun = if (secondary) "群助手" else "会话"
+        val label = if (folded) "展开$noun" else "收起$noun"
         if (fold.button.text != label) fold.button.text = label
         if (centered) {
             val surface = theme.model.color("surface")?.argb ?: qqSurfaceColor(null, theme.dark)
@@ -126,8 +133,8 @@ internal class QqHomeControls(private val runtime: QqRuntime) {
                 fold.button.visibility = View.INVISIBLE
                 return heightLimit
             }
-            heightLimit = if (folded) minOf(height, space) else space
-            top + heightLimit
+            if (folded) heightLimit = minOf(height, space)
+            top + (heightLimit ?: space)
         } else if (strip > 0f) top else top + minOf(list.height, heightLimit ?: list.height) - buttonHeight
         fold.button.translationY = buttonTop.coerceIn(0, (tabTop - buttonHeight).coerceAtLeast(0)).toFloat()
         fold.button.translationX = if (centered) 0f else (end - host.width).toFloat()

@@ -1,5 +1,7 @@
 package io.github.kazewwk.kmeext.adapter.qq
 
+import android.animation.ValueAnimator
+import android.app.Activity
 import android.app.Application
 import android.app.Instrumentation
 import android.graphics.Bitmap
@@ -11,7 +13,10 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
+import com.tencent.mobileqq.activity.MultiForwardActivity
+import com.tencent.mobileqq.activity.QPublicFragmentActivity
 import com.tencent.mobileqq.activity.SplashActivity
 import io.github.kazewwk.kmeext.engine.AdaptationCache
 import io.github.kazewwk.kmeext.engine.AdaptationIdentity
@@ -33,6 +38,7 @@ import io.github.kazewwk.kmeext.render.RenderThreads
 import io.github.kazewwk.kmeext.theme.BundleWriter
 import io.github.kazewwk.kmeext.theme.HostTarget
 import io.github.kazewwk.kmeext.theme.InMemoryThemeRepository
+import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.LoadedTheme
 import io.github.kazewwk.kmeext.theme.ResolvedTheme
 import io.github.kazewwk.kmeext.theme.ThemeResolver
@@ -73,7 +79,8 @@ class QqRenderBenchTest {
     private val suffix = System.getProperty("kmeext.qq.shotSuffix").orEmpty()
     private val bases = listOf("amai", "breeze", "hana", "ocha", "rrine", "scarlet", "usagi")
     private val homeScreens = listOf("home", "contacts", "discover", "channel")
-    private val allScreens = homeScreens + listOf("home-half", "home-open", "chat-disabled", "chat-enabled", "drawer")
+    private val allScreens = homeScreens + listOf("home-pull", "home-half", "home-open", "home-menu", "home-menu-closed",
+        "chat-disabled", "chat-enabled", "drawer", "login", "splash", "assistant", "forward", "group-todo")
 
     private data class ShotTheme(val label: String, val name: String, val theme: ResolvedTheme)
 
@@ -81,7 +88,21 @@ class QqRenderBenchTest {
         assumeTrue("Run with -PqqShotPhase=before or after", phase != null)
         withThemes { loaded ->
             val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
-            capture(loaded.map { ShotTheme(it.id.substringAfterLast('.'), it.manifest.name.get(), resolver.resolve(it)) })
+            val sharedRun = loaded.filterNot { it.id in setOf("kmeext.compat.rrine", "kmeext.sub.sakura") }
+            capture(sharedRun.map { ShotTheme(it.id.substringAfterLast('.'), it.manifest.name.get(), resolver.resolve(it)) })
+        }
+    }
+
+    @Test fun captureRrine() = captureIsolated("rrine", "kmeer.compat.rrine")
+
+    @Test fun captureSakura() = captureIsolated("sakura", "kmeext.sub.sakura")
+
+    private fun captureIsolated(label: String, id: String) {
+        assumeTrue("Run with -PqqShotPhase=before or after", phase != null)
+        withThemes { loaded ->
+            val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
+            val theme = loaded.single { it.id == id }
+            capture(listOf(ShotTheme(label, theme.manifest.name.get(), resolver.resolve(theme))))
         }
     }
 
@@ -390,6 +411,125 @@ class QqRenderBenchTest {
         }
     }
 
+    @Test fun floatingNavigationDispatchesOnlyItsOwnControls() = withThemes { loaded ->
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.hana")
+        Host(temp.root, theme).use { host ->
+            val fixture = host.show("home", false)
+            host.awaitArtwork()
+            val launcher = checkNotNull(fixture.root.control("展开快捷导航"))
+            assertTrue(launcher.performClick())
+            host.awaitArtwork()
+            val first = fixture.rows.first().row
+            val position = IntArray(2).also(first::getLocationInWindow)
+            val origin = IntArray(2).also(fixture.root::getLocationInWindow)
+            val now = SystemClock.uptimeMillis()
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                MotionEvent.obtain(now, now, action, (position[0] - origin[0] + fixture.dp(36)).toFloat(),
+                    position[1] - origin[1] + first.height / 2f, 0).also {
+                    fixture.root.dispatchTouchEvent(it)
+                    it.recycle()
+                }
+            }
+            host.awaitArtwork()
+            assertEquals("静物摄影", fixture.lastClickedHostControl)
+            val contacts = checkNotNull(fixture.root.control("联系人", exclude = fixture.tab))
+            assertTrue(contacts.performClick())
+            host.awaitArtwork()
+            assertEquals("contacts", fixture.lastClickedTab)
+            assertNull(fixture.root.control("收起快捷导航"))
+        }
+    }
+
+    @Test fun loginDrawerAndSecondaryKeepTheirHostActions() = withThemes { loaded ->
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.hana")
+        Host(temp.root, theme).use { host ->
+            val login = host.show("login", false)
+            val button = login.root.tree().filterIsInstance<Button>().single { it.text == "登录" }
+            assertTrue(button.performClick())
+            assertEquals("登录", login.lastClickedHostControl)
+            val drawer = host.show("drawer", false)
+            for (name in listOf("个人资料", "编辑签名", "切换账号", "打卡", "扫一扫", "群聊", "QQ钱包", "文件", "收藏")) {
+                val label = drawer.root.tree().filterIsInstance<android.widget.TextView>().single { it.text == name }
+                val target = label.parents().first(View::hasOnClickListeners)
+                assertTrue("$name must remain clickable", target.performClick())
+                assertEquals(name, drawer.lastClickedHostControl)
+            }
+            val assistant = host.show("assistant", false)
+            assertTrue(checkNotNull(assistant.root.control("返回")).performClick())
+            assertEquals("返回", assistant.lastClickedHostControl)
+            assertEquals(false, assistant.list?.isVerticalScrollBarEnabled)
+        }
+    }
+
+    @Test fun labLayoutAndBackgroundFlowThroughTheRuntime() = withThemes { loaded ->
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.hana")
+        Host(temp.root, theme).use { host ->
+            val fold = KmeerLab.Fold(cutSize = 3, initialFold = true, secondaryFold = false)
+            host.publish(theme, KmeerLab(fold = fold, topScale = 50,
+                blur = KmeerLab.Blur(home = true, chat = true, side = true, other = true)))
+            val short = host.show("home", false)
+            val firstHeight = checkNotNull(short.list).height
+            val firstPadding = checkNotNull(short.list).paddingTop
+            val pageKeys = mapOf("home" to "main", "chat-enabled" to "chat", "drawer" to "drawer", "forward" to "secondary")
+            for ((screen, key) in pageKeys) {
+                host.show(screen, false)
+                val surface = host.surface(key, theme)
+                fun blurred(value: io.github.kazewwk.kmeext.theme.model.Background?): Boolean = when (value) {
+                    is io.github.kazewwk.kmeext.theme.model.Background.Image ->
+                        value.blurMode == io.github.kazewwk.kmeext.theme.model.BlurMode.KMEER
+                    is io.github.kazewwk.kmeext.theme.model.Background.Layers -> value.layers.any(::blurred)
+                    else -> false
+                }
+                assertTrue("$key wallpaper", blurred(surface.background) || surface.special.any { blurred(it.background) })
+            }
+            val expanded = host.show("assistant", false).list!!.height
+            host.publish(theme, KmeerLab(fold = KmeerLab.Fold(cutSize = 6, initialFold = true, secondaryFold = true),
+                topScale = 150))
+            val tall = host.show("home", false)
+            assertTrue(tall.list!!.height > firstHeight)
+            assertTrue(tall.list!!.paddingTop > firstPadding)
+            val collapsed = host.show("assistant", false).list!!.height
+            assertTrue(collapsed < expanded)
+        }
+    }
+
+    @Test fun captureLabOverrides() {
+        assumeTrue("Run the QQ navigation captures", phase == "after" && suffix == "qqnav")
+        withThemes { loaded ->
+            val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.hana")
+            val output = File(checkNotNull(System.getProperty("kmeext.qq.shotDirectory")))
+            check(output.isDirectory || output.mkdirs())
+            RuntimeEnvironment.setQualifiers("+notnight")
+            val offFade = KmeerLab.Fade(0, 0, 0, 0)
+            val onFade = KmeerLab.Fade(140, 240, 300, 300)
+            val allBlur = KmeerLab.Blur(home = true, chat = true, side = true, other = true)
+            val noBlur = KmeerLab.Blur(home = false, chat = false, side = false, other = false)
+            val samples = buildList {
+                for (screen in listOf("home", "chat-enabled")) {
+                    add(Triple("$screen-fade-off", screen, KmeerLab(fade = offFade)))
+                    add(Triple("$screen-fade-on", screen, KmeerLab(fade = onFade)))
+                }
+                for (rows in 3..6) add(Triple("cut-$rows", "home", KmeerLab(fold = KmeerLab.Fold(rows, true))))
+                for (scale in listOf(0, 50, 100, 150)) add(Triple("top-$scale", "home", KmeerLab(topScale = scale)))
+                for (screen in listOf("home", "chat-enabled", "drawer", "forward")) {
+                    add(Triple("$screen-blur-off", screen, KmeerLab(blur = noBlur)))
+                    add(Triple("$screen-blur-on", screen, KmeerLab(blur = allBlur)))
+                }
+                for (folded in listOf(false, true)) {
+                    add(Triple("assistant-fold-$folded", "assistant", KmeerLab(fold = KmeerLab.Fold(4, secondaryFold = folded))))
+                }
+            }
+            Host(temp.root, theme).use { host ->
+                for ((name, screen, lab) in samples) {
+                    host.publish(theme, lab)
+                    host.show(screen, false)
+                    host.awaitArtwork()
+                    save(output.resolve("lab-$name.png"), host.activity.findViewById(android.R.id.content), null)
+                }
+            }
+        }
+    }
+
     private fun withThemes(block: (List<LoadedTheme>) -> Unit) {
         val loaded = (bases.map { "kmeer.compat.$it" } + listOf("kmeext.base.glass", "kmeext.sub.sakura"))
             .map { LoadedTheme.load(themes.resolve(it).toPath()) }
@@ -406,7 +546,7 @@ class QqRenderBenchTest {
         val referenceAssets = System.getProperty("kmeext.qq.referenceDir")?.let { KmeerReferenceAssets(File(it)) }
         val output = File(checkNotNull(System.getProperty("kmeext.qq.shotDirectory")))
         check(output.isDirectory || output.mkdirs())
-        Host(temp.root, selected.first().theme).use { host ->
+        Host(temp.newFolder(), selected.first().theme).use { host ->
             for ((index, shot) in selected.withIndex()) {
                 val (label, name, theme) = shot
                 if (index > 0) host.publish(theme)
@@ -420,7 +560,23 @@ class QqRenderBenchTest {
                         if (cases.isNotEmpty() && key !in cases) continue
                         val fixture = host.show(screen, dark)
                         host.awaitArtwork()
-                        val standaloneSakura = selected.size == 1 && label == "sakura"
+                        if (phase == "after" && screen in setOf("home-menu", "home-menu-closed")) {
+                            val previousScale = ValueAnimator.getDurationScale()
+                            val setter = ValueAnimator::class.java.getMethod("setDurationScale", Float::class.javaPrimitiveType)
+                            setter.invoke(null, 0f)
+                            try {
+                                checkNotNull(fixture.root.control("展开快捷导航")).performClick()
+                                host.awaitNavigation()
+                                if (screen == "home-menu-closed") {
+                                    checkNotNull(fixture.root.control("收起快捷导航")).performClick()
+                                    host.awaitNavigation()
+                                    assertNull(fixture.root.control("联系人", fixture.tab))
+                                }
+                            } finally {
+                                setter.invoke(null, previousScale)
+                            }
+                        }
+                        val standaloneSakura = label == "sakura" && screen.startsWith("chat")
                         val content = if (standaloneSakura) fixture.root
                             else host.activity.findViewById<View>(android.R.id.content)
                         if (standaloneSakura && phase != "before" && dark && screen == "chat-enabled") {
@@ -441,9 +597,16 @@ class QqRenderBenchTest {
         }
     }
 
+    private fun View.control(label: String, exclude: View? = null): View? {
+        if (this === exclude || visibility != View.VISIBLE) return null
+        if (contentDescription == label && isClickable) return this
+        if (this !is ViewGroup) return null
+        return (0 until childCount).firstNotNullOfOrNull { getChildAt(it).control(label, exclude) }
+    }
+
     private fun save(file: File, kmeext: View, reference: View?) {
         val columns = if (reference == null) 1 else 2
-        val width = if (suffix in setOf("r3", "dark", "qq4")) 1080 / columns else if (reference == null) 620 else 600
+        val width = if (suffix in setOf("r3", "dark", "qq4", "qqnav")) 1080 / columns else if (reference == null) 620 else 600
         val scale = width.toFloat() / kmeext.width
         val height = (kmeext.height * scale).toInt()
         val bitmap = Bitmap.createBitmap(width * columns, height + 32, Bitmap.Config.ARGB_8888)
@@ -469,8 +632,9 @@ class QqRenderBenchTest {
         private lateinit var ctx: EngineContext
         private val qq = QqAdapter()
         private var version = 0L
-        private val controller = Robolectric.buildActivity(SplashActivity::class.java)
-        val activity: SplashActivity
+        private var controller: org.robolectric.android.controller.ActivityController<out Activity> =
+            Robolectric.buildActivity(SplashActivity::class.java)
+        val activity: Activity get() = controller.get()
 
         init {
             ShadowChoreographer.setPaused(true)
@@ -485,6 +649,8 @@ class QqRenderBenchTest {
                         "qq.bubble.item" to Binder::class.java.getMethod("item"),
                         "qq.list.itemBgInject" to ROW_FILL,
                         "qq.list.pinned" to Conversation::class.java.getMethod("isPinned"),
+                        "qq.list.draw" to androidx.recyclerview.widget.RecyclerView::class.java.getMethod("draw", Canvas::class.java),
+                        "qq.contacts.listDraw" to androidx.viewpager.widget.ViewPager::class.java.getMethod("draw", Canvas::class.java),
                     )
                     val identity = AdaptationIdentity(packageName, 17090, 0, 0, "", finderSetVersion, Engine.KMEEXT_VERSION)
                     val matches = FinderMatches(methods.mapValues { (_, method) -> method.descriptor() }, emptyMap())
@@ -494,29 +660,62 @@ class QqRenderBenchTest {
             Engine.start(delegate, app, backend)
             val create = Instrumentation::class.java.getMethod("callApplicationOnCreate", Application::class.java)
             backend.hooks.getValue(create).after!!.invoke(HookCall(null, arrayOf(app)), null)
-            activity = controller.create().start().resume().visible().get()
+            controller.create().start().resume().visible()
         }
 
-        fun publish(theme: ResolvedTheme) {
+        fun publish(theme: ResolvedTheme, lab: KmeerLab = KmeerLab()) {
             val previous = backend.settings.bundle
-            backend.settings = prepare(theme)
+            backend.settings = prepare(theme, lab)
             ctx.themes.loadInitial(backend.settings)
             if (previous != null) folder.resolve(previous).delete()
         }
 
-        private fun prepare(theme: ResolvedTheme): EngineSettings {
+        private fun prepare(theme: ResolvedTheme, lab: KmeerLab = KmeerLab()): EngineSettings {
             version++
             val file = folder.resolve("bench-$version.kxbundle")
-            BundleWriter.write(theme, file.toPath(), app = HostTarget.QQ, bundleVersion = version)
+            BundleWriter.write(theme, file.toPath(), app = HostTarget.QQ, bundleVersion = version, kmeerLab = lab)
             return EngineSettings(file.name, bundleVersion = version, render = RenderSettings(quality = RenderQuality.MEDIUM))
         }
 
         fun newFixture(screen: String, dark: Boolean) = QqRenderFixture(activity, dark).apply {
-            if (screen.startsWith("chat")) chat(screen == "chat-enabled") else home(screen)
+            when {
+                screen.startsWith("chat") -> chat(screen == "chat-enabled")
+                screen == "login" -> login()
+                screen == "splash" -> startup()
+                screen in setOf("assistant", "forward") -> secondary(screen == "assistant")
+                screen == "group-todo" -> groupTodo()
+                else -> home(screen)
+            }
         }
 
+        fun surface(page: String, theme: ResolvedTheme) = qq.surface(activity, page, theme.view(HostTarget.QQ), null)
+
         fun show(screen: String, dark: Boolean): QqRenderFixture {
+            val type = when (screen) {
+                "assistant" -> QPublicFragmentActivity::class.java
+                "forward" -> MultiForwardActivity::class.java
+                else -> SplashActivity::class.java
+            }
+            if (type != activity.javaClass) {
+                controller.pause().stop().destroy()
+                controller = Robolectric.buildActivity(type)
+                controller.create().start().resume().visible()
+            }
             val fixture = newFixture(screen, dark)
+            for (view in fixture.root.tree()) {
+                fun chain(method: Method, canvas: Canvas, draw: () -> Unit) {
+                    val replace = backend.hooks[method]?.replace
+                    if (replace == null) draw() else replace(HookCall(view, arrayOf(canvas)), draw)
+                }
+                when (view) {
+                    is androidx.recyclerview.widget.RecyclerView -> view.drawThroughHost = { canvas, draw ->
+                        chain(androidx.recyclerview.widget.RecyclerView::class.java.getMethod("draw", Canvas::class.java), canvas, draw)
+                    }
+                    is androidx.viewpager.widget.ViewPager -> view.drawThroughHost = { canvas, draw ->
+                        chain(androidx.viewpager.widget.ViewPager::class.java.getMethod("draw", Canvas::class.java), canvas, draw)
+                    }
+                }
+            }
             activity.setContentView(fixture.root)
             settle()
             fixture.rows.forEach { row ->
@@ -533,6 +732,11 @@ class QqRenderBenchTest {
         fun awaitArtwork() {
             RenderThreads.io.submit {}.get(15, TimeUnit.SECONDS)
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(320))
+            settle()
+        }
+
+        fun awaitNavigation() {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(700))
             settle()
         }
 

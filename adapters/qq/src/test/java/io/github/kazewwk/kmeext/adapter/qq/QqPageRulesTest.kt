@@ -23,7 +23,7 @@ class QqPageRulesTest(
         @JvmStatic
         @Parameterized.Parameters(name = "{index}: {0}, {1}, {2} → {3}")
         fun cases(): List<Array<Any?>> = listOf(
-            arrayOf(QqPages.SPLASH, null, null, "login", true),
+            arrayOf(QqPages.SPLASH, null, null, "login", false),
             arrayOf(QqPages.SPLASH, QqPages.STARTUP, null, "splash", false),
             arrayOf(QqPages.SPLASH, QqPages.HOME, null, "main", false),
             arrayOf(QqPages.SPLASH, QqPages.HOME, "main", "main", false),
@@ -32,8 +32,8 @@ class QqPageRulesTest(
             arrayOf(QqPages.SPLASH, QqPages.HOME, "channel", "channel", false),
             arrayOf(QqPages.SPLASH, QqPages.HOME, QqPages.DRAWER_VISIBLE, "drawer", false),
             arrayOf(QqPages.SPLASH, QqPages.CHAT_VISIBLE, QqPages.DRAWER_VISIBLE, "chat", false),
-            arrayOf(QqPages.SPLASH, "com.tencent.mobileqq.login.fragment.AccountLoginFragment", "main", "login", true),
-            arrayOf(QqPages.SPLASH, "com.tencent.mobileqq.login.relogin.fragment.ReLoginFragment", null, "login", true),
+            arrayOf(QqPages.SPLASH, "com.tencent.mobileqq.login.fragment.AccountLoginFragment", "main", "login", false),
+            arrayOf(QqPages.SPLASH, "com.tencent.mobileqq.login.relogin.fragment.ReLoginFragment", null, "login", false),
             arrayOf(QqPages.SPLASH, "com.tencent.qqnt.aio.SplashAIOFragment", null, "chat", false),
             arrayOf(QqPages.SPLASH, "com.tencent.mobileqq.activity.ChatFragment", null, "chat", false),
             arrayOf(QqPages.SPLASH, "com.tencent.aio.main.fragment.ChatFragment", null, "chat", false),

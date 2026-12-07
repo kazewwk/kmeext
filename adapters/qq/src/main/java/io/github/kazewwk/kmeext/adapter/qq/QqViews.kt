@@ -79,7 +79,7 @@ internal fun View.tree(skip: (View) -> Boolean = { false }): Sequence<View> = se
     pending.add(this@tree)
     while (pending.isNotEmpty()) {
         val view = pending.removeLast()
-        if (view is OverlayLayer) continue
+        if (view is OverlayLayer || view is QqNavigationLayer) continue
         yield(view)
         if (view is ViewGroup && !skip(view)) for (i in view.childCount - 1 downTo 0) pending.add(view.getChildAt(i))
     }
@@ -135,7 +135,27 @@ internal class QqViewSignals(activity: Activity) {
     } as? ViewGroup
     val drawerHeader = drawer?.tree()?.firstOrNull { it.isType(QqPages.DRAWER_STATUS) }?.parent as? ViewGroup
     private val listBackdrop = type(QqFinders.LIST_BG)
-    private val twoLevel = type(QqFinders.TWO_LEVEL_HEADER) as? ViewGroup
+    val twoLevel = type(QqFinders.TWO_LEVEL_HEADER) as? ViewGroup
+    val hongBaoRefresh = homeList?.parents()?.firstOrNull { it.isType(QqPages.HONG_BAO_REFRESH) } as? ViewGroup
+    val refreshHeaders by lazy {
+        (hongBaoRefresh ?: twoLevel)?.tree { it === homeList || it.isType(QqPages.HOME_LIST) }?.filter {
+            it.isType(QqPages.PULL_REFRESH_HEADER) || it.isType(QqPages.ANIM_REFRESH_HEADER)
+        }?.toList().orEmpty()
+    }
+    val loginRoot = type(QqPages.LOGIN_ROOT) as? ViewGroup
+    val loginButton = views.firstOrNull {
+        it.isShown && (it.isType(QqPages.LOGIN_ANIM_BUTTON) ||
+            (it is TextView && it !is EditText && it.label() in setOf("登录", "登 录", "Log in", "Login")) ||
+            it.idName() in setOf("login", "login_btn", "login_button"))
+    }
+    val loginLogo = views.filterIsInstance<ImageView>().firstOrNull {
+        it.isShown && (it.idName() in setOf("login_logo", "qq_logo", "login_qq_logo") ||
+            it.label() in setOf("QQ", "QQ标志") ||
+            it.parents().drop(3).firstOrNull()?.isType(QqPages.LOGIN_ROOT) == true)
+    }
+    val loginFields = views.filter {
+        it.isShown && (it.isType(QqPages.LOGIN_ACCOUNT_FIELD) || it.isType(QqPages.LOGIN_PASSWORD_FIELD))
+    }
     val twoLevelOpen: Boolean
         get() {
             val root = content ?: return false
@@ -165,7 +185,9 @@ internal class QqViewSignals(activity: Activity) {
     }
     val notificationList = views.filterIsInstance<ViewGroup>().firstOrNull(View::isQqNotificationList)
     private val notificationBackdrop = (notificationList?.parent as? ViewGroup)?.let { root ->
-        (0 until root.childCount).map(root::getChildAt).firstOrNull { it.idName() == "gm7" }
+        (0 until root.childCount).map(root::getChildAt).firstOrNull {
+            it !== notificationList && (it.idName() in setOf("gm7", "nfa") || it.isType(QqFinders.BLUR))
+        }
     }
     val notificationContainer = (notificationBackdrop?.parent as? ViewGroup) ?: notificationList
     val inputIcons = views.firstOrNull {
@@ -227,6 +249,7 @@ internal class QqViewSignals(activity: Activity) {
             "chat" -> chatRoot?.parent as? ViewGroup ?: chatRoot
             "drawer" -> drawer
             "splash" -> activeSplash
+            "login" -> loginRoot
             else -> null
         }
         return PageBindings(
@@ -244,7 +267,7 @@ internal class QqViewSignals(activity: Activity) {
             showDecoration = if (page == "chat" && kmeerModule in setOf("amai", "rrine")) ::qqChatDecorationVisible else null,
             backgroundContainer = root?.takeIf { it.isAttachedToWindow },
             transparentViews = when (page) {
-                "main" -> if (homeArtwork) {
+                "main" -> listOfNotNull(hongBaoRefresh) + refreshHeaders + if (homeArtwork) {
                     (listOfNotNull(listBackdrop) + listOfNotNull(homeTitle, homeTitleArea, homeList)
                         .flatMap { it.parents().takeWhile { parent -> parent !== root }.toList() } +
                         twoLevelBackgrounds(twoLevel)).distinct()
@@ -254,7 +277,9 @@ internal class QqViewSignals(activity: Activity) {
                     chatList?.parents()?.takeWhile { it !== (root ?: content) }?.filterIsInstance<ViewGroup>().orEmpty() +
                     listOfNotNull(chatList)).distinct()
                 "contacts" -> listOfNotNull(contactsHeader, contactsPager) + contactBackdrops
-                "secondary" -> listOfNotNull(secondaryList)
+                "secondary" -> (listOfNotNull(secondaryList, secondaryNav) +
+                    secondaryList?.parents()?.takeWhile { it !== content }?.drop(1).orEmpty()).distinct()
+                "login" -> listOfNotNull(loginRoot)
                 "drawer" -> drawer?.tree()?.filter { it is android.widget.FrameLayout && it !== drawer &&
                     it.layoutParams?.width == ViewGroup.LayoutParams.MATCH_PARENT &&
                     it.layoutParams?.height == ViewGroup.LayoutParams.MATCH_PARENT }?.take(2)?.toList().orEmpty()
@@ -354,8 +379,7 @@ private fun twoLevelBackgrounds(panel: ViewGroup?): List<View> {
     // QQ has used nested full-size refresh and mini-app surfaces. Keep the cards and controls.
     fun backdrop(child: View): Boolean {
         val params = child.layoutParams
-        return child.isType("${QqFinders.NT}.chats.view.ConversationPullRefreshHeaderView") ||
-            child.isType("${QqFinders.NT}.chats.view.AnimRefreshHeaderView") ||
+        return child.isType(QqPages.PULL_REFRESH_HEADER) || child.isType(QqPages.ANIM_REFRESH_HEADER) ||
             params?.width == ViewGroup.LayoutParams.MATCH_PARENT &&
             params.height == ViewGroup.LayoutParams.MATCH_PARENT
     }

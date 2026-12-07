@@ -192,11 +192,18 @@ internal class QqRows(private val runtime: QqRuntime) {
         val pinIcon = if (standaloneMark && isPinned && !hostPinIcon && ctx.features.allows(Feature.ICONS)) {
             (model.icons[pinKey]?.forState(VisualState.NORMAL) as? IconSpec.Image)?.src?.let { runtime.image(card, it) }
         } else null
-        val replacement = when {
+        fun rowBackground(item: io.github.kazewwk.kmeext.theme.model.ListItemStyle?): Background? = when {
             messageBox && item?.messageBoxBackground != null -> item.messageBoxBackground
             isPinned && item?.pinnedBackground != null -> item.pinnedBackground
             else -> rowFill(card, item?.card?.background ?: item?.background, model)
         }
+        val replacement = rowBackground(item)
+        val darkFill = replacement?.forState(VisualState.NORMAL) as? Background.Color
+        val lightItem = if (theme.dark && darkFill != null && model.layout["main"]?.kmeerModule != null) {
+            runtime.assets()?.snapshot?.light?.model?.components?.listItem
+        } else null
+        val lightShape = rowBackground(lightItem)?.forState(VisualState.NORMAL) as? Background.Image
+        val inset = if (lightItem?.card != null) lightItem.card?.inset else item?.card?.inset
         val rowSurface = replacement?.takeUnless { it == Background.None }?.let {
             runtime.qqTitleSurfaceColor(card, it, theme.dark).also { color -> rowSurfaces[row] = color }
         }
@@ -211,20 +218,29 @@ internal class QqRows(private val runtime: QqRuntime) {
                         replacement.forState(VisualState.SELECTED), replacement.forState(VisualState.DISABLED)))
                 } ?: replacement
                 val rawCard = if (model.layout["main"]?.kmeerModule == "scarlet") legacyFlanCard(card, replacement) else null
-                if (rawCard != null) {
-                    val artwork = if (fill is Background.Stateful) {
-                        StateDrawableFactory.drawables(VisualStates(rawCard,
+                val darkCard = if (darkFill != null && lightShape != null) {
+                    fun colored(color: Int) = styler.drawable(card, lightShape)?.mutate()?.apply {
+                        setTint(color)
+                        setTintMode(android.graphics.PorterDuff.Mode.SRC_IN)
+                    }
+                    colored(darkFill.color.argb)?.let { normal ->
+                        StateDrawableFactory.drawables(VisualStates(normal,
+                            item?.pressedColor?.normal?.argb?.let(::colored)))
+                    }
+                } else null
+                if (rawCard != null || darkCard != null) {
+                    val artwork = darkCard ?: if (fill is Background.Stateful) {
+                        StateDrawableFactory.drawables(VisualStates(checkNotNull(rawCard),
                             styler.drawable(card, fill.states.pressed),
                             styler.drawable(card, fill.states.selected),
                             styler.drawable(card, fill.states.disabled)))
-                    } else rawCard
-                    val inset = item?.card?.inset
+                    } else checkNotNull(rawCard)
                     val density = card.resources.displayMetrics.density
                     styler.backgroundDrawable(card, if (inset != null) io.github.kazewwk.kmeext.render.InsetCardDrawable(
                         artwork, Rect((inset.left * density).roundToInt(), (inset.top * density).roundToInt(),
                             (inset.right * density).roundToInt(), (inset.bottom * density).roundToInt())) else artwork)
                 } else styler.background(card, fill, model.tokens.radius["card"] ?: 0f, item?.card?.inset)
-                val themedDarkDivider = theme.dark && item?.divider?.color != null
+                val themedDarkDivider = theme.dark && item?.divider?.color != null && lightShape == null
                 if (replacement != Background.None && item?.card?.background != null && !themedDarkDivider) {
                     for (divider in children.filter { it.isQqRowDivider(card) }) {
                         val alpha = divider.alpha

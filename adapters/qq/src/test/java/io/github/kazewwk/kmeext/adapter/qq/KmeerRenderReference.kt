@@ -4,6 +4,7 @@ package io.github.kazewwk.kmeext.adapter.qq
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PorterDuff
@@ -54,13 +55,67 @@ internal class KmeerRenderReference(
     fun assemble(screen: String) {
         val key = when {
             screen.startsWith("home") -> "main"
-            screen.startsWith("chat") -> "chat"
+            screen.startsWith("chat") || screen == "group-todo" -> "chat"
+            screen in setOf("assistant", "forward") -> "other"
+            screen == "login" -> "splash"
             screen == "channel" -> "discover"
             else -> screen
         }
         when (key) {
             "main" -> home()
             "chat" -> chat()
+            "splash" -> {
+                page.root.tree().filterIsInstance<ViewGroup>().filter { it !== page.root }.forEach { it.background = null }
+                val logo = page.root.tree().filterIsInstance<ImageView>().firstOrNull {
+                    it.contentDescription in setOf("QQ标志", "QQ")
+                }
+                val button = page.root.tree().filterIsInstance<android.widget.Button>().firstOrNull()
+                (rawDrawable("splash_logo_ico") ?: bitmap(model.surface("splash").logo?.normal)?.let {
+                    BitmapDrawable(page.activity.resources, it)
+                })?.let { logo?.setImageDrawable(it) }
+                (rawDrawable("splash_login_ico") ?: bitmap(model.surface("splash").loginButton?.normal)?.let {
+                    BitmapDrawable(page.activity.resources, it)
+                })?.let { artwork ->
+                    button?.apply {
+                        background = QqGlyphDrawable(artwork, glyphSize = 1)
+                        setTextColor(Color.TRANSPARENT)
+                    }
+                }
+            }
+            "other" -> page.root.tree().filterIsInstance<ViewGroup>().filter { it !== page.root }.forEach {
+                it.background = null
+                if (screen == "assistant" && it is androidx.recyclerview.widget.RecyclerView) {
+                    val params = it.layoutParams
+                    params.height = page.dp(400)
+                    it.layoutParams = params
+                    it.isVerticalScrollBarEnabled = false
+                }
+            }
+            "drawer" -> {
+                page.root.tree().filterIsInstance<ViewGroup>().filter {
+                    it !== page.root && it !== page.tab
+                }.forEach { it.background = null }
+                val drawer = page.root.tree().firstOrNull { it.isType(QqPages.DRAWER) }
+                val assets = mapOf("扫一扫" to "scan", "打卡" to "clockun", "群聊" to "qun",
+                    "QQ钱包" to "qb", "文件" to "wj", "收藏" to "sc")
+                for (label in drawer?.tree()?.filterIsInstance<TextView>() ?: emptySequence()) {
+                    val slot = assets[label.text.toString()]
+                    val branch = label.parent as? ViewGroup
+                    val glyph = branch?.tree()?.filterIsInstance<ImageView>()?.firstOrNull()
+                    val image = when (slot) {
+                        "clockun" -> rawDrawable("side_top_ico_clockun")
+                        "scan" -> rawDrawable("side_top_ico_scan") ?: rawDrawable("side_bottom_ico_scan")
+                        null -> null
+                        else -> rawDrawable("side_bottom_ico_$slot")
+                    }
+                    if (image != null) glyph?.setImageDrawable(image)
+                    val fallback = if (page.dark) 0xff27262e.toInt() else 0xfffaf6f8.toInt()
+                    val themed = model.color("surface")?.argb ?: fallback
+                    if (slot != null) branch?.background = rawDrawable("side_bottom_bg_$slot") ?: page.rounded(themed, 14)
+                    val ink = model.components.drawerPanel?.menuTextColor?.normal?.argb ?: label.currentTextColor
+                    label.setTextColor(qqReadableColor(ink, themed))
+                }
+            }
             else -> page.root.tree().filterIsInstance<ViewGroup>().forEach { group ->
                 if (group !== page.root && group !== page.tab) group.background = null
             }
@@ -72,23 +127,42 @@ internal class KmeerRenderReference(
                 .filter { label -> label.parents().none { it === page.tab } }
                 .forEach { it.setTextColor(0xff202124.toInt()) }
         }
-        if (screen != "drawer" && page.tab.parent != null) homeBottom()
+        if (screen != "drawer" && page.tab.parent != null) homeBottom(screen == "home-menu")
+        if (screen == "group-todo") {
+            page.root.tree().firstOrNull(View::isQqNotificationList)?.let { todo ->
+                todo.background = rawDrawable("chat_card_bg") ?: page.rounded(page.paper, 14)
+            }
+        }
         val backdrop = model.surface(key).background
             ?: model.surface("main").background.takeIf { key in setOf("contacts", "discover") }
         val keyPrefix = when (key) {
             "main" -> "home"
             "chat" -> "chat"
             "drawer" -> "side"
+            "other" -> "other"
+            "splash" -> "splash"
             else -> null
         }
-        val media = if (keyPrefix != null && !hasVideo(backdrop)) rawWall("${keyPrefix}_main_bg_1", backdrop) else null
-        val child = media ?: wall(backdrop) ?: return
+        val slot = if (key == "splash") "splash_main_bg" else keyPrefix?.let { "${it}_main_bg_1" }
+        val login = if (screen == "login") {
+            val raw = original?.image("other_main_bg_1")
+            val other = model.surface("other").background
+            val image = (other as? Background.Layers)?.layers?.filterIsInstance<Background.Image>()?.firstOrNull()
+                ?: other as? Background.Image
+            (raw ?: bitmap(image?.src?.normal))?.let { scroll(it, true) }
+        } else null
+        val media = if (slot != null && !hasVideo(backdrop)) rawWall(slot, backdrop) else null
+        val child = login ?: media ?: wall(backdrop) ?: return
         page.root.addView(child, 0, FrameLayout.LayoutParams(-1, -1))
     }
 
     private fun home() {
         val list = page.list ?: return
         list.background = null
+        val refresh = list.parent as? com.tencent.mobileqq.springhb.widget.HongBaoSmartRefreshLayout
+        refresh?.background = null
+        refresh?.tree()?.filterIsInstance<com.tencent.qqnt.chats.view.ConversationPullRefreshHeaderView>()
+            ?.forEach { it.background = null }
         (page.title?.parent as? View)?.background = null
         page.panel?.tree()?.filterIsInstance<ViewGroup>()?.forEach { it.background = null }
         page.title?.setTextColor(model.components.titleBar?.textColor?.normal?.argb ?: page.ink)
@@ -182,8 +256,8 @@ internal class KmeerRenderReference(
         }
     }
 
-    // ej4 gives QQTabLayout 0×0 here. Draw HomeBottomView's resting state.
-    private fun homeBottom() {
+    // ej4 gives QQTabLayout 0×0 here. Assemble the visible HomeBottomView artwork.
+    private fun homeBottom(expanded: Boolean) {
         val module = model.layout["main"]?.kmeerModule ?: return
         val panel = page.tab.parent as? FrameLayout ?: return
         val popup = when (module) {
@@ -195,15 +269,35 @@ internal class KmeerRenderReference(
         if (popup > 0) {
             val opener = rawDrawable(if (module == "scarlet") "home_popmenu_ico_open" else "home_tab_ico_open")
                 ?: icon("tab.expand", VisualState.NORMAL)
+            val side = when (module) { "ocha" -> 25; "scarlet" -> 0; else -> 40 }
+            val bottom = if (module == "scarlet") 30 else 40
+            val gravity = Gravity.BOTTOM or if (module == "scarlet") Gravity.CENTER_HORIZONTAL else Gravity.END
+            if (expanded) {
+                panel.addView(View(page.activity).apply { setBackgroundColor(0x24000000) }, FrameLayout.LayoutParams(-1, -1))
+                val buttons = listOf("xx" to "message", "lxr" to "contacts", "kj" to "discover")
+                for ((index, pair) in buttons.withIndex()) {
+                    val (slot, key) = pair
+                    val art = rawDrawable("home_tab_ico_$slot") ?: icon("tab.$key", VisualState.NORMAL) ?: continue
+                    val entry = ImageView(page.activity).apply { setImageDrawable(art); scaleType = ImageView.ScaleType.FIT_CENTER }
+                    panel.addView(entry, FrameLayout.LayoutParams(page.dp(popup), page.dp(popup), gravity).apply {
+                        rightMargin = page.dp(if (module == "rrine" && index != 1) side + popup else side)
+                        bottomMargin = page.dp(when (module) {
+                            "rrine" -> if (index == 2) bottom else bottom + popup
+                            "scarlet" -> bottom + popup
+                            else -> bottom + popup * (index + 1)
+                        })
+                    })
+                    if (module == "scarlet") entry.translationX = page.dp((index - 1) * popup).toFloat()
+                }
+            }
             val control = ImageView(page.activity).apply {
                 setImageDrawable(opener)
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 contentDescription = "展开底栏"
             }
-            panel.addView(control, FrameLayout.LayoutParams(page.dp(popup), page.dp(popup),
-                Gravity.BOTTOM or if (module == "scarlet") Gravity.CENTER_HORIZONTAL else Gravity.END).apply {
-                rightMargin = page.dp(when (module) { "ocha" -> 25; "scarlet" -> 0; else -> 40 })
-                bottomMargin = page.dp(if (module == "scarlet") 30 else 40)
+            panel.addView(control, FrameLayout.LayoutParams(page.dp(popup), page.dp(popup), gravity).apply {
+                rightMargin = page.dp(side)
+                bottomMargin = page.dp(bottom)
             })
             return
         }

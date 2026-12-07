@@ -25,6 +25,8 @@ import io.github.kazewwk.kmeext.engine.PageBindings
 import io.github.kazewwk.kmeext.engine.TransparencyPolicy
 import io.github.kazewwk.kmeext.engine.WindowStylers
 import io.github.kazewwk.kmeext.theme.ThemeView
+import io.github.kazewwk.kmeext.theme.model.Background
+import io.github.kazewwk.kmeext.theme.model.SurfaceStyle
 import java.io.File
 import java.lang.reflect.Executable
 import java.util.WeakHashMap
@@ -56,9 +58,17 @@ class QqAdapter : HostAdapter, PageAvatarSource {
         theme.qqDefaultTransparency(page, when (page) {
             "contacts" -> theme.qqContactsSurface()
             "secondary" -> theme.qqSecondarySurface()
+            "login" -> {
+                val login = theme.qqLoginSurface()
+                val signals = runtime?.signals(activity) ?: QqViewSignals(activity)
+                val recognized = signals.loginRoot != null || signals.loginButton != null
+                if (recognized && login.background != null && login.background != Background.None) {
+                    login.copy(transparent = login.transparent ?: true)
+                } else SurfaceStyle()
+            }
             "channel" -> theme.qqChannelSurface()
             else -> super.surface(activity, page, theme, conversation)
-        }).let(theme::qqWallpaperGeometry)
+        }).let(theme::qqWallpaperGeometry).qqLabBlur(page, runtime?.ctx?.kmeerLab?.overrides?.blur)
 
     override fun isDark(activity: Activity) =
         QqColors.nightTheme(activity.classLoader) ?: super.isDark(activity)
@@ -145,6 +155,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         var sendIconMode = false
         var pending = false
         var forced = false
+        var twoLevelOpen = false
     }
 
     fun install(context: EngineContext, results: FinderResults) {
@@ -285,7 +296,12 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         val listener = ViewTreeObserver.OnGlobalLayoutListener { schedule(activity) }
         val preDraw = ViewTreeObserver.OnPreDrawListener {
             // Glass installation finishes asynchronously after its first capture.
-            watches[activity]?.signals?.let { ctx.hooks.run(Feature.ADAPTATION) { colorHooks.syncBlur(activity, it) } }
+            watches[activity]?.let { watch ->
+                watch.signals?.let { signals ->
+                    ctx.hooks.run(Feature.ADAPTATION) { colorHooks.syncBlur(activity, signals) }
+                    if (watch.twoLevelOpen != signals.twoLevelOpen) schedule(activity)
+                }
+            }
             true
         }
         watches[activity] = Watch(decor, listener, preDraw)
@@ -300,6 +316,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         watch.decor.viewTreeObserver.removeOnPreDrawListener(watch.preDraw)
         rows.restoreCustom(activity)
         bootstrap.restoreSplash(activity)
+        bootstrap.restoreNavigation(activity)
         bootstrap.restoreContacts(activity)
         kmeerLayout.restore(activity, releaseControls = true)
         colorHooks.restoreBlur(activity)
@@ -308,6 +325,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
     private fun update(activity: Activity, watch: Watch) {
         val signals = QqViewSignals(activity)
         watch.signals = signals
+        watch.twoLevelOpen = signals.twoLevelOpen
         val fragments = visibleFragments(activity)
         val fragment = fragments.firstOrNull()
         val fragmentName = fragment?.javaClass?.name
@@ -332,7 +350,9 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         val binding = bindings(activity, tracked.key)
         val anchor = listOf(binding.backgroundContainer, binding.listContainer, binding.headerContainer, binding.chatInput,
             signals.activeSplash, signals.homeList.takeIf { tracked.key == "main" }, signals.contactsPager,
-            signals.notificationContainer, signals.inputBar, signals.send, signals.inputIcons) +
+            signals.notificationContainer?.takeIf(View::visibleOnScreen), signals.inputBar, signals.send, signals.inputIcons,
+            signals.loginButton, signals.loginLogo, signals.twoLevel) +
+            signals.refreshHeaders.flatMap { it.tree().toList() } + signals.twoLevel?.tree()?.toList().orEmpty() +
             binding.transparentViews + signals.inputIcons?.tree()?.filterIsInstance<android.widget.ImageView>().orEmpty()
         val sendIconMode = (signals.send as? android.widget.TextView)?.hasQqSendIcon() == true
         val changed = watch.forced || watch.anchor != anchor || watch.icons != binding.icons ||
@@ -343,7 +363,9 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         watch.icons = binding.icons
         if (tracked == previous && changed) ctx.decorate(activity)
         watch.theme = ctx.theme(activity)
-        kmeerLayout.apply(activity, tracked.key, signals, watch.theme.takeUnless { tracked.excluded })
+        val activeTheme = watch.theme.takeUnless { tracked.excluded }
+        kmeerLayout.apply(activity, tracked.key, signals, activeTheme)
+        bootstrap.homeNavigation(activity, tracked.key, signals)
         if (changed || tracked != previous) {
             if (tracked.key != "chat") bootstrap.apply(activity, tracked.key, signals)
             else bootstrap.restoreContacts(activity)
