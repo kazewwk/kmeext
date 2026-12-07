@@ -108,8 +108,8 @@ internal class Delivery(
         }
     }
 
-    fun settings(values: Map<String, Any?>) = synchronized(lock) {
-        updateLocal(values)
+    fun settings(values: Map<String, Any?>, localOnly: Map<String, Any?> = emptyMap()) = synchronized(lock) {
+        updateLocal(values + localOnly)
         if (!legacy) remote()?.let { service ->
             resultOf { service.commit(values) }.onFailure {
                 Log.w("VelumDelivery", "本地设置已保存，框架连接恢复后将重试同步", it)
@@ -123,11 +123,72 @@ internal class Delivery(
 
     fun increment(key: String) = synchronized(lock) {
         val service = if (legacy) null else requireModern()
-        val remoteSeq = (service?.preferences()?.get(key) as? Number)?.toLong() ?: 0
-        val value = Math.addExact(maxOf(remoteSeq, local.number(key) ?: 0), 1L)
-        val values = mapOf(key to value)
+        val values = mapOf(key to nextSequence(key, service))
         service?.commit(values)
         updateLocal(values)
+    }
+
+    fun cleanupHosts() = synchronized(lock) {
+        val service = if (legacy) null else requireModern()
+        val values = BUNDLE_KEYS.associateWith { null } + ("cleanupSeq" to nextSequence("cleanupSeq", service))
+        service?.commit(values)
+        updateLocal(values)
+    }
+
+    private fun nextSequence(key: String, service: FrameworkService?): Long {
+        val remoteSeq = (service?.preferences()?.get(key) as? Number)?.toLong() ?: 0
+        return Math.addExact(maxOf(remoteSeq, local.number(key) ?: 0), 1L)
+    }
+
+    fun rememberedHosts(): Set<HostApp> = synchronized(lock) {
+        val scope = local.text("frameworkHostScope").orEmpty().split(',')
+        HostApp.entries.filterTo(linkedSetOf()) { it.packageName in scope }
+    }
+
+    fun rememberHosts(hosts: Set<HostApp>) = synchronized(lock) {
+        if (hosts.isNotEmpty() && hosts != rememberedHosts()) {
+            updateLocal(mapOf("frameworkHostScope" to hosts.joinToString(",") { it.packageName }))
+        }
+    }
+
+    fun reconcile(service: FrameworkService) = synchronized(lock) {
+        if (legacy || service !== remote()) return@synchronized
+        val remotePrefs = service.preferences()
+        val updates = mutableMapOf<String, Any?>()
+        val controls = listOf("safeModeResetSeq", "cleanupSeq") + HostApp.entries.map(::reloadKey)
+        for (key in controls) {
+            val localSequence = local.number(key) ?: continue
+            if (localSequence > ((remotePrefs[key] as? Number)?.toLong() ?: 0)) updates[key] = localSequence
+        }
+
+        val bundle = local.text("bundle")
+        val version = local.number("bundleVersion")
+        val remoteVersion = (remotePrefs["bundleVersion"] as? Number)?.toLong() ?: 0
+        val files = service.listFiles()
+        if (bundle != null && version != null && remoteVersion <= version) {
+            val hash = local.text("bundleSha256")
+            if (remoteVersion < version || remotePrefs["bundle"] != bundle ||
+                remotePrefs["bundleSha256"] != hash || bundle !in files
+            ) {
+                val source = currentFile("bundle") ?: error("找不到上次推送的主题包")
+                if (bundle !in files && remotePrefs["bundle"] == bundle) {
+                    // A failed rewrite must leave no pointer to an incomplete file.
+                    service.commit(BUNDLE_KEYS.associateWith { null })
+                }
+                service.writeFile(bundle, source)
+                updates += mapOf("bundle" to bundle, "bundleVersion" to version, "bundleSha256" to hash)
+            }
+        } else if (bundle == null && "cleanupSeq" in updates) {
+            BUNDLE_KEYS.forEach { updates[it] = null }
+        }
+        for (key in HostApp.entries.map(::adaptKey)) {
+            val name = local.text(key) ?: continue
+            if (remotePrefs[key] != null) continue
+            val source = currentFile(key) ?: continue
+            service.writeFile(name, source)
+            updates[key] = name
+        }
+        if (updates.isNotEmpty()) service.commit(updates)
     }
 
     private fun updateLocal(values: Map<String, Any?>) {
@@ -172,6 +233,7 @@ internal class Delivery(
     }
 
     companion object {
+        private val BUNDLE_KEYS = listOf("bundle", "bundleVersion", "bundleSha256")
         private val BUNDLE_NAME = Regex("b-([0-9]+)\\.vbundle")
         fun adaptKey(app: HostApp) = "adapt.${app.packageName}"
         fun reloadKey(app: HostApp) = "reloadSeq.${app.packageName}"

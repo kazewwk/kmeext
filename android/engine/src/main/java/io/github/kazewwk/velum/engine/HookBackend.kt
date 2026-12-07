@@ -40,10 +40,12 @@ data class HookCallbacks(
 
 interface ConfigSource {
     fun attach(app: Application) {}
-    fun settings(): EngineSettings
+    fun attach(app: Application, provider: HostProvider) = attach(app)
+    fun settings(): EngineSettings?
+    fun bundleExists(name: String): Boolean? = null
     fun openBundle(name: String): ParcelFileDescriptor?
     fun openAdaptation(name: String): ParcelFileDescriptor?
-    fun listen(onChanged: () -> Unit): AutoCloseable
+    fun listen(onChanged: () -> Unit): AutoCloseable?
 }
 
 data class EngineSettings(
@@ -56,6 +58,7 @@ data class EngineSettings(
     val adaptation: String? = null,
     val verbose: Boolean = false,
     val reloadSeq: Long = 0,
+    val cleanupSeq: Long = 0,
 ) {
     companion object {
         fun from(values: Map<String, *>, pkg: String): EngineSettings {
@@ -75,6 +78,7 @@ data class EngineSettings(
                 safeModeResetSeq = number("safeModeResetSeq") ?: 0,
                 adaptation = remoteName(values["adapt.$pkg"]),
                 verbose = flag("verbose", false),
+                cleanupSeq = number("cleanupSeq") ?: 0,
                 reloadSeq = number("reloadSeq.$pkg") ?: number("reloadSeq") ?: 0,
             )
         }

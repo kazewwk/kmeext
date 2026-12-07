@@ -45,6 +45,8 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.kazewwk.velum.R
 import io.github.kazewwk.velum.manager.api.Adaptation
@@ -73,6 +75,9 @@ import kotlinx.coroutines.launch
 @Composable
 fun HomeScreen(onOpenStudio: () -> Unit, onOpenLibrary: () -> Unit, onOpenLogs: () -> Unit) {
     val manager = LocalManager.current
+    val scope = rememberCoroutineScope()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { scope.launch { manager.hosts.queryStatus() } }
+    val scopeCleared by manager.frameworkScopeCleared.collectAsStateWithLifecycle()
     val framework by manager.framework.state.collectAsStateWithLifecycle()
     val hosts by manager.hosts.hosts.collectAsStateWithLifecycle()
     val scheme by manager.scheme.active.collectAsStateWithLifecycle()
@@ -89,14 +94,16 @@ fun HomeScreen(onOpenStudio: () -> Unit, onOpenLibrary: () -> Unit, onOpenLogs: 
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         item { Header(framework) }
-        if (framework is FrameworkState.Inactive) {
+        if (scopeCleared) {
+            item { ScopeRecoveryCard(Modifier.widthIn(max = 640.dp)) }
+        } else if (framework is FrameworkState.Inactive) {
             item { InactiveGuide(Modifier.widthIn(max = 640.dp)) }
         }
         item {
             SchemeCard(
                 name = scheme.name,
                 baseName = baseName,
-                publish = publish,
+                publish = if (scopeCleared && publish is PublishState.Published) PublishState.Idle else publish,
                 onEdit = onOpenStudio,
                 onSwitch = onOpenLibrary,
                 modifier = Modifier.widthIn(max = 640.dp),
@@ -164,6 +171,32 @@ private fun InactiveGuide(modifier: Modifier = Modifier) {
                 Text(stringResource(R.string.inactive_body), style = MaterialTheme.typography.bodyMedium, color = Velum.colors.textSecondary)
             }
         }
+    }
+}
+
+@Composable
+private fun ScopeRecoveryCard(modifier: Modifier = Modifier) {
+    val manager = LocalManager.current
+    val snackbar = LocalSnackbar.current
+    val scope = rememberCoroutineScope()
+    val failure = stringResource(R.string.framework_restore_failed)
+    var restoring by remember { mutableStateOf(false) }
+    GlassCard(modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.framework_scope_cleared), style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(Space.s))
+        VelumButton(
+            stringResource(R.string.framework_restore),
+            icon = Icons.Outlined.Refresh,
+            loading = restoring,
+            onClick = {
+                restoring = true
+                scope.launch {
+                    val result = manager.restoreScopeAndTheme()
+                    restoring = false
+                    result.exceptionOrNull()?.let { snackbar.showSnackbar(it.message ?: failure) }
+                }
+            },
+        )
     }
 }
 
@@ -250,6 +283,17 @@ private fun HostCard(host: HostState, modifier: Modifier = Modifier) {
                     )
                 }
             }
+            if (host.inScope && host.lastSeenMillis == null) {
+                Spacer(Modifier.height(Space.xs))
+                Text(
+                    stringResource(
+                        if (manager.legacy) R.string.host_no_report_legacy else R.string.host_no_report,
+                        hostName(host.app),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Velum.colors.textSecondary,
+                )
+            }
             Spacer(Modifier.height(Space.s))
             Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
                 VelumButton(
@@ -293,9 +337,9 @@ private fun HostCard(host: HostState, modifier: Modifier = Modifier) {
 private fun HostStatusPill(host: HostState) {
     when {
         !host.inScope -> Pill(stringResource(R.string.host_not_in_scope), tone = Tone.Warning, dot = true)
+        host.lastSeenMillis == null -> Pill(stringResource(R.string.host_never_seen), dot = true)
         host.safeMode.level == SafeModeState.Level.DISABLED -> Pill(stringResource(R.string.host_safe_disabled), tone = Tone.Danger, dot = true)
         host.safeMode.level == SafeModeState.Level.REDUCED -> Pill(stringResource(R.string.host_safe_reduced), tone = Tone.Warning, dot = true)
-        host.lastSeenMillis == null -> Pill(stringResource(R.string.host_never_seen), dot = true)
         else -> Pill(stringResource(R.string.host_working), tone = Tone.Success, dot = true)
     }
 }

@@ -2,7 +2,6 @@ package io.github.kazewwk.velum.xposed
 
 import android.app.Application
 import android.database.ContentObserver
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import de.robv.android.xposed.XC_MethodHook
@@ -11,6 +10,7 @@ import io.github.kazewwk.velum.engine.ConfigSource
 import io.github.kazewwk.velum.engine.EngineSettings
 import io.github.kazewwk.velum.engine.HookBackend
 import io.github.kazewwk.velum.engine.HookCall
+import io.github.kazewwk.velum.engine.HostProvider
 import io.github.kazewwk.velum.engine.HookCallbacks
 import java.lang.reflect.Executable
 import java.lang.reflect.InvocationTargetException
@@ -19,6 +19,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 internal class XposedBridgeBackend(private val pkg: String) : HookBackend, ConfigSource {
     override val config: ConfigSource get() = this
     private lateinit var app: Application
+    private lateinit var provider: HostProvider
     private val hooks = mutableMapOf<Executable, Dispatch>()
 
     @Synchronized override fun hook(member: Executable, callbacks: HookCallbacks): AutoCloseable {
@@ -104,12 +105,14 @@ internal class XposedBridgeBackend(private val pkg: String) : HookBackend, Confi
         error?.let { XposedBridge.log(it) }
     }
 
-    override fun attach(app: Application) { this.app = app }
+    override fun attach(app: Application, provider: HostProvider) {
+        this.app = app
+        this.provider = provider
+    }
 
     @Suppress("DEPRECATION")
-    override fun settings(): EngineSettings {
-        val response = app.contentResolver.call(CONFIG, "settings", pkg, null)
-            ?: error("Velum settings provider unavailable")
+    override fun settings(): EngineSettings? {
+        val response = provider.use { it.call("settings", pkg, null) } ?: return null
         val settings = EngineSettings.from(response.keySet().associateWith { response.get(it) }, pkg)
         val version = settings.bundleVersion?.takeIf { it > 0 }
         return settings.copy(
@@ -120,20 +123,18 @@ internal class XposedBridgeBackend(private val pkg: String) : HookBackend, Confi
 
     override fun openBundle(name: String) = open("bundle")
     override fun openAdaptation(name: String) = open("adapt")
-    private fun open(path: String) = app.contentResolver.openFileDescriptor(
-        CONFIG.buildUpon().appendPath(path).build(), "r",
-    )
+    private fun open(path: String) = provider.use {
+        it.openFile(HostProvider.URI.buildUpon().appendPath(path).build(), "r")
+    }
 
-    override fun listen(onChanged: () -> Unit): AutoCloseable {
+    override fun listen(onChanged: () -> Unit): AutoCloseable? {
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) = onChanged()
         }
         val resolver = app.contentResolver
-        resolver.registerContentObserver(CONFIG, true, observer)
-        return AutoCloseable { resolver.unregisterContentObserver(observer) }
-    }
-
-    private companion object {
-        val CONFIG: Uri = Uri.parse("content://io.github.kazewwk.velum.status")
+        return provider.use {
+            resolver.registerContentObserver(HostProvider.URI, true, observer)
+            AutoCloseable { resolver.unregisterContentObserver(observer) }
+        }
     }
 }

@@ -2,6 +2,7 @@ package io.github.kazewwk.velum.manager.data
 
 import android.content.Context
 import android.net.Uri
+import android.os.Bundle
 import io.github.kazewwk.velum.manager.api.HostApp
 import io.github.kazewwk.velum.manager.api.LogEntry
 import io.github.kazewwk.velum.manager.api.LogRepository
@@ -83,14 +84,32 @@ internal class LogRing(private val file: File, private val capacity: Int = 2_000
     }
 }
 
-internal class DefaultLogRepository(private val context: Context, private val ring: LogRing) : LogRepository {
+internal fun readLog(app: HostApp, entry: Bundle, now: Long) = LogEntry(
+    entry.getLong("atMillis", now).coerceIn(0, now),
+    app,
+    enumValue(entry.getString("level")?.uppercase(), LogEntry.Level.INFO),
+    entry.getString("tag").orEmpty().take(128),
+    entry.getString("message").orEmpty().take(16_384),
+)
+
+internal class DefaultLogRepository(
+    private val context: Context,
+    private val ring: LogRing,
+    private val status: StatusStore? = null,
+) : LogRepository {
+    private fun combined(app: HostApp?, limit: Int): List<LogEntry> {
+        val queried = status?.queries?.value.orEmpty().filterKeys { app == null || it == app }
+            .values.flatMap { it.logs }
+        return (queried + ring.recent(app, limit)).distinct().sortedByDescending { it.atMillis }.take(limit)
+    }
+
     override suspend fun recent(app: HostApp?, limit: Int): List<LogEntry> =
-        withContext(Dispatchers.IO) { ring.recent(app, limit) }
+        withContext(Dispatchers.IO) { combined(app, limit) }
 
     override suspend fun export(target: Uri): Result<Unit> = ioResult {
         val output = context.contentResolver.openOutputStream(target, "wt") ?: error("无法写入所选位置")
         output.bufferedWriter().use { writer ->
-            for (entry in ring.recent(null, Int.MAX_VALUE).asReversed()) {
+            for (entry in combined(null, Int.MAX_VALUE).asReversed()) {
                 val app = entry.app?.packageName ?: "manager"
                 writer.appendLine("${Instant.ofEpochMilli(entry.atMillis)} ${entry.level} $app/${entry.tag} ${entry.message}")
             }

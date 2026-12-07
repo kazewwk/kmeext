@@ -13,7 +13,9 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.AtomicFile
 import android.view.MotionEvent
+import android.view.ViewGroup
 import android.widget.TextView
+import android.widget.Toast
 import io.github.kazewwk.velum.render.RenderAssets
 import io.github.kazewwk.velum.render.RenderLog
 import io.github.kazewwk.velum.theme.ThemeView
@@ -130,14 +132,18 @@ private class HostEngine(private val adapter: HostAdapter, private val backend: 
     private var appCreated = false
     private lateinit var app: Application
     private lateinit var runtime: ThemeRuntime
+    private lateinit var provider: HostProvider
+    private lateinit var files: HostFiles
     private lateinit var safeMode: SafeMode
     private lateinit var status: StatusReporter
     private lateinit var governor: HostRenderGovernor
     private lateinit var fonts: FontController
     private lateinit var media: MediaScheduler
     private var versionCode = 0L
+    private var appliedCleanupSeq: Long? = null
 
     private val reread = Runnable { safe.isolate("config") { readSettings() } }
+    private val stable = Runnable { safe.isolate("boot-marker") { scheduleStability() } }
     private val releaseMedia = Runnable { safe.isolate("media") { media.tick(); scheduleMedia() } }
     private val heartbeat = object : Runnable {
         override fun run() {
@@ -225,8 +231,9 @@ private class HostEngine(private val adapter: HostAdapter, private val backend: 
     fun attach(application: Application) {
         if (application.packageName != adapter.packageName || !attached.compareAndSet(false, true)) return
         app = application
-        backend.config.attach(app)
-        status = StatusReporter(app.contentResolver, app.packageName, reporting)
+        provider = HostProvider(app)
+        backend.config.attach(app, provider)
+        status = StatusReporter(provider, app.packageName, reporting)
         RenderLog.sink = RenderLog.Sink { level, tag, message, error ->
             backend.log("$tag: $message", error)
             val severity = when (level) {
@@ -241,15 +248,19 @@ private class HostEngine(private val adapter: HostAdapter, private val backend: 
             val info = app.packageManager.getPackageInfo(app.packageName, 0)
             if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
         }.getOrDefault(0)
-        val settings = fetchSettings() ?: EngineSettings()
-        safeMode = SafeMode(File(app.filesDir, ".velum")) {
-            app.getExternalFilesDir(null)?.parentFile?.resolve("velum_safe_mode")
-        }
-        gate.mode = runCatching { safeMode.start(settings.safeModeResetSeq) }.getOrElse {
-            log("Velum could not initialize the boot marker", it)
-            SafeMode.Level.NORMAL
-        }
+        val fetched = fetchSettings()
+        val settings = fetched ?: EngineSettings()
         gate.settings = settings
+        files = HostFiles(app)
+        safe.isolate("host-files") {
+            files.start(fetched?.cleanupSeq, settings.bundle != null)
+            appliedCleanupSeq = fetched?.cleanupSeq
+        }
+        val manualFile by lazy { app.getExternalFilesDir(null)?.parentFile?.resolve("velum_safe_mode") }
+        safeMode = SafeMode(app, files::directory) {
+            if (gate.settings.bundle != null) manualFile else null
+        }
+        if (appliedCleanupSeq != null) gate.mode = startSafeMode(settings)
         RenderLog.verbose = settings.verbose
         governor = HostRenderGovernor(app, settings.render)
         governor.setForeground(false)
@@ -267,20 +278,34 @@ private class HostEngine(private val adapter: HostAdapter, private val backend: 
         fonts.install(safe)
         runtime = ThemeRuntime(backend.config, NoopAdapter.targets.getValue(adapter.packageName), worker,
             Executor { main.post(it) }, ::log)
+        runtime.trace = { if (gate.settings.verbose) log(it) }
         runtime.subscribe { snapshot ->
             fontAssets = snapshot?.let { RenderAssets(app, it.assets) }
             updateFonts()
-            refreshWindows(force = false)
-            hostContext?.let { context -> safe.run(Feature.ADAPTATION) { adapter.onThemeChanged(context) } }
+            if (snapshot == null) {
+                stopDecorating()
+            } else {
+                refreshWindows(force = false)
+                hostContext?.let { context -> safe.run(Feature.ADAPTATION) { adapter.onThemeChanged(context) } }
+                if (appCreated && !adaptationAttempted) stageB(app)
+            }
             status.heartbeat(versionCode, snapshot?.version, gate.mode)
         }
         pages.subscribe { activity, _ -> safe.isolate("window") { decorate(activity) } }
         app.registerActivityLifecycleCallbacks(lifecycle)
-        if (gate.mode != SafeMode.Level.DISABLED) runtime.loadInitial(settings)
+        status.heartbeat(versionCode, null, gate.mode)
+        safe.isolate("host-query") { HostQuery.register(app, status::snapshot) }
+        reportSafeMode()
+        if (appliedCleanupSeq != null && gate.mode != SafeMode.Level.DISABLED) runtime.loadInitial(settings)
         startListening()
-        status.safeMode(gate.mode)
-        main.postDelayed({ safe.isolate("boot-marker") { safeMode.stable() } }, 15_000)
         main.post(heartbeat)
+    }
+
+    private fun startSafeMode(settings: EngineSettings) = runCatching {
+        safeMode.start(settings.safeModeResetSeq)
+    }.getOrElse {
+        log("Velum could not initialize the boot marker", it)
+        SafeMode.Level.NORMAL
     }
 
     private fun fetchSettings(): EngineSettings? = try {
@@ -310,15 +335,32 @@ private class HostEngine(private val adapter: HostAdapter, private val backend: 
         val before = gate.mode
         val fetched = fetchSettings()
         val next = fetched ?: previous
-        gate.mode = runCatching { safeMode.refresh(next.safeModeResetSeq) }.getOrDefault(before)
+        gate.settings = next
+        val previouslyApplied = appliedCleanupSeq
+        if (fetched != null && next.cleanupSeq != previouslyApplied) {
+            if (previouslyApplied == null) {
+                files.start(next.cleanupSeq, next.bundle != null)
+            } else {
+                safeMode.clear(next.safeModeResetSeq)
+                if (runtime.current == null) stopDecorating()
+                runtime.clear()
+                files.cleanup(next.cleanupSeq)
+            }
+            appliedCleanupSeq = next.cleanupSeq
+        }
+        gate.mode = when {
+            appliedCleanupSeq == null -> before
+            previouslyApplied == null -> startSafeMode(next)
+            else -> runCatching { safeMode.refresh(next.safeModeResetSeq) }.getOrDefault(before)
+        }
         if (fetched != null) reportedConfigFailure = false
         if (listening == null && fetched != null) startListening()
-        gate.settings = next
         RenderLog.verbose = next.verbose
         governor.updateSettings(next.render)
         governor.setSafeMode(gate.mode == SafeMode.Level.DISABLED)
-        if (gate.mode != before) status.safeMode(gate.mode)
-        if (gate.mode != SafeMode.Level.DISABLED) runtime.reload(next)
+        if (gate.mode != before) reportSafeMode()
+        if (gate.mode == SafeMode.Level.DISABLED) runtime.clear()
+        else if (fetched != null) runtime.reload(next)
         val refresh = previous.reloadSeq != next.reloadSeq
         val featuresChanged = before != gate.mode || previous.disabled != next.disabled
         if (featuresChanged || refresh) {
@@ -332,7 +374,7 @@ private class HostEngine(private val adapter: HostAdapter, private val backend: 
     }
 
     private fun stageB(application: Application, ignoreLocal: Boolean = false) {
-        if (!gate.allows(Feature.ADAPTATION)) return
+        if (runtime.current == null || !gate.allows(Feature.ADAPTATION)) return
         val loader = adapter.hostClassLoader(application)
         val context = EngineContext(app, loader, backend, safe, gate, runtime, pages, colors, fonts, status,
             windows::get, { decorate(it, force = true) }, { value -> main.post { media.setVoiceActive(value) } }, { foreground.get() })
@@ -346,7 +388,7 @@ private class HostEngine(private val adapter: HostAdapter, private val backend: 
             return
         }
         val identity = AdaptationIdentity.of(application, adapter, Engine.VELUM_VERSION)
-        val local = File(app.filesDir, ".velum/adaptation.json")
+        val local = files.adaptation
         val remote = adaptationPointer?.let { name -> runCatching {
             backend.config.openAdaptation(name)?.let(AdaptationCache::read)
         }.getOrNull() }
@@ -366,10 +408,10 @@ private class HostEngine(private val adapter: HostAdapter, private val backend: 
                 val fixed = AdaptationCache(identity, matches)
                 val found = fixed.restore(specs, loader)
                 main.post {
-                    if (request == adaptationGeneration && gate.allows(Feature.ADAPTATION)) {
+                    if (request == adaptationGeneration && runtime.current != null && gate.allows(Feature.ADAPTATION)) {
                         installHost(context, found)
                         status.adaptReport(fixed, found)
-                        background.execute { runCatching { fixed.write(local) }.onFailure { log("Velum could not save adaptation cache", it) } }
+                        runCatching { fixed.write(local) }.onFailure { log("Velum could not save adaptation cache", it) }
                     }
                 }
             } catch (error: Throwable) {
@@ -402,13 +444,57 @@ private class HostEngine(private val adapter: HostAdapter, private val backend: 
         if (!::runtime.isInitialized || activity.packageName != adapter.packageName || activity.isDestroyed) return
         val snapshot = runtime.current
         if (snapshot == null && activity !in windows) return
+        val page = pages.page(activity)
+        val eligible = snapshot != null && gate.mode != SafeMode.Level.DISABLED && activity in started && page.visible &&
+            !page.excluded && page.key !in adapter.transparency.excluded &&
+            activity.window.decorView.findViewById<ViewGroup>(android.R.id.content) != null
+        if (eligible) safe.isolate("boot-marker") { safeMode.decorating() }
         windows.getOrPut(activity) {
             WindowDecorator(activity, adapter, gate, safe, governor, fonts, media, ::scheduleMedia, main, sources::name, { log(it) })
-        }.update(snapshot, pages.page(activity), force)
+        }.update(snapshot, page, force)
+        if (eligible) scheduleStability()
+    }
+
+    private fun stopDecorating() {
+        adaptationGeneration++
+        adaptationAttempted = false
+        adaptationPointer = null
+        val context = hostContext
+        hostContext = null
+        hostHooks.asReversed().forEach { runCatching(it::close) }
+        hostHooks = emptyList()
+        windows.values.toList().forEach { safe.isolate("window") { it.close() } }
+        windows.clear()
+        context?.let { safe.isolate("host-theme") { adapter.onThemeChanged(it) } }
+        safe.isolate("boot-marker") { safeMode.stopDecorating() }
+        main.removeCallbacks(stable)
+        status.clearAdaptation()
+        scheduleMedia()
+    }
+
+    private fun scheduleStability() {
+        main.removeCallbacks(stable)
+        safeMode.visible(started.isNotEmpty())?.let { main.postDelayed(stable, it) }
+    }
+
+    private fun reportSafeMode() {
+        val mode = gate.mode
+        if (mode != SafeMode.Level.NORMAL) log("Velum safe mode entered: ${mode.name}")
+        status.safeMode(mode)
+        if (started.isNotEmpty()) showSafeModeNotice()
+    }
+
+    private fun showSafeModeNotice() {
+        if (gate.settings.bundle == null) return
+        safe.isolate("boot-marker") {
+            if (safeMode.takeNotice()) Toast.makeText(
+                app, "Velum 检测到连续启动异常，已暂停主题。可在 Velum 设置中解除安全模式。", Toast.LENGTH_LONG,
+            ).show()
+        }
     }
 
     private fun refreshWindows(force: Boolean) {
-        val all = (windows.keys.toList() + listOfNotNull(foreground.get())).distinct()
+        val all = (windows.keys.toList() + started.keys).distinct()
         all.forEach { activity -> safe.isolate("window") { decorate(activity, force) } }
     }
 
@@ -428,12 +514,20 @@ private class HostEngine(private val adapter: HostAdapter, private val backend: 
     private val lifecycle = object : Application.ActivityLifecycleCallbacks {
         override fun onActivityCreated(activity: Activity, state: Bundle?) = safe.isolate("window") { decorate(activity) }
         override fun onActivityStarted(activity: Activity) = safe.isolate("window") {
+            val enteringForeground = started.isEmpty()
             started[activity] = true
             foreground = WeakReference(activity)
+            if (enteringForeground) {
+                val reconnected = provider.onForeground()
+                safe.isolate("config") { readSettings() }
+                if (reconnected) status.resendState()
+                showSafeModeNotice()
+            }
             governor.setForeground(true)
             media.setForeground(true)
             pages.visible(activity, true)
             decorate(activity)
+            safe.isolate("boot-marker") { scheduleStability() }
             updateFonts()
         }
 
@@ -450,6 +544,7 @@ private class HostEngine(private val adapter: HostAdapter, private val backend: 
             if (foreground.get() === activity) foreground = WeakReference(started.keys.firstOrNull())
             governor.setForeground(started.isNotEmpty())
             media.setForeground(started.isNotEmpty())
+            safe.isolate("boot-marker") { scheduleStability() }
             scheduleMedia()
         }
 

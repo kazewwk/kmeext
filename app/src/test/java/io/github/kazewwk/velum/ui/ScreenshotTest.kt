@@ -1,10 +1,21 @@
 package io.github.kazewwk.velum.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.captureRoboImage
+import io.github.kazewwk.velum.manager.api.Adaptation
 import io.github.kazewwk.velum.manager.api.FrameworkState
+import io.github.kazewwk.velum.manager.api.SafeModeState
 import io.github.kazewwk.velum.manager.fake.FakeVelumManager
 import io.github.kazewwk.velum.ui.studio.StudioCategory
 import io.github.kazewwk.velum.ui.studio.StudioScreen
@@ -45,6 +56,33 @@ class ScreenshotTest {
     @Test fun homeLight() = shoot("home", false, app(TopDestination.Home.route))
     @Test fun homeDark() = shoot("home", true, app(TopDestination.Home.route))
     @Test fun homeInactive() = shoot("home-inactive", false, app(TopDestination.Home.route, FakeVelumManager(frameworkState = FrameworkState.Inactive)))
+    @Test fun homeNoHostReport() {
+        val hosts = FakeVelumManager.DefaultHosts.map {
+            it.copy(lastSeenMillis = null, adaptation = Adaptation.Unknown, safeMode = SafeModeState.Normal)
+        }
+        shoot("home-no-host-report", false, app(TopDestination.Home.route, FakeVelumManager(hosts = hosts)))
+        compose.onAllNodesWithText("未收到宿主回报").onFirst().assertExists()
+    }
+
+    @Test fun homeFrameworkScopeCleared() {
+        val framework = (FakeVelumManager.DefaultFramework as FrameworkState.Active).copy(scope = emptySet())
+        val manager = FakeVelumManager(
+            frameworkState = framework,
+            hosts = FakeVelumManager.DefaultHosts.map { it.copy(inScope = false) },
+            scopeCleared = true,
+        )
+        shoot("home-framework-scope-cleared", false, app(TopDestination.Home.route, manager))
+        compose.onNodeWithText("一键恢复").assertExists()
+    }
+
+    @Test fun settingsConfirmHostCleanup() {
+        compose.setContent { VelumTheme(dark = false) { app(TopDestination.Settings.route)() } }
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)).performScrollToNode(hasText("清理宿主残留"))
+        compose.onNodeWithText("清理宿主残留").performClick()
+        compose.onNode(isDialog()).captureRoboImage("build/screenshots/settings-host-cleanup-confirm-light.png")
+        compose.onNodeWithText("清理").assertExists()
+    }
+
     @Test fun libraryLight() = shoot("library", false, app(TopDestination.Library.route))
     @Test fun libraryDark() = shoot("library", true, app(TopDestination.Library.route))
     @Test fun libraryEmpty() = shoot("library-empty", false, app(TopDestination.Library.route, FakeVelumManager(themes = emptyList())))
