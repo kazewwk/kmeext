@@ -395,7 +395,12 @@ preview/*.webp       可选，预览截图
 - `components.bubble.self/peer.drawableInset` 为四边有符号 dp 偏移，作用在气泡 Drawable。Kmeer 宿主按 `C1917.draw` 分别取整配置值和固定修正，四边向内修正依次为 −0.5、+1.6、−0.5、+1.6 dp。气泡图片的 `insets` 依然是源图像素，文字 padding 独立设置。
 - `components.searchBar.left/center/right` 是搜索条三段背景。`components.listItem.pinnedBackground`、`timeDivider`、`messageBoxBackground` 分别用于置顶会话项、时间前分隔线和消息盒子容器。`components.inputBar.buttonsBackground` 用于输入栏快捷按钮区。
 - `components.drawerPanel.foregroundStart/foregroundEnd` 是抽屉左右前景，`profileCardTop/profileCardBottom` 是资料区域的上下卡片，`menuDivider` 是分组分隔线。`actions` 按动作名（`checkIn`、`scan`、`settings`、`help`、`wallet`、`groups`、`favorites`、`files`）接受 `VisualStyle`。
-- 增补的图标键有 `tab.expand`、`list.unpinned/expand/collapse/expandBottom/unreadDotActive`、`drawer.expand/refresh/helpArrow/walletArrow/groupsArrow/favoritesArrow/filesArrow`。宿主按其有对应界面的控件读取。接线清单见 [Kmeer 槽位](research/kmeer-slots.md#待接绑定)。
+- 增补的图标键有 `tab.expand`、`list.unpinned/expand/collapse/expandBottom/unreadDotActive`、`drawer.expand/refresh/helpArrow/walletArrow/groupsArrow/favoritesArrow/filesArrow`。宿主按其有对应界面的控件读取。接线清单见 [Kmeer 槽位](research/kmeer-slots.md#第二阶段槽位的-qq-绑定)。
+
+- QQ 首页 `layout.main.foldedByDefault` 是设备尚无已保存选择时的初始折叠态。`foldControlHeight` 用 dp 标明已经包含在 `collapsedListHeight` 里的独立控件条高度，茶模块为 40。导入器按 `5 + 80 × 行数 + 控件条高度` 输出 NT 折叠高度。
+- `layout.main.floatingTabButton` 可提供 `size`、`bottom` 和可选 `end`（均为 dp）。省略 `end` 时居中，并在导航安全区上方计算底部间距。`layout.main.floatingTabBar` 可指定 `height`、`bottom`、`side` 和可选的固定 `width`（均为 dp）；固定宽度时使用右侧锚点，省略时按两侧间距填充。
+- `layout.contacts.contactRowHeight`、`contactCardInset`、`contactGroupInset` 分别为联系人行高度、卡片起始缩进、分组标题横向间距，均用 dp。字段缺省时沿用宿主或已知 Kmeer 模块的默认值。
+
 
 ## 4. 合并语义
 
