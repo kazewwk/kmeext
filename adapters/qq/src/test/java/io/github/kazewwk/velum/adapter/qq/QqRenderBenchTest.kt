@@ -96,7 +96,7 @@ class QqRenderBenchTest {
                         if ("无漂浮" in original) "miku-static" else "miku-floating"
                     } else {
                         val variant = Regex("动态([123])").find(original)?.groupValues?.get(1)
-                        if (variant == null) "marisa-static" else if (suffix == "r2") "marisa-dynamic$variant" else "marisa-motion$variant"
+                        if (variant == null) "marisa-static" else if (suffix in setOf("r2", "r3")) "marisa-dynamic$variant" else "marisa-motion$variant"
                     }
                     ShotTheme(label, original, resolver.resolve(theme))
                 })
@@ -114,12 +114,19 @@ class QqRenderBenchTest {
                 val theme = ThemeResolver(InMemoryThemeRepository(loaded + samples)).resolve(miku)
                 Host(temp.root, theme).use { host ->
                     val chat = host.show("chat-enabled", false)
+                    val first = chat.messages.first().bubble
+                    val drawableMargin = chat.dp(3)
+                    assertEquals(47 + drawableMargin, first.paddingLeft)
+                    assertEquals(39 + drawableMargin, first.paddingRight)
+                    assertEquals(67 + drawableMargin, first.paddingTop)
+                    assertEquals(37 + drawableMargin, first.paddingBottom)
                     for (message in chat.messages) {
                         val text = message.text
                         val layout = checkNotNull(text.layout)
                         val required = text.compoundPaddingTop + layout.height + text.compoundPaddingBottom
                         val visible = android.graphics.Rect()
-                        assertTrue("${text.text} has no visible area", text.getLocalVisibleRect(visible))
+                        assertTrue("${text.text} has no visible area (row ${message.row.top}…${message.row.bottom})",
+                            text.getLocalVisibleRect(visible))
                         assertTrue("${text.text}: needs ${required}px but only ${visible.height()}px are visible",
                             visible.top == 0 && visible.bottom == text.height && visible.height() >= required)
                         assertTrue("${text.text} is taller than the available bubble content",
@@ -243,7 +250,7 @@ class QqRenderBenchTest {
 
     private fun save(file: File, velum: View, reference: View?) {
         val columns = if (reference == null) 1 else 2
-        val width = if (reference == null) 620 else 600
+        val width = if (suffix == "r3") 1080 / columns else if (reference == null) 620 else 600
         val scale = width.toFloat() / velum.width
         val height = (velum.height * scale).toInt()
         val bitmap = Bitmap.createBitmap(width * columns, height + 32, Bitmap.Config.ARGB_8888)

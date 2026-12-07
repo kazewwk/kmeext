@@ -2,12 +2,17 @@ package io.github.kazewwk.velum.adapter.qq
 
 import android.app.Activity
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.ColorFilter
 import android.graphics.PixelFormat
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.view.View
+import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
 import io.github.kazewwk.velum.engine.ConversationViews
@@ -31,6 +36,7 @@ import kotlin.math.roundToInt
 
 internal class QqRows(private val runtime: QqRuntime) {
     private val ctx get() = runtime.ctx
+    private val flanCards = WeakHashMap<QqAssets, MutableMap<String, Bitmap?>>()
     private val pinned = WeakHashMap<View, Boolean>()
     private val fills = WeakHashMap<View, WeakReference<View>>()
     private val pinnedLabels = WeakHashMap<View, WeakReference<TextView>>()
@@ -169,7 +175,9 @@ internal class QqRows(private val runtime: QqRuntime) {
         val badge = texts.firstOrNull { it.javaClass.simpleName.contains("Badge") }
         val avatars = children.filter { it is ImageView && (it.javaClass.simpleName.contains("Avatar") ||
             it.parents().any { p -> p.javaClass.simpleName.endsWith("RecentAvatarViewWrapper") }) }
-        val themedTimeBackground = model.hasQqTimeBackground()
+        val legacyFlanTime = model.layout["main"]?.kmeerModule == "scarlet" &&
+            (item?.timeBackground?.forState(VisualState.NORMAL) as? Background.Color)?.color?.argb == 0xfffde0a8.toInt()
+        val themedTimeBackground = !legacyFlanTime && model.hasQqTimeBackground()
         val rowViews = ConversationViews(card, title = title, time = time.takeIf { themedTimeBackground },
             content = content, extra = highlight, badge = badge,
             pinnedTag = tag, delete = texts.firstOrNull { it.label() in setOf("删除", "Delete") },
@@ -202,10 +210,34 @@ internal class QqRows(private val runtime: QqRuntime) {
                     Background.Stateful(StateValue(replacement.forState(VisualState.NORMAL), Background.Color(pressed),
                         replacement.forState(VisualState.SELECTED), replacement.forState(VisualState.DISABLED)))
                 } ?: replacement
-                styler.background(card, fill, model.tokens.radius["card"] ?: 0f, item?.card?.inset)
+                val rawCard = if (model.layout["main"]?.kmeerModule == "scarlet") legacyFlanCard(card, replacement) else null
+                if (rawCard != null) {
+                    val artwork = if (fill is Background.Stateful) {
+                        StateDrawableFactory.drawables(VisualStates(rawCard,
+                            styler.drawable(card, fill.states.pressed),
+                            styler.drawable(card, fill.states.selected),
+                            styler.drawable(card, fill.states.disabled)))
+                    } else rawCard
+                    val inset = item?.card?.inset
+                    val density = card.resources.displayMetrics.density
+                    styler.backgroundDrawable(card, if (inset != null) io.github.kazewwk.velum.render.InsetCardDrawable(
+                        artwork, Rect((inset.left * density).roundToInt(), (inset.top * density).roundToInt(),
+                            (inset.right * density).roundToInt(), (inset.bottom * density).roundToInt())) else artwork)
+                } else styler.background(card, fill, model.tokens.radius["card"] ?: 0f, item?.card?.inset)
+                if (replacement != Background.None && item?.card?.background != null) {
+                    for (divider in children.filter { it.isQqRowDivider(card) }) {
+                        val alpha = divider.alpha
+                        if (alpha == 0f) continue
+                        styler.onVisualRestore(divider, "qq:row-divider") { restored ->
+                            if (restored.alpha == 0f) restored.alpha = alpha
+                        }
+                        divider.alpha = 0f
+                    }
+                }
             }
             if (time != null && !themedTimeBackground) {
                 styler.components.restore(time)
+                if (legacyFlanTime) styler.background(time, Background.None)
                 styler.components.customText(time, model.components.listItem?.timeColor, time.textColors) { label, colors ->
                     (label as TextView).setTextColor(colors)
                 }
@@ -258,6 +290,26 @@ internal class QqRows(private val runtime: QqRuntime) {
                 key?.let { image.icon(it) }?.let { styler.icons.apply(it, model.icons) }
             }
         }
+    }
+
+    private fun legacyFlanCard(view: View, background: Background): Drawable? {
+        val image = background as? Background.Image ?: return null
+        val path = image.src.normal?.takeIf { it.preferred == AssetTier.QHD }?.qhd ?: return null
+        if (!path.endsWith(".9.png", true)) return null
+        val assets = runtime.assets() ?: return null
+        val cards = flanCards.getOrPut(assets) { mutableMapOf() }
+        if (path !in cards) {
+            val bitmap = assets.render.source.open(path)?.use {
+                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inScaled = false })
+            }
+            // Kmeer's page patch ends at the bitmap edge and includes an extra zero-area cell.
+            // If its row patch is rejected, keep this tier's pixels instead of another tier's white card.
+            val guides = bitmap?.ninePatchChunk?.let(io.github.kazewwk.velum.render.NinePatchFactory::parseChunk)
+            cards[path] = bitmap?.takeIf { guides?.yDivs?.last() == it.height &&
+                io.github.kazewwk.velum.render.NinePatchFactory.create(it) == null }
+        }
+        val bitmap = cards[path] ?: return null
+        return BitmapDrawable(view.resources, bitmap).apply { gravity = android.view.Gravity.FILL }
     }
 
     private fun rowFill(view: View, background: Background?, model: ThemeModel): Background? {
@@ -434,6 +486,17 @@ internal class QqRows(private val runtime: QqRuntime) {
             }))
         }
     }
+}
+
+private fun View.isQqRowDivider(card: View): Boolean {
+    if (this === card || parent !== card || this is ViewGroup || this is TextView || this is ImageView) return false
+    val id = idName().orEmpty()
+    if ("divider" in id || "separator" in id) return true
+    val bar = layoutParams?.height ?: return false
+    val max = (2f * resources.displayMetrics.density).roundToInt()
+    return javaClass == View::class.java && bar in 1..max && background != null &&
+        (layoutParams as? android.widget.FrameLayout.LayoutParams)?.gravity?.and(android.view.Gravity.VERTICAL_GRAVITY_MASK) ==
+        android.view.Gravity.BOTTOM
 }
 
 internal fun StateValue<ThemeColor>.stateColors(fallback: Int? = null): ColorStateList? {

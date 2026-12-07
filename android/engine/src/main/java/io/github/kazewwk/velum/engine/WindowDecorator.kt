@@ -89,6 +89,8 @@ class WindowStylers internal constructor(
         artwork.callback = combined
     }
 
+    fun tint(view: View, colors: android.content.res.ColorStateList) = visuals.tint(view, colors)
+
     fun text(view: android.widget.TextView, colors: io.github.kazewwk.velum.theme.model.StateValue<io.github.kazewwk.velum.theme.model.ThemeColor>) =
         visuals.text(view, colors)
 

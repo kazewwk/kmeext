@@ -109,37 +109,44 @@ internal class QqSlotOverlays {
     private val owned = WeakHashMap<View, MutableMap<String, Entry>>()
 
     fun bind(stylers: WindowStylers, view: View, key: String, drawable: Drawable?, edge: QqSlotEdge) {
-        clear(view, key)
-        drawable ?: return
-        fun layout(host: View) {
-            val width = host.width
-            val height = host.height
-            val density = host.resources.displayMetrics.density
-            val rtl = host.layoutDirection == View.LAYOUT_DIRECTION_RTL
-            when (edge) {
-                QqSlotEdge.START, QqSlotEdge.END -> {
-                    val intrinsic = if (drawable.intrinsicHeight > 0 && drawable.intrinsicWidth > 0) {
-                        (height * drawable.intrinsicWidth.toFloat() / drawable.intrinsicHeight).roundToInt()
-                    } else width / 2
-                    val size = intrinsic.coerceIn(0, width)
-                    val left = if ((edge == QqSlotEdge.START) != rtl) 0 else width - size
-                    drawable.setBounds(left, 0, left + size, height)
-                }
-                QqSlotEdge.BOTTOM -> {
-                    val size = drawable.intrinsicHeight.takeIf { it > 0 } ?: density.roundToInt().coerceAtLeast(1)
-                    drawable.setBounds(0, (height - size).coerceAtLeast(0), width, height)
-                }
-                QqSlotEdge.TEXT_START -> {
-                    val size = (2f * density).roundToInt().coerceIn(0, width)
-                    val left = if (rtl) width - size else 0
-                    drawable.setBounds(left, 0, left + size, height)
-                }
+        bind(stylers, view, key, drawable) { host, art ->
+            layoutEdge(host, art, edge)
+        }
+    }
+
+    private fun layoutEdge(host: View, drawable: Drawable, edge: QqSlotEdge) {
+        val width = host.width
+        val height = host.height
+        val density = host.resources.displayMetrics.density
+        val rtl = host.layoutDirection == View.LAYOUT_DIRECTION_RTL
+        when (edge) {
+            QqSlotEdge.START, QqSlotEdge.END -> {
+                val intrinsic = if (drawable.intrinsicHeight > 0 && drawable.intrinsicWidth > 0) {
+                    (height * drawable.intrinsicWidth.toFloat() / drawable.intrinsicHeight).roundToInt()
+                } else width / 2
+                val size = intrinsic.coerceIn(0, width)
+                val left = if ((edge == QqSlotEdge.START) != rtl) 0 else width - size
+                drawable.setBounds(left, 0, left + size, height)
+            }
+            QqSlotEdge.BOTTOM -> {
+                val size = drawable.intrinsicHeight.takeIf { it > 0 } ?: density.roundToInt().coerceAtLeast(1)
+                drawable.setBounds(0, (height - size).coerceAtLeast(0), width, height)
+            }
+            QqSlotEdge.TEXT_START -> {
+                val size = (2f * density).roundToInt().coerceIn(0, width)
+                val left = if (rtl) width - size else 0
+                drawable.setBounds(left, 0, left + size, height)
             }
         }
-        val listener = View.OnLayoutChangeListener { changed, _, _, _, _, _, _, _, _ -> layout(changed) }
+    }
+
+    fun bind(stylers: WindowStylers, view: View, key: String, drawable: Drawable?, position: (View, Drawable) -> Unit) {
+        clear(view, key)
+        drawable ?: return
+        val listener = View.OnLayoutChangeListener { changed, _, _, _, _, _, _, _, _ -> position(changed, drawable) }
         owned.getOrPut(view, ::mutableMapOf)[key] = Entry(drawable, listener)
         view.addOnLayoutChangeListener(listener)
-        layout(view)
+        position(view, drawable)
         view.overlay.add(drawable)
         stylers.onVisualRestore(view, "qq:$key") { clear(it, key) }
     }

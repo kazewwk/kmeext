@@ -28,6 +28,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
     private val ctx get() = runtime.ctx
     private val splash = QqDrawableOverrides()
     private val inputArtwork = QqInputArtwork(runtime)
+    private val surfaces = QqChromeSurfaces(runtime)
     private val contactImages = QqDrawableOverrides()
     private val contactColors = QqRowColors()
     private val overlays = QqSlotOverlays()
@@ -165,19 +166,8 @@ internal class QqChrome(private val runtime: QqRuntime) {
         if (page in setOf("main", "contacts", "discover", "channel")) {
             (signals.homeTitle?.parent as? View)?.let { homeTitle(it) }
             signals.tab?.let { bar ->
-                val labels = bar.tree().filterIsInstance<TextView>().filter { QqPages.tab(it.label()) != null }.toList()
-                style(bar, Feature.BAR) {
-                    val theme = runtime.theme(activity) ?: return@style
-                    val skin = theme.model.components.tabBar
-                    val kmeer = theme.model.layout["main"]?.kmeerModule != null
-                    val surface = if (kmeer) theme.model.color("surface")?.argb ?: qqSurfaceColor(null, theme.dark)
-                        else qqSurfaceColor(skin?.background, theme.dark)
-                    if (kmeer) {
-                        it.bars.restore(bar)
-                        it.background(bar, Background.Color(io.github.kazewwk.velum.theme.model.ThemeColor(surface)))
-                    } else it.bars.tab(bar)
-                    labels.forEach { label -> it.qqReadableText(label, skin?.labelColor, surface) }
-                }
+                val theme = runtime.theme(activity)
+                if (theme != null) style(bar, Feature.BAR) { surfaces.tab(it, bar, theme) }
             }
             signals.homeAvatar?.let { avatar ->
                 style(avatar, Feature.AVATAR) { it.avatar.qqAvatar(avatar) }
@@ -185,10 +175,11 @@ internal class QqChrome(private val runtime: QqRuntime) {
         }
         when (page) {
             "main" -> {
-                val model = runtime.theme(activity)?.model
+                val theme = runtime.theme(activity)
+                val model = theme?.model
                 val search = signals.homeSearch
-                val searchStyle = model?.components?.searchBar
-                if (search != null && searchStyle != null) style(search) { it.searchBar(search, searchStyle) }
+                if (search != null && theme != null) style(search) { surfaces.search(it, search, theme) }
+                if (theme != null) ctx.style(activity, Feature.ICONS) { surfaces.homeLauncher(it, signals, theme) }
                 val title = homeTitleArea(activity) as? ViewGroup ?: signals.homeTitle
                 if (title != null && ctx.features.allows(Feature.LAYOUT)) {
                     model?.layout?.get("main")?.menuAtRight?.let { end -> style(title, Feature.LAYOUT) {
@@ -208,6 +199,9 @@ internal class QqChrome(private val runtime: QqRuntime) {
                         val title = theme.model.components.titleBar
                         val base = runtime.qqTitleSurfaceColor(bar, title?.background, theme.dark)
                         styler.qqReadableText(label, theme.model.components.chatTitle?.textColor ?: title?.textColor, base)
+                    }
+                    style(bar, Feature.ICONS) { styler ->
+                        runtime.theme(activity)?.let { surfaces.chatActions(styler, bar, it) }
                     }
                 }
                 val inputBar = signals.inputBar

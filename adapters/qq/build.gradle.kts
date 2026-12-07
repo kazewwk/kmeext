@@ -34,7 +34,7 @@ dependencies {
 
 
 // The module can restore Kmeer's default shortcuts even when an older converted bundle
-// replaced every inherited asset reference. Package only the six repository-owned slots.
+// replaced every inherited asset reference. The Flan launcher also lacks a published QQ slot.
 abstract class PackQqInputFallbacks : Sync() {
     @get:OutputDirectory abstract val resourceDirectory: DirectoryProperty
 }
@@ -48,6 +48,10 @@ val qqInputFallbacks = tasks.register<PackQqInputFallbacks>("packQqInputFallback
                 "chat_input_ico_menuhb.qhd.png", "chat_input_ico_menubq.qhd.png", "chat_input_ico_menugd.qhd.png")
             into("velum-qq-input/$module")
         }
+    }
+    from(rootProject.layout.projectDirectory.dir("themes/kmeer.compat.scarlet/assets/kmeer")) {
+        include("home_popmenu_ico_open.qhd.png")
+        into("velum-qq-home")
     }
 }
 androidComponents.onVariants { variant ->

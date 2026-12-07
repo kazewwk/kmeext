@@ -46,7 +46,7 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
             // runtime slots. C1950/m3914 reads the embedded media and falls back to the base.
             val legacyFlowerStrip = module == "hana" && shortcuts.keys.all { key ->
                 val bitmap = (candidates.firstOrNull { it.second == key }?.third as? BitmapDrawable)?.bitmap
-                bitmap != null && isLegacyFlowerShortcut(bitmap)
+                bitmap != null && isLegacyFlowerGlyph(bitmap)
             }
             val replacements = candidates.mapNotNull { (view, key, themeIcon) ->
                 val artwork = if (legacyFlowerStrip || themeIcon == null) {
@@ -117,30 +117,6 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
         return BitmapDrawable(view.resources, bitmap)
     }
 
-    private fun isLegacyFlowerShortcut(bitmap: Bitmap): Boolean {
-        if (bitmap.width != 250 || bitmap.height != 250) return false
-        var detectedGrey = false
-        for (y in 25 until bitmap.height step 10) for (x in 25 until bitmap.width step 10) {
-            val pixel = bitmap.getPixel(x, y)
-            if (Color.alpha(pixel) < 248) continue
-            val grey = Color.red(pixel)
-            if (grey !in 116..118 || Color.green(pixel) != grey || Color.blue(pixel) != grey) return false
-            detectedGrey = true
-        }
-        return detectedGrey
-    }
-
-    private fun nativeGlyphBounds(view: ImageView): Rect {
-        val bounds = view.drawable?.bounds ?: return Rect()
-        val mapped = android.graphics.RectF(bounds)
-        view.imageMatrix.mapRect(mapped)
-        val result = Rect()
-        mapped.round(result)
-        val available = Rect(0, 0, view.width - view.paddingLeft - view.paddingRight,
-            view.height - view.paddingTop - view.paddingBottom)
-        return if (result.intersect(available)) result else Rect()
-    }
-
     private fun drawable(view: View, spec: IconSpec, sendStates: Boolean = false): Drawable? {
         fun image(state: VisualState) = (spec.forState(state) as? IconSpec.Image)?.src?.let { runtime.image(view, it) }
         val normal = image(VisualState.NORMAL) ?: return null
@@ -152,6 +128,30 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
             VisualStates(normal, image(VisualState.PRESSED), image(VisualState.SELECTED), disabled)
         )
     }
+}
+
+internal fun isLegacyFlowerGlyph(bitmap: Bitmap): Boolean {
+    if (bitmap.width != 250 || bitmap.height != 250) return false
+    var detectedGrey = false
+    for (y in 25 until bitmap.height step 10) for (x in 25 until bitmap.width step 10) {
+        val pixel = bitmap.getPixel(x, y)
+        if (Color.alpha(pixel) < 248) continue
+        val grey = Color.red(pixel)
+        if (grey !in 116..118 || Color.green(pixel) != grey || Color.blue(pixel) != grey) return false
+        detectedGrey = true
+    }
+    return detectedGrey
+}
+
+internal fun nativeGlyphBounds(view: ImageView): Rect {
+    val bounds = view.drawable?.bounds ?: return Rect()
+    val mapped = android.graphics.RectF(bounds)
+    view.imageMatrix.mapRect(mapped)
+    val result = Rect()
+    mapped.round(result)
+    val available = Rect(0, 0, view.width - view.paddingLeft - view.paddingRight,
+        view.height - view.paddingTop - view.paddingBottom)
+    return if (result.intersect(available)) result else Rect()
 }
 
 /** Ignores the replacement file's intrinsic dimensions when QQ uses CENTER or CENTER_INSIDE. */

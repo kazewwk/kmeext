@@ -98,12 +98,22 @@ internal class KmeerRenderReference(
                 ?.firstOrNull { it.contentDescription == "添加" }
             rawDrawable("home_msgbox_ico")?.let { titleAction?.setImageDrawable(it) }
         }
+        val search = list.tree().firstOrNull { it.isType(QqFinders.SEARCH_BAR) }
+        val query = search?.tree()?.filterIsInstance<TextView>()?.firstOrNull()
+        if (query != null) {
+            val back = rawDrawable("home_search_bg_center") ?: drawable(model.components.searchBar?.center)
+            val color = qqChromeTint(view)
+            query.background = back ?: page.rounded(color, 12)
+            query.setTextColor(qqReadableColor(query.currentTextColor, qqSurfaceColor(Background.Color(
+                io.github.kazewwk.velum.theme.model.ThemeColor(color)), view.dark)))
+        }
         val item = model.components.listItem
         for (row in page.rows) {
             val name = if (row.pinned) "home_item_bg_top" else "home_item_bg_untop"
             row.fill.background = rawDrawable(name) ?: drawable(if (row.pinned) item?.pinnedBackground ?: item?.card?.background
                 else item?.card?.background ?: item?.background)
             row.fill.setPadding(0, 0, 0, 0)
+            row.divider.visibility = View.INVISIBLE
             item?.titleColor?.normal?.argb?.let(row.name::setTextColor)
             if (row.pinned) {
                 val tag = row.fill.tree().filterIsInstance<TextView>().firstOrNull { it.text == "置顶" }
@@ -274,10 +284,22 @@ internal class KmeerRenderReference(
             if (spec == null) continue
             val keyName = if (row.self) "bubble_my" else "bubble"
             val color = original?.setting(keyName)?.let { runCatching { android.graphics.Color.parseColor(it) }.getOrNull() }
-            row.bubble.background = if (color != null) page.rounded(color, 20)
+            val artwork = if (color != null) page.rounded(color, 20)
                 else rawDrawable(keyName) ?: bitmap(spec.imageFor(VisualState.NORMAL))?.let(::bitmapDrawable)
                     ?: drawable(spec.background, spec.radius ?: 16f)
-            row.bubble.setPadding(0, 0, 0, 0)
+            val padding = android.graphics.Rect()
+            val inset = spec.drawableInset
+            val background = if (artwork != null && inset != null) {
+                InsetDrawable(artwork, (inset.left * density).toInt(), (inset.top * density).toInt(),
+                    (inset.right * density).toInt(), (inset.bottom * density).toInt())
+            } else artwork
+            if (artwork?.getPadding(padding) == true && padding != android.graphics.Rect()) {
+                background?.getPadding(padding)
+            } else {
+                padding.set(row.bubble.paddingLeft, row.bubble.paddingTop, row.bubble.paddingRight, row.bubble.paddingBottom)
+            }
+            row.bubble.background = background
+            row.bubble.setPadding(padding.left, padding.top, padding.right, padding.bottom)
             spec.textColor?.normal?.argb?.let(row.text::setTextColor)
         }
     }

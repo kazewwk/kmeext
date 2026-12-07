@@ -218,12 +218,18 @@ internal class QqRuntime(private val adapter: QqAdapter) {
 
     fun bindings(activity: Activity, page: String): PageBindings {
         val theme = ctx.theme(activity)
-        val binding = signals(activity).bindings(page, theme?.model?.icons.orEmpty().keys,
+        val signal = signals(activity)
+        val binding = signal.bindings(page, theme?.model?.icons.orEmpty().keys,
             homeArtwork = page == "main" && hasHomeArtwork(activity), homeTitleArea = bootstrap.homeTitleArea(activity),
             kmeerModule = theme?.model?.layout?.get("main")?.kmeerModule)
+        val tab = signal.tab?.takeIf { theme != null && ctx.features.allows(Feature.BAR) &&
+            page in setOf("main", "contacts", "discover", "channel") }
+        // Lock only the native paint layers; the native tab controls keep their hit targets.
+        val surfaces = if (tab == null) binding.transparentViews
+            else binding.transparentViews + listOfNotNull(tab, tab.qqNativeTabBacking())
         // The Kmeer preset defines an absolute spacer. Keep the engine from also adding headerHeight.
-        return if (page == "main" || theme?.qqLayoutPreset(page) != null) binding.copy(listContainer = null)
-        else binding
+        val list = binding.listContainer.takeUnless { page == "main" || theme?.qqLayoutPreset(page) != null }
+        return binding.copy(listContainer = list, transparentViews = surfaces)
     }
 
     fun signals(activity: Activity) = watches[activity]?.signals ?: QqViewSignals(activity)

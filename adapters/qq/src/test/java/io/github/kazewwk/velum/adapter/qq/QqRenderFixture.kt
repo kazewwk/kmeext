@@ -36,6 +36,7 @@ import com.tencent.qqnt.aio.shortcutbar.PanelIconLinearLayout
 import com.tencent.qqnt.chats.view.ClipSkinnableRecycleView
 import com.tencent.qqnt.chats.view.QQChatListTwoLevelHeader
 import com.tencent.qqnt.widget.SwipeMenuLayout
+import com.tencent.qui.quiblurview.QQBlurViewWrapper
 import kotlin.math.roundToInt
 
 /**
@@ -65,7 +66,8 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
     var send: AIOInputSendBtn? = null
     var chatRoot: ViewGroup? = null
 
-    data class HomeRow(val row: ViewGroup, val fill: View, val avatar: ImageView, val name: TextView, val pinned: Boolean)
+    data class HomeRow(val row: ViewGroup, val fill: View, val avatar: ImageView, val name: TextView,
+                       val pinned: Boolean, val divider: View)
     data class MessageRow(val row: ViewGroup, val bubble: ViewGroup, val text: TextView, val self: Boolean, val member: Boolean)
 
     fun home(screen: String) {
@@ -73,6 +75,8 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
         root.put(drag)
         val page = FrameLayout(activity)
         drag.put(page, bottom = 54)
+        val tabBacking = QQBlurViewWrapper(activity).apply { setBackgroundColor(secondary) }
+        drag.put(tabBacking, height = 54, gravity = Gravity.BOTTOM)
         tab.setBackgroundColor(paper)
         drag.put(tab, height = 54, gravity = Gravity.BOTTOM)
         val tabs = listOf("conversation" to "消息", "频道" to "频道", "contacts" to "联系人", "leba" to "动态")
@@ -150,10 +154,10 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
             fill.put(text("09:${42 - index}", 11f, muted), 53, 22, gravity = Gravity.END, top = 12)
             if (index < 2) fill.put(text("置顶", 10f, accent), 32, 19, gravity = Gravity.END, top = 37, end = 12)
             if (index == 4) fill.put(text("会员", 10f, tint("#855116", "#F8CA81")), 32, 19, gravity = Gravity.END, top = 37, end = 12)
-            fill.put(View(activity).apply { setBackgroundColor(tint("#ECEEF1", "#3F4149")) },
-                height = 1, gravity = Gravity.BOTTOM, start = 74)
+            val divider = View(activity).apply { setBackgroundColor(tint("#ECEEF1", "#3F4149")) }
+            fill.put(divider, height = 1, gravity = Gravity.BOTTOM, start = 74)
             stack.addView(row, LinearLayout.LayoutParams(-1, dp(72)))
-            rows += HomeRow(row, fill, avatar, label, index < 2)
+            rows += HomeRow(row, fill, avatar, label, index < 2, divider)
         }
 
         val header = QQChatListTwoLevelHeader(activity)
@@ -256,15 +260,19 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
             clipToPadding = false
         }
         body.put(messagesViewport)
-        val canvas = FrameLayout(activity)
-        messagesViewport.put(canvas)
-        canvas.put(text("今天 09:36", 12f, muted).apply { gravity = Gravity.CENTER }, height = 32, top = 14)
-        message(canvas, 58, "周末的路线定好了吗？", 208, false)
-        message(canvas, 134, "下午如果下雨，​我们就去展馆。", 246, false)
-        message(canvas, 215, "好，我把车票发给你。", 197, true)
-        message(canvas, 293, "▮ ▰ ▮ ▰ ▯   8″", 154, false, voice = true)
-        message(canvas, 374, "到啦！入口在左边。", 208, false, member = true)
-        message(canvas, 458, "看到了，马上来。", 176, true)
+        val canvas = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(14), 0, 0)
+        }
+        messagesViewport.put(canvas, height = -2)
+        canvas.addView(text("今天 09:36", 12f, muted).apply { gravity = Gravity.CENTER },
+            LinearLayout.LayoutParams(-1, dp(44)))
+        message(canvas, "周末的路线定好了吗？", 208, false)
+        message(canvas, "下午如果下雨，​我们就去展馆。", 246, false)
+        message(canvas, "好，我把车票发给你。", 197, true)
+        message(canvas, "▮ ▰ ▮ ▰ ▯   8″", 154, false, voice = true)
+        message(canvas, "到啦！入口在左边。", 208, false, member = true)
+        message(canvas, "看到了，马上来。", 176, true)
 
         val header = AIOTitleRelativeLayout(activity).apply { setBackgroundColor(paper) }
         inner.put(header, height = 60)
@@ -310,10 +318,10 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
         }
     }
 
-    private fun message(parent: FrameLayout, top: Int, body: String, width: Int, self: Boolean,
+    private fun message(parent: LinearLayout, body: String, width: Int, self: Boolean,
                         voice: Boolean = false, member: Boolean = false) {
-        val row = FrameLayout(activity)
-        parent.put(row, height = 77, top = top)
+        val row = FrameLayout(activity).apply { minimumHeight = dp(64) }
+        parent.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(3) })
         row.put(avatar(if (self) 3 else 1), 36, 36, top = 8,
             start = if (self) 0 else 14, end = if (self) 14 else 0,
             gravity = if (self) Gravity.END else Gravity.START)
@@ -324,6 +332,8 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
         }, width = 100, height = 18, start = 65)
         val bubble = BubbleLayoutCompatPress(activity).apply {
             background = rounded(if (self) tint("#CFE6FF", "#234569") else paper, 13)
+            minimumHeight = dp(49)
+            if (!member) setPadding(dp(9), dp(9), dp(9), dp(9))
         }
         val label = AIOMsgTextView(activity).apply {
             text = body
@@ -331,9 +341,10 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
             gravity = Gravity.CENTER_VERTICAL
             setTextColor(ink)
         }
-        bubble.put(label, start = 13, end = 9)
+        bubble.put(label, height = -2, gravity = Gravity.CENTER_VERTICAL)
         if (voice) label.contentDescription = "语音 8 秒"
         if (member) {
+            label.setPadding(dp(9), 0, dp(9), 0)
             val skin = VipBubbleSkinView(activity).apply {
                 background = rounded(tint("#BCE7D5", "#315B56"), 18, tint("#408E7A", "#88D7C6"))
             }
@@ -341,7 +352,9 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
                 setMargins(dp(2), dp(2), dp(2), dp(2))
             })
         }
-        row.put(bubble, width, 49, top = if (self) 7 else 19,
+        // The native member skin is a fixed artwork layer. Its match-parent child
+        // must not become the height of a wrap-content synthetic row.
+        row.put(bubble, width, if (member) 49 else -2, top = if (self) 7 else 19,
             start = if (self) 0 else 62, end = if (self) 62 else 0,
             gravity = if (self) Gravity.END else Gravity.START)
         messages += MessageRow(row, bubble, label, self, member)
@@ -450,7 +463,7 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
         }
 
         override fun setAlpha(alpha: Int) {}
-        override fun setColorFilter(colorFilter: ColorFilter?) {}
+        override fun setColorFilter(colorFilter: ColorFilter?) { paint.colorFilter = colorFilter }
         override fun getOpacity() = PixelFormat.TRANSLUCENT
     }
 }

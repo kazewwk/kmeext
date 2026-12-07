@@ -15,6 +15,7 @@ import io.github.kazewwk.velum.theme.model.IconSpec
 import io.github.kazewwk.velum.theme.model.VisualState
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
+import kotlin.math.roundToInt
 
 internal class QqBubbles(private val runtime: QqRuntime) {
     private data class HostBubble(val self: Boolean, val decorated: Boolean)
@@ -239,9 +240,13 @@ internal class QqBubbles(private val runtime: QqRuntime) {
             if (memberVoice[bubble] == true || row.parents().any { memberRows[it] == true } ||
                 bubble.tree().any(View::isQqMemberBubbleLayer)) return@style
             val nativeInsets = bubble.background?.opticalInsetsCompat(bubble.resources.displayMetrics.density)
-            stylers.bubble.apply(bubble, self, text, reply, preserveHostPadding = true)
+            // 17090 r/i/93.xml and 9v.xml let BubbleLayoutCompatPress grow
+            // around the content. A fixed-height host slot must keep its measured padding.
+            val fixedHeight = bubble.layoutParams?.height != ViewGroup.LayoutParams.WRAP_CONTENT
+            stylers.bubble.apply(bubble, self, text, reply, preserveHostPadding = fixedHeight)
             val radius = if (ctx.theme(activity)?.model?.layout?.get("main")?.kmeerModule == null) 16f else null
             val insets = spec.drawableInset ?: nativeInsets
+            if (!fixedHeight && insets != null) stylers.offsetQqBubbleContent(bubble, insets)
             if (radius != null) stylers.clipBubble(bubble, radius, insets)
             else insets?.let { stylers.insetBubble(bubble, it) }
             if (spec.pressedImage != null || spec.image?.pressed != null) {
@@ -297,6 +302,25 @@ internal class QqBubbles(private val runtime: QqRuntime) {
         }
     }
 
+}
+
+private fun io.github.kazewwk.velum.engine.WindowStylers.offsetQqBubbleContent(
+    bubble: View, inset: io.github.kazewwk.velum.theme.model.Insets,
+) {
+    val authored = android.graphics.Rect()
+    if (bubble.background?.getPadding(authored) != true || authored == android.graphics.Rect()) return
+    val previous = android.graphics.Rect(bubble.paddingLeft, bubble.paddingTop, bubble.paddingRight, bubble.paddingBottom)
+    val relative = if (bubble.isPaddingRelative) bubble.paddingStart to bubble.paddingEnd else null
+    onVisualRestore(bubble, "qq:bubble-content-inset") { view ->
+        if (relative == null) view.setPadding(previous.left, previous.top, previous.right, previous.bottom)
+        else view.setPaddingRelative(relative.first, previous.top, relative.second, previous.bottom)
+    }
+    val density = bubble.resources.displayMetrics.density
+    fun add(value: Int, dp: Float) = (value + (dp * density).roundToInt()).coerceAtLeast(0)
+    // Drawable insets move the visible patch. Its content padding is measured from
+    // those bounds, so move the text with the patch as well.
+    bubble.setPadding(add(previous.left, inset.left), add(previous.top, inset.top),
+        add(previous.right, inset.right), add(previous.bottom, inset.bottom))
 }
 
 // 17090's native message record exposes the VAS attributes independently of the

@@ -93,15 +93,8 @@ internal object QqIcons {
         when (page) {
             "chat" -> {
                 signals.chatTitle?.let { title ->
-                    for (view in title.tree()) {
-                        val text = view.label()
-                        val key = when {
-                            text.contains("返回消息") && (view as? TextView)?.text?.any(Char::isDigit) == true -> "backUnread"
-                            text.contains("返回消息") || text in setOf("返回", "Back") -> "back"
-                            text in setOf("聊天设置", "聊天信息", "Chat settings") -> "menu"
-                            else -> null
-                        }
-                        if (key != null) view.icon("titleBar.$key")?.let(::add)
+                    if (kmeerModule == null) {
+                        for (view in title.tree()) chatAction(view)?.let { key -> view.icon(key)?.let(::add) }
                     }
                     addAll(find(title, "chatStatus", status))
                     title.tree().firstOrNull { it.javaClass.name.endsWith(".OnlineStatusLyricView") }
@@ -144,6 +137,16 @@ internal object QqIcons {
             }
         }
     }.distinctBy { it.view to it.compound }
+
+    internal fun chatAction(view: View): String? {
+        val text = view.label()
+        return when {
+            text.contains("返回消息") && (view as? TextView)?.text?.any(Char::isDigit) == true -> "titleBar.backUnread"
+            text.contains("返回消息") || text in setOf("返回", "Back") -> "titleBar.back"
+            text in setOf("聊天设置", "聊天信息", "Chat settings") -> "titleBar.menu"
+            else -> null
+        }
+    }
 
     internal fun inputTargets(shortcuts: ViewGroup?, chat: List<View>): List<IconTarget> = buildList {
         val send = chat.firstOrNull { it.isType("${QqFinders.AIO}.input.AIOInputSendBtn") && it.isShown }
