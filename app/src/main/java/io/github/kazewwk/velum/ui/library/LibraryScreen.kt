@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -321,9 +322,29 @@ private fun CompatibleBaseCard(theme: ThemeSummary, moduleName: String, inUse: B
         contentAlignment = Alignment.Center,
     ) {
         if (cover != null) {
-            Image(cover, moduleName, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+            Image(
+                cover,
+                contentDescription = null,
+                Modifier.matchParentSize().testTag("kmeer-base-cover"),
+                contentScale = ContentScale.Crop,
+            )
+            val scrim = Color.Black.copy(alpha = 0.60f)
+            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
+                Spacer(
+                    Modifier.fillMaxWidth().height(20.dp)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, scrim))),
+                )
+                Text(
+                    moduleName,
+                    Modifier.fillMaxWidth().background(scrim).padding(horizontal = Space.xs, vertical = Space.xxs),
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         } else {
-            Text(moduleName, style = MaterialTheme.typography.titleMedium)
+            Text(moduleName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (inUse) {
             Pill(stringResource(R.string.library_in_use), Modifier.align(Alignment.TopEnd).padding(Space.xxs), tone = Tone.Accent)
