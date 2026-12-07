@@ -49,6 +49,7 @@ internal fun ModelNode.background(): Background? {
                     blurMode = if (blur.value is JsonObject) {
                         blur["mode"].required().choice(BlurMode.entries, BlurMode::key) ?: BlurMode.DISPLAY
                     } else BlurMode.DISPLAY,
+                    foreground = this["foreground"].bool() ?: false,
                     particles = this["particles"].obj {
                         this["mode"].required().choice("kmeer")?.let {
                             SpriteParticles(this["spriteScale"].bounded(.01f..16f) ?: 1f)

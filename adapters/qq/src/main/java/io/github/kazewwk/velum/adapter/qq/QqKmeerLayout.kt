@@ -73,22 +73,26 @@ internal fun ThemeView.qqContactsSurface(): SurfaceStyle {
     val configured = model.surfaces["contacts"]?.background
     val paletteDefault = configured is Background.Color && configured.color == model.color("background")
     if (configured != null && !paletteDefault) return contacts
-    val home = model.surface("main").background
-    return if (home == null || home == Background.None) contacts else contacts.copy(background = home)
+    val home = model.surface("main")
+    return if (home.background == null || home.background == Background.None) contacts
+    else contacts.copy(background = home.background, dim = home.dim ?: contacts.dim)
 }
 
 internal fun ThemeView.qqChannelSurface(): SurfaceStyle {
+    val channel = model.surface("channel")
+    if (model.surfaces["channel"]?.background != null) return channel
     val discover = model.surface("discover")
     if (model.surfaces["discover"]?.background != null || model.layout["main"]?.kmeerModule == null) return discover
-    val backdrop = model.surfaces["other"]?.background ?: model.surface("main").background
-    return discover.copy(background = backdrop)
+    val backdrop = if (model.surfaces["other"]?.background != null) model.surface("other") else model.surface("main")
+    return channel.copy(background = backdrop.background, dim = backdrop.dim ?: channel.dim)
 }
 
 internal fun ThemeView.qqSecondarySurface(): SurfaceStyle {
     val base = model.surface("secondary")
     if (model.surfaces["secondary"]?.background != null) return base
-    val other = model.surfaces["other"]?.background ?: return base
-    return base.copy(background = other)
+    if (model.surfaces["other"]?.background == null) return base
+    val other = model.surface("other")
+    return base.copy(background = other.background, dim = other.dim ?: base.dim)
 }
 
 internal data class QqKmeerLayoutSpec(

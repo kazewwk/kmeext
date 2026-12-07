@@ -28,6 +28,7 @@ dependencies {
     implementation(project(":manager:data"))
     compileOnly(libs.libxposed.api)
     add(qqSampleConverter.name, project(":core:kmeer"))
+    add(qqSampleConverter.name, libs.imageio.webp)
     testImplementation(libs.junit4)
     testImplementation(libs.robolectric)
 }

@@ -10,6 +10,8 @@ import io.github.kazewwk.velum.theme.ThemeJson
 import io.github.kazewwk.velum.theme.ThemeResolver
 import io.github.kazewwk.velum.theme.ThemeRepository
 import io.github.kazewwk.velum.theme.ThemeValidator
+import io.github.kazewwk.velum.theme.model.ColorContrast
+import io.github.kazewwk.velum.theme.model.ThemeColor
 import io.github.kazewwk.velum.kmeer.ConversionStatus.*
 import io.github.kazewwk.velum.kmeer.KmeerSlots.Kind.*
 import kotlinx.serialization.json.JsonArray
@@ -31,8 +33,8 @@ class KmeerConverter(private val pngReader: KmeerPngReader) {
 
     companion object {
         // The origin version stays the adaptation version; this orders revisions of the conversion.
-        const val CONVERSION_REVISION = 3L
-        private const val LIBRARY_CONVERSION_REVISION = 4L
+        const val CONVERSION_REVISION = 4L
+        private const val LIBRARY_CONVERSION_REVISION = 5L
 
         fun compatibilityBase(host: String): String? =
             KmeerSlots.module(host)?.let { "kmeer.compat.$it" }
@@ -139,7 +141,9 @@ class KmeerConverter(private val pngReader: KmeerPngReader) {
         val conversion = StyleConversion(theme, assets, defaultLibrary = source != null)
         val qq = conversion.convert()
         val wechat = wechatStyle(qq)
-        fun modes(light: JsonObject) = JsonObject(light + ("dark" to kmeerDarkStyle(light, conversion.darkMasks, source != null)))
+        val hue = conversion.darkHue()
+        val wallpaperColors = conversion.darkWallpaperColors()
+        fun modes(light: JsonObject) = JsonObject(light + ("dark" to kmeerDarkStyle(light, conversion.darkMasks, hue, wallpaperColors)))
         val style = buildJsonObject {
             put("apps", buildJsonObject {
                 put("qq", modes(qq))
@@ -283,6 +287,7 @@ private class StyleConversion(
     private val design = linkedMapOf<String, JsonElement>()
     val comments = mutableListOf<String>()
     val darkMasks = mutableMapOf<String, Double>()
+    private val imageSamples = mutableMapOf<String, KmeerImageSample?>()
     private var missingLooseMedia = false
     private val forceQhd = raw("auto_9_patch")?.trim()?.let { it.isNotEmpty() && it != "0" } == true
     private fun defaults(surface: String) = KmeerDisplayDefaults.forHost(
@@ -627,7 +632,7 @@ private class StyleConversion(
                 for ((index, id) in KmeerSlots.foregrounds[prefix].orEmpty().withIndex()) {
                     val z = 20 + index
                     media(id, "$path.layers[$z]")?.let {
-                        add(layer(image(it.json, "stretch"), z, visible))
+                        add(layer(JsonObject(image(it.json, "stretch") + ("foreground" to JsonPrimitive(true))), z, visible))
                     }
                 }
                 media("${prefix}_float_img", "$path.layers[30]")?.let { sprite ->
@@ -647,10 +652,33 @@ private class StyleConversion(
         }
     }
 
+    private fun imageSample(id: String): KmeerImageSample? {
+        if (id !in imageSamples) {
+            val bytes = theme.resources[id]?.preferred(KmeerDensity.QHD) ?: theme.looseMedia[id]?.bytes
+            imageSamples[id] = bytes?.let(assets::sample)
+        }
+        return imageSamples[id]
+    }
+
+    fun darkHue(): ThemeColor {
+        fun colored(color: ThemeColor?) = color?.takeIf { it.alpha > 0 && (it.red != it.green || it.red != it.blue) }
+        val namedColors = listOf("home_item_tipsbg_sl", "home_item_topico_bg", "ex_nick_text_color",
+            "home_item_title_textcolor", "chat_title_text_color", "nick_text_color", "chat_title_bg", "chat_titlebar_bg")
+        val backgroundIds = KmeerSlots.backgrounds.keys.map { "${it}_main_bg_1" }
+        return namedColors.firstNotNullOfOrNull { id ->
+            colored(raw(id)?.let(KmeerValues::color)?.let(ThemeColor::parseOrNull))
+        } ?: backgroundIds.firstNotNullOfOrNull { id -> colored(imageSample(id)?.meanColor) }
+            ?: ThemeColor.parse("#526487")
+    }
+
+    fun darkWallpaperColors(): List<ThemeColor> = KmeerSlots.backgrounds.mapNotNull { (prefix, page) ->
+        val mean = imageSample("${prefix}_main_bg_1")?.meanColor ?: return@mapNotNull null
+        val alpha = ((darkMasks[page] ?: .40) * 255).toInt()
+        ColorContrast.composite(ThemeColor.argb(alpha, 0, 0, 0), mean)
+    }
+
     private fun maskFor(id: String): Double {
-        val bytes = theme.resources[id]?.preferred(KmeerDensity.QHD) ?: theme.looseMedia[id]?.bytes
-        val luminance = bytes?.let(assets::luminance) ?: return .40
-        // Middle-brightness artwork uses 40%; the endpoints keep both dark detail and bright wallpapers visible.
+        val luminance = imageSample(id)?.luminance ?: return .40
         return (30 + 25 * luminance).toInt().coerceIn(30, 55) / 100.0
     }
 

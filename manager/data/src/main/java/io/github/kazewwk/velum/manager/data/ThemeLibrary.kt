@@ -10,7 +10,8 @@ import io.github.kazewwk.velum.kmeer.KmeerFormatException
 import io.github.kazewwk.velum.kmeer.KmeerLibraryImporter
 import io.github.kazewwk.velum.kmeer.KmeerPngReader
 import io.github.kazewwk.velum.kmeer.classifyLegacyKmeerFallbacks
-import io.github.kazewwk.velum.kmeer.sampleKmeerLuminance
+import io.github.kazewwk.velum.kmeer.KmeerImageSample
+import io.github.kazewwk.velum.kmeer.sampleKmeerImage
 import io.github.kazewwk.velum.manager.api.ConversionReport
 import io.github.kazewwk.velum.manager.api.ImageRef
 import io.github.kazewwk.velum.manager.api.ImportResult
@@ -63,7 +64,7 @@ private val androidKmeerPngReader = object : KmeerPngReader {
         }
     }
 
-    override fun luminance(bytes: ByteArray): Double? {
+    override fun sample(bytes: ByteArray): KmeerImageSample? {
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         if (options.outWidth <= 0 || options.outHeight <= 0) return null
@@ -72,7 +73,7 @@ private val androidKmeerPngReader = object : KmeerPngReader {
         options.inSampleSize = Integer.highestOneBit((maxOf(options.outWidth, options.outHeight) / 48).coerceAtLeast(1))
         val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
         return try {
-            sampleKmeerLuminance(bitmap.width, bitmap.height, bitmap::getPixel)
+            sampleKmeerImage(bitmap.width, bitmap.height, bitmap::getPixel)
         } finally {
             bitmap.recycle()
         }
@@ -436,7 +437,7 @@ internal class DefaultThemeLibrary(
                     val next = ThemeJson.parse(source.read(path), path)
                     val previous = ThemeJson.parse(installed.read(path), path)
                     next == previous || path == LoadedTheme.THEME &&
-                        next.withoutSampledKmeerMasks() == previous.withoutSampledKmeerMasks()
+                        next.withoutSampledKmeerColors() == previous.withoutSampledKmeerColors()
                 } else {
                     source.size(path) == installed.size(path) && source.open(path).use { left ->
                         installed.open(path).use { right -> left.sameBytes(right) }

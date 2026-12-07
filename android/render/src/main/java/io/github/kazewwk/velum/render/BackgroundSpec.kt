@@ -77,4 +77,6 @@ data class BackgroundLayer(
     val timing: LayerTiming = LayerTiming(),
     val visible: Boolean = true,
     val z: Int = 0,
+    val foreground: Boolean = false,
+    val wallpaperDim: Float = 0f,
 )

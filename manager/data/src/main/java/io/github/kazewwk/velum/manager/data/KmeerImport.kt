@@ -91,8 +91,8 @@ internal fun JsonObject.toConversionReport() = ConversionReport(
 internal const val KMEER_REPORT = "conversion-report.json"
 internal const val KMEER_REIMPORT = "此 Kmeer 主题仍使用旧底包，请重新导入主题发行 ZIP。"
 
-/** Android and desktop image decoders can round a derived wallpaper mask differently. */
-internal fun JsonElement.withoutSampledKmeerMasks(): JsonElement {
+/** Android and desktop decoders can round a sampled dark palette and its masks differently. */
+internal fun JsonElement.withoutSampledKmeerColors(): JsonElement {
     val root = this as? JsonObject ?: return this
     val apps = root.objectAt("apps") ?: return this
     return JsonObject(root + ("apps" to JsonObject(apps.mapValues { (_, app) ->
@@ -103,11 +103,17 @@ internal fun JsonElement.withoutSampledKmeerMasks(): JsonElement {
             val page = value as? JsonObject ?: return@page value
             val special = (page["special"] as? JsonArray)?.map { node ->
                 val rule = node as? JsonObject ?: return@map node
-                val background = rule.objectAt("background") ?: return@map rule
-                JsonObject(rule + ("background" to JsonObject(background - "dim")))
+                JsonObject(rule - "dim")
             }
             JsonObject((page - "dim") + if (special == null) emptyMap() else mapOf("special" to JsonArray(special)))
         })
-        JsonObject(style + ("dark" to JsonObject(dark + ("surfaces" to shared))))
+        val darkStyle = dark + ("surfaces" to shared)
+        val tokens = dark.objectAt("tokens")
+        val colors = tokens?.objectAt("color")
+        val normalized = if (colors == null) darkStyle else {
+            val sampled = setOf("background", "surface", "surfaceVariant", "chrome", "divider")
+            darkStyle + ("tokens" to JsonObject(tokens + ("color" to JsonObject(colors - sampled))))
+        }
+        JsonObject(style + ("dark" to JsonObject(normalized)))
     })))
 }

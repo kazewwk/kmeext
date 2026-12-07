@@ -71,6 +71,42 @@ class KmeerSceneRenderTest {
         }
     }
 
+    @Test fun wallpaperMaskLeavesForegroundPixelsIntact() {
+        val root = temp.newFolder()
+        savePng(root, "poster.png", Color.WHITE)
+        File(root, "not-ready.mp4").writeText("unavailable video")
+        val foreground = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+        Canvas(foreground).drawRect(0f, 0f, 8f, 16f, android.graphics.Paint().apply { color = Color.CYAN })
+        File(root, "foreground.png").outputStream().use { foreground.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        foreground.recycle()
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val view = BackgroundLayerView(activity, RenderAssets(activity, DirectoryAssetSource(root)))
+            val poster = BackgroundSpec.Video(AssetRef("not-ready.mp4"), poster = AssetRef("poster.png"))
+            val decoration = BackgroundSpec.Image(AssetRef("foreground.png"), Placement(ScaleMode.STRETCH), dim = .50f)
+            view.setBackgroundLayer(BackgroundLayer(BackgroundSpec.Layers(listOf(
+                BackgroundLayer(poster, z = 0),
+                BackgroundLayer(decoration, z = 20, foreground = true),
+            )), wallpaperDim = .40f))
+            val container = FrameLayout(activity)
+            container.addView(view, FrameLayout.LayoutParams(80, 80))
+            activity.setContentView(container)
+            view.onVisible()
+            size(container, 80, 80)
+            shadowOf(Looper.getMainLooper()).idle()
+            RenderThreads.io.submit {}.get(5, TimeUnit.SECONDS)
+            shadowOf(Looper.getMainLooper()).idle()
+            val image = draw(view, 80, 80)
+            try {
+                assertEquals(Color.CYAN, image.getPixel(12, 40))
+                assertEquals(Color.rgb(153, 153, 153), image.getPixel(68, 40))
+            } finally {
+                image.recycle()
+                view.release()
+            }
+        }
+    }
+
     @Test fun foregroundDecorationUsesIntactDensityTierAfterDecodeFailure() {
         val root = temp.newFolder()
         File(root, "broken.png").writeText("unavailable foreground")

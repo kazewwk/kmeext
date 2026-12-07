@@ -247,14 +247,23 @@ internal class QqChrome(private val runtime: QqRuntime) {
             }
             "channel" -> signals.channelRoot?.let { channel ->
                 val theme = runtime.theme(activity) ?: return@let
-                val pageColor = runtime.qqTitleSurfaceColor(channel, theme.qqChannelSurface().background, theme.dark)
+                val model = theme.model
+                val darkPanel = model.color("surface").takeIf { theme.dark && model.layout["main"]?.kmeerModule != null }
                 style(channel) { styler ->
-                    for (label in channel.tree().filterIsInstance<TextView>().filter { it.visibleOnScreen() && it.text.isNotBlank() }) {
-                        val surface = label.parents().takeWhile { it !== channel }.firstNotNullOfOrNull {
-                            (it.background as? ColorDrawable)?.color?.takeIf { color -> Color.alpha(color) == 255 }
-                        } ?: pageColor
-                        styler.components.restore(label)
-                        styler.qqReadableText(label, theme.model.components.listItem?.titleColor, surface)
+                    val labels = channel.tree().filterIsInstance<TextView>().filter { it.visibleOnScreen() && it.text.isNotBlank() }
+                    if (darkPanel != null) {
+                        styler.background(channel, Background.Color(darkPanel))
+                        val ink = model.components.listItem?.titleColor ?: model.tokens.colors["textPrimary"]
+                        if (ink != null) labels.forEach { styler.text(it, ink) }
+                    } else {
+                        val pageColor = runtime.qqTitleSurfaceColor(channel, theme.qqChannelSurface().background, theme.dark)
+                        for (label in labels) {
+                            val surface = label.parents().takeWhile { it !== channel }.firstNotNullOfOrNull {
+                                (it.background as? ColorDrawable)?.color?.takeIf { color -> Color.alpha(color) == 255 }
+                            } ?: pageColor
+                            styler.components.restore(label)
+                            styler.qqReadableText(label, model.components.listItem?.titleColor, surface)
+                        }
                     }
                 }
             }

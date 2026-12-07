@@ -726,12 +726,8 @@ class WindowDecorator internal constructor(
 
     private fun scene(key: String, value: Background?, dim: Float?, overlay: Boolean): Scene? {
         val mapped = pageWallpaper(value)
-        val layer = when {
-            mapped.spec == BackgroundSpec.None -> return null
-            dim == null || dim <= 0f -> mapped
-            else -> mapped.copy(spec = BackgroundSpec.Layers(listOf(mapped.copy(timing = LayerTiming()),
-                BackgroundLayer(BackgroundSpec.Color((dim.coerceIn(0f, 1f) * 255).toInt() shl 24)))))
-        }
+        if (mapped.spec == BackgroundSpec.None) return null
+        val layer = mapped.copy(wallpaperDim = dim ?: 0f)
         val previous = scenes[key]
         if (previous != null && previous.spec == layer && previous.overlay == overlay) return previous
         previous?.let(::dispose)
@@ -749,7 +745,7 @@ class WindowDecorator internal constructor(
 
         init {
             view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            view.setBackgroundSpec(spec.spec, spec.timing)
+            view.setBackgroundLayer(spec)
             view.setScrollProgress(progress)
             val host = if (overlay) overlayBackground else back
             host.addView(view, index.coerceAtMost(host.childCount), full())
@@ -763,7 +759,7 @@ class WindowDecorator internal constructor(
                 if (show) {
                     if (released) {
                         released = false
-                        view.setBackgroundSpec(spec.spec, spec.timing)
+                        view.setBackgroundLayer(spec)
                     }
                     view.onVisible()
                 } else {
@@ -844,7 +840,7 @@ class WindowDecorator internal constructor(
             val overlay = mode == TransparencyController.Mode.OVERLAY
             val host = if (overlay) overlayBackground else back
             val index = maxOf(host.indexOfChild(activeScene?.view), host.indexOfChild(wallpaper)) + 1
-            Scene(layer.copy(timing = fade), overlay, index)
+            Scene(layer.copy(timing = fade, wallpaperDim = it.dim ?: 0f), overlay, index)
         }
         if (old != null) {
             old.visibility(false, 0)

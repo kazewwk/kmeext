@@ -112,7 +112,7 @@
       "transparent": true,
       "dim": 0,
       "dark": {
-        "dim": 0.1
+        "dim": 0.3
       }
     },
     "main": {
@@ -172,7 +172,7 @@
         }
       },
       "dark": {
-        "dim": 0.1
+        "dim": 0.3
       }
     },
     "chat": {
@@ -228,7 +228,7 @@
         }
       ],
       "dark": {
-        "dim": 0.1
+        "dim": 0.3
       }
     },
     "contacts": {
@@ -257,7 +257,8 @@
             "hd": "assets/bg/dark-hd.png",
             "fhd": "assets/bg/dark-fhd.png",
             "qhd": "assets/bg/dark-qhd.png"
-          }
+          },
+          "dim": 0
         }
       },
       "statusBar": {

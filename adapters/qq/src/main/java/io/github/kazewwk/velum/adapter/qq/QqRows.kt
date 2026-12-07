@@ -224,7 +224,8 @@ internal class QqRows(private val runtime: QqRuntime) {
                         artwork, Rect((inset.left * density).roundToInt(), (inset.top * density).roundToInt(),
                             (inset.right * density).roundToInt(), (inset.bottom * density).roundToInt())) else artwork)
                 } else styler.background(card, fill, model.tokens.radius["card"] ?: 0f, item?.card?.inset)
-                if (replacement != Background.None && item?.card?.background != null) {
+                val themedDarkDivider = theme.dark && item?.divider?.color != null
+                if (replacement != Background.None && item?.card?.background != null && !themedDarkDivider) {
                     for (divider in children.filter { it.isQqRowDivider(card) }) {
                         val alpha = divider.alpha
                         if (alpha == 0f) continue

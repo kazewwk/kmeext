@@ -14,6 +14,7 @@ import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.SystemClock
 import android.view.Choreographer
+import android.view.View
 import androidx.annotation.RequiresApi
 import io.github.kazewwk.velum.render.asset.AssetRef
 import io.github.kazewwk.velum.render.bitmap.DecodeMath
@@ -69,11 +70,14 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
         return AutoCloseable { pictureListeners.remove(listener) }
     }
 
-    fun setBackgroundSpec(spec: BackgroundSpec, timing: LayerTiming = LayerTiming()) {
+    fun setBackgroundSpec(spec: BackgroundSpec, timing: LayerTiming = LayerTiming()) =
+        setBackgroundLayer(BackgroundLayer(spec, timing))
+
+    fun setBackgroundLayer(layer: BackgroundLayer) {
         check(!released)
         tree?.close()
         removeAllViews()
-        val next = Layer(BackgroundLayer(spec, timing), LayerLimit())
+        val next = Layer(layer, LayerLimit())
         tree = next
         addView(next, LayoutParams(-1, -1))
         next.updateScroll(scrollProgress)
@@ -321,6 +325,9 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
                 if (child.visible) add(Layer(child, limit))
             }
         } else emptyList()
+        private val foreground = layer.foreground || (spec as? BackgroundSpec.Image)?.particleScale != null
+        private val maskColor = if (foreground) 0 else (layer.wallpaperDim.coerceIn(0f, 1f) * 255).roundToInt() shl 24
+        private val maskIndex = group.indexOfFirst { it.foreground }.takeIf { it >= 0 } ?: group.size
         private val motion = LayerMotion(this) { changed(false) }
         private val containerTiming = if (spec is BackgroundSpec.Video) layer.timing.copy(enter = LayerEnter.NONE) else layer.timing
         private val particles = (spec as? BackgroundSpec.Image)?.let { image ->
@@ -365,6 +372,10 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
 
         init {
             for (child in group) addView(child, LayoutParams(-1, -1))
+            if (maskColor != 0) {
+                val mask = View(context).apply { setBackgroundColor(maskColor) }
+                addView(mask, maskIndex, LayoutParams(-1, -1))
+            }
             particles?.let {
                 addView(it, LayoutParams(-1, -1))
                 it.applyBudget(budget)
@@ -536,7 +547,7 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
                     animation = animated
                     if (spec is BackgroundSpec.Video && video == null && videoPaths.isNotEmpty()) {
                         video = VideoLayer(context, assets.source, spec, videoPaths, layer.timing).also {
-                            addView(it)
+                            addView(it, 0)
                             it.setScrollProgress(scroll)
                         }
                         updateAudio()
@@ -597,7 +608,11 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
             canvas.clipRect(0, 0, width, height)
             val opacity = if (stable) parentAlpha else parentAlpha * alpha
             drawOwn(canvas, opacity, true)
-            for (index in group.indices) group[index].drawBackdrop(canvas, opacity, stable)
+            for (index in group.indices) {
+                if (index == maskIndex && maskColor != 0) drawColor(canvas, maskColor, opacity)
+                group[index].drawBackdrop(canvas, opacity, stable)
+            }
+            if (maskIndex == group.size && maskColor != 0) drawColor(canvas, maskColor, opacity)
             canvas.restoreToCount(saved)
         }
 
@@ -614,7 +629,7 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
                         outgoing?.let { drawPicture(canvas, it, opacity) }
                         image?.let { drawPicture(canvas, it, opacity * crossfade) }
                     }
-                    if (content is BackgroundSpec.Image && particles == null && content.dim > 0f) {
+                    if (content is BackgroundSpec.Image && !foreground && content.dim > 0f) {
                         drawColor(canvas, (content.dim.coerceIn(0f, 1f) * 255).roundToInt() shl 24, opacity)
                     }
                 }

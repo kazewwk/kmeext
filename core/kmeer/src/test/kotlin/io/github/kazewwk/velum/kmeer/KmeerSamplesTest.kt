@@ -9,6 +9,7 @@ import io.github.kazewwk.velum.theme.ThemeResolver
 import io.github.kazewwk.velum.theme.model.Background
 import io.github.kazewwk.velum.theme.model.LayerEnter
 import io.github.kazewwk.velum.theme.model.ScrollAnchor
+import io.github.kazewwk.velum.theme.model.SurfaceStyle
 import io.github.kazewwk.velum.theme.model.ThemeColor
 import io.github.kazewwk.velum.theme.model.VideoGeometry
 import kotlinx.serialization.json.JsonPrimitive
@@ -106,6 +107,27 @@ class KmeerSamplesTest {
                     assertTrue((darkChat.dim ?: 0f) in .30f..0.55f)
                     assertEquals(true, lightChat.transparent)
                     assertTrue(light.json != darkView.json)
+                    assertEquals(light.json["layout"], darkView.json["layout"], "$variant ${app.key}: layout fields")
+                    assertEquals(light.model.layout, darkView.model.layout)
+                    assertEquals(light.model.icons, darkView.model.icons)
+                    assertEquals(light.model.decorations, darkView.model.decorations)
+                    assertEquals(light.model.effects.particles, darkView.model.effects.particles)
+                    assertEquals(light.model.components.avatar, darkView.model.components.avatar)
+                    assertEquals(light.model.components.listItem?.tag?.background, darkView.model.components.listItem?.tag?.background)
+                    for ((before, after) in listOf(light.model.components.bubble?.self to darkView.model.components.bubble?.self,
+                        light.model.components.bubble?.peer to darkView.model.components.bubble?.peer)) {
+                        assertEquals(before?.image, after?.image)
+                        assertEquals(before?.pressedImage, after?.pressedImage)
+                        assertEquals(0f, assertNotNull(after).imageDim)
+                    }
+                    for (page in SurfaceStyle.KNOWN_PAGES) {
+                        val surface = darkView.model.surface(page)
+                        assertNotNull(surface.background, "$variant ${app.key}: $page")
+                        assertTrue(surface.background != Background.None)
+                        assertTrue((surface.dim ?: 0f) in .30f..0.55f, page)
+                        val layers = (surface.background as? Background.Layers)?.layers.orEmpty()
+                        assertTrue(layers.filterIsInstance<Background.Image>().filter { it.aboveWallpaperMask }.all { it.dim == 0f })
+                    }
                     assertNull(darkView.model.components.listItem?.pinnedBackground)
                     assertNull(darkView.model.components.listItem?.messageBoxBackground)
                     for (dark in listOf(false, true)) {
@@ -189,6 +211,15 @@ class KmeerSamplesTest {
             val original = shared.getValue("theme_card_bg_$host").preferred(KmeerDensity.QHD)
             assertContentEquals(original, Files.readAllBytes(path.resolve(cover)), "Cover bytes changed for $module")
             assertTrue(report.counts.getValue(ConversionStatus.MAPPED) > 0)
+            val style = readJson(path.resolve("theme.json"))
+            val dark = style.getValue("apps").jsonObject.getValue("qq").jsonObject.getValue("dark").jsonObject
+            assertEquals(SurfaceStyle.KNOWN_PAGES, dark.getValue("surfaces").jsonObject.keys)
+            if (module == "hana") {
+                val sample = DesktopKmeerPngReader.sample(Files.readAllBytes(path.resolve("assets/kmeer/home_main_bg_1.qhd.webp")))
+                assertNotNull(sample, "CLI must sample WebP wallpaper color and luminance")
+                val expected = (30 + 25 * sample.luminance).toInt().coerceIn(30, 55) / 100.0
+                assertEquals(JsonPrimitive(expected), dark.getValue("surfaces").jsonObject.getValue("main").jsonObject["dim"])
+            }
             val catalog = readJson(path.resolve("kmeer-resources.json"))
             assertTrue(catalog.isNotEmpty())
             assertTrue("tao_zi" !in catalog)

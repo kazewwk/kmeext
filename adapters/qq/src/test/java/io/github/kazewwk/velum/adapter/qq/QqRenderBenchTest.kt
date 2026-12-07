@@ -36,6 +36,8 @@ import io.github.kazewwk.velum.theme.InMemoryThemeRepository
 import io.github.kazewwk.velum.theme.LoadedTheme
 import io.github.kazewwk.velum.theme.ResolvedTheme
 import io.github.kazewwk.velum.theme.ThemeResolver
+import io.github.kazewwk.velum.theme.model.ColorContrast
+import io.github.kazewwk.velum.theme.model.ThemeColor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -96,11 +98,62 @@ class QqRenderBenchTest {
                         if ("无漂浮" in original) "miku-static" else "miku-floating"
                     } else {
                         val variant = Regex("动态([123])").find(original)?.groupValues?.get(1)
-                        if (variant == null) "marisa-static" else if (suffix in setOf("r2", "r3")) "marisa-dynamic$variant" else "marisa-motion$variant"
+                        if (variant == null) "marisa-static" else if (suffix in setOf("r2", "r3", "dark")) "marisa-dynamic$variant" else "marisa-motion$variant"
                     }
                     ShotTheme(label, original, resolver.resolve(theme))
                 })
             } finally { candidates.forEach { it.source.close() } }
+        }
+    }
+
+    @Test fun mikuSearchBarAndListKeepTheirGeometryInDarkMode() {
+        val folder = System.getProperty("velum.qq.samplesConverted")?.let(::File)?.resolve("hana")
+        assumeTrue("Set VELUM_KMEER_SAMPLES to exercise Miku layout", folder != null)
+        withThemes { loaded ->
+            val samples = checkNotNull(folder).listFiles(File::isDirectory).orEmpty().map { LoadedTheme.load(it.toPath()) }
+            try {
+                val miku = samples.single { "无漂浮" in it.manifest.name.get() }
+                val theme = ThemeResolver(InMemoryThemeRepository(loaded + samples)).resolve(miku)
+                fun geometry(dark: Boolean): List<Int> {
+                    RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
+                    Host(temp.newFolder(), theme).use { host ->
+                        val fixture = host.show("home", dark)
+                        host.awaitArtwork()
+                        val signals = QqViewSignals(host.activity)
+                        val search = checkNotNull(signals.homeSearch)
+                        val list = checkNotNull(fixture.list)
+                        val searchPosition = IntArray(2).also(search::getLocationInWindow)
+                        return listOf(searchPosition[1], search.height, list.paddingTop, list.height)
+                    }
+                }
+                assertEquals(geometry(false), geometry(true))
+            } finally { samples.forEach { it.source.close() } }
+        }
+    }
+
+    @Test fun rrineChannelLabelsUseTheDarkPanelAndStayReadable() = withThemes { loaded ->
+        RuntimeEnvironment.setQualifiers("+night")
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.rrine")
+        Host(temp.root, theme).use { host ->
+            val fixture = host.show("channel", true)
+            host.awaitArtwork()
+            val channel = checkNotNull(QqViewSignals(host.activity).channelRoot)
+            val panel = (channel.background as android.graphics.drawable.GradientDrawable).color!!.defaultColor
+            assertEquals(theme.view(HostTarget.QQ, true).model.color("surface")?.argb, panel)
+            val decor = host.activity.window.decorView
+            val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+            try {
+                decor.draw(Canvas(bitmap))
+                val location = IntArray(2)
+                for (label in channel.tree().filterIsInstance<android.widget.TextView>()) {
+                    label.getLocationInWindow(location)
+                    val bg = bitmap.getPixel(location[0] - fixture.dp(3), location[1] + label.height / 2)
+                    val contrast = ColorContrast.ratio(ThemeColor(label.currentTextColor), ThemeColor(bg))
+                    assertTrue("${label.text}: $contrast:1", contrast >= 4.5)
+                }
+            } finally {
+                bitmap.recycle()
+            }
         }
     }
 
@@ -236,7 +289,7 @@ class QqRenderBenchTest {
                         host.show(screen, dark)
                         host.awaitArtwork()
                         val content = host.activity.findViewById<View>(android.R.id.content)
-                        val reference = if (module != null) host.newFixture(screen, dark).also {
+                        val reference = if (module != null && suffix != "dark") host.newFixture(screen, dark).also {
                             KmeerRenderReference(theme, theme.view(HostTarget.QQ, dark), it, source).assemble(screen)
                             host.layout(it.root, content.width, content.height)
                         } else null
@@ -250,7 +303,7 @@ class QqRenderBenchTest {
 
     private fun save(file: File, velum: View, reference: View?) {
         val columns = if (reference == null) 1 else 2
-        val width = if (suffix == "r3") 1080 / columns else if (reference == null) 620 else 600
+        val width = if (suffix in setOf("r3", "dark")) 1080 / columns else if (reference == null) 620 else 600
         val scale = width.toFloat() / velum.width
         val height = (velum.height * scale).toInt()
         val bitmap = Bitmap.createBitmap(width * columns, height + 32, Bitmap.Config.ARGB_8888)

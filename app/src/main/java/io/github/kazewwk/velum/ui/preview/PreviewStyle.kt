@@ -222,11 +222,7 @@ fun parsePreviewStyle(theme: JsonObject): PreviewStyle {
             ?: PreviewFill.Solid(token("background", Color(0xFFF5F5F7))),
         pages = PreviewPage.entries.mapNotNull { page ->
             val pageSurface = model.surface(page.themeKey)
-            val fill = pageSurface.background.toPreviewFill()
-            val dim = pageSurface.dim ?: 0f
-            fill?.let {
-                page to if (dim > 0f) PreviewFill.Layers(listOf(it, PreviewFill.Solid(Color.Black.copy(alpha = dim)))) else it
-            }
+            pageSurface.background.toPreviewFill(pageSurface.dim ?: 0f)?.let { page to it }
         }.toMap(),
         decorations = PreviewPage.entries.associate { it.themeKey to model.decorationsFor(it.themeKey) },
         sprites = model.effects.particles.filter { it.sprites.isNotEmpty() },
@@ -327,6 +323,18 @@ internal fun placement(
     follow: Boolean = false,
 ) = Placement(RenderScale.valueOf(scale.name), RenderAlignment.valueOf(align.name), RenderAnchor.valueOf(anchor.name), follow)
 
+private fun Background?.toPreviewFill(dim: Float): PreviewFill? {
+    val fill = toPreviewFill() ?: return null
+    if (dim <= 0f || this is Background.Image && aboveWallpaperMask) return fill
+    val mask = PreviewFill.Solid(Color.Black.copy(alpha = dim))
+    if (this !is Background.Layers) return PreviewFill.Layers(listOf(fill, mask))
+
+    val index = layers.indexOfFirst { it is Background.Image && it.aboveWallpaperMask }
+        .takeIf { it >= 0 } ?: layers.size
+    return PreviewFill.Layers(layers.take(index).mapNotNull { it.toPreviewFill() } + mask +
+        layers.drop(index).mapNotNull { it.toPreviewFill() })
+}
+
 private fun Background?.toPreviewFill(): PreviewFill? = when (this) {
     null -> null
     Background.None -> PreviewFill.None
@@ -336,7 +344,7 @@ private fun Background?.toPreviewFill(): PreviewFill? = when (this) {
         stops.mapNotNull { stop -> stop.color.normal?.let { stop.position to Color(it.argb) } },
         kind,
     ).takeIf { it.stops.size >= 2 }
-    is Background.Image -> src.normal?.let { PreviewFill.Image(it, placement(scale, align, anchor, follow), dim, blur) }
+    is Background.Image -> src.normal?.let { PreviewFill.Image(it, placement(scale, align, anchor, follow), dim.takeUnless { aboveWallpaperMask } ?: 0f, blur) }
     is Background.Animated -> src.normal?.let { PreviewFill.Image(it) }
     is Background.Video -> src.normal?.let { PreviewFill.Video(it, poster?.normal, placement(scale, align, anchor, follow)) }
     is Background.Layers -> PreviewFill.Layers(layers.mapNotNull { it.toPreviewFill() })
