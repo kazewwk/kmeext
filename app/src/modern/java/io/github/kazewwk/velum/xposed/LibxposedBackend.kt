@@ -16,7 +16,7 @@ import java.lang.reflect.Method
 internal class LibxposedBackend(private val framework: XposedInterface, private val pkg: String) :
     HookBackend, ConfigSource {
     override val config: ConfigSource get() = this
-    private val preferences by lazy { framework.getRemotePreferences("velum") }
+    private fun preferences() = framework.getRemotePreferences("velum")
 
     override fun hook(member: Executable, callbacks: HookCallbacks): AutoCloseable {
         val handle = framework.hook(member).setExceptionMode(XposedInterface.ExceptionMode.PASSTHROUGH).intercept { chain ->
@@ -47,11 +47,13 @@ internal class LibxposedBackend(private val framework: XposedInterface, private 
 
     override fun deoptimize(member: Executable) = framework.deoptimize(member)
     override fun log(message: String, error: Throwable?) = framework.log(Log.WARN, "Velum", message, error)
-    override fun settings() = EngineSettings.from(preferences.all, pkg)
+    override fun settings() = EngineSettings.from(preferences().all, pkg)
+    override fun bundleExists(name: String) = name in framework.listRemoteFiles()
     override fun openBundle(name: String) = framework.openRemoteFile(name)
     override fun openAdaptation(name: String) = framework.openRemoteFile(name)
 
     override fun listen(onChanged: () -> Unit): AutoCloseable {
+        val preferences = preferences()
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> onChanged() }
         preferences.registerOnSharedPreferenceChangeListener(listener)
         return AutoCloseable { preferences.unregisterOnSharedPreferenceChangeListener(listener) }

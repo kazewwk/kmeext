@@ -9,13 +9,12 @@ import io.github.kazewwk.velum.theme.HostTarget
 import io.github.kazewwk.velum.theme.ThemeView
 import io.github.kazewwk.velum.theme.source.RandomAccessInput
 import java.io.EOFException
+import java.io.FileNotFoundException
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executor
-import java.util.concurrent.atomic.AtomicLong
-import java.util.concurrent.atomic.AtomicReference
 
 class ThemeRuntime(
     private val config: ConfigSource,
@@ -35,13 +34,18 @@ class ThemeRuntime(
     }
 
     private data class Pointer(val name: String, val sha: String?, val version: Long?)
-    private data class Request(val generation: Long, val pointer: Pointer?)
-    private val pending = AtomicReference<Request>()
-    private val requests = AtomicLong()
+    private data class Failure(val pointer: Pointer, val fileMissing: Boolean)
+    private class Request(val pointer: Pointer?, val failure: Failure?)
     private val listeners = CopyOnWriteArrayList<(Snapshot?) -> Unit>()
-    @Volatile private var pointer: Pointer? = null
+    internal var trace: (String) -> Unit = {}
+    private var received: Pointer? = null
+    private var pending: Request? = null
+    private var handled: Pointer? = null
+    private var failed: Failure? = null
     @Volatile var current: Snapshot? = null
         private set
+
+    private fun EngineSettings.pointer() = bundle?.let { Pointer(it, bundleSha256, bundleVersion) }
 
     /** Called on the main thread during attach, before the host initializes its caches. */
     fun loadInitial(settings: EngineSettings) = request(settings, Executor(Runnable::run), Executor(Runnable::run))
@@ -54,75 +58,128 @@ class ThemeRuntime(
     }
 
     @Synchronized private fun request(settings: EngineSettings, reader: Executor, publisher: Executor) {
-        val next = settings.bundle?.let { Pointer(it, settings.bundleSha256, settings.bundleVersion) }
-        val queued = pending.get()
-        if (next == (if (queued == null) pointer else queued.pointer)) return
-        val request = Request(requests.incrementAndGet(), next)
-        pending.set(request)
+        val next = settings.pointer()
+        if (next != received) {
+            received = next
+            trace("Velum received bundle pointer: ${next?.name}; active: ${activeName()}")
+        }
+        if (pending?.let { it.pointer == next } == true) return
+        val request = Request(next, failed?.takeIf { it.pointer == next })
+        pending = request
+        if (next == handled) {
+            pending = null
+            return
+        }
         reader.execute { load(request, publisher) }
     }
 
+    private fun activeName() = handled?.name?.takeIf { current != null }
+
     private fun load(request: Request, publisher: Executor) {
-        if (request.generation != requests.get()) return
+        synchronized(this) { if (pending !== request) return }
+        val failure = request.failure
+        if (failure != null) {
+            val settings = readSettings()
+            if (settings == null || replaceIfStale(request, settings) ||
+                failure.fileMissing && runCatching { config.bundleExists(failure.pointer.name) }.getOrNull() == false
+            ) {
+                synchronized(this) { if (pending === request) pending = null }
+                return
+            }
+        }
         val next = request.pointer
-        if (next == pointer) {
-            pending.compareAndSet(request, null)
-            return
+        synchronized(this) {
+            if (pending !== request) return
+            trace("Velum attempting bundle pointer: ${next?.name}; received: ${received?.name}; active: ${activeName()}")
         }
         val snapshot = try {
             next?.let(::read)
         } catch (error: Exception) {
-            pending.compareAndSet(request, null)
-            log("Velum could not open theme bundle", error)
+            if (error is FileNotFoundException &&
+                readSettings()?.let { replaceIfStale(request, it) } == true
+            ) return
+            synchronized(this) {
+                if (pending !== request) return
+                failed = next?.let { Failure(it, error is FileNotFoundException) }
+                pending = null
+                log("Velum could not open theme bundle ${next?.name}", error)
+            }
             return
         }
         publisher.execute {
-            try {
-                if (request.generation == requests.get()) {
-                    val old = current
-                    current = snapshot
-                    pointer = next
-                    try {
-                        listeners.forEach { listener ->
-                            runCatching { listener(snapshot) }.onFailure { log("Velum theme listener failed", it) }
-                        }
-                    } finally {
-                        old?.files?.close()
-                    }
-                } else snapshot?.files?.close()
-            } finally {
-                pending.compareAndSet(request, null)
+            synchronized(this) {
+                if (pending !== request) {
+                    snapshot?.files?.close()
+                    return@execute
+                }
+                pending = null
+                failed = null
+                if (next != null && snapshot == null) {
+                    log("Velum bundle ${next.name} has no ${target.key} view; leaving host undecorated", null)
+                }
+                publish(next, snapshot)
             }
         }
     }
 
-    private fun read(pointer: Pointer): Snapshot {
-        val pfd = config.openBundle(pointer.name) ?: error("Bundle file unavailable")
+    private fun readSettings() = runCatching { config.settings() }.getOrNull()
+
+    @Synchronized private fun replaceIfStale(request: Request, settings: EngineSettings): Boolean {
+        if (pending !== request) return true
+        if (settings.pointer() == request.pointer) return false
+        trace("Velum discarded missing or superseded bundle pointer: ${request.pointer?.name}")
+        // Queue the replacement after this attempt unwinds, including during synchronous attach.
+        this.request(settings, worker, main)
+        return true
+    }
+
+    private fun publish(next: Pointer?, snapshot: Snapshot?) {
+        val old = current
+        current = snapshot
+        handled = next
+        trace("Velum active bundle pointer: ${activeName()}; received: ${received?.name}")
+        try {
+            listeners.forEach { listener ->
+                runCatching { listener(snapshot) }.onFailure { log("Velum theme listener failed", it) }
+            }
+        } finally {
+            old?.files?.close()
+        }
+    }
+
+    private fun read(pointer: Pointer): Snapshot? {
+        val pfd = config.openBundle(pointer.name) ?: throw FileNotFoundException(pointer.name)
+        var snapshot: Snapshot? = null
         try {
             val input = FdInput(ParcelFileDescriptor.dup(pfd.fileDescriptor))
-            return input.use {
+            input.use {
                 pointer.sha?.let { require(input.sha256().equals(it, ignoreCase = true)) { "Bundle SHA-256 mismatch" } }
                 BundleReader.open(input).use { bundle ->
                     require(pointer.version == null || bundle.bundleVersion == pointer.version) { "Bundle version mismatch" }
-                    val light = bundle.view(target)
-                    val dark = bundle.view(target, dark = true)
-                    (light.issues + dark.issues).distinct().forEach { log("Velum theme: ${it.location} ${it.message}", null) }
-                    Snapshot(bundle.bundleVersion, light, dark, BundleAssets(pfd, bundle.assets))
+                    if (target in bundle.targets) {
+                        val light = bundle.view(target)
+                        val dark = bundle.view(target, dark = true)
+                        (light.issues + dark.issues).distinct().forEach { log("Velum theme: ${it.location} ${it.message}", null) }
+                        snapshot = Snapshot(bundle.bundleVersion, light, dark, BundleAssets(pfd, bundle.assets))
+                    }
                 }
             }
-        } catch (error: Throwable) {
-            pfd.close()
-            throw error
+            return snapshot
+        } finally {
+            if (snapshot == null) pfd.close()
         }
     }
 
+    @Synchronized fun clear() {
+        pending = null
+        failed = null
+        received = null
+        if (handled != null || current != null) publish(null, null)
+    }
+
     @Synchronized override fun close() {
-        requests.incrementAndGet()
-        pending.set(null)
         listeners.clear()
-        current?.files?.close()
-        current = null
-        pointer = null
+        clear()
     }
 
     private class FdInput(pfd: ParcelFileDescriptor) : RandomAccessInput {

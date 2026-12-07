@@ -17,6 +17,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import java.io.FileNotFoundException
 import java.security.MessageDigest
 import java.util.concurrent.Executor
 
@@ -32,6 +33,7 @@ class ThemeRuntimeTest {
     private val direct = Executor(Runnable::run)
     private lateinit var initial: EngineSettings
     private lateinit var next: EngineSettings
+    private lateinit var qqOnly: EngineSettings
 
     @Before fun bundles() {
         val themes = generateSequence(File(".").canonicalFile) { it.parentFile }.map { it.resolve("themes") }.first(File::isDirectory)
@@ -42,7 +44,110 @@ class ThemeRuntimeTest {
                 val resolver = ThemeResolver(InMemoryThemeRepository(listOf(base, sakura)))
                 initial = bundle("b-101.vbundle", 101, resolver, base)
                 next = bundle("b-102.vbundle", 102, resolver, sakura)
+                qqOnly = bundle("b-103.vbundle", 103, resolver, base, HostTarget.QQ)
             }
+        }
+    }
+
+    @Test fun retryReadsNewPointerBeforeOpeningOldFile() {
+        val opened = mutableListOf<String>()
+        var selected = initial
+        val source = object : TestConfig() {
+            override fun settings() = selected
+            override fun openBundle(name: String): ParcelFileDescriptor? {
+                opened += name
+                if (name == initial.bundle) throw FileNotFoundException(name)
+                return config.openBundle(name)
+            }
+        }
+        ThemeRuntime(source, HostTarget.QQ, direct, direct).use { runtime ->
+            runtime.loadInitial(initial)
+            selected = next
+            runtime.reload(initial)
+            assertEquals(listOf(initial.bundle, next.bundle), opened)
+            assertEquals(102L, runtime.current?.version)
+        }
+    }
+
+    @Test fun missingHostViewRemovesOldThemeAndIsHandledOnlyOnce() {
+        val opened = mutableListOf<String>()
+        val logs = mutableListOf<String>()
+        val source = object : TestConfig() {
+            override fun openBundle(name: String): ParcelFileDescriptor? {
+                opened += name
+                return config.openBundle(name)
+            }
+        }
+        ThemeRuntime(source, HostTarget.WECHAT, direct, direct) { message, _ -> logs += message }.use { runtime ->
+            runtime.loadInitial(initial)
+            assertEquals(101L, runtime.current?.version)
+            repeat(3) { runtime.reload(qqOnly) }
+            assertNull(runtime.current)
+            assertEquals(listOf(initial.bundle, qqOnly.bundle), opened)
+            assertEquals(1, logs.count { "has no wechat view" in it })
+            runtime.reload(next)
+            assertEquals(102L, runtime.current?.version)
+        }
+    }
+
+    @Test fun missingOldFileIsDiscardedIfPublishHappensDuringTheOpen() {
+        var selected = initial
+        val opened = mutableListOf<String>()
+        val errors = mutableListOf<Throwable>()
+        val source = object : TestConfig() {
+            override fun settings() = selected
+            override fun openBundle(name: String): ParcelFileDescriptor? {
+                opened += name
+                if (name == initial.bundle) {
+                    selected = next
+                    throw FileNotFoundException(name)
+                }
+                return config.openBundle(name)
+            }
+        }
+        ThemeRuntime(source, HostTarget.WECHAT, direct, direct) { _, error -> error?.let(errors::add) }.use { runtime ->
+            runtime.loadInitial(initial)
+            assertEquals(102L, runtime.current?.version)
+            assertEquals(listOf(initial.bundle, next.bundle), opened)
+            assertTrue(errors.isEmpty())
+        }
+    }
+
+    @Test fun cleanupRemovesActiveThemeAndCancelsReadyButUnpublishedReload() {
+        val main = TestQueue()
+        ThemeRuntime(config, HostTarget.QQ, direct, main).use { runtime ->
+            runtime.loadInitial(initial)
+            runtime.reload(next)
+            runtime.clear()
+            main.run()
+            assertNull(runtime.current)
+            runtime.reload(next)
+            main.run()
+            assertEquals(102L, runtime.current?.version)
+        }
+    }
+
+    @Test fun aMissingRemoteFileIsNotReopenedUntilItExistsOrPointerChanges() {
+        var opens = 0
+        var exists = false
+        val source = object : TestConfig() {
+            override fun settings() = initial
+            override fun bundleExists(name: String) = exists
+            override fun openBundle(name: String): ParcelFileDescriptor? {
+                opens++
+                if (!exists) throw FileNotFoundException(name)
+                return config.openBundle(name)
+            }
+        }
+        ThemeRuntime(source, HostTarget.QQ, direct, direct).use { runtime ->
+            runtime.loadInitial(initial)
+            repeat(3) { runtime.reload(initial) }
+            assertEquals(1, opens)
+            assertNull(runtime.current)
+            exists = true
+            runtime.reload(initial)
+            assertEquals(2, opens)
+            assertEquals(101L, runtime.current?.version)
         }
     }
 
@@ -194,9 +299,11 @@ class ThemeRuntimeTest {
         }
     }
 
-    private fun bundle(name: String, version: Long, resolver: ThemeResolver, theme: LoadedTheme): EngineSettings {
+    private fun bundle(
+        name: String, version: Long, resolver: ThemeResolver, theme: LoadedTheme, app: HostTarget? = null,
+    ): EngineSettings {
         val file = File(temp.root, name)
-        BundleWriter.write(resolver.resolve(theme), file.toPath(), bundleVersion = version)
+        BundleWriter.write(resolver.resolve(theme), file.toPath(), app = app, bundleVersion = version)
         files[name] = file
         val sha = MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it.toInt() and 255) }
         return EngineSettings(name, sha, version)
