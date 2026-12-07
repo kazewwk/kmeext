@@ -525,12 +525,25 @@ class QqRenderBenchTest {
                 }
             }
             Host(temp.root, theme).use { host ->
+                val heights = mutableListOf<Int>()
+                val offsets = mutableListOf<Int>()
+                val secondaryHeights = mutableListOf<Int>()
                 for ((name, screen, lab) in samples) {
                     host.publish(theme, lab)
-                    host.show(screen, dark)
+                    val fixture = host.show(screen, dark)
                     host.awaitArtwork()
+                    assertEquals("Published Lab overrides for $name", lab.normalized(), host.labOverrides)
+                    when {
+                        name.startsWith("cut-") -> heights += checkNotNull(fixture.list).height
+                        name.startsWith("top-") -> offsets += checkNotNull(fixture.list).paddingTop
+                        name.startsWith("assistant-fold-") -> secondaryHeights += checkNotNull(fixture.list).height
+                    }
                     save(output.resolve("lab-$name$mode.png"), host.activity.findViewById(android.R.id.content), null)
+                    host.assertNoHostErrors(name)
                 }
+                assertEquals("Four measured cut heights: $heights", 4, heights.distinct().size)
+                assertEquals("Four measured title spacers: $offsets", 4, offsets.distinct().size)
+                assertTrue("Secondary fold must shorten the native viewport", secondaryHeights[1] < secondaryHeights[0])
             }
         }
     }
@@ -640,6 +653,7 @@ class QqRenderBenchTest {
         private var controller: org.robolectric.android.controller.ActivityController<out Activity> =
             Robolectric.buildActivity(SplashActivity::class.java)
         val activity: Activity get() = controller.get()
+        val labOverrides: KmeerLab get() = ctx.kmeerLab.overrides
 
         init {
             ShadowChoreographer.setPaused(true)
@@ -669,10 +683,9 @@ class QqRenderBenchTest {
         }
 
         fun publish(theme: ResolvedTheme, lab: KmeerLab = KmeerLab()) {
-            val previous = backend.settings.bundle
+            // Robolectric reopens fixture files by path when a pending render duplicates a descriptor.
             backend.settings = prepare(theme, lab)
             ctx.themes.loadInitial(backend.settings)
-            if (previous != null) folder.resolve(previous).delete()
         }
 
         private fun prepare(theme: ResolvedTheme, lab: KmeerLab = KmeerLab()): EngineSettings {
@@ -710,7 +723,10 @@ class QqRenderBenchTest {
             for (view in fixture.root.tree()) {
                 fun chain(method: Method, canvas: Canvas, draw: () -> Unit) {
                     val replace = backend.hooks[method]?.replace
-                    if (replace == null) draw() else replace(HookCall(view, arrayOf(canvas)), draw)
+                    if (replace == null) draw() else replace(HookCall(view, arrayOf(canvas))) {
+                        draw()
+                        null
+                    }
                 }
                 when (view) {
                     is androidx.recyclerview.widget.RecyclerView -> view.drawThroughHost = { canvas, draw ->
@@ -732,6 +748,10 @@ class QqRenderBenchTest {
             }
             settle()
             return fixture
+        }
+
+        fun assertNoHostErrors(scene: String) {
+            backend.errors.peek()?.let { throw AssertionError("QQ render scenario $scene", it) }
         }
 
         fun awaitArtwork() {
@@ -770,6 +790,7 @@ class QqRenderBenchTest {
 
         inner class Backend : HookBackend {
             val hooks = mutableMapOf<Executable, HookCallbacks>()
+            val errors = java.util.concurrent.ConcurrentLinkedQueue<Throwable>()
             var settings = EngineSettings()
             override val config = object : ConfigSource {
                 override fun settings() = this@Backend.settings
@@ -788,7 +809,7 @@ class QqRenderBenchTest {
                 (member as Method).invoke(receiver, *args)
 
             override fun log(message: String, error: Throwable?) {
-                if (error != null) throw AssertionError(message, error)
+                if (error != null) errors += AssertionError(message, error)
             }
         }
     }
