@@ -119,6 +119,25 @@ class KmeerEffectsModelTest {
         assertTrue(audio.paths.all { it in preview.assets })
     }
 
+    @Test fun `QQ folded panel and module positions validate lengths and retain anchors`() {
+        val model = parse("""
+            {"layout":{"main":{"collapsedListHeight":445,"foldControlHeight":40,"foldedByDefault":false,
+                      "floatingTabButton":{"size":76,"bottom":40,"end":25},
+                      "floatingTabBar":{"height":82,"side":25,"bottom":25,"width":180}},
+                       "contacts":{"contactRowHeight":80,"contactCardInset":15,"contactGroupInset":20}}}
+        """)
+        val home = model.layout.getValue("main")
+        assertEquals(445f, home.collapsedListHeight)
+        assertEquals(40f, home.foldControlHeight)
+        assertEquals(false, home.foldedByDefault)
+        assertEquals(FloatingTabButtonSpec(76f, 40f, 25f), home.floatingTabButton)
+        assertEquals(FloatingTabBarSpec(82f, 25f, 25f, 180f), home.floatingTabBar)
+        assertEquals(80f, model.layout.getValue("contacts").contactRowHeight)
+        assertEquals(15f, model.layout.getValue("contacts").contactCardInset)
+        assertEquals(20f, model.layout.getValue("contacts").contactGroupInset)
+        assertTrue(model.warnings.isEmpty())
+    }
+
     @Test fun `default and user keywords support append override scope and page opt-out`() {
         val surface = parse("""
             {"surfaces":{"chat":{"special":[{"keywords":["one","two","three","four","five","six","seven","EIGHT"],

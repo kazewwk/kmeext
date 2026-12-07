@@ -745,9 +745,31 @@ private class StyleConversion(
                 }
             }
         }
-        val rows = raw("cut_size")?.trim()?.toIntOrNull() ?: 5.takeIf { defaultLibrary && home.collapsedList }
-        if (rows != null) scalar("cut_size", "layout.main.collapsedListHeight",
-            JsonPrimitive(KmeerDisplayDefaults.collapsedHeight(rows.coerceIn(0, 51))), "Kmeer collapsible list height in dp")
+        val rows = raw("cut_size")?.trim()?.toIntOrNull()
+        if (rows != null) {
+            val strip = if (home == KmeerDisplayDefaults.OCHA) 40 else 0
+            scalar("cut_size", "layout.main.collapsedListHeight",
+                JsonPrimitive(KmeerDisplayDefaults.collapsedHeight(rows.coerceIn(0, 51)) + strip),
+                "Kmeer NT folded rows plus the module's control strip")
+            put("layout.main.foldControlHeight", JsonPrimitive(strip))
+        } else if (defaultLibrary && home.collapsedList) {
+            // Same-version bundled bases must remain reproducible. QQ supplies the legacy Tea strip at binding time.
+            scalar("cut_size", "layout.main.collapsedListHeight",
+                JsonPrimitive(KmeerDisplayDefaults.collapsedHeight(5)), "Kmeer collapsible list height in dp")
+        }
+        KmeerValues.switch(raw("h_fold"))?.let {
+            scalar("h_fold", "layout.main.foldedByDefault", JsonPrimitive(it), "Initial Kmeer home fold state")
+        }
+        val layoutInChild = !defaultLibrary && KmeerSlots.module(theme.info.hostModule) != null
+        if (layoutInChild) {
+            put("layout.contacts.contactRowHeight", JsonPrimitive(80))
+            put("layout.contacts.contactGroupInset", JsonPrimitive(20))
+            val cardInset = when (home) {
+                KmeerDisplayDefaults.USAGI, KmeerDisplayDefaults.OCHA, KmeerDisplayDefaults.BREEZE, KmeerDisplayDefaults.RRINE -> 15
+                else -> 0
+            }
+            put("layout.contacts.contactCardInset", JsonPrimitive(cardInset))
+        }
         raw("header_clip_top")?.trim()?.toIntOrNull()?.let {
             scalar("header_clip_top", "layout.main.headerClipTop", JsonPrimitive(it.coerceIn(0, 320)), "Explicit header clip in dp")
         }
@@ -799,6 +821,33 @@ private class StyleConversion(
             }
         }
         if (chatForeground.isNotEmpty()) put("decorations.chat", JsonArray(chatForeground))
+
+        if (layoutInChild || !defaultLibrary && hasMedia("home_tab_ico_open")) {
+            val position = when (home) {
+                KmeerDisplayDefaults.HANA -> Triple(76, 40, 40)
+                KmeerDisplayDefaults.OCHA -> Triple(76, 40, 25)
+                KmeerDisplayDefaults.RRINE -> Triple(80, 40, 40)
+                KmeerDisplayDefaults.SCARLET -> Triple(80, 30, null)
+                else -> null
+            }
+            position?.let { (size, bottom, end) ->
+                put("layout.main.floatingTabButton", buildJsonObject {
+                    put("size", size)
+                    put("bottom", bottom)
+                    end?.let { put("end", it) }
+                })
+            }
+        }
+
+        if (layoutInChild) when (home) {
+            KmeerDisplayDefaults.AMAI -> put("layout.main.floatingTabBar", buildJsonObject {
+                put("height", 60); put("side", 35); put("bottom", 35)
+            })
+            KmeerDisplayDefaults.BREEZE -> put("layout.main.floatingTabBar", buildJsonObject {
+                put("height", 82); put("side", 25); put("bottom", 25); put("width", 180)
+            })
+            else -> Unit
+        }
 
         media("home_tab_ico_open", "icons.tab.expand")?.let {
             put(listOf("icons", "tab.expand"), it.json)

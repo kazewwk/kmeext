@@ -72,6 +72,7 @@ internal object KmeerSlots {
             for ((id, key) in keys) add(Kind.ICON, "$prefix$id" to "$group.$key")
         }
 
+        add(Kind.CUSTOM, "h_fold" to "layout.main.foldedByDefault")
         for ((prefix, surface) in backgrounds) {
             val background = "surfaces.$surface.background"
             add(Kind.CUSTOM, "${prefix}_main_bg_1" to background, "${prefix}_main_bg_1.mode" to "$background.scale")

@@ -97,6 +97,22 @@ internal class ModelParser(
         peerAvatarVisible = n["peerAvatarVisible"].bool(),
         menuAtRight = n["menuAtRight"].bool(),
         kmeerModule = n["kmeerModule"].choice("usagi", "hana", "amai", "ocha", "scarlet", "breeze", "rrine"),
+        foldControlHeight = n["foldControlHeight"].bounded(0f..80f, clamp = true),
+        foldedByDefault = n["foldedByDefault"].bool(),
+        contactRowHeight = n["contactRowHeight"].bounded(40f..160f, clamp = true),
+        contactCardInset = n["contactCardInset"].bounded(0f..40f, clamp = true),
+        contactGroupInset = n["contactGroupInset"].bounded(0f..40f, clamp = true),
+        floatingTabButton = n["floatingTabButton"].obj {
+            val size = this["size"].required().bounded(36f..100f, clamp = true) ?: return@obj null
+            val bottom = this["bottom"].bounded(0f..120f, clamp = true) ?: 0f
+            FloatingTabButtonSpec(size, bottom, this["end"].bounded(0f..120f, clamp = true))
+        },
+        floatingTabBar = n["floatingTabBar"].obj {
+            val height = this["height"].required().bounded(44f..100f, clamp = true) ?: return@obj null
+            val bottom = this["bottom"].bounded(0f..120f, clamp = true) ?: 0f
+            val side = this["side"].bounded(0f..120f, clamp = true) ?: 0f
+            FloatingTabBarSpec(height, bottom, side, this["width"].bounded(120f..600f, clamp = true))
+        },
     )
 
     private fun decoration(n: ModelNode): Decoration? {
