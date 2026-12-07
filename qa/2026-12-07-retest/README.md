@@ -4,7 +4,7 @@
 
 | 文件 | 内容 |
 |---|---|
-| [`REPORT.md`](REPORT.md) | 结论速览、需优先修的问题（P0 璃音频道页困住用户、P1 微信 Kmeer 不生效、初音头像框盖头像、S1）、逐项记录、手机当前状态、待补 |
+| [`REPORT.md`](REPORT.md) | 结论速览、整体观感（用户目测“突兀不协调”，V1–V5 和验收标准）、需优先修的问题（P0 璃音频道页困住用户、P1 微信 Kmeer 不生效、初音头像框盖头像、S1）、逐项记录、手机当前状态、待补 |
 | [`logs/logcat_velum_filtered.txt`](logs/logcat_velum_filtered.txt) | 本轮全部 `W Velum` 行、崩溃计数、provider 报错计数 |
 | [`logs/device_state_checks.txt`](logs/device_state_checks.txt) | 冻结冷启动、主动查询、清理残留、停用的原始输出 |
 
