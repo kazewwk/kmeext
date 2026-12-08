@@ -2,7 +2,6 @@
 package io.github.kazewwk.kmeext.adapter.qq
 
 import android.app.Activity
-import android.content.Intent
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
@@ -786,9 +785,7 @@ internal class QqKmeerDrawerView(
 
     private fun invoke(role: String) {
         if (role == MOD.role) {
-            val intent = Intent().setClassName("io.github.kazewwk.kmeext", "io.github.kazewwk.kmeext.ui.MainActivity")
-                .putExtra("io.github.kazewwk.kmeext.drawer.destination", "module")
-                .putExtra("io.github.kazewwk.kmeext.drawer.module", module)
+            val intent = qqModuleIntent(module)
             if (!QqNavigationAction.Route(intent).tryOpen(targets.activity)) {
                 Toast.makeText(context, "请安装或打开 Kmeext 管理器", Toast.LENGTH_SHORT).show()
             }
@@ -810,7 +807,7 @@ internal class QqKmeerDrawerView(
         if (item == MORE) {
             if (module == "rrine" && !dark) raw("top_ico_more")?.let { return image(ArtworkDrawable(it)) }
             val paths = qqFilledSvgPaths("/kmeext-qq-drawer/$module/side_more.svg")
-            return image(ArtworkDrawable(navigationGlyph(dp(50), false, paths)))
+            return image(qqNavigationArtwork(resources, dp(50), false, paths))
         }
         val original = artwork(if (item == CLOSE) "back" else item.role, item.slot)
         val fallback = when (item) {

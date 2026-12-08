@@ -173,15 +173,6 @@ internal class QqViewSignals(activity: Activity) {
             else (panel.bottom - bounds.top - host.qqStatusBarHeight()).coerceAtLeast(0)
         }
 
-    val twoLevelCoversList: Boolean
-        get() {
-            val panel = twoLevel ?: return false
-            val area = panel.visibleBounds() ?: return false
-            val viewport = (homeList?.parent as? View)?.visibleBounds() ?: return false
-            val searchHeight = views.firstOrNull { it.isType(QqFinders.SEARCH_BAR) }?.height
-                ?.takeIf { it > 0 } ?: panel.dp(48)
-            return twoLevelOpen && viewport.bottom - area.bottom < searchHeight
-        }
     val activeSplash = views.filterIsInstance<ViewGroup>().firstOrNull {
         it.isType(QqFinders.SPLASH_WIDGET) && it.visibleOnScreen() &&
             it.parents().all { parent -> parent.alpha > 0f }

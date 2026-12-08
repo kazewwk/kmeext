@@ -23,6 +23,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import io.github.kazewwk.kmeext.engine.Feature
 import io.github.kazewwk.kmeext.engine.darkPanelColor
+import io.github.kazewwk.kmeext.render.ArtworkDrawable
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Background
 import io.github.kazewwk.kmeext.theme.model.ColorContrast
@@ -62,6 +63,7 @@ internal class QqHomeHeaderView(
     private var unreadOverlay: ImageView? = null
     private var boxButton: View? = null
     private var renderedTotal = -1
+    private val actionArtwork = mutableListOf<ImageView>()
     private var monochromeLogo: Pair<ImageView, ThemeColor>? = null
 
     init {
@@ -81,6 +83,8 @@ internal class QqHomeHeaderView(
             "breeze" -> breeze()
             else -> return null
         }
+        val body = theme.model.color("textPrimary")?.argb ?: ink
+        qqApplyMonochromeIconInk(actionArtwork, body, theme.qqHomePanelColor())
         return bottom.takeIf { it > 0 }
     }
 
@@ -285,16 +289,19 @@ internal class QqHomeHeaderView(
                         addView(icon(art ?: HeaderGlyph("messageBox", ink, density)).apply {
                             if (art == null && !backed) background = rounded(plate, 28)
                             if (art == null) scaleType = ImageView.ScaleType.CENTER
-                            else setImageDrawable(art.qqReadableOperationPlate(resources, theme.darkPanelColor()))
+                            else {
+                                setImageDrawable(ArtworkDrawable(art))
+                                actionArtwork += this
+                            }
                         }, FrameLayout.LayoutParams(-1, -1))
                         if (unreadBox != null) {
-                            unreadOverlay = icon(unreadBox).apply { visibility = GONE }
+                            unreadOverlay = icon(ArtworkDrawable(unreadBox)).apply { visibility = GONE }
                             addView(unreadOverlay, FrameLayout.LayoutParams(-1, -1))
                         }
 
                     }
-                } else icon(art).apply {
-                    if (role == "search") qqSupportOperationArt(theme.qqHomePanelColor(), theme.darkPanelColor())
+                } else icon(art?.let(::ArtworkDrawable)).apply {
+                    if (role == "search" && art != null) actionArtwork += this
                 }
             } else {
                 icon(HeaderGlyph(role, ink, density)).apply {

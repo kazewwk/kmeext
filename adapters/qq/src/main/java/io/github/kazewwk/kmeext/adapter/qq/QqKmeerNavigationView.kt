@@ -30,6 +30,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.PathParser
 import io.github.kazewwk.kmeext.adapter.qq.QqTabDestination.CHANNEL
@@ -38,7 +39,7 @@ import io.github.kazewwk.kmeext.adapter.qq.QqTabDestination.MESSAGE
 import io.github.kazewwk.kmeext.adapter.qq.QqTabDestination.SPACE
 import io.github.kazewwk.kmeext.render.NinePatchFactory
 import io.github.kazewwk.kmeext.theme.ThemeView
-import io.github.kazewwk.kmeext.engine.darkPanelColor
+import io.github.kazewwk.kmeext.render.ArtworkDrawable
 import io.github.kazewwk.kmeext.theme.model.Background
 import io.github.kazewwk.kmeext.theme.model.ColorContrast
 import io.github.kazewwk.kmeext.theme.model.IconSpec
@@ -64,7 +65,6 @@ internal class QqKmeerNavigationView(
 ) : FrameLayout(context), QqNavigationLayer {
     private val density = resources.displayMetrics.density
     private val dark = theme.dark
-    private val iconPlateHue = theme.darkPanelColor()
     private val paper = if (dark) qqSurfaceColor(null, true) else Color.WHITE
     private val accent = (theme.model.color("iconSelected") ?: theme.model.color("accent")
         ?: theme.model.color("primary"))?.argb ?: 0xff943650.toInt()
@@ -146,7 +146,6 @@ internal class QqKmeerNavigationView(
             if (canSearch) {
                 val art = asset("tab.search") ?: asset("titleBar.search") ?: SearchGlyph(iris, density)
                 val search = icon(art).apply {
-                    qqSupportOperationArt(theme.qqHomePanelColor(), iconPlateHue)
                     contentDescription = "搜索"
                     isFocusable = true
                     setOnClickListener {
@@ -180,6 +179,13 @@ internal class QqKmeerNavigationView(
             contentDescription = "展开快捷导航"
             isFocusable = true
             setOnClickListener { setExpanded(!expanded) }
+            if (openAdd != null) {
+                tooltipText = "长按添加"
+                setOnLongClickListener {
+                    deliverAdd()
+                    true
+                }
+            }
         }.also {
             addView(it, LayoutParams(size, size, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
                 bottomMargin = bottom
@@ -230,8 +236,6 @@ internal class QqKmeerNavigationView(
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER_HORIZONTAL
                     val candidate = entry.art.apply {
-                        val image = this as? ImageView ?: (this as? FrameLayout)?.getChildAt(0) as? ImageView
-                        image?.qqSupportOperationArt(surface.argb, iconPlateHue)
                         isClickable = false
                         isFocusable = false
                         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -269,17 +273,15 @@ internal class QqKmeerNavigationView(
                 setExpanded(false)
                 // The scanner uses this time to measure the transition into its activity.
                 if (kind == QqFlanShortcut.SCAN) route.intent.putExtra("start_time", System.currentTimeMillis())
-                route.open(activity)
+                if (!route.tryOpen(activity) && kind == QqFlanShortcut.MODULE) {
+                    Toast.makeText(context, "请安装或打开 Kmeext 管理器", Toast.LENGTH_SHORT).show()
+                }
             })
         }
         menuRow(290, 120, 90,
             listOfNotNull(shortcut(QqFlanShortcut.SCAN), tab(CHANNEL), shortcut(QqFlanShortcut.MODULE),
                 shortcut(QqFlanShortcut.SETTINGS)), equalWidth = true)
-        val bottom = listOf(MESSAGE, CONTACTS, SPACE).map(::tab)
-        val add = addControl(dp(50), onDisc = false)?.let { control ->
-            FlanItem("添加", "添加", control, selected = false, open = ::deliverAdd)
-        }
-        menuRow(10, 280, 80, bottom + listOfNotNull(add), equalWidth = false)
+        menuRow(10, 280, 80, listOf(MESSAGE, CONTACTS, SPACE).map(::tab), equalWidth = false)
         return sheet
     }
 
@@ -335,18 +337,6 @@ internal class QqKmeerNavigationView(
             val artwork = railArtwork(art.drawable, size)
             val x = padding + ((width - 2 * padding) * (index + .5f) / stock.size).toInt()
             val underlay = if (dark) Color.WHITE else Color.BLACK
-            if (!dark) artwork.pigment?.let { pigment ->
-                val surface = railSurface.colorAt(width, height, x, height / 2, underlay)
-                if (ColorContrast.ratio(pigment, surface) < 3.0) {
-                    val backing = qqReadableColor(surface.argb, pigment.argb, 3.4)
-                    val margin = dp(6)
-                    // Leave the selection dot below the artwork's supporting plate.
-                    val bottom = maxOf(margin, size - artwork.bottom - dp(3))
-                    control.background = android.graphics.drawable.InsetDrawable(rounded(backing, size),
-                        margin, margin, margin, bottom)
-                    control.setPadding(0, 0, 0, 0)
-                }
-            }
             if (control.isSelected) {
                 val dotSize = dp(6)
                 val requestedTop = (height - size) / 2 + artwork.bottom + dp(6)
@@ -411,7 +401,7 @@ internal class QqKmeerNavigationView(
     }
 
     private fun addControl(size: Int, onDisc: Boolean): ImageView? = openAdd?.let {
-        icon(qqHomeAddIcon(size, onDisc, flan = module == "scarlet", iconPlateHue)).apply {
+        icon(qqNavigationArtwork(resources, size, onDisc, qqHomeAddPaths)).apply {
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             contentDescription = "添加"
             isFocusable = true
@@ -505,13 +495,10 @@ internal class QqKmeerNavigationView(
 
     private fun button(destination: QqTabDestination, channelDiscSize: Int? = null): FrameLayout {
         val selected = page == destination.page
-        val drawable = if (destination == CHANNEL) qqChannelIcon(channelDiscSize ?: dp(50), onDisc = channelDiscSize != null)
+        val drawable = if (destination == CHANNEL) qqChannelIcon(resources, channelDiscSize ?: dp(50), onDisc = channelDiscSize != null)
             else checkNotNull(destinationArt(destination))
         val art = icon(drawable).apply {
             if (destination == CHANNEL) scaleType = ImageView.ScaleType.CENTER_INSIDE
-            else if (module in setOf("hana", "ocha", "rrine")) {
-                qqSupportOperationArt(theme.qqHomePanelColor(), iconPlateHue)
-            }
         }
         return FrameLayout(context).apply {
             bindUnreadLabel(this, destination, destination.label)
@@ -630,7 +617,7 @@ internal class QqKmeerNavigationView(
     }
 
     private fun icon(drawable: Drawable) = ImageView(context).apply {
-        setImageDrawable(drawable.qqReadableOperationPlate(resources, iconPlateHue))
+        setImageDrawable(if (drawable is BitmapDrawable) ArtworkDrawable(drawable) else drawable)
         scaleType = ImageView.ScaleType.FIT_CENTER
     }
 
@@ -697,8 +684,8 @@ internal fun qqFilledSvgPaths(resource: String): List<Pair<Path, Int>> =
         }
     }
 
-internal fun qqChannelIcon(size: Int, onDisc: Boolean = false): Drawable =
-    navigationGlyph(size, onDisc, qqChannelPaths.withReadableFill())
+internal fun qqChannelIcon(resources: Resources, size: Int, onDisc: Boolean = false): Drawable =
+    qqNavigationArtwork(resources, size, onDisc, qqChannelPaths)
 
 private val qqHomeAddPaths = listOf(
     checkNotNull(PathParser.createPathFromPathData(
@@ -706,27 +693,19 @@ private val qqHomeAddPaths = listOf(
     )) to 0xffed9ab4.toInt(),
 )
 
-private val qqFlanAddPaths: List<Pair<Path, Int>> by lazy {
-    val background = checkNotNull(PathParser.createPathFromPathData(
-        "M16 8 Q13 8 11 11 L5 21 Q3 25 5 29 L11 39 Q13 42 16 42 H34 Q37 42 39 39 L45 29 Q47 25 45 21 L39 11 Q37 8 34 8 Z"
-    ))
-    val mark = Path(qqHomeAddPaths.single().first).apply {
-        transform(android.graphics.Matrix().apply { setScale(.65f, .65f, 25f, 25f) })
+/** Snapshot the generated asset so the visual checker can compare against its source palette. */
+internal fun qqNavigationArtwork(resources: Resources, size: Int, onDisc: Boolean, paths: List<Pair<Path, Int>>): Drawable {
+    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    bitmap.density = resources.displayMetrics.densityDpi
+    navigationGlyph(size, onDisc, paths).apply {
+        setBounds(0, 0, size, size)
+        draw(Canvas(bitmap))
     }
-    listOf(background to 0xffed9ab4.toInt(), mark to Color.WHITE)
-}
-
-private fun List<Pair<Path, Int>>.withReadableFill(): List<Pair<Path, Int>> =
-    mapIndexed { index, (path, color) -> path to if (index == 0) qqReadableColor(color, Color.WHITE, 3.6) else color }
-
-private fun qqHomeAddIcon(size: Int, onDisc: Boolean, flan: Boolean, panel: Int): Drawable {
-    val paths = if (flan) qqFlanAddPaths.withReadableFill() else qqHomeAddPaths
-    val disc = qqReadableColor(panel, qqHomeAddPaths.single().second, 3.6)
-    return navigationGlyph(size, onDisc, paths, disc)
+    return ArtworkDrawable(BitmapDrawable(resources, bitmap))
 }
 
 internal fun navigationGlyph(
-    size: Int, onDisc: Boolean, paths: List<Pair<Path, Int>>, discColor: Int = Color.WHITE,
+    size: Int, onDisc: Boolean, paths: List<Pair<Path, Int>>,
 ): Drawable = object : Drawable() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     // The floating tab bitmaps have a white disc and a soft black shadow inside their transparent margins.
@@ -746,7 +725,7 @@ internal fun navigationGlyph(
         if (discShadow != null) {
             discShadow.alpha = opacity
             canvas.drawCircle(25f, 25f, 25f, discShadow)
-            paint.color = discColor
+            paint.color = Color.WHITE
             paint.alpha = opacity
             canvas.drawCircle(25f, 25f, 19.8f, paint)
             canvas.scale(.54f, .54f, 25f, 25f)

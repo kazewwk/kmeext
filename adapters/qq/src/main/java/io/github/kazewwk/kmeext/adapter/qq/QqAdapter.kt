@@ -192,7 +192,6 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         var forced = false
         var twoLevelOpen = false
         var refreshHeaderOffset = 0
-        var twoLevelCoversList = false
         var navigationTextPosition: NavigationTextPosition? = null
     }
 
@@ -417,7 +416,6 @@ internal class QqRuntime(private val adapter: QqAdapter) {
                         }
                     } else watch.imeVisible = false
                     if (watch.twoLevelOpen != signals.twoLevelOpen ||
-                        watch.twoLevelCoversList != signals.twoLevelCoversList ||
                         watch.refreshHeaderOffset != signals.refreshHeaderOffset) schedule(activity)
                 }
             }
@@ -466,10 +464,8 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         val signals = QqViewSignals(activity)
         watch.signals = signals
         val twoLevelOpen = signals.twoLevelOpen
-        val twoLevelCoversList = signals.twoLevelCoversList
-        val twoLevelChanged = watch.twoLevelOpen != twoLevelOpen || watch.twoLevelCoversList != twoLevelCoversList
+        val twoLevelChanged = watch.twoLevelOpen != twoLevelOpen
         watch.twoLevelOpen = twoLevelOpen
-        watch.twoLevelCoversList = twoLevelCoversList
         watch.refreshHeaderOffset = signals.refreshHeaderOffset
         val fragments = visibleFragments(activity)
         val fragment = fragments.firstOrNull()

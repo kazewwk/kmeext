@@ -12,6 +12,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
 import io.github.kazewwk.kmeext.engine.Feature
+import io.github.kazewwk.kmeext.render.ArtworkDrawable
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.ColorContrast
 import io.github.kazewwk.kmeext.theme.model.IconSpec
@@ -65,19 +66,17 @@ internal class QqSecondaryHeader(private val runtime: QqRuntime) {
             val center = status + (root.dp(100) + status) / 2
             val top = center - root.dp(30)
             fun button(caption: String, art: Drawable) = ImageView(activity).apply {
-                setImageDrawable(art)
+                setImageDrawable(ArtworkDrawable(art))
                 contentDescription = caption
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 isFocusable = true
             }
             val backView = button("返回", backArt).apply {
-                val capsule = backCapsuleColor(backArt.bitmap)
-                if (capsule != null) {
-                    val color = qqReadableColor(titleInk, capsule)
+                if (isBlankBackCapsule(backArt.bitmap)) {
                     background = backArt
                     scaleType = ImageView.ScaleType.CENTER
-                    setImageDrawable(navigationGlyph(root.dp(13), false, listOf(backChevron to color)))
-                } else qqSupportOperationArt(theme.qqHomePanelColor())
+                    setImageDrawable(qqNavigationArtwork(resources, root.dp(13), false, listOf(backChevron to Color.WHITE)))
+                }
                 setOnClickListener {
                     if (!back.isAttachedToWindow || !back.isEnabled || !back.hasOnClickListeners()) {
                         restore(activity)
@@ -136,19 +135,19 @@ internal class QqSecondaryHeader(private val runtime: QqRuntime) {
     }
 
     /** The bundled narrow capsule has no directional mark. Subtheme artwork can supply one. */
-    private fun backCapsuleColor(image: Bitmap): Int? {
-        if (image.config == Bitmap.Config.HARDWARE || image.width != image.height || image.width < 16) return null
+    private fun isBlankBackCapsule(image: Bitmap): Boolean {
+        if (image.config == Bitmap.Config.HARDWARE || image.width != image.height || image.width < 16) return false
         val size = image.width
         val center = image.getPixel(size / 2, size / 2)
-        if (Color.alpha(center) < 224) return null
-        if (listOf(5, 11).any { Color.alpha(image.getPixel(size * it / 16, size / 2)) > 32 }) return null
+        if (Color.alpha(center) < 224) return false
+        if (listOf(5, 11).any { Color.alpha(image.getPixel(size * it / 16, size / 2)) > 32 }) return false
         for (y in 3..5) for (x in 7..9) {
             val pixel = image.getPixel(size * x / 16, size * y / 8)
             if (Color.alpha(pixel) < 224 || ColorContrast.ratio(ThemeColor(pixel), ThemeColor(center)) > 1.3) {
-                return null
+                return false
             }
         }
-        return center
+        return true
     }
 
     private fun artwork(view: View, theme: ThemeView, role: String) =

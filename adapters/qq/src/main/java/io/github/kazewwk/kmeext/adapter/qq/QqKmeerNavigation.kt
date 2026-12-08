@@ -26,9 +26,11 @@ internal enum class QqFlanShortcut(val label: String, val slot: String, val icon
 
     fun route(activity: Activity): QqNavigationAction.Route? {
         val intent = when (this) {
-            SCAN -> (activity.qqDrawerRoute("scan") as? QqNavigationAction.Route)?.intent ?: return null
-            MODULE -> Intent().setClassName("io.github.kazewwk.kmeext", "io.github.kazewwk.kmeext.ui.MainActivity")
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            SCAN -> activity.qqScannerIntent()
+            // QQ's package visibility can hide the manager from queries even when it can launch it.
+            MODULE -> return QqNavigationAction.Route(
+                qqModuleIntent("scarlet").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
             SETTINGS -> {
                 val fragment = "${QqFinders.MOBILE}.setting.main.MainSettingFragment"
                 try {
@@ -161,7 +163,7 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime, private val heade
         val contactPage = signals.contactsPager?.takeIf { page == "contacts" }?.parents()?.firstOrNull {
             it.parent === bar.parent
         }
-        val underlay = if (signals.twoLevelCoversList) listOfNotNull(signals.homeTitle, signals.homeList).filter { candidate ->
+        val underlay = if (page == "main" && signals.twoLevelOpen) listOfNotNull(signals.homeTitle, signals.homeList).filter { candidate ->
             signals.twoLevel?.parents()?.none { it === candidate } == true
         } else emptyList()
         val plan = Plan(host, bar, theme, module, page, targets, host.width, host.height,

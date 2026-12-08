@@ -922,18 +922,14 @@ class QqRenderBenchTest {
                         intent.getStringExtra("public_fragment_class"))
                 }
             }
-            for ((label, target) in flanActivities) {
-                packageManager.removeActivity(target)
-                openMenu()
-                assertNull(content.control("QQ $label"))
-                topRow(*(listOf("扫码", "频道", "模块", "设置").filter {
-                    it == "频道" || content.control("QQ $it") != null
-                }.toTypedArray()))
-            }
-            val channel = checkNotNull(content.control("QQ 频道"))
-            val row = channel.parent as View
-            assertEquals(row.width - row.paddingLeft - row.paddingRight, channel.width)
-            tap(content, channel)
+            packageManager.removeActivity(flanActivities.getValue("模块"))
+            openMenu()
+            topRow("扫码", "频道", "模块", "设置")
+            assertNull(content.control("QQ 添加"))
+            val bottom = listOf("消息", "联系人", "动态").map { checkNotNull(content.control("QQ $it")) }
+            assertEquals(1, bottom.map(View::getParent).distinct().size)
+            assertTrue(bottom.zipWithNext().all { (a, b) -> a.left < b.left })
+            tap(content, checkNotNull(content.control("QQ 频道")))
             assertNull(shadowOf(host.activity).nextStartedActivity)
             host.assertNoHostErrors("Flan activity shortcuts")
         }
@@ -1103,19 +1099,45 @@ class QqRenderBenchTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(48))
     }
 
-    @Test fun halfOpenMiniAppsKeepsTheNativeSearchTouchable() = withThemes { loaded ->
-        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.amai")
+    @Test fun halfOpenMiniAppsHidesTheHomeUnderlayAndStillChecksVisibleControls() = withThemes { loaded ->
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.ocha")
         Host(temp.root, theme, stillFrames = true).use { host ->
             val fixture = host.show("home-half", false)
             host.awaitArtwork()
-            val search = fixture.root.tree().single { it.isType(QqFinders.SEARCH_BAR) }
-            val ancestors = search.parents().joinToString { view ->
-                "${view.javaClass.simpleName} alpha=${view.alpha} h=${view.height} " +
-                    "vis=${view.visibility} clip=${view.clipBounds}"
+            assertFalse(checkNotNull(fixture.list).isShown)
+            assertFalse(fixture.root.tree().single { it.isType(QqFinders.SEARCH_BAR) }.isShown)
+            assertFalse(fixture.root.tree().first { it.isType(QqPages.TOP_TITLE) }.isShown)
+            val decor = host.activity.window.decorView
+            val scene = fixture.visualScene(decor, "home-half", kmeerHome = true)
+            assertFalse(scene.controls.any { it.role == "search" })
+            val weather = scene.controls.first { it.role == "mini-app-0" }.view
+            tap(decor, weather)
+            assertEquals("天气", fixture.lastClickedHostControl)
+            fun v5Failures() = screenshot(decor).let { bitmap ->
+                try {
+                    io.github.kazewwk.kmeext.visuallint.VisualLint(scene, bitmap).inspect().findings
+                        .filter { it.rule == io.github.kazewwk.kmeext.visuallint.Rule.V5 }
+                } finally { bitmap.recycle() }
             }
-            assertTrue(ancestors, search.isShown && search.getGlobalVisibleRect(android.graphics.Rect()))
-            tap(host.activity.window.decorView, search)
-            assertEquals(ancestors, "搜索", fixture.lastClickedHostControl)
+            val visibleFindings = v5Failures()
+            assertTrue(visibleFindings.toString(), visibleFindings.isEmpty())
+            weather.visibility = View.INVISIBLE
+            assertTrue(v5Failures().any { "mini-app-0" in it.measured })
+            val restored = host.show("home", false)
+            host.awaitArtwork()
+            assertTrue(checkNotNull(restored.list).isShown)
+        }
+    }
+
+    @Test fun pulledKmeerHomeKeepsTheGestureAndHidesTheNativeCaption() = withThemes { loaded ->
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.amai")
+        Host(temp.root, theme, stillFrames = true).use { host ->
+            val fixture = host.show("home-pull", false)
+            host.awaitArtwork()
+            val tip = fixture.root.tree().filterIsInstance<TextView>().single { it.text == "松开刷新" }
+            assertEquals(0f, tip.alpha)
+            assertTrue((tip.parent as View).isShown)
+            assertTrue(checkNotNull(fixture.list).isShown)
         }
     }
 
@@ -4570,7 +4592,9 @@ class QqRenderBenchTest {
         val filters = System.getProperty("kmeext.qq.shotThemes").orEmpty().split(',').filter { it.isNotBlank() }
         val pageFilters = System.getProperty("kmeext.qq.shotPages").orEmpty().split(',').filter { it.isNotBlank() }
         val cases = System.getProperty("kmeext.qq.shotCases").orEmpty().split(',').filter { it.isNotBlank() }
-        val pages = allScreens.filter { pageFilters.isEmpty() || it in pageFilters }
+        val fidelityShots = suffix == "fix6"
+        val screens = if (fidelityShots) allScreens + "home-scroll" else allScreens
+        val pages = screens.filter { pageFilters.isEmpty() || it in pageFilters }
         val selected = themes.filter { filters.isEmpty() || it.label in filters }
         if (selected.isEmpty()) return
         val referenceAssets = System.getProperty("kmeext.qq.referenceDir")?.let { KmeerReferenceAssets(File(it)) }
@@ -4578,6 +4602,7 @@ class QqRenderBenchTest {
         check(output.isDirectory || output.mkdirs())
         val report = VisualReport(checkNotNull(this.themes.parentFile), local)
         Host(temp.root, selected.first().theme, stillFrames = true).use { host ->
+            registerFlanActivities(host.activity)
             for ((index, shot) in selected.withIndex()) {
                 val (label, name, theme) = shot
                 if (index > 0) host.publish(theme)
@@ -4610,6 +4635,10 @@ class QqRenderBenchTest {
                                 setter.invoke(null, previousScale)
                             }
                         }
+                        if (screen == "home-scroll") {
+                            (fixture.list as androidx.recyclerview.widget.RecyclerView).moveFixtureContent(fixture.dp(160))
+                            host.awaitArtwork()
+                        }
                         val standaloneSakura = label == "sakura" && screen.startsWith("chat")
                         val content = if (standaloneSakura) fixture.root
                             else host.activity.findViewById<View>(android.R.id.content)
@@ -4627,6 +4656,7 @@ class QqRenderBenchTest {
                             "qq-chat-${label.removeSuffix("-static")}-$mode.png"
                         } else "$key-$phase$postfix.png"
                         if (suffix != "lint") save(output.resolve(filename), content, reference?.root)
+                        if (fidelityShots) continue
                         val referenceEdges = reference?.let {
                             referenceBubbleEdges(it.visualScene(it.root, screen).bubbles, it.root)
                         }.orEmpty()
@@ -5352,7 +5382,7 @@ class QqRenderBenchTest {
         val cleanContacts = suffix == "qqnav-n6b"
         val width = if (cleanContacts || suffix in setOf(
                 "r3", "dark", "qq4", "qqnav", "qqnav-n4b", "qqnav-n4c", "qqnav-n7b", "qqnav-n7c", "qqnav-n9", "qqnav-n10", "qqnav-n11", "qqnav-n12",
-                "fidelity2", "fidelity3", "qqchat-all", "fidelity5", "fidelity6", "fidelity7", "fidelity9", "integ3a", "integ3b",
+                "fidelity2", "fidelity3", "qqchat-all", "fidelity5", "fidelity6", "fidelity7", "fidelity9", "integ3a", "integ3b", "fix6",
             )) 1080 / columns
             else if (reference == null) 620 else 600
         val scale = width.toFloat() / kmeext.width
@@ -5380,7 +5410,9 @@ class QqRenderBenchTest {
                 if (statusBars != null && statusInContent) drawCapturedStatusBar(canvas, width, index, captionHeight,
                     if (index == 0) statusBars.first else statusBars.second)
             }
-            if (cleanContacts || suffix in setOf("qqnav-n7c", "qqnav-n9", "qqnav-n10", "qqnav-n11", "qqnav-n12")) saveComparisonPng(file, bitmap)
+            if (cleanContacts || suffix in setOf("qqnav-n7c", "qqnav-n9", "qqnav-n10", "qqnav-n11", "qqnav-n12", "fix6")) {
+                saveComparisonPng(file, bitmap)
+            }
             else file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         } finally { bitmap.recycle() }
     }

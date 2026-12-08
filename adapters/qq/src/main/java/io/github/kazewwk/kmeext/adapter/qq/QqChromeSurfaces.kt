@@ -127,6 +127,12 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
         for (header in signals.refreshHeaders.filter(View::isShown)) {
             val wallpaper by lazy { runtime.qqTitleSurfaceColor(header, theme.model.surface("main").background, theme.dark) }
             for (view in header.tree()) when {
+                kmeer && view is TextView && header.isType(QqPages.PULL_REFRESH_HEADER) -> {
+                    // Keep the pull gesture and match Kmeer’s caption-free header.
+                    val original = view.alpha
+                    styler.onVisualRestore(view, "qq:pull-refresh-caption") { it.alpha = original }
+                    view.alpha = 0f
+                }
                 view is TextView && view.text.isNotBlank() -> {
                     styler.background(view, Background.None)
                     styler.kmeerText(view, hintInk, minimumRatio = 4.7)

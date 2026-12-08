@@ -12,7 +12,9 @@ import io.github.kazewwk.kmeext.visuallint.Seam
 import io.github.kazewwk.kmeext.visuallint.IconGroup
 import io.github.kazewwk.kmeext.visuallint.VisualScene
 
-internal fun QqRenderFixture.visualScene(finalRoot: View, page: String, night: Boolean = dark): VisualScene {
+internal fun QqRenderFixture.visualScene(
+    finalRoot: View, page: String, night: Boolean = dark, kmeerHome: Boolean = false,
+): VisualScene {
     val drawer = root.tree().firstOrNull { it.javaClass.simpleName == "QQSettingMeFloatingViewV3" }
     val themedDrawer = root.tree().firstOrNull { it.tag == "kmeext-drawer" }
     val visibleHost = themedDrawer ?: drawer ?: root
@@ -32,7 +34,13 @@ internal fun QqRenderFixture.visualScene(finalRoot: View, page: String, night: B
         return Control(action, role, icon, authorArtwork = icon?.drawable is BitmapDrawable,
             operationIcon = label in operations || tab && label in tabLabels)
     }
+    val miniAppsOnly = kmeerHome && page in setOf("home-half", "home-open")
     val controls = buildList {
+        if (miniAppsOnly) {
+            panel?.tree()?.filter(View::isClickable)?.forEachIndexed { index, item ->
+                add(Control(item, "mini-app-$index"))
+            }
+        }
         if (navigation != null && themedDrawer == null) {
             navigation.renderedTree().filter { it.isShown && it.isClickable && !it.contentDescription.isNullOrBlank() }
                 .forEachIndexed { index, action -> add(artworkControl(action, "kmeer-navigation-$index", tab = true)) }
@@ -42,7 +50,7 @@ internal fun QqRenderFixture.visualScene(finalRoot: View, page: String, night: B
                 add(Control(tab, "tab-$i", tab.tree().filterIsInstance<ImageView>().firstOrNull(), operationIcon = true))
             }
         }
-        if (drawer == null) {
+        if (drawer == null && !miniAppsOnly) {
             for (image in root.tree().filterIsInstance<ImageView>()) {
                 val name = image.contentDescription?.toString()
                 if (name in actions && (name != "返回" || assistantBack == null)) {
@@ -108,7 +116,10 @@ internal fun QqRenderFixture.visualScene(finalRoot: View, page: String, night: B
             text.filter { it.contentDescription == "unread" || it.text.toString().matches(Regex(".*\\d:\\d\\d")) }).toSet(),
         chrome = headers + listOfNotNull(footer, shortcuts), viewport = viewport, dark = night,
         occluders = setOfNotNull(panel, footer, shortcuts, navigation?.modalBackdrop.takeIf { page == "home-menu" }),
-        iconGroups = iconGroups + controls.filter { it.icon is ImageView }
+        iconGroups = iconGroups + listOfNotNull(replacementHeader, navigation, assistantHeader).map { layer ->
+            IconGroup("Kmeer chrome", layer.renderedTree().filterIsInstance<ImageView>()
+                .filter { it.drawable is io.github.kazewwk.kmeext.render.ArtworkDrawable }.toList())
+        } + controls.filter { it.icon is ImageView }
             .groupBy { it.icon?.parent }.values.map { entries -> IconGroup("QQ chrome", entries.map { it.icon as ImageView }) },
         textBackingComponents = (rows.map { it.fill } + contactRows.map { it.view } + bubbles.map { it.view } +
             text.filter { it.contentDescription == "unread" } +

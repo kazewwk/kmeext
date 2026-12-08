@@ -388,7 +388,6 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
             return
         }
         var kmeerHeight: Int? = null
-        var miniAppsListBottom: Int? = null
         if (home != null) {
             val root = signals.content ?: activity.window.decorView
             val geometry = QqKmeerHomeGeometry(home, root.width.takeIf { it > 0 } ?: list.width, density,
@@ -411,7 +410,6 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
             val teaStrip = if (module == "ocha" && kmeerHeight != null) (40f * density).roundToInt() else 0
             if (signals.twoLevelOpen) {
                 binding.restoreViewport(list)
-                if (!signals.twoLevelCoversList) miniAppsListBottom = root.qqWindowY() + bottom
             } else if (binding.viewport(list, root.qqWindowY() + viewportTop + teaStrip + signals.refreshHeaderOffset,
                     root.qqWindowY() + bottom,
                     ((home.listInset ?: 0f) * density).roundToInt())) {
@@ -541,12 +539,11 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
             else -> layout.bottomFade ?: 0f
         }
         val miniAppsOpen = home != null && signals.twoLevelOpen
-        val trimsExposedRows = miniAppsListBottom != null
         val fadeTop = if (miniAppsOpen) 0f else top
         val fadeBottom = if (miniAppsOpen) 0f else bottom
-        val hasFade = fadeTop > 0f || fadeBottom > 0f || trimsExposedRows
+        val hasFade = fadeTop > 0f || fadeBottom > 0f
         val current = fades[list]
-        val protectText = page == "main" || page == "contacts" || page == "secondary"
+        val protectText = home == null && page in setOf("main", "contacts", "secondary")
         if (hasFade && (current?.effect?.top != fadeTop || current.effect.bottom != fadeBottom ||
                 current.effect.kmeer != kmeerChat || (current.edges != null) != protectText)) {
             val effect = QqListFade(fadeTop, fadeBottom, kmeerChat)
@@ -557,7 +554,6 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
             list.setWillNotDraw(false)
             list.invalidate()
         } else if (!hasFade) restoreFade(list)
-        fades[list]?.edges?.visibleBottom = miniAppsListBottom
     }
 
     fun restore(activity: Activity, releaseControls: Boolean = false) {
@@ -851,8 +847,6 @@ internal class QqViewGeometry(view: View) {
 
 /** Leave complete navigation labels readable and trim partial lines at the viewport edges. */
 private class QqNavFadeEdges {
-    var visibleBottom: Int? = null
-
     fun <T> draw(view: View, canvas: Canvas, fade: QqListFade, paintFade: Boolean, content: () -> T): T {
         fade.viewportClip = null
         val extent = Rect(0, 0, view.width, view.height)
@@ -863,7 +857,6 @@ private class QqNavFadeEdges {
         visible.offset(-offset.x - view.scrollX, -offset.y - view.scrollY)
         if (!extent.intersect(visible)) return content()
         val origin = view.qqWindowY()
-        visibleBottom?.let { extent.bottom = minOf(extent.bottom, it - origin) }
         var firstLine = extent.bottom
         var lastLine = extent.top
         var clipTop = extent.top

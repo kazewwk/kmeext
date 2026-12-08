@@ -2,6 +2,7 @@ package io.github.kazewwk.kmeext.adapter.qq
 
 import android.graphics.Rect
 import android.view.View
+import io.github.kazewwk.kmeext.theme.HostTarget
 import io.github.kazewwk.kmeext.theme.ResolvedTheme
 import io.github.kazewwk.kmeext.visuallint.Finding
 import io.github.kazewwk.kmeext.visuallint.Frame
@@ -23,13 +24,14 @@ internal fun QqRenderBenchTest.Host.lintMatrix(
     other: ResolvedTheme?,
     reference: List<Rect?> = emptyList(),
 ) {
+    val kmeerHome = theme.view(HostTarget.QQ, dark).model.layout["main"]?.kmeerModule != null
     val native = newFixture(screen, dark)
     layout(native.root, content.width, content.height)
-    var controls = VisualLint.controlGeometry(native.visualScene(native.root, screen))
+    var controls = VisualLint.controlGeometry(native.visualScene(native.root, screen, kmeerHome = kmeerHome))
     val decor = activity.window.decorView
     fun capture(current: QqRenderFixture, night: Boolean = dark, useReference: Boolean = false): Frame {
         val bitmap = screenshot(decor)
-        val scene = current.visualScene(decor, screen, night)
+        val scene = current.visualScene(decor, screen, night, kmeerHome)
         val measured = scene.copy(
             bubbles = if (useReference && reference.isNotEmpty()) scene.bubbles.mapIndexed { index, bubble ->
                 bubble.copy(reference = reference.getOrNull(index))
@@ -54,7 +56,7 @@ internal fun QqRenderBenchTest.Host.lintMatrix(
         org.robolectric.util.ReflectionHelpers.callInstanceMethod<Unit>(scroll.viewTreeObserver, "dispatchOnScrollChanged")
     }
     native.scrollTarget().scrollTo(0, native.dp(50))
-    controls = VisualLint.controlGeometry(native.visualScene(native.root, screen))
+    controls = VisualLint.controlGeometry(native.visualScene(native.root, screen, kmeerHome = kmeerHome))
     awaitMatrixArtwork()
     val scrolled = capture(fixture)
     // Complete the redraw after the inspection's temporary visibility changes.
@@ -82,7 +84,7 @@ internal fun QqRenderBenchTest.Host.lintMatrix(
     record("scrolled", rebound, reuse)
     val nativeLong = newFixture(screen, dark, stress = true)
     layout(nativeLong.root, content.width, content.height)
-    controls = VisualLint.controlGeometry(nativeLong.visualScene(nativeLong.root, screen))
+    controls = VisualLint.controlGeometry(nativeLong.visualScene(nativeLong.root, screen, kmeerHome = kmeerHome))
     publish(stress)
     val long = show(screen, dark, stress = true)
     long.editor?.isCursorVisible = false

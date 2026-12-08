@@ -44,11 +44,19 @@ internal fun Activity.qqSpaceRoute() = qqRoute("mqqapi://qzone/to_friend_feeds")
 private fun Activity.route(intent: Intent): QqNavigationAction.Route? =
     QqNavigationAction.Route(intent).takeIf { intent.resolveActivity(packageManager)?.packageName == packageName }
 
+internal fun Activity.qqScannerIntent(): Intent =
+    Intent().setClassName(packageName, "${QqFinders.MOBILE}.qrscan.activity.ScannerActivity")
+        .putExtra("from", "Conversation").putExtra("from_+", true).putExtra("leftViewText", "相册")
+        .putExtra("selfSet_leftViewText", "相册").putExtra("start_time", System.currentTimeMillis())
+
+internal fun qqModuleIntent(module: String): Intent =
+    Intent().setClassName("io.github.kazewwk.kmeext", "io.github.kazewwk.kmeext.ui.MainActivity")
+        .putExtra("io.github.kazewwk.kmeext.drawer.destination", "module")
+        .putExtra("io.github.kazewwk.kmeext.drawer.module", module)
+
 internal fun Activity.qqDrawerRoute(role: String): QqNavigationAction? = when (role) {
     "wallet" -> qqRoute("mqqapi://wallet/open?src_type=web&viewtype=0&version=1")
-    "scan" -> route(Intent().setClassName(packageName, "${QqFinders.MOBILE}.qrscan.activity.ScannerActivity")
-        .putExtra("from", "Conversation").putExtra("from_+", true).putExtra("leftViewText", "相册")
-        .putExtra("selfSet_leftViewText", "相册").putExtra("start_time", System.currentTimeMillis()))
+    "scan" -> route(qqScannerIntent())
     "favorites" -> route(Intent().setClassName(packageName, "com.qqfav.activity.FavoritesListActivity"))
     "groups" -> qqCreateGroup()
     "files" -> qqFileAssistant()
