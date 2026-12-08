@@ -181,6 +181,7 @@ internal fun describeLicense(file: String, head: List<String>): BundledLicense {
         else -> stem.replace('-', ' ').replace('_', ' ')
     }
     val summary = when {
+        file.equals("NOTICE.md", ignoreCase = true) -> "收录说明"
         file.endsWith(".md", true) -> "说明"
         stem.contains("NOTICE", true) -> "第三方声明"
         text.contains("Apache License", true) -> "Apache-2.0"

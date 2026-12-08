@@ -378,7 +378,8 @@ internal fun ScanContent(
                 val all = state.selected.isNotEmpty() && state.selected.size == ready
                 TextButton(onClick = onSelectAll, enabled = idle && ready > 0, modifier = Modifier.heightIn(min = 48.dp),
                     colors = ButtonDefaults.textButtonColors(contentColor = colors.accent, disabledContentColor = colors.textTertiary)) {
-                    Text(if (all) "取消全选" else "全选")
+                    Text(if (all) "取消全选" else "全选",
+                        color = if (idle && ready > 0) colors.accent else colors.textTertiary)
                 }
                 val label = when {
                     state.stopping -> "正在停止…"

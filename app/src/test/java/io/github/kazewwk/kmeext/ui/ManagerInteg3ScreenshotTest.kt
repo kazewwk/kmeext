@@ -2,6 +2,8 @@ package io.github.kazewwk.kmeext.ui
 
 import android.net.Uri
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import io.github.kazewwk.kmeext.ui.home.HomeScreen
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import io.github.kazewwk.kmeext.manager.api.KmeerScanEntry
@@ -11,6 +13,13 @@ import io.github.kazewwk.kmeext.ui.settings.AboutScreen
 import org.junit.Test
 
 class ManagerInteg3ScreenshotTest : KmeerManagerCapture() {
+    @Test fun elderlyHomeLight() {
+        content(false, moduleManager(reportedHosts = true, elderlyQq = true)) { HomeScreen({}, {}, {}) }
+        compose.onNodeWithText("透明背景已暂停").assertIsDisplayed()
+        compose.onNodeWithText("QQ 处于长辈模式").assertIsDisplayed()
+        capture("manager-home-elderly", false)
+    }
+
     @Test fun aboutAndLicensesLight() {
         content(false) { AboutScreen {} }
         compose.onNodeWithText("帮助与关于").assertIsDisplayed()
@@ -42,6 +51,7 @@ class ManagerInteg3ScreenshotTest : KmeerManagerCapture() {
         for (label in listOf("已安装", "文件损坏", "版本冲突", "无法读取", "缺少依赖主题", "文件过大")) {
             compose.onNodeWithText(label).assertIsDisplayed()
         }
+        compose.onNodeWithText("取消全选").assertIsEnabled().assertIsDisplayed()
         capture("manager-scan-status", false)
     }
 }
