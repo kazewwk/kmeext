@@ -66,6 +66,13 @@
         <item quantity="other">%1$d 项未定位</item>
     </plurals>
     <string name="alert_safe_mode">%1$s 进入安全模式</string>
+    <string name="host_transparency_paused">透明背景已暂停</string>
+    <string name="alert_mode_simple">%1$s 处于简洁模式</string>
+    <string name="alert_mode_elderly">%1$s 处于长辈模式</string>
+    <string name="alert_mode_dynamic">%1$s 正在使用动态主题</string>
+    <string name="alert_mode_simple_body">简洁模式下 QQ 改用自己的精简界面。为避免页面错乱，Kmeext 暂停了透明背景，其余美化照常生效。在 QQ 设置中关闭简洁模式即可恢复。</string>
+    <string name="alert_mode_elderly_body">长辈模式下 QQ 改用大字号界面。为避免页面错乱，Kmeext 暂停了透明背景，其余美化照常生效。在 QQ 设置中关闭长辈模式即可恢复。</string>
+    <string name="alert_mode_dynamic_body">动态主题会自行绘制背景。为避免两层背景叠在一起，Kmeext 暂停了透明背景。在 QQ 个性装扮中换回普通主题即可恢复。</string>
     <!-- Library -->
     <string name="library_all">全部</string>
     <string name="library_base">底包</string>

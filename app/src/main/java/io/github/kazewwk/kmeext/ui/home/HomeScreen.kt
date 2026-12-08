@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.HealthAndSafety
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -354,6 +355,7 @@ private fun HostStatusPill(host: HostState) {
         host.lastSeenMillis == null -> Pill(stringResource(R.string.host_never_seen), dot = true)
         host.safeMode.level == SafeModeState.Level.DISABLED -> Pill(stringResource(R.string.host_safe_disabled), tone = Tone.Danger, dot = true)
         host.safeMode.level == SafeModeState.Level.REDUCED -> Pill(stringResource(R.string.host_safe_reduced), tone = Tone.Warning, dot = true)
+        host.transparencyDisabled -> Pill(stringResource(R.string.host_transparency_paused), tone = Tone.Warning, icon = Icons.Outlined.Layers)
         else -> Pill(stringResource(R.string.host_working), tone = Tone.Success, dot = true)
     }
 }
@@ -397,4 +399,20 @@ private fun hostAlerts(host: HostState): List<Alert> = buildList {
     if (host.safeMode.level != SafeModeState.Level.NORMAL) {
         add(Alert(stringResource(R.string.alert_safe_mode, name), host.safeMode.reason.orEmpty(), Icons.Outlined.HealthAndSafety, Tone.Danger))
     }
+    if (host.transparencyDisabled) hostModeAlert(host.hostMode, name)?.let { add(it) }
+}
+
+/**
+ * Explains why the host paused transparent backgrounds. QQ's simple, elderly and dynamic-theme
+ * modes draw their own pages, so the host keeps its wallpaper layer off until the mode is left.
+ */
+@Composable
+private fun hostModeAlert(mode: String?, name: String): Alert? {
+    val (title, body) = when (mode) {
+        "SIMPLE" -> R.string.alert_mode_simple to R.string.alert_mode_simple_body
+        "ELDERLY" -> R.string.alert_mode_elderly to R.string.alert_mode_elderly_body
+        "DYNAMIC_THEME" -> R.string.alert_mode_dynamic to R.string.alert_mode_dynamic_body
+        else -> return null
+    }
+    return Alert(stringResource(title, name), stringResource(body), Icons.Outlined.Layers, Tone.Warning)
 }
