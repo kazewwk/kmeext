@@ -221,7 +221,7 @@ class ThemeResolver(private val repository: ThemeRepository) {
             "titleBar.search", "titleBar.add", "titleBar.back", "titleBar.menu",
             "input.voice", "input.emoji", "input.more", "input.album", "input.camera", "input.redPacket", "input.send",
             "contacts.newFriend", "contacts.groupNotice", "contacts.arrow", "settings.arrow", "panel.file",
-            "drawer.favorites", "drawer.settings",
+            "drawer.favorites", "drawer.settings", "drawer.groups", "drawer.scan",
         )
         val directIcons = wechat["icons"]
         val configuredComponents = wechat["components"]

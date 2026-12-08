@@ -551,6 +551,7 @@ internal class WechatHooks(
         val icons = views.rowIcons(row, page)
         val theme = row.activity()?.let(ctx::theme)
         val geometry = lightTheme() ?: theme
+        var iconSurface: Int? = null
         when (page) {
             "main" -> {
                 val items = views.conversation(row)
@@ -593,6 +594,7 @@ internal class WechatHooks(
                 if (theme != null && stylers.hasScene && labels.isNotEmpty()) {
                     stylers.components.restore(row)
                     val surface = stylers.styleWechatRow(row, theme, geometry ?: theme, secondary = true)
+                    iconSurface = surface
                     if (surface != null) labels.forEach { label ->
                         val ink = theme.model.color("textPrimary")?.argb ?: label.currentTextColor
                         stylers.chromeForeground(label, inkOnTranslucentSurface(surface, ink, 4.7))
@@ -603,6 +605,13 @@ internal class WechatHooks(
         }
         if (theme != null && ctx.features.allows(Feature.ICONS)) icons.forEach { target ->
             if (!stylers.icons.apply(target, theme.model.icons)) stylers.applyChromeGlyph(target, theme)
+            val icon = target.view as? ImageView
+            val backing = iconSurface
+            if (icon != null && backing != null && theme.model.usesKmeerWechatLayout()) {
+                val requested = WechatIconContrast.authoredTone(icon.drawable)
+                    ?: theme.model.color("textSecondary")?.argb ?: WechatPullDownPalette.from(theme).text.defaultColor
+                stylers.applyIcon(icon, inkOnTranslucentSurface(backing, requested, 4.0))
+            }
         }
     }
 

@@ -340,16 +340,36 @@ internal class WechatViews(private val sourceName: (View) -> String?) {
                 else -> null
             }
             "contacts" -> when {
-                atStart && name.matchesAny("new_friend", "new friend", "新的朋友") -> "contacts.newFriend"
-                atStart && name.matchesAny("group_notice", "group notice", "群通知") -> "contacts.groupNotice"
                 name.matchesAny("arrow", "chevron") -> "contacts.arrow"
+                !atStart -> null
+                name.matchesAny("new_friend", "new friend", "新的朋友") -> "contacts.newFriend"
+                name.matchesAny("group_notice", "group notice", "群通知") -> "contacts.groupNotice"
+                name.matchesAny("group chats", "group_chat", "群聊") -> "drawer.groups"
+                name.matchesAny("tags", "contact_tag", "标签", "標籤") -> "contacts.tag"
+                name.matchesAny("official accounts", "official_account", "公众号", "公眾號") -> "contacts.officialAccounts"
                 else -> null
             }
-            "profile", "discover" -> when {
-                name.matchesAny("arrow", "chevron", "details") -> "secondary.right"
-                atStart && name.matchesAny("favorites", "收藏") -> "drawer.favorites"
-                atStart && name.matchesAny("settings", "设置", "設定") -> "drawer.settings"
-                atStart && name.matchesAny("moments", "朋友圈") -> "tab.discover"
+            "discover" -> when {
+                name.matchesAny("arrow", "chevron") -> "secondary.right"
+                !atStart -> null
+                name.matchesAny("moments", "朋友圈") -> "tab.discover"
+                name.matchesAny("channels", "finder", "视频号", "視頻號") -> "discover.channels"
+                name.matchesAny("live", "直播") -> "discover.live"
+                name.matchesAny("scan", "扫一扫", "掃一掃") -> "drawer.scan"
+                name.matchesAny("shake", "摇一摇", "搖一搖") -> "discover.shake"
+                name.matchesAny("search", "搜一搜") -> "titleBar.search"
+                name.matchesAny("mini programs", "appbrand", "小程序") -> "discover.miniPrograms"
+                else -> null
+            }
+            "profile" -> when {
+                name.matchesAny("qr code", "qrcode", "二维码", "二維碼") -> "profile.qr"
+                name.matchesAny("arrow", "chevron", "profile details") -> "secondary.right"
+                !atStart -> null
+                name.matchesAny("services", "wallet", "服务", "服務", "支付") -> "profile.services"
+                name.matchesAny("favorites", "收藏") -> "drawer.favorites"
+                name.matchesAny("settings", "设置", "設定") -> "drawer.settings"
+                name.matchesAny("moments", "朋友圈") -> "tab.discover"
+                name.matchesAny("stickers", "表情") -> "input.emoji"
                 else -> null
             }
             "settings" -> if (name.matchesAny("arrow", "chevron")) "settings.arrow" else null
