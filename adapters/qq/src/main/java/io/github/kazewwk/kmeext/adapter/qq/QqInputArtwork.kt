@@ -9,7 +9,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
 import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
@@ -80,7 +79,7 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
                     val originalFilter = view.colorFilter
                     view.imageTintList = null
                     view.clearColorFilter()
-                    images.override(view, QqGlyphDrawable(artwork, glyphSize, correctPlate = module != null), image = true)
+                    images.override(view, QqGlyphDrawable(artwork, glyphSize), image = true)
                     styler.onVisualRestore(view, "qq:inputIcon") {
                         images.restore(it)
                         val icon = it as ImageView
@@ -126,7 +125,7 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
         val contentDescription = send.contentDescription
         val density = send.resources.displayMetrics.density
         val padding = if (module == "hana") 0 else (density * 3).roundToInt()
-        val graphic = QqGlyphDrawable(artwork, 0, padding, square = module == "hana", correctPlate = module != null)
+        val graphic = QqGlyphDrawable(artwork, 0, padding, square = module == "hana")
         if (theme != null && module in setOf("breeze", "ocha", "rrine", "hana")) {
             val row = signals.inputBar
             if (row != null && send.visibleOnScreen()) {
@@ -268,10 +267,8 @@ internal fun nativeGlyphBounds(view: ImageView): Rect {
 /** Ignores the replacement file's intrinsic dimensions when QQ uses CENTER or CENTER_INSIDE. */
 internal class QqGlyphDrawable(
     private val artwork: Drawable, private val glyphSize: Int, private val inset: Int = 0,
-    private val square: Boolean = false, private val correctPlate: Boolean = false,
-    private val plateContrast: Double = 5.2,
+    private val square: Boolean = false,
 ) : ArtworkDrawable(artwork) {
-    private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val drawArea = Rect()
 
     override fun getIntrinsicWidth() = glyphSize.takeIf { it > 0 } ?: -1
@@ -293,13 +290,6 @@ internal class QqGlyphDrawable(
         val top = bounds.exactCenterY() - height * scale / 2
         drawArea.set(left.roundToInt(), top.roundToInt(),
             (left + width * scale).roundToInt(), (top + height * scale).roundToInt())
-        val source = (current as? BitmapDrawable)?.bitmap
-        val corrected = source?.takeIf { correctPlate }?.let { QqChatIconPlate.corrected(it, plateContrast) }
-        if (corrected != null) {
-            bitmapPaint.alpha = current.alpha
-            canvas.drawBitmap(corrected, null, drawArea, bitmapPaint)
-            return
-        }
         artwork.bounds = drawArea
         super.draw(canvas)
     }

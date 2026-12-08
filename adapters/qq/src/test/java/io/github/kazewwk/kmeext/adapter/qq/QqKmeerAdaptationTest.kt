@@ -222,25 +222,6 @@ class QqKmeerAdaptationTest {
         }
     }
 
-    @Test fun opaqueIconGlyphKeepsItsOriginalColorWhenItsPlateDarkens() {
-        val plate = Color.rgb(255, 224, 166)
-        val artwork = Bitmap.createBitmap(20, 20, Bitmap.Config.ARGB_8888)
-        artwork.eraseColor(plate)
-        try {
-            for (y in 6..13) for (x in 6..13) artwork.setPixel(x, y, Color.WHITE)
-            val corrected = checkNotNull(QqChatIconPlate.corrected(artwork))
-            val background = corrected.getPixel(1, 1)
-            assertEquals(plate, artwork.getPixel(1, 1))
-            assertTrue(background != plate)
-            assertEquals(Color.WHITE, corrected.getPixel(10, 10))
-            assertTrue(io.github.kazewwk.kmeext.theme.model.ColorContrast.ratio(
-                io.github.kazewwk.kmeext.theme.model.ThemeColor.WHITE,
-                io.github.kazewwk.kmeext.theme.model.ThemeColor(background)) >= 3.0)
-        } finally {
-            artwork.recycle()
-        }
-    }
-
     @Test fun alphaFadeRevealsTheExistingWallpaperAtBothEdgesAndDrawsOnce() {
         val image = Bitmap.createBitmap(80, 100, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(image)

@@ -300,9 +300,7 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
                 val originalFilter = image.colorFilter
                 image.imageTintList = null
                 image.clearColorFilter()
-                val plateContrast = if (module == "breeze" && key.startsWith("titleBar.back")) 8.0 else 5.2
-                titleImages.override(image, QqGlyphDrawable(artwork, minOf(bounds.width(), bounds.height()),
-                    correctPlate = true, plateContrast = plateContrast), true)
+                titleImages.override(image, QqGlyphDrawable(artwork, minOf(bounds.width(), bounds.height())), true)
                 styler.onVisualRestore(image, "qq:chat-action") {
                     titleImages.restore(it)
                     val restored = it as ImageView

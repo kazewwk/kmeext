@@ -398,7 +398,7 @@ class QqRenderBenchTest {
             (bitmap.height - shown.height) / 2, shown.width, shown.height)
         assertTrue("$key source bitmap", source.sameAs(shown))
         val expected = drawBubble(QqGlyphDrawable(android.graphics.drawable.BitmapDrawable(fixture.activity.resources, source),
-            glyph.intrinsicWidth, inset = if (key == "input.send") fixture.dp(3) else 0, correctPlate = true))
+            glyph.intrinsicWidth, inset = if (key == "input.send") fixture.dp(3) else 0))
         val actual = drawBubble(glyph)
         try {
             var count = 0
@@ -484,7 +484,7 @@ class QqRenderBenchTest {
                                 assertTrue(glyph is QqGlyphDrawable)
                                 val source = glyph.current as android.graphics.drawable.BitmapDrawable
                                 val raw = android.graphics.drawable.BitmapDrawable(fixture.activity.resources, source.bitmap)
-                                val expected = drawBubble(QqGlyphDrawable(raw, glyph.intrinsicWidth, correctPlate = true))
+                                val expected = drawBubble(QqGlyphDrawable(raw, glyph.intrinsicWidth))
                                 val painted = drawBubble(glyph)
                                 try {
                                     assertTrue("${item.id} tool colors must remain the authored pixels", expected.sameAs(painted))
@@ -1261,6 +1261,9 @@ class QqRenderBenchTest {
             host.awaitArtwork()
             val panel = checkNotNull(fixture.panel)
             assertEquals(View.VISIBLE, panel.visibility)
+            val nativeTitle = fixture.root.tree().first { it.isType(QqPages.TOP_TITLE) }
+            assertFalse(nativeTitle.isShown)
+            assertFalse(checkNotNull(fixture.list).isShown)
             val label = panel.tree().filterIsInstance<TextView>().first { it.text == "天气" }
             for (view in label.parents().drop(1).takeWhile { it !== panel }) {
                 val fill = view.background
@@ -1283,6 +1286,11 @@ class QqRenderBenchTest {
             assertFalse(part.twoLevelEnabled)
             pullMiniApps(fixture)
             assertEquals(2, part.refreshes)
+            // When navigation can no longer mount, the original header and list must be usable.
+            fixture.tabButtons[2].setOnClickListener(null)
+            host.awaitNavigation()
+            assertTrue(nativeTitle.isShown)
+            assertTrue(checkNotNull(fixture.list).isShown)
             host.assertNoHostErrors("mini-app switch")
         }
     }
