@@ -16,11 +16,37 @@ object NinePatchFactory {
     fun create(
         bitmap: Bitmap, uncompiled: Boolean = false, insets: Rect? = null, autoNinePatch: Boolean = false,
         recolor: ((Bitmap, NinePatchGuides) -> Bitmap)? = null,
+    ): NinePatchDrawable? = createPatch(bitmap, uncompiled, insets, autoNinePatch, 1f, false, recolor)
+
+    /** Build the same artwork while keeping the bitmap's content hints out of host measurement. */
+    fun createKmeer(
+        bitmap: Bitmap, scale: Float = 1f, insets: Rect? = null,
+        recolor: ((Bitmap, NinePatchGuides) -> Bitmap)? = null,
+    ): NinePatchDrawable? = createPatch(bitmap, false, insets, true, scale, true, recolor)
+
+    private fun createPatch(
+        bitmap: Bitmap, uncompiled: Boolean, insets: Rect?, autoNinePatch: Boolean,
+        scale: Float, hostPadding: Boolean, recolor: ((Bitmap, NinePatchGuides) -> Bitmap)?,
     ): NinePatchDrawable? {
         fun painted(original: Bitmap, chunk: ByteArray, guides: NinePatchGuides): NinePatchDrawable {
             val image = recolor?.invoke(original, guides) ?: original
             val colors = if (image === original) chunk else buildChunk(image.width, image.height, guides)
-            return make(image, colors, guides.padding)
+            val padding = if (hostPadding) Rect() else guides.padding
+            if (scale == 1f) return make(image, colors, padding)
+            val width = (image.width * scale).toInt().coerceAtLeast(1)
+            val height = (image.height * scale).toInt().coerceAtLeast(1)
+            fun scaled(divs: IntArray, limit: Int) = divs.mapIndexed { index, value ->
+                val coordinate = (value * scale).toInt()
+                if (index % 2 == 1) maxOf(coordinate, (divs[index - 1] * scale).toInt() + 1).coerceAtMost(limit)
+                else coordinate
+            }.toIntArray()
+            return try {
+                val next = NinePatchGuides(scaled(guides.xDivs, width), scaled(guides.yDivs, height), padding)
+                val scaledChunk = buildChunk(width, height, next)
+                make(Bitmap.createScaledBitmap(image, width, height, true), scaledChunk, padding)
+            } catch (_: IllegalArgumentException) {
+                make(image, colors, padding)
+            }
         }
         val compiled = bitmap.ninePatchChunk
         if (compiled != null && NinePatch.isNinePatchChunk(compiled)) {
@@ -36,7 +62,7 @@ object NinePatchFactory {
             val image: Bitmap
             val guides: NinePatchGuides
             val border = when {
-                uncompiled -> readBorder(bitmap)
+                uncompiled || hostPadding -> readBorder(bitmap)
                 autoNinePatch && hasTransparentCorners(bitmap) -> readBorder(bitmap)
                 else -> null
             }

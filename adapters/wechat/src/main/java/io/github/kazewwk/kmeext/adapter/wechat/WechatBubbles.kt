@@ -7,6 +7,10 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.DrawableContainer
+import android.graphics.drawable.DrawableWrapper
+import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.NinePatchDrawable
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
@@ -15,9 +19,11 @@ import androidx.core.graphics.ColorUtils
 import io.github.kazewwk.kmeext.engine.BubbleStyler
 import io.github.kazewwk.kmeext.engine.FinderResults
 import io.github.kazewwk.kmeext.engine.colorList
+import io.github.kazewwk.kmeext.render.KmeerBubbleDrawable
 import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Background
+import io.github.kazewwk.kmeext.theme.model.Insets
 import io.github.kazewwk.kmeext.theme.model.StateValue
 import io.github.kazewwk.kmeext.theme.model.ThemeColor
 import io.github.kazewwk.kmeext.theme.model.VisualState
@@ -123,22 +129,24 @@ internal class WechatBubbles(
         val holder = row.tag
         val container = runCatching { holder?.javaClass?.getMethod("getMainContainerView")?.invoke(holder) }
             .getOrNull() as? View
-        val quoteLabel = row.tree().firstOrNull { it.id in QUOTE_LABELS && it.isShownWithin(row) }
-        val labels = row.tree().filter { it.isHostType(NEAT_TEXT) && it.isShownWithin(row) }.toList()
-        val body = labels.firstOrNull { it.id == 0x7f0a168b }
-            ?: labels.firstOrNull { container != null && it.isShownWithin(container) && it !== quoteLabel }
-            ?: labels.firstOrNull { it !== quoteLabel }
-        val file = row.tree().firstOrNull { it.id == 0x7f0a1677 && it.isShownWithin(row) }
-        val alternative = row.tree().firstOrNull { it.id == 0x7f0a1659 && it is TextView && it.isShownWithin(row) }
+        val visible = row.tree().filter { it.isShownWithin(row) }.toList()
+        val quoteLabel = visible.firstOrNull { it.id in QUOTE_LABELS }
+        val body = visible.firstOrNull { it.id == 0x7f0a168b && it.isHostType(NEAT_TEXT) }
+        val alternative = visible.firstOrNull { it.id == 0x7f0a1659 && it is TextView }
+        val file = visible.firstOrNull { it.id == 0x7f0a1677 }
         val primary = body ?: alternative ?: file?.tree()?.firstOrNull { it.id == 0x7f0a69bd && it.isShownWithin(file) }
         if (primary == null) {
-            diagnose("no visible message body or file title in bound row")
+            diagnose("no visible 3220 message body or file title in bound row")
             return null
         }
-        val native = container?.takeIf { it.isShownWithin(row) && primary.isShownWithin(it) && it.background != null }
-            ?: generateSequence(primary) { it.parent as? View }
-                .takeWhile { it !== row }.firstOrNull { it.background != null }
-        val shared = native?.takeIf { file == null && quoteLabel?.isShownWithin(it) == true }
+        val fileCard = body == null && alternative == null
+        fun hasSkin(view: View): Boolean {
+            val background = view.background ?: return false
+            return !fileCard || background.isNativePatch()
+        }
+        val native = container?.takeIf { it.isShownWithin(row) && primary.isShownWithin(it) && hasSkin(it) }
+            ?: generateSequence(primary) { it.parent as? View }.takeWhile { it !== row }.firstOrNull(::hasSkin)
+        val shared = native?.takeIf { it !== primary && !fileCard && quoteLabel?.isShownWithin(it) == true }
         val bubble = if (shared != null) primary else native
         val quote = quoteLabel?.let { label ->
             generateSequence(label) { it.parent as? View }.takeWhile {
@@ -153,7 +161,7 @@ internal class WechatBubbles(
         binding.bubble = bubble?.let(::WeakReference)
         binding.sharedBackground = shared?.let(::WeakReference)
         binding.quote = quote?.let(::WeakReference)
-        if (bubble == null) diagnose("no background on message view or bubble container")
+        if (bubble == null) diagnose("no native bubble skin on message view or container")
         return bubble
     }
 
@@ -183,24 +191,36 @@ internal class WechatBubbles(
         val spec = (if (binding.self) bubbles.self else bubbles.peer) ?: return diagnose("snapshot has no bubble for direction")
         val original = bubble.background
         binding.owner = WeakReference(styler)
-        styler.applyInHostLayout(bubble, binding.self)
+        val fill = spec.background?.forState(VisualState.NORMAL)
+        val margins = margin.wechatInsets(spec.drawableInset) ?: Insets(0f, 0f, 0f, 0f)
+        if (fill is Background.MaterialFill && spec.imageFor(VisualState.NORMAL) == null) {
+            styler.applyInHostLayout(bubble, binding.self)
+        } else {
+            styler.applyKmeer(bubble, binding.self, margins, usePressed = true)
+        }
         val drawable = bubble.background?.takeUnless { it === original }
         binding.installed = drawable
         if (drawable == null) {
-            if (spec.imageFor(VisualState.NORMAL) != null || spec.background is Background.Image) {
+            if (spec.imageFor(VisualState.NORMAL) != null || fill is Background.Image) {
                 diagnose("NinePatch drawable unavailable")
-            } else if (spec.background !is Background.MaterialFill) diagnose("bubble drawable unavailable")
+            } else if (fill !is Background.MaterialFill) diagnose("bubble drawable unavailable")
             return
         }
-        if (shared != null) styler.releaseSharedBubbleFill(shared)
+        val padding = styler.symmetricKmeerPadding(shared ?: bubble, binding.self)
+        if (shared != null) {
+            styler.symmetricKmeerPadding(bubble, binding.self)
+            styler.releaseSharedBubbleFill(shared)
+        }
+        (drawable as? KmeerBubbleDrawable)?.let { skin ->
+            if (shared != null) skin.includeHostPadding(padding)
+            if (skin.paintsOutsideView) styler.allowKmeerOverflow(bubble, row)
+        }
         val surface = theme.model.surface("chat").background?.forState(VisualState.NORMAL)
         val base = (surface as? Background.Color)?.color?.argb ?: theme.model.color("surface")?.argb
             ?: if (theme.dark) Color.BLACK else Color.WHITE
         val opaqueBase = ColorUtils.setAlphaComponent(base, 255)
-        val fill = spec.background?.forState(VisualState.NORMAL)
         val patch = spec.imageFor(VisualState.NORMAL) != null || fill is Background.Image
-        val authored = Rect().takeIf { patch && drawable.getPadding(it) && it != Rect() }
-        val sample = if (authored != null) {
+        val sample = if (patch) {
             if (sampledTheme?.get() !== theme) {
                 sampledTheme = WeakReference(theme)
                 patchSamples.fill(null)
@@ -214,8 +234,7 @@ internal class WechatBubbles(
             else -> sample(drawable)
         }
         val background = sample?.let { ColorUtils.compositeColors(it, opaqueBase) } ?: opaqueBase
-        val patchBackdrop = background.takeIf { authored != null }
-        styler.placeWechatBubble(row, bubble, drawable, margin.wechatInsets(spec.drawableInset), authored)
+        val patchBackdrop = background.takeIf { patch }
         if (quote != null && shared != null) alignQuote(row, bubble, quote, binding.self, styler)
         binding.installed = bubble.background
         if (bubble.background?.isStateful == true) bindPress(row, bubble, labels.firstOrNull(), binding, styler)
@@ -242,7 +261,7 @@ internal class WechatBubbles(
         fun align() {
             if (!bubble.isLaidOut || !quote.isLaidOut || quote.layoutParams !== params ||
                 !quote.isShownWithin(row)) return
-            val surface = bubble.background as? WechatBubbleSurface ?: return
+            val surface = bubble.background as? KmeerBubbleDrawable ?: return
             if (surface.bounds.isEmpty) surface.setBounds(0, 0, bubble.width, bubble.height)
             val edge = surface.paintedHorizontalEdges() ?: return
             bubble.getLocationInWindow(patchPosition)
@@ -394,6 +413,14 @@ internal class WechatBubbles(
 
     private fun colorStateList(view: View, getter: String): ColorStateList? =
         runCatching { view.javaClass.getMethod(getter).invoke(view) as? ColorStateList }.getOrNull()
+
+    private fun Drawable.isNativePatch(): Boolean = when (this) {
+        is NinePatchDrawable -> true
+        is LayerDrawable -> (0 until numberOfLayers).any { getDrawable(it).isNativePatch() }
+        is DrawableContainer -> current.takeUnless { it === this }?.isNativePatch() == true
+        is DrawableWrapper -> drawable?.isNativePatch() == true
+        else -> false
+    }
 
     private companion object {
         // 3220 quote text, reply labels and file metadata within the message container.

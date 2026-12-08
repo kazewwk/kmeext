@@ -76,18 +76,56 @@ class BubbleStyler internal constructor(
         hostLayout?.apply(view, self, preserveHostPadding = true)
     }
 
-    /** Keep the installed artwork's cleanup and restore order when the adapter wraps its bounds. */
-    fun wrapWechatBubble(view: View, artwork: Drawable, wrapper: DrawableWrapper) {
-        styles.remember(view, "wechatBubbleSurface") { host ->
-            InstalledVisualBackground.clear(host, wrapper)
-            if (host.background === wrapper) {
-                TransparencyController.setVisualBackground(host, artwork)
-                InstalledVisualBackground.mark(host, artwork)
+    /** Shared entry point for a Kmeer skin drawn inside the host's existing message layout. */
+    fun applyKmeer(
+        view: View, self: Boolean, margins: Insets, solidFallback: Int? = null, usePressed: Boolean = false,
+    ): Boolean {
+        val set = theme.components.bubble ?: return false
+        val skin = (if (self) set.self else set.peer) ?: return false
+        val budget = styles.budget ?: return false
+        val spec = styles.mapper.bubble(skin, budget) ?: return false
+        val fill = solidFallback?.let { BubbleFill.Color(it) } ?: spec.fill
+        val pressed = spec.pressed.takeIf { usePressed && solidFallback == null }
+        val mapped = withDarkPatch(spec.copy(fill = fill, pressed = pressed, kmeerMargin = styles.mapper.insets(margins)))
+        return styles.bubble(view, mapped, imageDim = skin.imageDim, preserveHostPadding = true)
+    }
+
+    /** Kmeer takes both horizontal pads from the side opposite the native bubble arrow. */
+    fun symmetricKmeerPadding(view: View, self: Boolean): Rect {
+        val original = Rect(view.paddingLeft, view.paddingTop, view.paddingRight, view.paddingBottom)
+        val horizontal = if (self) original.left else original.right
+        if (original.left != horizontal || original.right != horizontal) {
+            val relative = if (view.isPaddingRelative) view.paddingStart to view.paddingEnd else null
+            styles.remember(view, "kmeerBubblePadding") {
+                if (relative == null) it.setPadding(original.left, original.top, original.right, original.bottom)
+                else it.setPaddingRelative(relative.first, original.top, relative.second, original.bottom)
+            }
+            view.setPadding(horizontal, original.top, horizontal, original.bottom)
+        }
+        return Rect(horizontal, original.top, horizontal, original.bottom)
+    }
+
+    private val overflowOwners = java.util.WeakHashMap<ViewGroup, Int>()
+
+    fun allowKmeerOverflow(view: View, row: View) {
+        val stop = row.parent as? ViewGroup
+        val parents = generateSequence(view.parent as? ViewGroup) { group ->
+            if (group === stop) null else group.parent as? ViewGroup
+        }.filter { it.clipChildren || it in overflowOwners }.toList()
+        if (parents.isEmpty()) return
+        for (parent in parents) {
+            overflowOwners[parent] = (overflowOwners[parent] ?: 0) + 1
+            parent.clipChildren = false
+        }
+        styles.remember(view, "kmeerBubbleOverflow") {
+            for (parent in parents) {
+                val count = checkNotNull(overflowOwners[parent])
+                if (count == 1) {
+                    overflowOwners.remove(parent)
+                    parent.clipChildren = true
+                } else overflowOwners[parent] = count - 1
             }
         }
-        TransparencyController.setVisualBackground(view, wrapper)
-        InstalledVisualBackground.mark(view, wrapper)
-        artwork.callback = wrapper
     }
 
     fun restoreWechatBubbleGeometry(view: View, restore: (View) -> Unit) =

@@ -266,16 +266,16 @@ internal class VisualStyles(
         applyBackground(view, drawable, replacesNative)
     }
 
-    fun bubble(view: View, spec: BubbleSpec, imageDim: Float = 0f, preserveHostPadding: Boolean = false) {
-        val current = budget ?: return
-        val result = factory.create(view, spec, wallpaper(), current.glassTier) ?: return
+    fun bubble(view: View, spec: BubbleSpec, imageDim: Float = 0f, preserveHostPadding: Boolean = false): Boolean {
+        val current = budget ?: return false
+        val result = factory.create(view, spec.copy(imageDim = imageDim), wallpaper(), current.glassTier) ?: return false
         bubbles += result
         result.applyBudget(current)
-        if (spec.fill is BubbleFill.Patch) result.drawable.dimImage(imageDim)
+        if (spec.fill is BubbleFill.Patch && spec.kmeerMargin == null) result.drawable.dimImage(imageDim)
         val physicalPadding = Rect(view.paddingLeft, view.paddingTop, view.paddingRight, view.paddingBottom)
         val relativePadding = if (view.isPaddingRelative) view.paddingStart to view.paddingEnd else null
         setDrawable(view, result.drawable) { bubbles.remove(result); result.close() }
-        if (preserveHostPadding) return
+        if (preserveHostPadding) return true
         with(result.padding) {
             if (spec.paddingDp != null || left != 0 || top != 0 || right != 0 || bottom != 0) {
                 if (physicalPadding != this) {
@@ -288,6 +288,7 @@ internal class VisualStyles(
                 }
             }
         }
+        return true
     }
 
     private fun installGlass(view: View, glass: GlassDrawable, value: RenderBudget, maxTier: GlassTier, behindContent: Boolean) {

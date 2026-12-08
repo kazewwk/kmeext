@@ -10,6 +10,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import com.tencent.mm.ui.widget.MMNeat7extView
+import io.github.kazewwk.kmeext.render.KmeerBubbleDrawable
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import kotlin.math.ceil
@@ -17,44 +18,40 @@ import kotlin.math.floor
 
 internal object WechatChatRenderCheck {
     fun bubbles(scene: Wechat3220Scene, decor: View, checkContrast: Boolean) {
-        var peerPadding = false
         for ((row, self) in scene.messages) {
             val labels = row.tree().filter { it is MMNeat7extView || it is TextView }.toList()
             val quote = labels.firstOrNull { it.id == 0x7f0a12c4 }
-            val content = labels.firstOrNull { it.background is WechatBubbleSurface }
+            val content = labels.firstOrNull { it.background is KmeerBubbleDrawable }
             if (quote != null && content != null) {
-                val surface = content.background as WechatBubbleSurface
+                val surface = content.background as KmeerBubbleDrawable
                 if (surface.bounds.isEmpty) surface.setBounds(0, 0, content.width, content.height)
-                val area = surface.visibleBounds
+                val area = surface.paintBounds
                 if (area.isEmpty) continue
-                val rowPixels = Bitmap.createBitmap(content.width, 1, Bitmap.Config.ARGB_8888)
+                val rowPixels = Bitmap.createBitmap(area.width(), 1, Bitmap.Config.ARGB_8888)
                 val edge = try {
                     val canvas = Canvas(rowPixels)
-                    canvas.translate(0f, -area.centerY().toFloat())
+                    canvas.translate(-area.left.toFloat(), -area.centerY().toFloat())
                     surface.draw(canvas)
                     if (self) (rowPixels.width - 1 downTo 0).first { Color.alpha(rowPixels.getPixel(it, 0)) >= 128 } + 1
                     else (0 until rowPixels.width).first { Color.alpha(rowPixels.getPixel(it, 0)) >= 128 }
                 } finally {
                     rowPixels.recycle()
                 }
-                val expected = windowPosition(content)[0] + edge
+                val expected = windowPosition(content)[0] + area.left + edge
                 val actual = windowPosition(quote)[0] + if (self) quote.width else 0
                 assertTrue("Quote edge differs from the visible patch: expected $expected, got $actual",
                     kotlin.math.abs(expected - actual) <= scene.dp(1))
             }
             for (label in labels) {
                 val bubble = generateSequence(label) { it.parent as? View }
-                    .firstOrNull { it.background is WechatBubbleSurface }
+                    .firstOrNull { it.background is KmeerBubbleDrawable }
                     ?: label.takeIf { it.id == 0x7f0a12c4 && it.background != null } ?: continue
-                val surface = bubble.background as? WechatBubbleSurface
+                val surface = bubble.background as? KmeerBubbleDrawable
                 val text = label.textLayout() ?: error("Message text was not measured")
                 val labelAt = windowPosition(label)
                 val bubbleAt = windowPosition(bubble)
                 if (surface != null && surface.bounds.isEmpty) surface.setBounds(0, 0, bubble.width, bubble.height)
-                val region = surface?.visibleBounds ?: Rect(0, 0, bubble.width, bubble.height)
-                val artworkPadding = Rect()
-                surface?.drawable?.getPadding(artworkPadding)
-                if (!self && artworkPadding == Rect(47, 67, 39, 37)) peerPadding = true
+                val region = Rect(0, 0, bubble.width, bubble.height)
                 for (line in 0 until text.lineCount) {
                     val ink = Rect(
                         floor(text.getLineLeft(line)).toInt() + label.paddingLeft,
@@ -64,18 +61,13 @@ internal object WechatChatRenderCheck {
                     )
                     val labelRegion = ink.copy()
                     ink.offset(labelAt[0] - bubbleAt[0], labelAt[1] - bubbleAt[1])
-                    assertTrue("Text line $line ${text.text} exceeds visible patch $region with $artworkPadding: $ink",
-                        ink.left >= region.left + artworkPadding.left &&
-                            ink.top >= region.top + artworkPadding.top &&
-                            ink.right <= region.right - artworkPadding.right &&
-                            ink.bottom <= region.bottom - artworkPadding.bottom)
+                    assertTrue("Text line $line ${text.text} exceeds native message view $region: $ink", region.contains(ink))
                     assertTrue("The host clipped a measured line: ${text.text}",
                         labelRegion.right <= label.width && labelRegion.bottom <= label.height)
                 }
                 assertEquals(text.text.length, text.getLineEnd(text.lineCount - 1))
             }
         }
-        assertTrue("The original Miku peer padding was not used", peerPadding)
         if (checkContrast) {
             val labels = scene.messages.flatMap { (row, _) ->
                 row.tree().filter { it is MMNeat7extView || it is TextView }.toList()
