@@ -903,6 +903,62 @@ class QqRenderBenchTest {
         captureKmeerChatFidelity(null)
     }
 
+    @Test fun qqAttachmentsKeepNativeBackgroundAndPadding() = withThemes { loaded ->
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.ocha")
+        Host(temp.root, theme).use { host ->
+            for (dark in listOf(false, true)) {
+                RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
+                host.publish(theme)
+                val reference = host.newFixture("chat-enabled", dark, fidelity = true)
+                val fixture = host.show("chat-enabled", dark, fidelity = true)
+                host.awaitArtwork()
+                assertNativeAttachmentArtwork(fixture, reference)
+                if (!dark) continue
+                val file = fixture.messages.single { !it.nativeSkin && !it.photo }
+                val background = (file.bubble.background as android.graphics.drawable.GradientDrawable).apply {
+                    setColor(0xffcfe6ff.toInt())
+                }
+                val originalPaint = drawBubble(background)
+                try {
+                    host.publish(theme)
+                    host.awaitArtwork()
+                    val darkened = drawBubble(checkNotNull(file.bubble.background))
+                    try {
+                        val before = originalPaint.getPixel(210, 90)
+                        val after = darkened.getPixel(210, 90)
+                        assertTrue(Color.blue(after) > Color.green(after) && Color.green(after) > Color.red(after))
+                        assertTrue(ColorContrast.luminance(ThemeColor(after)) < ColorContrast.luminance(ThemeColor(before)))
+                        assertEquals(Color.alpha(before), Color.alpha(after))
+                        assertEquals(Color.alpha(originalPaint.getPixel(0, 0)), Color.alpha(darkened.getPixel(0, 0)))
+                    } finally {
+                        darkened.recycle()
+                    }
+                } finally {
+                    originalPaint.recycle()
+                }
+            }
+        }
+    }
+
+    private fun assertNativeAttachmentArtwork(actual: QqRenderFixture, native: QqRenderFixture) {
+        val attachments = actual.messages.zip(native.messages).filter { (row, _) -> !row.nativeSkin }
+        assertEquals(2, attachments.size)
+        for ((row, reference) in attachments) {
+            val art = drawBubble(checkNotNull(row.bubble.background))
+            val expected = drawBubble(checkNotNull(reference.bubble.background))
+            try {
+                assertTrue("${row.text.text}: native background", expected.sameAs(art))
+                assertEquals(reference.bubble.paddingLeft, row.bubble.paddingLeft)
+                assertEquals(reference.bubble.paddingTop, row.bubble.paddingTop)
+                assertEquals(reference.bubble.paddingRight, row.bubble.paddingRight)
+                assertEquals(reference.bubble.paddingBottom, row.bubble.paddingBottom)
+            } finally {
+                art.recycle()
+                expected.recycle()
+            }
+        }
+    }
+
     private fun captureKmeerChatFidelity(selected: String?) {
         val destination = System.getProperty("kmeext.qq.shotDirectory")?.let(::File)
         val sourceDir = System.getProperty("kmeext.qq.referenceDir")?.let(::File)

@@ -19,6 +19,7 @@ import io.github.kazewwk.kmeext.engine.ColorMapper
 import io.github.kazewwk.kmeext.engine.Feature
 import io.github.kazewwk.kmeext.engine.HookCallbacks
 import io.github.kazewwk.kmeext.engine.WindowStylers
+import io.github.kazewwk.kmeext.engine.dimImage
 import io.github.kazewwk.kmeext.render.KmeerBubbleDrawable
 import io.github.kazewwk.kmeext.theme.model.BubbleSetStyle
 import io.github.kazewwk.kmeext.theme.model.ColorContrast
@@ -232,8 +233,8 @@ internal class QqBubbles(private val runtime: QqRuntime) {
             it.idName()?.contains("reply") == true || it.javaClass.simpleName.contains("ReplyTextView")
         }
         if (bubble != null) {
-            if (attachmentRows[root] == true && nativeSkinRows[root] != true && memberRows[root] != true) {
-                styleAttachment(activity, bubble)
+            if (attachmentRows[root] == true) {
+                dimNativeAttachment(activity, bubble)
             } else applyBubble(activity, root, bubble, self, message, reply)
         }
         val nickname = views.filterIsInstance<TextView>().firstOrNull { it.javaClass.simpleName == "AIONickTextView" }
@@ -270,43 +271,23 @@ internal class QqBubbles(private val runtime: QqRuntime) {
         if (notify && message != null) rendered(message, self)
     }
 
-    private fun styleAttachment(activity: Activity, bubble: View) {
+    private fun dimNativeAttachment(activity: Activity, bubble: View) {
         val theme = ctx.theme(activity) ?: return
-        val model = theme.model
-        if ((model.layout["chat"]?.kmeerModule ?: model.layout["main"]?.kmeerModule) == null) return
+        val layout = theme.model.layout
+        val kmeer = (layout["chat"]?.kmeerModule ?: layout["main"]?.kmeerModule) != null
+        if (!kmeer || !theme.dark) return
         ctx.style(activity, Feature.COMPONENTS) { styler ->
             val labels = bubble.tree().filterIsInstance<TextView>().toList()
             styler.components.restore(bubble, *labels.toTypedArray())
             val original = bubble.background ?: return@style
-            val cloned = original.constantState?.newDrawable(bubble.resources)?.mutate() ?: return@style
-            val accent = model.color("primary") ?: model.color("accent") ?: model.components.chatTitle?.linkColor?.normal
-                ?: ThemeColor(0xfff57882.toInt())
-            val fill = (if (theme.dark) model.color("surface") ?: ColorContrast.withHsl(accent, .18, .16)
-                else ColorContrast.withHsl(accent, .25, .95)).argb or 0xff000000.toInt()
-            when (cloned) {
-                is ColorDrawable -> cloned.color = fill
-                is GradientDrawable -> cloned.setColor(fill)
-                else -> return@style
-            }
-            // Keep the native attachment shape and thumbnail. Theme only the frame and caption.
-            cloned.state = original.state
-            styler.backgroundDrawable(bubble, cloned)
-            val padding = Rect(bubble.paddingLeft, bubble.paddingTop, bubble.paddingRight, bubble.paddingBottom)
-            val start = bubble.paddingStart
-            val end = bubble.paddingEnd
-            val relative = bubble.isPaddingRelative
-            val sum = padding.left + padding.right
-            val side = sum / 2
-            if (padding.left != side) {
-                styler.onVisualRestore(bubble, "qq:attachmentPadding") {
-                    if (relative) it.setPaddingRelative(start, padding.top, end, padding.bottom)
-                    else it.setPadding(padding.left, padding.top, padding.right, padding.bottom)
-                }
-                if (relative) bubble.setPaddingRelative(side, padding.top, sum - side, padding.bottom)
-                else bubble.setPadding(side, padding.top, sum - side, padding.bottom)
-            }
-            val text = model.color("textPrimary") ?: ThemeColor(0xff444444.toInt())
-            labels.forEach { styler.kmeerText(it, StateValue(text)) }
+            if (ColorContrast.luminance(styler.paintedColor(bubble)) <= .179) return@style
+            val dimmed = original.constantState?.newDrawable(bubble.resources)?.mutate() ?: return@style
+            dimmed.state = original.state
+            dimmed.level = original.level
+            dimmed.alpha = original.alpha
+            dimmed.dimImage(.60f)
+            styler.backgroundDrawable(bubble, dimmed)
+            labels.forEach { styler.kmeerText(it, StateValue(ThemeColor(it.currentTextColor)), onBubble = true) }
         }
     }
 

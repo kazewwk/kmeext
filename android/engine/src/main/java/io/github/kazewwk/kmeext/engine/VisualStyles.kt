@@ -410,7 +410,7 @@ internal class VisualStyles(
 }
 
 /** Multiply the rendered image while retaining original transparency and NinePatch bytes. */
-internal fun Drawable.dimImage(dim: Float) {
+fun Drawable.dimImage(dim: Float) {
     if (dim <= 0f) return
     val channel = ((1f - dim) * 255).roundToInt().coerceIn(0, 255)
     colorFilter = LightingColorFilter(Color.rgb(channel, channel, channel), 0)
