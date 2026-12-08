@@ -133,7 +133,10 @@ class BubbleStyler internal constructor(
         }
     }
 
-    /** Call after layout, before sampling the text backdrop. True requests another layout pass. */
+    /**
+     * Keep native ink 10dp from the sides and 7dp from the ends of the authored body, and clear its
+     * sticker. Call after layout. True requests remeasurement before drawing the new padding.
+     */
     fun avoidKmeerSticker(
         bubble: View, labels: List<View>, paddingOwner: View = bubble, keepInkOverArtwork: Boolean = false,
     ): Boolean = stickerLayout.avoid(bubble, labels, paddingOwner, keepInkOverArtwork)

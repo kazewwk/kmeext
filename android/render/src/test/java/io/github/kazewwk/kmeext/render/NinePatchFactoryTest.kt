@@ -53,11 +53,16 @@ class NinePatchFactoryTest {
         val image = Bitmap.createBitmap(20, 20, Bitmap.Config.ARGB_8888)
         for (y in 8..17) for (x in 2..17) image.setPixel(x, y, 0xade6eff8.toInt())
         for (y in 4..9) for (x in 14..16) image.setPixel(x, y, Color.MAGENTA)
+        image.setPixel(3, 8, 0x7fe6eff8)
         val guides = NinePatchGuides(intArrayOf(6, 13), intArrayOf(10, 14), Rect(4, 10, 4, 4))
         val art = BubbleArtwork.analyze(image, guides)
         val crop = Rect(2, 4, 18, 18)
         assertEquals(crop, art.transparentCrop)
         assertNotNull(art.stickerMask)
+        val body = checkNotNull(art.bodyMask)
+        assertEquals(0, Color.alpha(body.getPixel(14, 4)))
+        assertEquals(0, Color.alpha(body.getPixel(3, 8)))
+        assertEquals(255, Color.alpha(body.getPixel(6, 12)))
         val drawable = NinePatchFactory.stickerMask(art.stickerMask!!, guides, 1f, crop)
         val output = Bitmap.createBitmap(crop.width(), crop.height(), Bitmap.Config.ARGB_8888)
         try {
@@ -67,6 +72,7 @@ class NinePatchFactoryTest {
             assertEquals(0, Color.alpha(output.getPixel(6 - crop.left, 12 - crop.top)))
         } finally {
             output.recycle()
+            body.recycle()
             image.recycle()
         }
     }

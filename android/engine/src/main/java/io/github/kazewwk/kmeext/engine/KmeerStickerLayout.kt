@@ -9,6 +9,7 @@ import android.widget.TextView
 import io.github.kazewwk.kmeext.render.KmeerBubbleDrawable
 import java.util.WeakHashMap
 import kotlin.math.abs
+import kotlin.math.ceil
 
 /** Uses the native glyphs and fixed-corner art drawn at the current row size. */
 internal class KmeerStickerLayout(private val styles: VisualStyles) {
@@ -51,8 +52,14 @@ internal class KmeerStickerLayout(private val styles: VisualStyles) {
         val maxLeft = (limit.left - pad.added.left).coerceAtLeast(0)
         val maxRight = (limit.right - pad.added.right).coerceAtLeast(0)
         val canGrow = (bubble.layoutParams?.height ?: -2) < 0
-        var top = 0
-        var bottom = 0
+        val density = bubble.resources.displayMetrics.density
+        val room = visibleBodyInsets(skin, area, text, ceil(10 * density).toInt(), ceil(7 * density).toInt())
+        val left = room.left.coerceAtMost(maxLeft)
+        val right = room.right.coerceAtMost(maxRight)
+        val minTop = room.top.coerceAtMost(maxTop)
+        val minBottom = room.bottom.coerceAtMost(maxBottom)
+        var top = minTop
+        var bottom = minBottom
         var needsBodyClearance = false
         val initial = ornament.read(area.width(), area.height()) { canvas ->
             canvas.translate(-area.left.toFloat(), -area.top.toFloat())
@@ -83,20 +90,49 @@ internal class KmeerStickerLayout(private val styles: VisualStyles) {
             top = nextTop
             bottom = nextBottom
         }
-        val horizontalCost = horizontal.first + horizontal.second
-        val fitsHorizontally = horizontalCost > 0 && horizontal.first <= maxLeft && horizontal.second <= maxRight
-        if (fitsHorizontally && !needsBodyClearance && (top + bottom == 0 || horizontalCost < top + bottom)) {
-            pad.added.left += horizontal.first
-            pad.added.right += horizontal.second
-        } else {
-            if (top == 0 && bottom == 0) return false
-            pad.added.top += top
-            pad.added.bottom += bottom
-        }
+        val horizontalCost = maxOf(0, horizontal.first - left) + maxOf(0, horizontal.second - right)
+        val verticalCost = top - minTop + bottom - minBottom
+        val fitsHorizontally = horizontal != (0 to 0) && horizontal.first <= maxLeft && horizontal.second <= maxRight
+        val useHorizontal = fitsHorizontally && !needsBodyClearance && (verticalCost == 0 || horizontalCost < verticalCost)
+        val extraLeft = if (useHorizontal) maxOf(left, horizontal.first) else left
+        val extraRight = if (useHorizontal) maxOf(right, horizontal.second) else right
+        val extraTop = if (useHorizontal) minTop else top
+        val extraBottom = if (useHorizontal) minBottom else bottom
+        if (extraLeft + extraTop + extraRight + extraBottom == 0) return false
+        pad.added.left += extraLeft
+        pad.added.top += extraTop
+        pad.added.right += extraRight
+        pad.added.bottom += extraBottom
         pad.measured = null
         owner.setPadding(pad.original.left + pad.added.left, pad.original.top + pad.added.top,
             pad.original.right + pad.added.right, pad.original.bottom + pad.added.bottom)
         return true
+    }
+
+    private fun visibleBodyInsets(
+        skin: KmeerBubbleDrawable, area: Rect, ink: List<Rect>, horizontal: Int, vertical: Int,
+    ): Rect {
+        val glyphs = Rect()
+        ink.forEach(glyphs::union)
+        if (glyphs.isEmpty) return Rect()
+        val width = area.width()
+        val height = area.height()
+        val pixels = artwork.read(width, height) { canvas ->
+            canvas.translate(-area.left.toFloat(), -area.top.toFloat())
+            skin.drawBodyMask(canvas, area)
+        }
+        val body = Rect()
+        for (index in 0 until width * height) {
+            if (Color.alpha(pixels[index]) < 128) continue
+            val x = area.left + index % width
+            val y = area.top + index / width
+            body.union(x, y, x + 1, y + 1)
+        }
+        if (body.isEmpty) return Rect()
+        return Rect((horizontal + body.left - glyphs.left).coerceAtLeast(0),
+            (vertical + body.top - glyphs.top).coerceAtLeast(0),
+            (horizontal + glyphs.right - body.right).coerceAtLeast(0),
+            (vertical + glyphs.bottom - body.bottom).coerceAtLeast(0))
     }
 
     private fun clearance(text: List<Rect>, area: Rect, art: IntArray, shift: Int): Pair<Int, Int> {
@@ -173,7 +209,8 @@ internal class KmeerStickerLayout(private val styles: VisualStyles) {
 
     private fun glyphBounds(view: View): List<Rect> {
         val textView = view as? TextView
-        val layout = textView?.layout
+        // A native voice control draws its waveform as a TextView compound drawable.
+        val layout = textView?.takeUnless { it.compoundDrawables.any { icon -> icon != null } }?.layout
         val width = view.width
         val height = view.height
         val hostPainter = if (layout == null) HostGlyphPainter.forView(view) else null

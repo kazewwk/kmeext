@@ -15,16 +15,20 @@ import android.graphics.drawable.NinePatchDrawable
 import io.github.kazewwk.kmeext.render.asset.AssetTier
 import kotlin.math.roundToInt
 
-internal data class StickerPatch(val mask: Drawable, val paddingLimit: Rect)
 internal class AuthoredBubblePatch(
-    drawable: Drawable, val sticker: StickerPatch?, private val fixedWidth: Int, private val fixedHeight: Int,
+    drawable: Drawable, private val sticker: Drawable?, private val body: Drawable?, val paddingLimit: Rect?,
+    private val fixedWidth: Int, private val fixedHeight: Int,
 ) : DrawableWrapper(drawable) {
     override fun draw(canvas: Canvas) {
         drawable?.let { drawArtwork(canvas, it, bounds) }
     }
 
     fun drawSticker(canvas: Canvas, destination: Rect) {
-        sticker?.mask?.let { drawArtwork(canvas, it, destination) }
+        sticker?.let { drawArtwork(canvas, it, destination) }
+    }
+
+    fun drawBody(canvas: Canvas, destination: Rect) {
+        body?.let { drawArtwork(canvas, it, destination) }
     }
 
     /** Android compresses the two axes independently when a cap does not fit. Scale both axes together. */
@@ -98,11 +102,16 @@ class KmeerBubbleDrawable(artwork: Drawable, private val density: Float, private
     private fun authoredPatch(): AuthoredBubblePatch? =
         (drawable?.current as? AuthoredBubblePatch) ?: (drawable as? AuthoredBubblePatch)
 
-    fun stickerPaddingLimit(): Rect? = authoredPatch()?.sticker?.paddingLimit?.let(::Rect)
+    fun stickerPaddingLimit(): Rect? = authoredPatch()?.paddingLimit?.let(::Rect)
 
     /** Draw only the author ornament, with the same NinePatch geometry as the installed skin. */
     fun drawStickerMask(canvas: Canvas, destination: Rect = paintBounds) {
         authoredPatch()?.drawSticker(canvas, destination)
+    }
+
+    /** Draw the author's connected body at the same scale as the skin, excluding corner art. */
+    fun drawBodyMask(canvas: Canvas, destination: Rect = paintBounds) {
+        authoredPatch()?.drawBody(canvas, destination)
     }
 
     fun drawArtworkAt(canvas: Canvas, destination: Rect) {
@@ -178,5 +187,5 @@ internal fun kmeerSolidBubble(density: Float, color: Int): Drawable {
     val axis = intArrayOf(start, start + stretch)
     val chunk = NinePatchFactory.buildChunk(size, size, NinePatchGuides(axis, axis, Rect()))
     val patch = NinePatchDrawable(null, bitmap, chunk, Rect(), null)
-    return AuthoredBubblePatch(patch, null, size - stretch, size - stretch)
+    return AuthoredBubblePatch(patch, null, null, null, size - stretch, size - stretch)
 }
