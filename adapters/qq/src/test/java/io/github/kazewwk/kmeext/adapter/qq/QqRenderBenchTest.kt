@@ -633,6 +633,8 @@ class QqRenderBenchTest {
                             (list as androidx.recyclerview.widget.RecyclerView).moveFixtureContent(fixture.dp(160))
                             host.awaitArtwork(650)
                             assertEquals(fixture.dp(160), first - fixture.rows.first().row.qqWindowY())
+                            assertTrue("Scrolling reveals rows that were below the initial viewport",
+                                fixture.rows[6].row.visibleOnScreen())
                             assertTrue("The wallpaper region stays fixed while the native list moves",
                                 stripBefore.contentEquals(captureTopStrip(content, fixture.dp(20))))
                         } else topPositions[scale] = list.qqWindowY()

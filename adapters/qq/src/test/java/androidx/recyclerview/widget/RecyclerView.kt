@@ -12,7 +12,18 @@ open class RecyclerView(context: Context) : FrameLayout(context) {
 
     fun moveFixtureContent(offset: Int) {
         fixtureOffset = offset
-        getChildAt(0)?.translationY = -offset.toFloat()
+        val stack = itemStack ?: return
+        val contentHeight = (0 until stack.childCount).sumOf { index ->
+            val child = stack.getChildAt(index)
+            val margins = child.layoutParams as ViewGroup.MarginLayoutParams
+            child.height + margins.topMargin + margins.bottomMargin
+        }
+        // RecyclerView scrolls all adapter items. The fixture's linear stand-in must also
+        // keep the rows below the first viewport when its content is translated.
+        if (contentHeight > stack.height) {
+            stack.layoutParams = stack.layoutParams.apply { height = contentHeight }
+        }
+        stack.translationY = -offset.toFloat()
     }
 
     override fun computeVerticalScrollOffset(): Int = fixtureOffset
