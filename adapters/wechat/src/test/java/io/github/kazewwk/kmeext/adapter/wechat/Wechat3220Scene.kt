@@ -317,29 +317,38 @@ internal class Wechat3220Scene(private val activity: LauncherUI, val page: Strin
         }
         viewport = log
         chat.addView(log, sized(bottom = 56))
+        val rows = if (stress) object : LinearLayout(activity) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                // The chat viewport clips rows but does not cap the adapter's row measurements.
+                super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            }
+        }.apply {
+            orientation = LinearLayout.VERTICAL
+            log.addView(this, LinearLayout.LayoutParams(-1, -2))
+        } else log
         fun time(text: String) = label(text, 12f, secondary).apply {
             id = 0x7f0a0fee
             gravity = Gravity.CENTER
-            log.addView(this, LinearLayout.LayoutParams(-1, dp(36)))
+            rows.addView(this, LinearLayout.LayoutParams(-1, dp(36)))
         }
         timestamp = time("Monday 9:40")
         if (stress) {
             time(PressureContent.system)
-            chatRow(log, true, PressureContent.emoji, 170, role = "emoji")
-            chatRow(log, false, "引用回复", 225, reply = PressureContent.quote, role = "quote")
-            chatRow(log, true, PressureContent.file, 218, file = true, role = "file")
-            chatRow(log, false, "图片", 170, role = "image")
-            chatRow(log, true, "▮ ▰ ▮ ▰ ▯   8″", 156, role = "voice")
-            chatRow(log, false, PressureContent.mention, 200, role = "mention")
-            chatRow(log, true, PressureContent.longMessage, 264, role = "long")
+            chatRow(rows, true, PressureContent.emoji, 170, role = "emoji")
+            chatRow(rows, false, "引用回复", 225, reply = PressureContent.quote, role = "quote")
+            chatRow(rows, true, PressureContent.file, 218, file = true, role = "file")
+            chatRow(rows, false, "图片", 170, role = "image")
+            chatRow(rows, true, "▮ ▰ ▮ ▰ ▯   8″", 156, role = "voice")
+            chatRow(rows, false, PressureContent.mention, 200, role = "mention")
+            chatRow(rows, true, PressureContent.longMessage, 264, role = "long")
         }
-        chatRow(log, false, "Did you see the new sketches?", 246)
-        chatRow(log, false, "Here is the revised version.", 226, continued = true)
-        chatRow(log, true, "Yes, the new colors work.", 224)
+        chatRow(rows, false, "Did you see the new sketches?", 246)
+        chatRow(rows, false, "Here is the revised version.", 226, continued = true)
+        chatRow(rows, true, "Yes, the new colors work.", 224)
         time("9:43")
-        chatRow(log, false, "Let's use this one.", 174, reply = "Mira: Here is the revised version.")
-        chatRow(log, true, "Layout notes.pdf", 203, file = true)
-        chatRow(log, false, "Thanks! See you at the studio.", 255)
+        chatRow(rows, false, "Let's use this one.", 174, reply = "Mira: Here is the revised version.")
+        chatRow(rows, true, "Layout notes.pdf", 203, file = true)
+        chatRow(rows, false, "Thanks! See you at the studio.", 255)
         val footer = ChatFooter(activity).apply {
             setBackgroundColor(color(if (dark) 0x1e1e1e else 0xf7f7f7))
         }
