@@ -482,7 +482,7 @@ private fun WindowStylers.layoutKmeerText(
     owner: View, paddingOwner: View, labels: List<View>, styleText: () -> Unit,
 ) {
     val art = owner.background as? KmeerBubbleDrawable
-    if (art == null || labels.isEmpty() || art.bodyPaddingLimit() == null && !art.needsInsetLimit) {
+    if (art == null || labels.isEmpty()) {
         styleText()
         return
     }

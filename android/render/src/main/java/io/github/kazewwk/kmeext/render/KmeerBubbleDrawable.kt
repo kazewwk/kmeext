@@ -85,6 +85,8 @@ class KmeerBubbleDrawable(artwork: Drawable, private val density: Float, private
     private fun authoredPatch(): AuthoredBubblePatch? =
         (drawable?.current as? AuthoredBubblePatch) ?: (drawable as? AuthoredBubblePatch)
 
+    val hasAuthoredBodyMask: Boolean get() = authoredPatch()?.body != null
+
     fun bodyPaddingLimit(): Rect? = authoredPatch()?.paddingLimit?.let(::Rect)
 
     fun stickerPaddingLimit(): Rect? = authoredPatch()?.takeIf { it.sticker != null }?.paddingLimit?.let(::Rect)

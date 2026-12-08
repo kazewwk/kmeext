@@ -7,25 +7,27 @@ import android.graphics.Rect
 import android.view.View
 import android.widget.TextView
 import io.github.kazewwk.kmeext.render.KmeerBubbleDrawable
+import io.github.kazewwk.kmeext.render.KmeerBubbleEdges
 import java.util.WeakHashMap
 import kotlin.math.abs
 import kotlin.math.ceil
 
 /** Uses the native glyphs and fixed-corner art drawn at the current row size. */
 internal class KmeerStickerLayout(private val styles: VisualStyles) {
-    private data class Padding(val original: Rect, val added: Rect = Rect(), var measured: Rect? = null)
+    private data class Padding(
+        val original: Rect, val added: Rect = Rect(), var measured: Rect? = null,
+        var remaining: Rect? = null, val lastGrowth: Rect = Rect(), var lastArea: Rect? = null,
+    )
     private val padding = WeakHashMap<View, Padding>()
     private val ornament = PixelBuffer()
     private val glyph = PixelBuffer()
-    private val artwork = PixelBuffer()
+    private val edges = KmeerBubbleEdges()
     private val backdrop = PixelBuffer()
     private val origin = IntArray(2)
     private val position = IntArray(2)
 
     fun avoid(bubble: View, labels: List<View>, owner: View): Boolean {
         val skin = bubble.background as? KmeerBubbleDrawable ?: return false
-        val limit = skin.bodyPaddingLimit() ?: return false
-        if (limit == Rect()) return false
         if (bubble.width <= 0 || bubble.height <= 0 || bubble.isLayoutRequested) return false
         if (skin.bounds.width() != bubble.width || skin.bounds.height() != bubble.height) {
             skin.setBounds(0, 0, bubble.width, bubble.height)
@@ -44,15 +46,26 @@ internal class KmeerStickerLayout(private val styles: VisualStyles) {
         if (pad.measured == area) return false
         pad.measured = area
         val text = textBounds(bubble, labels)
-        val maxTop = (limit.top - pad.added.top).coerceAtLeast(0)
-        val maxBottom = (limit.bottom - pad.added.bottom).coerceAtLeast(0)
         val density = bubble.resources.displayMetrics.density
         val room = visibleBodyInsets(skin, area, text, ceil(10 * density).toInt(), ceil(7 * density).toInt())
-        val left = room.left.coerceAtMost((limit.left - pad.added.left).coerceAtLeast(0))
-        val right = room.right.coerceAtMost((limit.right - pad.added.right).coerceAtLeast(0))
-        var top = room.top.coerceAtMost(maxTop)
-        var bottom = room.bottom.coerceAtMost(maxBottom)
-        if (skin.stickerPaddingLimit() != null) {
+        val last = pad.remaining
+        pad.remaining = room
+        val previous = pad.lastArea
+        pad.lastArea = area
+        val widened = previous != null && area.width() > previous.width()
+        val heightened = previous != null && area.height() > previous.height()
+        // Newly stretched cap pixels may round one pixel differently after remeasurement.
+        // Stop retrying a stalled edge only when the host could not grow along that axis.
+        fun attainable(needed: Int, prior: Int?, growth: Int, sizeChanged: Boolean): Int =
+            if (!sizeChanged && growth > 0 && prior != null && needed >= prior) 0 else needed
+        val left = attainable(room.left, last?.left, pad.lastGrowth.left, widened)
+        val right = attainable(room.right, last?.right, pad.lastGrowth.right, widened)
+        var top = attainable(room.top, last?.top, pad.lastGrowth.top, heightened)
+        var bottom = attainable(room.bottom, last?.bottom, pad.lastGrowth.bottom, heightened)
+        val stickerLimit = skin.stickerPaddingLimit()
+        if (stickerLimit != null) {
+            val maxTop = (stickerLimit.top - pad.added.top).coerceAtLeast(0)
+            val maxBottom = (stickerLimit.bottom - pad.added.bottom).coerceAtLeast(0)
             val canGrowVertically = (bubble.layoutParams?.height ?: -2) < 0
             val canGrowHorizontally = (bubble.layoutParams?.width ?: -2) < 0
             val shifted = text.map { Rect(it).apply { offset(left, 0) } }
@@ -66,14 +79,15 @@ internal class KmeerStickerLayout(private val styles: VisualStyles) {
                     skin.drawStickerMask(canvas, grown)
                 }
                 val extra = clearance(shifted, grown, art, top)
-                val nextTop = minOf(maxTop, top + extra.first)
-                val nextBottom = minOf(maxBottom, bottom + extra.second)
+                val nextTop = maxOf(top, minOf(maxTop, top + extra.first))
+                val nextBottom = maxOf(bottom, minOf(maxBottom, bottom + extra.second))
                 if (nextTop == top && nextBottom == bottom) break
                 top = nextTop
                 bottom = nextBottom
             }
         }
         if (left + top + right + bottom == 0) return false
+        pad.lastGrowth.set(left, top, right, bottom)
         pad.added.left += left
         pad.added.top += top
         pad.added.right += right
@@ -165,21 +179,7 @@ internal class KmeerStickerLayout(private val styles: VisualStyles) {
     ): Rect {
         val glyphs = Rect()
         ink.forEach(glyphs::union)
-        if (glyphs.isEmpty) return Rect()
-        val width = area.width()
-        val height = area.height()
-        val pixels = artwork.read(width, height) { canvas ->
-            canvas.translate(-area.left.toFloat(), -area.top.toFloat())
-            skin.drawBodyMask(canvas, area)
-        }
-        val body = Rect()
-        for (index in 0 until width * height) {
-            if (Color.alpha(pixels[index]) < 128) continue
-            val x = area.left + index % width
-            val y = area.top + index / width
-            body.union(x, y, x + 1, y + 1)
-        }
-        if (body.isEmpty) return Rect()
+        val body = edges.measure(skin, glyphs) ?: return Rect()
         return Rect((horizontal + body.left - glyphs.left).coerceAtLeast(0),
             (vertical + body.top - glyphs.top).coerceAtLeast(0),
             (horizontal + glyphs.right - body.right).coerceAtLeast(0),
