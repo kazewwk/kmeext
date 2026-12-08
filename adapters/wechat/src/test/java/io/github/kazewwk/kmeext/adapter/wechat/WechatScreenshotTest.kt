@@ -141,7 +141,7 @@ class WechatScreenshotTest {
             (timestamp.parent as ViewGroup).addView(systemNotice, 1,
                 ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, scene.dp(36)))
             window.publish(bundle)
-            snapshot(decor, "chat-miku-top-light-p0-$phase", height = scene.dp(355))
+            snapshot(decor, "chat-miku-top-light-p0-$phase", height = scene.dp(309))
             WechatChatRenderCheck.notices(decor, listOf(timestamp, systemNotice))
             WechatChatRenderCheck.title(scene, decor)
             tap(decor, scene.title.tree().first { it.contentDescription == "Back" })

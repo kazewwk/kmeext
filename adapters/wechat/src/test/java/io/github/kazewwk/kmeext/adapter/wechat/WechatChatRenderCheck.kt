@@ -114,6 +114,7 @@ internal object WechatChatRenderCheck {
                         count++
                     }
                 }
+                println("Dark wallpaper band $band: $bright bright pixels of $count samples")
                 assertTrue("Large pale region in dark wallpaper band $band: $bright of $count samples", bright < count * .02)
             }
         } finally {
@@ -173,6 +174,7 @@ internal object WechatChatRenderCheck {
                 }
                 val solid = strokes.maxByOrNull { it.value.size } ?: error("No solid strokes drawn for $label")
                 val ratio = solid.value.minOf { ColorUtils.calculateContrast(solid.key, it) }
+                println("$label rendered at $ratio:1 (required $minimum:1)")
                 assertTrue("$label rendered at $ratio:1 (required $minimum:1)", ratio >= minimum)
             }
         } finally {
