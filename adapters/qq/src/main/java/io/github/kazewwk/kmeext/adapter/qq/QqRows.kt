@@ -406,7 +406,7 @@ internal class QqRows(private val runtime: QqRuntime) {
                     // Nine-patch content insets never change the caption's usable width.
                     chip.setPadding(chip.dp(9), 0, chip.dp(9), 0)
                     styler.kmeerText(chip, item?.tag?.textColor
-                        ?: StateValue(ThemeColor.WHITE), minimumRatio = 5.2)
+                        ?: StateValue(ThemeColor.WHITE), minimumRatio = 6.5)
                 }
             } else summaryChips.remove(row)?.let { (it.parent as? ViewGroup)?.removeView(it) }
             if (kmeer && badge != null) {

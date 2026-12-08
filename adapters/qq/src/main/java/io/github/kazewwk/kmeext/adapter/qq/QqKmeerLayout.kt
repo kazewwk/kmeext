@@ -395,18 +395,24 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
                 root.qqStatusBarHeight(), lab.topScale, root.qqImeVisible())
             val binding = layouts.getOrPut(list) { QqViewGeometry(list) }
             val module = home.kmeerModule
+            val topCardBottom = geometry.wideTopCardBottom?.takeIf {
+                runtime.hasHomeArtwork(activity) && theme?.model?.decorationsFor("main")?.any { card ->
+                    card.kmeerHomeCard == KmeerHomeCard.TOP && card.src.normal != null
+                } == true
+            }
+            val viewportTop = maxOf(geometry.viewportTop, topCardBottom ?: 0)
             val bottom = root.height - geometry.bottomReserve
             if (module.qqHasKmeerFold()) {
                 val rows = lab.fold?.cutSize ?: home.collapsedListHeight?.let { ((it - 5f) / 80f).toInt() } ?: 5
                 kmeerHeight = controls.kmeerFoldedHeight(activity, signals, checkNotNull(theme), checkNotNull(module),
                     rows.coerceIn(3, 6), lab.fold?.initialFold ?: home.qqFoldedByDefault(), lab.fold?.initialFold,
-                    geometry.viewportTop, bottom)
+                    viewportTop, bottom)
             } else controls.removeFold(activity)
             val teaStrip = if (module == "ocha" && kmeerHeight != null) (40f * density).roundToInt() else 0
             if (signals.twoLevelOpen) {
                 binding.restoreViewport(list)
                 if (!signals.twoLevelCoversList) miniAppsListBottom = root.qqWindowY() + bottom
-            } else if (binding.viewport(list, root.qqWindowY() + geometry.viewportTop + teaStrip + signals.refreshHeaderOffset,
+            } else if (binding.viewport(list, root.qqWindowY() + viewportTop + teaStrip + signals.refreshHeaderOffset,
                     root.qqWindowY() + bottom,
                     ((home.listInset ?: 0f) * density).roundToInt())) {
                 homeOffsets.apply(list, geometry.firstItem, geometry.lastItem)
