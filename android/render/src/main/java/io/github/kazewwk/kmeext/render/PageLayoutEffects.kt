@@ -15,6 +15,9 @@ import kotlin.math.roundToInt
 interface ListFadeGeometry {
     fun bands(view: View): List<Rect>
 
+    /** Optional viewport clip applied by the renderer in the same coordinate space as the bands. */
+    val viewportClip: Rect? get() = null
+
     companion object {
         const val ENGINE_TAG = 0x76656c06
         const val QQ_TAG = 0x76656c08

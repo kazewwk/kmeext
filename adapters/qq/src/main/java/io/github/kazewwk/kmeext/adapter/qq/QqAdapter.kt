@@ -185,6 +185,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         var pending = false
         var forced = false
         var twoLevelOpen = false
+        var refreshHeaderOffset = 0
         var twoLevelCoversList = false
     }
 
@@ -407,7 +408,8 @@ internal class QqRuntime(private val adapter: QqAdapter) {
                         }
                     } else watch.imeVisible = false
                     if (watch.twoLevelOpen != signals.twoLevelOpen ||
-                        watch.twoLevelCoversList != signals.twoLevelCoversList) schedule(activity)
+                        watch.twoLevelCoversList != signals.twoLevelCoversList ||
+                        watch.refreshHeaderOffset != signals.refreshHeaderOffset) schedule(activity)
                 }
             }
             true
@@ -438,6 +440,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         val twoLevelChanged = watch.twoLevelOpen != twoLevelOpen || watch.twoLevelCoversList != twoLevelCoversList
         watch.twoLevelOpen = twoLevelOpen
         watch.twoLevelCoversList = twoLevelCoversList
+        watch.refreshHeaderOffset = signals.refreshHeaderOffset
         val fragments = visibleFragments(activity)
         val fragment = fragments.firstOrNull()
         val fragmentName = fragment?.javaClass?.name
@@ -464,7 +467,8 @@ internal class QqRuntime(private val adapter: QqAdapter) {
             signals.activeSplash, signals.homeList.takeIf { tracked.key == "main" }, signals.contactsPager,
             signals.notificationContainer?.takeIf(View::visibleOnScreen), signals.inputBar, signals.send, signals.inputIcons,
             signals.loginButton, signals.loginLogo, signals.twoLevel) +
-            signals.refreshHeaders.flatMap { it.tree().toList() } + signals.twoLevel?.tree()?.toList().orEmpty() +
+            signals.refreshHeaders.filter(View::isShown).flatMap { it.tree().toList() } +
+            signals.twoLevel?.tree()?.toList().orEmpty() +
             binding.transparentViews + signals.inputIcons?.tree()?.filterIsInstance<android.widget.ImageView>().orEmpty()
         val sendIconMode = (signals.send as? android.widget.TextView)?.hasQqSendIcon() == true
         val changed = watch.forced || twoLevelChanged || watch.anchor != anchor || watch.icons != binding.icons ||

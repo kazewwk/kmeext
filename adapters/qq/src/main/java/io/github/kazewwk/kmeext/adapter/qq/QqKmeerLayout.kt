@@ -339,7 +339,8 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
                     fade.effect.draw(canvas, view.width, view.height,
                         minOf(fade.effect.top, top.toFloat()), minOf(fade.effect.bottom, bottom.toFloat()),
                         view.scrollX, view.scrollY, next)
-                } else fade.effect.draw(canvas, view.width, view.height, content = next)
+                } else fade.effect.draw(canvas, view.width, view.height,
+                    scrollX = view.scrollX, scrollY = view.scrollY, content = next)
             }))
         }
     }
@@ -405,7 +406,7 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
             if (signals.twoLevelOpen) {
                 binding.restoreViewport(list)
                 if (!signals.twoLevelCoversList) miniAppsListBottom = root.qqWindowY() + bottom
-            } else if (binding.viewport(list, root.qqWindowY() + geometry.viewportTop + teaStrip,
+            } else if (binding.viewport(list, root.qqWindowY() + geometry.viewportTop + teaStrip + signals.refreshHeaderOffset,
                     root.qqWindowY() + bottom,
                     ((home.listInset ?: 0f) * density).roundToInt())) {
                 homeOffsets.apply(list, geometry.firstItem, geometry.lastItem)
@@ -542,7 +543,6 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
         val protectText = page == "main" || page == "contacts" || page == "secondary"
         if (hasFade && (current?.effect?.top != fadeTop || current.effect.bottom != fadeBottom ||
                 current.effect.kmeer != kmeerChat || (current.edges != null) != protectText)) {
-            current?.edges?.restore(list)
             val effect = QqListFade(fadeTop, fadeBottom, kmeerChat)
             fades[list] = FadeBinding(effect,
                 current?.originalWillNotDraw ?: list.willNotDraw(), QqNavFadeEdges().takeIf { protectText })
@@ -567,7 +567,6 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
     private fun restoreFade(view: View) {
         val binding = fades.remove(view) ?: return
         view.setTag(ListFadeGeometry.QQ_TAG, null)
-        binding.edges?.restore(view)
         view.setWillNotDraw(binding.originalWillNotDraw)
         view.invalidate()
     }
@@ -846,18 +845,16 @@ internal class QqViewGeometry(view: View) {
 
 /** Leave complete navigation labels readable and trim partial lines at the viewport edges. */
 private class QqNavFadeEdges {
-    private var originalClip: Rect? = null
-    private var appliedClip: Rect? = null
     var visibleBottom: Int? = null
 
     fun <T> draw(view: View, canvas: Canvas, fade: QqListFade, paintFade: Boolean, content: () -> T): T {
-        val clip = view.clipBounds
-        if (appliedClip == null || clip != appliedClip) originalClip = clip
-        val extent = originalClip?.let(::Rect) ?: Rect(0, 0, view.width, view.height)
+        fade.viewportClip = null
+        val extent = Rect(0, 0, view.width, view.height)
         val visible = Rect()
         val offset = android.graphics.Point()
         if (!view.getGlobalVisibleRect(visible, offset)) return content()
-        visible.offset(-offset.x, -offset.y)
+        // The global offset includes the view's scroll, while the fade and clip bounds use viewport coordinates.
+        visible.offset(-offset.x - view.scrollX, -offset.y - view.scrollY)
         if (!extent.intersect(visible)) return content()
         val origin = view.qqWindowY()
         visibleBottom?.let { extent.bottom = minOf(extent.bottom, it - origin) }
@@ -887,24 +884,19 @@ private class QqNavFadeEdges {
         // Two adjacent columns can have different baselines. Keep every complete line.
         extent.top = minOf(clipTop, firstLine + gap).coerceAtLeast(extent.top)
         extent.bottom = maxOf(clipBottom, lastLine - gap).coerceAtMost(extent.bottom)
-        val target = extent.takeIf { it != (originalClip ?: Rect(0, 0, view.width, view.height)) } ?: originalClip
-        if (clip != target) view.clipBounds = target
-        appliedClip = target?.takeIf { it != originalClip }
 
+        fade.viewportClip = extent
         val saved = canvas.save()
         return try {
-            canvas.clipRect(extent)
+            canvas.clipRect(extent.left + view.scrollX, extent.top + view.scrollY,
+                extent.right + view.scrollX, extent.bottom + view.scrollY)
             if (!paintFade) content() else fade.draw(canvas, view.width, view.height,
                 minOf(fade.top, firstLine.coerceAtLeast(0).toFloat()),
-                minOf(fade.bottom, (view.height - lastLine).coerceAtLeast(0).toFloat()), content = content)
+                minOf(fade.bottom, (view.height - lastLine).coerceAtLeast(0).toFloat()),
+                view.scrollX, view.scrollY, content)
         } finally {
             canvas.restoreToCount(saved)
         }
-    }
-
-    fun restore(view: View) {
-        if (appliedClip != null && view.clipBounds == appliedClip) view.clipBounds = originalClip
-        appliedClip = null
     }
 }
 
@@ -915,6 +907,7 @@ internal class QqListFade(val top: Float, val bottom: Float, val kmeer: Boolean 
     private val bottomPaint = Paint().apply { xfermode = mask }
     private var heights = Triple(-1, -1f, -1f)
     private var painted = false
+    override var viewportClip: Rect? = null
 
     override fun bands(view: View): List<Rect> {
         val (height, upper, lower) = heights
@@ -949,8 +942,8 @@ internal class QqListFade(val top: Float, val bottom: Float, val kmeer: Boolean 
                 LinearGradient(0f, edge, 0f, height.toFloat(), inside, outside, Shader.TileMode.CLAMP)
             heights = shape
         }
-        val x = if (kmeer) scrollX.toFloat() else 0f
-        val y = if (kmeer) scrollY.toFloat() else 0f
+        val x = scrollX.toFloat()
+        val y = scrollY.toFloat()
         val saved = canvas.saveLayer(x, y, x + width, y + height, null)
         return try {
             val result = content()

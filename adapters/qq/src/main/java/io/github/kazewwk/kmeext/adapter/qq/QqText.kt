@@ -44,8 +44,10 @@ internal fun WindowStylers.qqForwardLabels(container: View, ink: StateValue<Them
 internal fun WindowStylers.qqWallpaperTextWithShadow(label: TextView, ink: StateValue<ThemeColor>?) =
     kmeerText(label, ink ?: StateValue(ThemeColor(label.currentTextColor)), minimumRatio = 4.5)
 
-internal fun qqReadableStates(requested: StateValue<ThemeColor>?, original: Int, background: Int): StateValue<ThemeColor> {
-    fun protect(color: ThemeColor?) = color?.let { ThemeColor(qqReadableColor(it.argb, background)) }
+internal fun qqReadableStates(
+    requested: StateValue<ThemeColor>?, original: Int, background: Int, minimum: Double = 4.5,
+): StateValue<ThemeColor> {
+    fun protect(color: ThemeColor?) = color?.let { ThemeColor(qqReadableColor(it.argb, background, minimum)) }
     val state = requested ?: StateValue()
     return StateValue(protect(state.normal ?: ThemeColor(original)), protect(state.pressed), protect(state.selected),
         protect(state.disabled), protect(state.focused), protect(state.windowFocused), protect(state.enabledFocused))

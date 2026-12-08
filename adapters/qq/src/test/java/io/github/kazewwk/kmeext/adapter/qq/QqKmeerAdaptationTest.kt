@@ -245,9 +245,11 @@ class QqKmeerAdaptationTest {
         val image = Bitmap.createBitmap(80, 100, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(image)
         canvas.drawColor(Color.BLUE)
+        // The view's drawing canvas is in scrolled content coordinates.
+        canvas.translate(-9f, -50f)
         var draws = 0
         try {
-            QqListFade(20f, 20f).draw(canvas, 80, 100) {
+            QqListFade(20f, 20f).draw(canvas, 80, 100, scrollX = 9, scrollY = 50) {
                 draws++
                 canvas.drawColor(Color.RED)
             }

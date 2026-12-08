@@ -17,9 +17,11 @@ import io.github.kazewwk.kmeext.theme.model.ThemeColor
 import java.util.WeakHashMap
 
 /** The two clock arrangements that differ from the ordinary trailing time label. */
-internal class QqHomeClocks(private val runtime: QqRuntime, private val geometry: QqConversationRowGeometry) {
+internal class QqHomeClocks(private val geometry: QqConversationRowGeometry) {
     private data class Time(val text: String, val native: TextView? = null, val extent: Any? = null)
-    private data class Clock(val view: View, val time: Time, val title: View?, val indentedSummary: View?)
+    private data class Clock(
+        val view: View, val time: Time, val title: View?, val indentedSummary: View?, val badge: View?,
+    )
     private val clocks = WeakHashMap<View, Clock>()
     private val extentOwners = WeakHashMap<View, Clock>()
     var canReplaceExtents = false
@@ -29,7 +31,7 @@ internal class QqHomeClocks(private val runtime: QqRuntime, private val geometry
 
     fun apply(
         styler: WindowStylers, row: View, card: View, module: String, nativeTime: TextView?,
-        title: View?, summary: View?, style: ListItemStyle?, surface: Int,
+        title: View?, summary: View?, badge: View?, style: ListItemStyle?, ink: StateValue<ThemeColor>,
     ) {
         if (module != "breeze" && module != "rrine") return
         val host = card as? ViewGroup ?: return
@@ -43,13 +45,14 @@ internal class QqHomeClocks(private val runtime: QqRuntime, private val geometry
             return
         }
 
+        val split = module == "rrine"
+        val trailingBadge = badge?.takeIf { split && it.parent === host && it.isShown }
         val old = clocks[row]
-        if (old != null && old.time == time && old.view.parent === host) {
+        if (old != null && old.time == time && old.view.parent === host && old.badge === trailingBadge) {
             if (time.native != null) geometry.hide(time.native)
             return
         }
         remove(row)
-        val split = module == "rrine"
         val clock = LinearLayout(host.context).apply {
             tag = "qq-kmeer-conversation-clock"
             importantForAccessibility = if (time.native != null) View.IMPORTANT_FOR_ACCESSIBILITY_YES
@@ -58,7 +61,6 @@ internal class QqHomeClocks(private val runtime: QqRuntime, private val geometry
             gravity = Gravity.CENTER
             orientation = if (split) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
         }
-        val ink = style?.timeColor ?: StateValue(ThemeColor(if (split) 0xff888888.toInt() else 0xff666666.toInt()))
         fun caption(text: String, height: Int): TextView = TextView(host.context).apply {
             this.text = text
             textSize = if (split) 13f else 15f
@@ -72,7 +74,6 @@ internal class QqHomeClocks(private val runtime: QqRuntime, private val geometry
         if (parts != null) {
             val bg = style?.timeBackground
             if (bg != null) styler.background(clock, bg)
-            val fill = if (bg == null) surface else runtime.qqTitleSurfaceColor(clock, bg, runtime.theme(host.context)?.dark == true)
             for ((index, part) in parts.withIndex()) {
                 if (index == 1) clock.addView(View(host.context).apply {
                     background = styler.drawable(this, style?.timeDivider)
@@ -83,12 +84,10 @@ internal class QqHomeClocks(private val runtime: QqRuntime, private val geometry
                     val margin = (4.5f * row.resources.displayMetrics.density).toInt()
                     if (index == 0) topMargin = margin else bottomMargin = margin
                 }
-                styler.qqReadableText(text, ink, fill)
             }
         } else {
             val text = caption(time.text, -1)
             (text.layoutParams as LinearLayout.LayoutParams).marginEnd = row.dp(2)
-            styler.qqReadableText(text, ink, surface)
             clock.addView(View(host.context).apply {
                 background = GradientDrawable().apply {
                     setColor(text.currentTextColor)
@@ -123,12 +122,14 @@ internal class QqHomeClocks(private val runtime: QqRuntime, private val geometry
             }
         }
         host.addView(clock, params)
+        clock.tree().filterIsInstance<TextView>().forEach { styler.kmeerText(it, ink, minimumRatio = 4.7) }
         time.native?.let(geometry::hide)
         if (split) {
             title?.let { geometry.reserveSummary(it, row.dp(54)) }
-            summary?.let { geometry.reserveSummary(it, row.dp(54)) }
+            val end = trailingBadge?.let { geometry.moveTrailingBadge(it, row.dp(58)) } ?: row.dp(54)
+            summary?.let { geometry.reserveSummary(it, end + if (trailingBadge != null) row.dp(4) else 0) }
         }
-        val binding = Clock(clock, time, title, summary.takeUnless { split })
+        val binding = Clock(clock, time, title, summary.takeUnless { split }, trailingBadge)
         clocks[row] = binding
         if (time.extent != null && title != null) extentOwners[title] = binding
         styler.onVisualRestore(clock, "qq:author-clock") { if (clocks[row] === binding) remove(row) }
@@ -137,6 +138,7 @@ internal class QqHomeClocks(private val runtime: QqRuntime, private val geometry
     fun remove(row: View) {
         val clock = clocks.remove(row) ?: return
         clock.time.native?.let(geometry::restore)
+        clock.badge?.let(geometry::restore)
         clock.indentedSummary?.let { geometry.prependIcon(it, 0) }
         clock.title?.let(extentOwners::remove)
         (clock.view.parent as? ViewGroup)?.removeView(clock.view)

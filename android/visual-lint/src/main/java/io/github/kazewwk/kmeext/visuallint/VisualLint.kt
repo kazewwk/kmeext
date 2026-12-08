@@ -150,6 +150,10 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
 
     private fun text() {
         val controlMasks = mutableMapOf<View, Mask>()
+        val coverViews = fixedControls.flatMapTo(linkedSetOf()) { control ->
+            generateSequence(control) { it.parent as? View }.takeWhile { it !== scene.root }
+                .filter { it === control || it.background != null || it.foreground != null }
+        }
         val backdrop by lazy { textBackdrop(scene.root, textRuns.values) }
         for ((view, run) in textRuns) {
             val box = visibleText(view)
@@ -178,7 +182,7 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
                 android.graphics.Color.alpha(widget.currentTextColor) == 0
             if (!replacement) {
                 val position = stacking[view] ?: -1
-                val covers = fixedControls.filter { control ->
+                val covers = coverViews.filter { control ->
                     (stacking[control] ?: -1) > position && !control.isInside(view) && !view.isInside(control) &&
                         Rect.intersects(g.visible(control), ink) &&
                         generateSequence(control) { it.parent as? View }.all { it.alpha == 1f }

@@ -14,6 +14,7 @@ import android.graphics.PorterDuffColorFilter
 import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -113,17 +114,24 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
     }
 
     fun refresh(styler: WindowStylers, signals: QqViewSignals, theme: ThemeView) {
-        val ink = theme.model.components.listItem?.titleColor
+        val item = theme.model.components.listItem
+        val tokens = theme.model.tokens.colors
+        val titleInk = (if (theme.dark) tokens["textPrimary"] else item?.titleColor)
+            ?: tokens["textPrimary"] ?: StateValue(ThemeColor(qqDefaultForeground(theme.dark)))
+        val hintInk = (if (theme.dark) tokens["textSecondary"] else item?.contentColor)
+            ?: tokens["textSecondary"] ?: StateValue(ThemeColor(0xff888888.toInt()))
         val kmeer = theme.model.layout["main"]?.kmeerModule != null
         val accent = theme.model.color("accent")?.argb ?: qqDefaultForeground(theme.dark)
-        for (header in signals.refreshHeaders.takeUnless { kmeer }.orEmpty()) {
-            val wallpaper = runtime.qqTitleSurfaceColor(header, theme.model.surface("main").background, theme.dark)
+        for (header in signals.refreshHeaders.filter(View::isShown)) {
+            val wallpaper by lazy { runtime.qqTitleSurfaceColor(header, theme.model.surface("main").background, theme.dark) }
             for (view in header.tree()) when {
                 view is TextView && view.text.isNotBlank() -> {
                     styler.background(view, Background.None)
-                    styler.qqWallpaperTextWithShadow(view, ink)
+                    styler.kmeerText(view, hintInk, minimumRatio = 4.7)
                 }
-                view is ImageView && view.drawable != null -> styler.tint(view, ColorStateList.valueOf(qqReadableColor(accent, wallpaper)))
+                kmeer -> Unit
+                view is ImageView && view.drawable?.isMonochrome() == true ->
+                    styler.tint(view, ColorStateList.valueOf(qqReadableColor(accent, wallpaper)))
                 view is android.widget.ProgressBar || view.isType("com.tencent.biz.qui.dragrefresh.QUIDragRefreshView") -> {
                     // QQ's animated indicator paints its own bitmap. Tint its output without replacing its state machine.
                     if (view.layerType != View.LAYER_TYPE_NONE) continue
@@ -146,7 +154,9 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
         labels.asSequence().flatMap { it.parents().takeWhile { parent -> parent !== panel } }
             .distinct().filter { it.background != null }.forEach { styler.background(it, Background.None) }
         labels.forEach { label ->
-            styler.kmeerText(label, ink ?: StateValue(ThemeColor(label.currentTextColor)), minimumRatio = 4.7)
+            val titleSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 18f, label.resources.displayMetrics)
+            val ink = if (label.textSize >= titleSize) titleInk else hintInk
+            styler.kmeerText(label, ink, minimumRatio = 5.3)
         }
     }
 
@@ -366,4 +376,4 @@ internal fun qqChromeTint(theme: ThemeView): Int {
     return Color.argb(204, Color.red(color), Color.green(color), Color.blue(color))
 }
 
-private fun qqDefaultForeground(dark: Boolean) = if (dark) Color.WHITE else 0xff202124.toInt()
+internal fun qqDefaultForeground(dark: Boolean) = if (dark) Color.WHITE else 0xff202124.toInt()
