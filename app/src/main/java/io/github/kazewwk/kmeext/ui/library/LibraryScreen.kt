@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -29,17 +28,13 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.animation.animateContentSize
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -85,8 +80,6 @@ import io.github.kazewwk.kmeext.manager.api.ImageRef
 import io.github.kazewwk.kmeext.manager.api.ImportResult
 import io.github.kazewwk.kmeext.manager.api.ThemeKind
 import io.github.kazewwk.kmeext.manager.api.ThemeOrigin
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import io.github.kazewwk.kmeext.manager.api.ThemeSummary
 import io.github.kazewwk.kmeext.manager.data.ImportFailure
 import io.github.kazewwk.kmeext.manager.data.ImportStage
@@ -101,19 +94,35 @@ import io.github.kazewwk.kmeext.ui.components.Pill
 import io.github.kazewwk.kmeext.ui.components.Tone
 import io.github.kazewwk.kmeext.ui.theme.Space
 import io.github.kazewwk.kmeext.ui.theme.Kmeext
+import io.github.kazewwk.kmeext.ui.theme.Radius
 import io.github.kazewwk.kmeext.ui.theme.glass
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.absoluteValue
+import io.github.kazewwk.kmeext.manager.api.KmeerModule
+import io.github.kazewwk.kmeext.ui.studio.Choice
+import io.github.kazewwk.kmeext.ui.studio.SegmentedRow
+import androidx.compose.foundation.combinedClickable
 
-enum class LibraryFilter(val label: Int) { ALL(R.string.library_all), BASE(R.string.library_base), SUB(R.string.library_sub) }
+enum class LibraryFilter(val label: Int) {
+    ALL(R.string.library_all), BASE(R.string.library_base), SUB(R.string.library_sub), KMEER(R.string.library_kmeer),
+}
+
+private enum class LibraryTab(val label: String) {
+    MODULES("模块"), THEMES("我的主题"), IMPORT("导入"),
+}
 
 @Composable
 fun LibraryScreen(
     onOpenTheme: (String) -> Unit,
     openKmeerImport: Boolean = false,
     onKmeerImportOpened: () -> Unit = {},
+    onOpenModule: (KmeerModule) -> Unit = {},
+    onOpenScan: () -> Unit = {},
+    onOpenDiy: () -> Unit = {},
+    openThemePicker: Boolean = false,
+    onThemePickerOpened: () -> Unit = {},
 ) {
     val manager = LocalManager.current
     val snackbar = LocalSnackbar.current
@@ -121,13 +130,13 @@ fun LibraryScreen(
     val resolver = LocalContext.current.contentResolver
     val themes by manager.themes.themes.collectAsStateWithLifecycle()
     val scheme by manager.scheme.active.collectAsStateWithLifecycle()
+    var tab by rememberSaveable { mutableStateOf(LibraryTab.MODULES) }
     var filter by rememberSaveable { mutableStateOf(LibraryFilter.ALL) }
     var query by rememberSaveable { mutableStateOf("") }
     var importing by remember { mutableStateOf<Float?>(null) }
     var failure by remember { mutableStateOf<ImportFailure?>(null) }
     var resultCard by remember { mutableStateOf<Pair<ThemeSummary, Int>?>(null) }
     var basesExpanded by rememberSaveable { mutableStateOf(false) }
-    var menuOpen by remember { mutableStateOf(false) }
     val gridState = rememberLazyGridState()
 
     val msgImported = stringResource(R.string.import_success)
@@ -169,6 +178,7 @@ fun LibraryScreen(
                                 manager.themes.missingLooseMedia(result.theme.id, name?.endsWith(".cmo.png", true) == true)
                             }
                             if (missing > 0) {
+                                tab = LibraryTab.THEMES
                                 resultCard = result.theme to missing
                                 gridState.scrollToItem(0)
                             } else {
@@ -189,8 +199,16 @@ fun LibraryScreen(
     val kmeerMimes = arrayOf("application/zip", "application/octet-stream", "*/*")
     LaunchedEffect(openKmeerImport) {
         if (openKmeerImport) {
+            tab = LibraryTab.IMPORT
             kmeerPicker.launch(kmeerMimes)
             onKmeerImportOpened()
+        }
+    }
+    LaunchedEffect(openThemePicker) {
+        if (openThemePicker) {
+            tab = LibraryTab.IMPORT
+            picker.launch(themeMimes)
+            onThemePickerOpened()
         }
     }
     val active = setOf(scheme.baseId) + scheme.layers.map { it.themeId }
@@ -198,102 +216,91 @@ fun LibraryScreen(
         theme.id to (KmeerModuleNames[theme.id.removePrefix("kmeer.compat.")]?.let { stringResource(it) } ?: theme.name)
     }
     val visible = themes.filter { t ->
-        (filter == LibraryFilter.ALL || (filter == LibraryFilter.BASE) == (t.kind == ThemeKind.BASE)) &&
+        when (filter) {
+            LibraryFilter.ALL -> true
+            LibraryFilter.BASE -> t.kind == ThemeKind.BASE
+            LibraryFilter.SUB -> t.kind == ThemeKind.SUB
+            LibraryFilter.KMEER -> t.origin != ThemeOrigin.KMEEXT
+        } &&
             (query.isBlank() || t.name.contains(query, true) || moduleNames[t.id]?.contains(query, true) == true || t.author.orEmpty().contains(query, true) || t.tags.any { it.contains(query, true) })
     }
     val (builtInBases, regularThemes) = visible.partition(ThemeSummary::isBuiltInKmeerBase)
 
     failure?.let { ImportFailureDialog(it, onDismiss = { failure = null }) }
 
-    val collapsed by remember { derivedStateOf { gridState.firstVisibleItemIndex > 0 } }
-
-    Box(Modifier.fillMaxSize()) {
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 160.dp),
-            state = gridState,
-            modifier = Modifier.fillMaxSize().statusBarsPadding(),
-            contentPadding = PaddingValues(start = Space.m, end = Space.m, top = Space.m, bottom = BottomBarSpace + 88.dp),
-            horizontalArrangement = Arrangement.spacedBy(Space.s),
-            verticalArrangement = Arrangement.spacedBy(Space.s),
-        ) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
-                    Text(stringResource(R.string.nav_library), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(horizontal = Space.xxs, vertical = Space.xs))
-                    SearchField(query, { query = it })
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = Space.m).padding(top = Space.m),
+            verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            Text(stringResource(R.string.nav_library), style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.padding(start = Space.xxs))
+            SearchField(query, { query = it })
+            SegmentedRow(null, LibraryTab.entries.map { Choice(it, it.label) }, tab,
+                onSelect = { tab = it }, fillWidth = true)
+        }
+        when (tab) {
+            LibraryTab.MODULES -> ModuleList(themes, scheme, query, onOpenModule, Modifier.weight(1f))
+            LibraryTab.IMPORT -> ManagerImportActions(importing, { picker.launch(themeMimes) }, onOpenScan,
+                onOpenDiy, { kmeerPicker.launch(kmeerMimes) }, Modifier.weight(1f))
+            LibraryTab.THEMES -> LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 160.dp),
+                state = gridState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(start = Space.m, end = Space.m, top = Space.xs, bottom = BottomBarSpace + Space.xl),
+                horizontalArrangement = Arrangement.spacedBy(Space.s),
+                verticalArrangement = Arrangement.spacedBy(Space.s),
+            ) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
                     FilterRow(filter) { filter = it }
                 }
-            }
-            resultCard?.let { (theme, missing) ->
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    GlassCard(Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.import_success, theme.name), style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            stringResource(R.string.import_missing_loose_media, missing),
-                            Modifier.padding(vertical = Space.xs),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Kmeext.colors.textSecondary,
-                        )
-                        KmeextButton(
-                            stringResource(R.string.action_view_theme),
-                            onClick = { onOpenTheme(theme.id) },
-                            style = ButtonStyle.Outline,
-                        )
-                    }
-                }
-            }
-            if (visible.isEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    EmptyState(
-                        icon = Icons.Outlined.Inventory2,
-                        title = stringResource(if (themes.isEmpty()) R.string.library_empty_title else R.string.library_no_match_title),
-                        body = stringResource(if (themes.isEmpty()) R.string.library_empty_body else R.string.library_no_match_body),
-                        action = if (themes.isEmpty()) stringResource(R.string.action_import) else null,
-                        onAction = { picker.launch(themeMimes) },
-                    )
-                }
-            }
-            if (builtInBases.isNotEmpty()) {
-                item(key = "built-in-bases", span = { GridItemSpan(maxLineSpan) }) {
-                    BaseGroupHeader(basesExpanded, builtInBases.size, onClick = { basesExpanded = !basesExpanded })
-                }
-                if (basesExpanded) {
-                    items(builtInBases, key = { it.id }) { theme ->
-                        CompatibleBaseCard(theme, moduleNames.getValue(theme.id), theme.id in active) { onOpenTheme(theme.id) }
-                    }
-                    if (regularThemes.isNotEmpty()) {
-                        item(key = "built-in-bases-end", span = { GridItemSpan(maxCurrentLineSpan) }) {
-                            Spacer(Modifier.height(0.dp))
+                resultCard?.let { (theme, missing) ->
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        GlassCard(Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.import_success, theme.name), style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                stringResource(R.string.import_missing_loose_media, missing),
+                                Modifier.padding(vertical = Space.xs),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Kmeext.colors.textSecondary,
+                            )
+                            KmeextButton(
+                                stringResource(R.string.action_view_theme),
+                                onClick = { onOpenTheme(theme.id) },
+                                style = ButtonStyle.Outline,
+                            )
                         }
                     }
                 }
+                if (visible.isEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        EmptyState(
+                            icon = Icons.Outlined.Inventory2,
+                            title = stringResource(if (themes.isEmpty()) R.string.library_empty_title else R.string.library_no_match_title),
+                            body = stringResource(if (themes.isEmpty()) R.string.library_empty_body else R.string.library_no_match_body),
+                            action = if (themes.isEmpty()) stringResource(R.string.action_import) else null,
+                            onAction = { picker.launch(themeMimes) },
+                        )
+                    }
+                }
+                if (builtInBases.isNotEmpty()) {
+                    item(key = "built-in-bases", span = { GridItemSpan(maxLineSpan) }) {
+                        BaseGroupHeader(basesExpanded, builtInBases.size, onClick = { basesExpanded = !basesExpanded })
+                    }
+                    if (basesExpanded) {
+                        items(builtInBases, key = { it.id }) { theme ->
+                            CompatibleBaseCard(theme, moduleNames.getValue(theme.id), theme.id in active) { onOpenTheme(theme.id) }
+                        }
+                        if (regularThemes.isNotEmpty()) {
+                            item(key = "built-in-bases-end", span = { GridItemSpan(maxCurrentLineSpan) }) {
+                                Spacer(Modifier.height(0.dp))
+                            }
+                        }
+                    }
+                }
+                items(regularThemes, key = { it.id }) { theme ->
+                    ThemeCard(theme, inUse = theme.id in active, onClick = { onOpenTheme(theme.id) })
+                }
             }
-            items(regularThemes, key = { it.id }) { theme ->
-                ThemeCard(theme, inUse = theme.id in active, onClick = { onOpenTheme(theme.id) })
-            }
-        }
 
-        Box(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = Space.xl, bottom = BottomBarSpace + Space.xs)) {
-            ImportButton(progress = importing, collapsed = collapsed, onClick = { menuOpen = true })
-            DropdownMenu(menuOpen, onDismissRequest = { menuOpen = false }) {
-                DropdownMenuItem(
-                    text = {
-                        Column {
-                            Text(stringResource(R.string.import_theme_file))
-                            Text(stringResource(R.string.import_theme_file_hint), style = MaterialTheme.typography.bodySmall)
-                        }
-                    },
-                    onClick = { menuOpen = false; picker.launch(themeMimes) },
-                )
-                DropdownMenuItem(
-                    text = {
-                        Column {
-                            Text(stringResource(R.string.import_kmeer_library))
-                            Text(stringResource(R.string.import_kmeer_library_hint), style = MaterialTheme.typography.bodySmall)
-                        }
-                    },
-                    onClick = { menuOpen = false; kmeerPicker.launch(kmeerMimes) },
-                )
-            }
         }
     }
 }
@@ -377,24 +384,25 @@ private fun BaseGroupHeader(expanded: Boolean, count: Int, onClick: () -> Unit) 
 @Composable
 private fun SearchField(value: String, onChange: (String) -> Unit) {
     val colors = Kmeext.colors
-    Row(
-        Modifier.fillMaxWidth().height(48.dp).glass(colors, RoundedCornerShape(16.dp)).padding(horizontal = Space.s),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Outlined.Search, null, tint = colors.textTertiary, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.size(Space.xs))
-        Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) Text(stringResource(R.string.library_search_hint), style = MaterialTheme.typography.bodyMedium, color = colors.textTertiary)
-            BasicTextField(
-                value = value,
-                onValueChange = onChange,
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
-                cursorBrush = SolidColor(colors.accent),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
+    BasicTextField(
+        value = value,
+        onValueChange = onChange,
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
+        cursorBrush = SolidColor(colors.accent),
+        modifier = Modifier.fillMaxWidth().height(48.dp).glass(colors, RoundedCornerShape(16.dp)),
+        decorationBox = { inner ->
+            Row(Modifier.fillMaxSize().padding(horizontal = Space.s), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Search, null, tint = colors.textSecondary, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.size(Space.xs))
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) Text(stringResource(R.string.library_search_hint),
+                        style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
+                    inner()
+                }
+            }
+        },
+    )
 }
 
 @Composable
@@ -417,26 +425,35 @@ private fun FilterRow(current: LibraryFilter, onSelect: (LibraryFilter) -> Unit)
                     .background(bg)
                     .semantics { this.selected = selected }
                     .clickable(role = Role.Tab) { onSelect(f) }
-                    .padding(horizontal = Space.m, vertical = 10.dp),
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .padding(horizontal = Space.s, vertical = 14.dp),
             )
         }
     }
 }
 
 @Composable
-fun ThemeCard(theme: ThemeSummary, inUse: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun ThemeCard(
+    theme: ThemeSummary,
+    inUse: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+    initial: Boolean = false,
+    showInactive: Boolean = false,
+) {
     val colors = Kmeext.colors
     Column(
         modifier
-            .glass(colors, RoundedCornerShape(20.dp))
-            .clickable(role = Role.Button, onClick = onClick)
+            .glass(colors, RoundedCornerShape(Radius.card))
+            .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLongClick)
             .padding(Space.xs),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).clip(RoundedCornerShape(14.dp))) {
             ThemeCover(theme, Modifier.fillMaxSize())
             Row(Modifier.align(Alignment.TopStart).padding(Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.xxs)) {
-                KindBadge(theme.kind)
-                OriginBadge(theme.origin)
+                if (initial) Pill("初始", tone = Tone.Accent, onImage = true) else KindBadge(theme.kind)
+                if (!showInactive) OriginBadge(theme.origin)
             }
             if (inUse) {
                 Row(
@@ -455,6 +472,7 @@ fun ThemeCard(theme: ThemeSummary, inUse: Boolean, onClick: () -> Unit, modifier
                 Text(theme.author ?: "—", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 TargetsLabel(theme.targets)
             }
+            if (showInactive && !inUse) Pill("未启用")
             if (theme.warningCount > 0) {
                 Pill(pluralStringResource(R.plurals.library_warnings, theme.warningCount, theme.warningCount), tone = Tone.Warning)
             }
@@ -468,7 +486,7 @@ fun KindBadge(kind: ThemeKind) {
         stringResource(if (kind == ThemeKind.BASE) R.string.library_base_single else R.string.library_sub_single),
         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
         color = Color.White,
-        modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.32f)).padding(horizontal = 8.dp, vertical = 3.dp),
+        modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.56f)).padding(horizontal = 8.dp, vertical = 3.dp),
     )
 }
 
@@ -483,7 +501,7 @@ fun OriginBadge(origin: ThemeOrigin) {
         label,
         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
         color = Color.White,
-        modifier = Modifier.clip(CircleShape).background(Color(0xCC7C6CF2)).padding(horizontal = 8.dp, vertical = 3.dp),
+        modifier = Modifier.clip(CircleShape).background(Color(0xF26551D5)).padding(horizontal = 8.dp, vertical = 3.dp),
     )
 }
 
@@ -494,7 +512,7 @@ private fun TargetsLabel(targets: Set<HostApp>) {
         HostApp.QQ in targets -> stringResource(R.string.host_qq)
         else -> stringResource(R.string.host_wechat)
     }
-    Text(text, style = MaterialTheme.typography.labelSmall, color = Kmeext.colors.textTertiary)
+    Text(text, style = MaterialTheme.typography.labelSmall, color = Kmeext.colors.textSecondary)
 }
 
 /** Theme cover image, or a generated gradient cover when the theme ships none. */
@@ -540,31 +558,4 @@ fun rememberImage(ref: ImageRef?): ImageBitmap? {
         }
     }
     return state
-}
-
-@Composable
-private fun ImportButton(progress: Float?, collapsed: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val colors = Kmeext.colors
-    val showLabel = !collapsed || progress != null
-    val label = stringResource(R.string.action_import)
-    Row(
-        modifier
-            .shadow(10.dp, RoundedCornerShape(20.dp), ambientColor = colors.accent.copy(alpha = 0.3f), spotColor = colors.accent.copy(alpha = 0.3f))
-            .clip(RoundedCornerShape(20.dp))
-            .background(Brush.linearGradient(listOf(colors.accent, colors.accent.copy(alpha = 0.86f))))
-            .clickable(enabled = progress == null, role = Role.Button, onClickLabel = label, onClick = onClick)
-            .animateContentSize()
-            .padding(horizontal = if (showLabel) Space.l else 14.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(if (progress == null) Icons.Rounded.Add else Icons.Outlined.FileOpen, if (showLabel) null else label, tint = colors.onAccent, modifier = Modifier.size(20.dp))
-        if (showLabel) {
-            Spacer(Modifier.size(Space.xs))
-            Text(
-                if (progress == null) label else stringResource(R.string.import_progress, (progress * 100).toInt()),
-                style = MaterialTheme.typography.labelLarge,
-                color = colors.onAccent,
-            )
-        }
-    }
 }

@@ -3,6 +3,16 @@ package io.github.kazewwk.kmeext.manager.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import java.io.ByteArrayOutputStream
+import java.security.MessageDigest
+import java.security.DigestOutputStream
+import java.io.FilterInputStream
+import java.io.IOException
+import kotlin.coroutines.cancellation.CancellationException
+import io.github.kazewwk.kmeext.kmeer.KmeerReadBudget
+import io.github.kazewwk.kmeext.kmeer.KmeerSizeException
+import io.github.kazewwk.kmeext.kmeer.probeKmeer
+import io.github.kazewwk.kmeext.manager.api.KmeerScanEntry
 import android.net.Uri
 import android.provider.OpenableColumns
 import io.github.kazewwk.kmeext.kmeer.KmeerConverter
@@ -38,6 +48,8 @@ import io.github.kazewwk.kmeext.theme.source.ThemeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -50,6 +62,7 @@ import java.util.UUID
 
 internal const val DEFAULT_THEME = "kmeext.base.glass"
 private const val BUILT_IN_ASSETS = "kmeext-themes"
+private const val DELETE_JOURNAL = "_pendingDeletes"
 private const val ARCHIVE_MAX = 270L * 1024 * 1024
 
 private val androidKmeerPngReader = object : KmeerPngReader {
@@ -85,6 +98,8 @@ internal class DefaultThemeLibrary(
     private val root: File,
     private val userAssets: UserAssets,
     internal val lock: Any = Any(),
+    private val kmeerBudget: KmeerReadBudget = KmeerReadBudget(),
+    private val deleteGeneration: (File) -> Boolean = File::deleteRecursively,
 ) : ThemeLibrary {
     private val indexFile = File(root, "index.json")
     private val _themes = MutableStateFlow<List<ThemeSummary>>(emptyList())
@@ -92,26 +107,34 @@ internal class DefaultThemeLibrary(
     private val _revision = MutableStateFlow(0L)
     val revision = _revision.asStateFlow()
     private val records = linkedMapOf<String, InstalledTheme>()
+    private var pendingDeletes = emptySet<String>()
     private val kmeerChanges = mutableMapOf<String, Long>()
     @Volatile private var imageRecords = emptyMap<String, InstalledTheme>()
     private var initialized = false
+    internal var isActiveTheme: (String) -> Boolean = { false }
+
 
     fun initialize() = synchronized(lock) {
         if (initialized) return@synchronized
         root.ensureDirectory()
-        indexFile.readJson()?.forEach { (id, metadata) ->
+        val index = resultOf { indexFile.readJson() }.getOrNull()
+        val deletionJournal = index?.get(DELETE_JOURNAL)
+        require(deletionJournal == null || deletionJournal is JsonArray &&
+            deletionJournal.all { it is kotlinx.serialization.json.JsonPrimitive && it.isString }) { "主题删除记录无效" }
+        pendingDeletes = index?.strings(DELETE_JOURNAL).orEmpty().toSet()
+        require(pendingDeletes.all(::validGenerationPath)) { "主题删除记录无效" }
+        index?.forEach { (id, metadata) ->
             val entry = metadata as? JsonObject ?: return@forEach
             val folder = entry.text("folder")
             val segments = folder?.split('/') ?: return@forEach
-            if (!ThemeManifest.isValidId(id) || segments.size != 3 || segments[0] != id ||
-                SemVer.parseOrNull(segments[1]) == null || !PathRules.isValid(segments[2])) return@forEach
+            if (segments[0] != id || !validGenerationPath(folder) || folder in pendingDeletes) return@forEach
             val directory = File(root, folder)
             val loaded = resultOf { LoadedTheme.load(directory.toPath()) }.getOrNull() ?: return@forEach
             if (loaded.id == id) {
                 records[id] = InstalledTheme(loaded, directory, entry.flag("builtIn") == true,
                     entry.number("installedAtMillis") ?: 0, entry.number("sizeBytes") ?: 0, decodeIssues(entry),
                     ThemeOrigin.entries.firstOrNull { it.name == entry.text("origin") } ?: ThemeOrigin.KMEEXT,
-                    entry.objectAt("conversion")?.toConversionReport())
+                    entry.objectAt("conversion")?.toConversionReport(), entry.text("sourceHash"))
             }
         }
         initializeBuiltIns()
@@ -246,35 +269,161 @@ internal class DefaultThemeLibrary(
     }
 
     override suspend fun import(source: Uri, onProgress: (Float) -> Unit): ImportResult =
-        importUri(source, ARCHIVE_MAX, onProgress) { archive ->
-            val converter = KmeerConverter(androidKmeerPngReader)
-            withConversionDirectory { output ->
-                val reports = converter.convertImport(archive.toPath(), output.toPath(), repository())?.values
-                if (reports == null) installThemes(listOf(InstallInput(archive)), onProgress)
-                else {
-                    val inputs = reports.map { report ->
-                        val directory = if (reports.size == 1) output else File(output, report.themeId)
-                        InstallInput(directory, origin = ThemeOrigin.KMEER, conversion = report.toManagerReport())
+        importUri(source, ARCHIVE_MAX, onProgress) { archive, hash, progress ->
+            installThemeArchive(archive, progress, hash)
+        }
+
+    override suspend fun inspectKmeer(source: Uri, name: String, size: Long): KmeerScanEntry? =
+        withContext(Dispatchers.IO) {
+            val job = currentCoroutineContext()
+            val checkpoint = { job.ensureActive() }
+            var hash: String? = null
+            resultOf {
+                initialize()
+                val scanLimit = minOf(ARCHIVE_MAX, kmeerBudget.expandedBytes)
+                if (size > scanLimit) throw KmeerSizeException()
+                withImportFile({ readSource(source) }, scanLimit, progress = { checkpoint() }) { archive, digest ->
+                    hash = digest
+                    val budget = readBudget(checkpoint)
+                    val previews = File(context.cacheDir, "kmeer-previews").ensureDirectory()
+                    val preview = File(previews, "$digest.png")
+                    val variants = probeKmeer(archive.toPath(), budget) { path ->
+                        if (!preview.isFile) previewPng(path.toFile())?.let { data ->
+                            preview.writeAtomically { it.write(data) }
+                        }
+                    } ?: return@withImportFile null
+                    val status = synchronized(lock) {
+                        preflightScan(variants, digest, name.endsWith(".zip", true))
                     }
-                    installThemes(inputs, onProgress)
+                    KmeerScanEntry(source, variants.first().info.name, variants.first().info.author, archive.length(),
+                        digest, null, status, previewFile = preview.path.takeIf { preview.isFile })
                 }
+            }.getOrElse {
+                KmeerScanEntry(source, name, null, size, hash, null, (it as Exception).toImportFailure().scanStatus())
             }
         }
+
+    private fun preflightScan(
+        variants: List<io.github.kazewwk.kmeext.kmeer.KmeerVariantMetadata>, hash: String, distribution: Boolean,
+    ): KmeerScanEntry.Status {
+        val repo = repository()
+        if (variants.any { missingThemeParent(repo, it.parentIds.map { id -> id to null }) != null }) {
+            return KmeerScanEntry.Status.MISSING_PARENT
+        }
+        val found = variants.map { records[it.id] }
+        if (found.all { it?.sourceHash == hash }) return KmeerScanEntry.Status.INSTALLED
+        val expected = SemVer.parse("1.0.0")
+        if (found.any { record ->
+                record != null && (record.loaded.version > expected || record.origin != ThemeOrigin.KMEER ||
+                    record.sourceHash != null && record.sourceHash != hash && !canRecoverKmeer(record, distribution))
+            }) {
+            return KmeerScanEntry.Status.CONFLICT
+        }
+        // Old catalogs lack a digest of the original file. Installation can compare effective
+        // content once every selected variant has been converted, without doing that work here.
+        return KmeerScanEntry.Status.READY
+    }
+
+    override suspend fun installScanned(
+        entry: KmeerScanEntry, shouldStop: () -> Boolean, onProgress: (Float) -> Unit,
+    ): ImportResult {
+        var last: ImportResult = importFailure(ImportStage.UNREADABLE, "无法读取", "")
+        for (source in listOf(entry.uri) + entry.alternatives) {
+            last = importUri(source, ARCHIVE_MAX, onProgress, shouldStop) { archive, hash, progress ->
+                if (entry.status != KmeerScanEntry.Status.READY || hash != entry.sha256) {
+                    return@importUri importFailure(ImportStage.UNREADABLE, "无法读取", "文件已更改，请重新扫描")
+                }
+                installThemeArchive(archive, progress, hash, allowExisting = true)
+            }
+            if (last.scanStatus() != KmeerScanEntry.Status.UNREADABLE) break
+        }
+        return last
+    }
+
+    private fun installThemeArchive(
+        archive: File, progress: (Float) -> Unit, hash: String, allowExisting: Boolean = false,
+    ): ImportResult = withConversionDirectory { output ->
+        val budget = readBudget { progress(.7f) }
+        val inputs = convertKmeer(archive, output, hash, budget) ?: listOf(InstallInput(archive))
+        var committed: ImportResult? = null
+        while (committed == null) {
+            progress(.7f)
+            val snapshot = synchronized(lock) { records.toMap() }
+            val legacy = if (allowExisting) inputs.mapNotNull { input ->
+                val manifest = LoadedTheme.load(input.file.toPath()).manifest
+                val old = snapshot[manifest.id]
+                if (old?.origin != ThemeOrigin.KMEER || old.sourceHash != null || old.loaded.version != manifest.version) {
+                    null
+                } else {
+                    val equal = resultOf {
+                        sameTheme(input.file, old.loaded.source, effectiveKmeer = true, checkpoint = budget.checkpoint)
+                    }.getOrDefault(false)
+                    manifest.id to LegacyComparison(old, equal)
+                }
+            }.toMap() else emptyMap()
+            committed = synchronized(lock) {
+                progress(.7f)
+                if (legacy.any { (id, compared) -> records[id] !== compared.record }) null
+                else installThemes(inputs, progress, allowExisting, legacy)
+            }
+        }
+        committed
+    }
+
+    private fun readBudget(checkpoint: () -> Unit) = KmeerReadBudget(
+        kmeerBudget.expandedBytes, kmeerBudget.imagePixels,
+        checkpoint = { kmeerBudget.checkpoint(); checkpoint() },
+        inspectImage = { bytes ->
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            if (options.outWidth > 0 && options.outHeight > 0) options.outWidth to options.outHeight else null
+        },
+    )
+
+    private fun convertKmeer(archive: File, output: File, hash: String, budget: KmeerReadBudget): List<InstallInput>? {
+        val reports = KmeerConverter(androidKmeerPngReader, budget)
+            .convertImport(archive.toPath(), output.toPath(), repository())?.values ?: return null
+        return reports.map { report ->
+            val directory = if (reports.size == 1) output else File(output, report.themeId)
+            InstallInput(directory, origin = ThemeOrigin.KMEER, conversion = report.toManagerReport(), sourceHash = hash)
+        }
+    }
+
+    private fun previewPng(file: File): ByteArray? {
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, options)
+        val longest = maxOf(options.outWidth, options.outHeight)
+        if (longest <= 0) return null
+        options.inSampleSize = 1
+        while ((longest - 1) / options.inSampleSize >= 256) options.inSampleSize *= 2
+        options.inJustDecodeBounds = false
+        val image = BitmapFactory.decodeFile(file.path, options) ?: return null
+        return try {
+            ByteArrayOutputStream().use { out ->
+                if (image.compress(Bitmap.CompressFormat.PNG, 100, out)) out.toByteArray() else null
+            }
+        } finally {
+            image.recycle()
+        }
+    }
 
     override suspend fun importKmeerLibrary(source: Uri, onProgress: (Float) -> Unit): ImportResult =
         importKmeerLibrary(source, onProgress, replaceSameVersion = false)
 
     internal suspend fun importKmeerLibrary(
         source: Uri, onProgress: (Float) -> Unit, replaceSameVersion: Boolean,
-    ): ImportResult = importUri(source, KmeerLibraryImporter.MAX_ARCHIVE_BYTES, onProgress) { archive ->
+    ): ImportResult = importUri(source, KmeerLibraryImporter.MAX_ARCHIVE_BYTES, onProgress) { archive, _, progress ->
         withConversionDirectory { output ->
             val sourceName = context.displayName(source).orEmpty()
             val bases = KmeerLibraryImporter(KmeerConverter(androidKmeerPngReader))
                 .import(archive.toPath(), output.toPath(), sourceName)
-            installThemes(bases.values.map { report ->
-                InstallInput(File(output, report.themeId), origin = ThemeOrigin.KMEER_COMPAT_BASE,
-                    conversion = report.toManagerReport(), replaceSameVersion = replaceSameVersion)
-            }, onProgress)
+            synchronized(lock) {
+                progress(.7f)
+                installThemes(bases.values.map { report ->
+                    InstallInput(File(output, report.themeId), origin = ThemeOrigin.KMEER_COMPAT_BASE,
+                        conversion = report.toManagerReport(), replaceSameVersion = replaceSameVersion)
+                }, progress)
+            }
         }
     }
 
@@ -288,20 +437,51 @@ internal class DefaultThemeLibrary(
         else -> null
     }
 
-    private suspend fun importUri(
-        source: Uri, limit: Long, progress: (Float) -> Unit, process: (File) -> ImportResult,
-    ): ImportResult = withContext(Dispatchers.IO) {
-        resultOf {
-            progress(0f)
-            val length = context.contentResolver.openAssetFileDescriptor(source, "r")?.use { it.length }
-                ?.takeIf { it > 0 } ?: limit
-            context.readUri(source).use { input ->
-                synchronized(lock) {
-                    initialize()
-                    withImportFile(input, limit, length, progress, process)
-                }
+    private fun readSource(source: Uri): InputStream {
+        val input = try {
+            context.readUri(source)
+        } catch (exception: Exception) {
+            throw UnreadableKmeerSource(exception)
+        }
+        return object : FilterInputStream(input) {
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int = try {
+                super.read(buffer, offset, length)
+            } catch (exception: IOException) {
+                throw UnreadableKmeerSource(exception)
+            } catch (exception: SecurityException) {
+                throw UnreadableKmeerSource(exception)
             }
-        }.getOrElse { (it as Exception).toImportFailure() }
+        }
+    }
+
+    private suspend fun importUri(
+        source: Uri, limit: Long, progress: (Float) -> Unit, shouldStop: () -> Boolean = { false },
+        process: (File, String, (Float) -> Unit) -> ImportResult,
+    ): ImportResult = withContext(Dispatchers.IO) {
+        val jobContext = currentCoroutineContext()
+        val reportProgress: (Float) -> Unit = { value ->
+            if (value < 1f) {
+                jobContext.ensureActive()
+                if (shouldStop()) throw CancellationException("安装已停止")
+            }
+            progress(value)
+        }
+        try {
+            resultOf {
+                reportProgress(0f)
+                initialize()
+                val length = resultOf {
+                    context.contentResolver.openAssetFileDescriptor(source, "r")?.use { it.length }
+                }.getOrNull()?.takeIf { it > 0 } ?: limit
+                if (length > limit) throw KmeerSizeException()
+                withImportFile({ readSource(source) }, limit, length, reportProgress) { archive, hash ->
+                    process(archive, hash, reportProgress)
+                }
+            }.getOrElse { (it as Exception).toImportFailure() }
+        } catch (cancelled: CancellationException) {
+            jobContext.ensureActive()
+            throw cancelled
+        }
     }
 
     private fun <T> withConversionDirectory(process: (File) -> T): T {
@@ -313,22 +493,32 @@ internal class DefaultThemeLibrary(
         }
     }
 
-    private fun withImportFile(
-        input: InputStream,
+    private fun <T> withImportFile(
+        openInput: () -> InputStream,
         limit: Long,
         estimatedBytes: Long = limit,
         progress: (Float) -> Unit = {},
-        process: (File) -> ImportResult,
-    ): ImportResult {
+        process: (File, String) -> T,
+    ): T {
         val archive = File.createTempFile(".import-", ".kxtheme", root)
+        val digest = MessageDigest.getInstance("SHA-256")
         try {
-            archive.outputStream().use { output ->
-                input.copyBounded(output, limit) { bytes ->
-                    progress((bytes.toDouble() / estimatedBytes).coerceAtMost(1.0).toFloat() * .65f)
+            openInput().use { input ->
+                DigestOutputStream(archive.outputStream(), digest).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > limit) throw KmeerSizeException()
+                        progress((total.toDouble() / estimatedBytes).coerceAtMost(1.0).toFloat() * .65f)
+                        output.write(buffer, 0, count)
+                    }
                 }
             }
             progress(.7f)
-            return process(archive)
+            return process(archive, digest.digest().toHexString())
         } finally {
             archive.delete()
         }
@@ -340,14 +530,21 @@ internal class DefaultThemeLibrary(
         val origin: ThemeOrigin = ThemeOrigin.KMEEXT,
         val conversion: ConversionReport? = null,
         val replaceSameVersion: Boolean = false,
+        val sourceHash: String? = null,
     )
 
-    private fun installThemes(inputs: List<InstallInput>, progress: (Float) -> Unit = {}): ImportResult {
+    private data class LegacyComparison(val record: InstalledTheme, val equal: Boolean)
+
+    private fun installThemes(
+        inputs: List<InstallInput>, progress: (Float) -> Unit = {}, allowExisting: Boolean = false,
+        legacy: Map<String, LegacyComparison> = emptyMap(),
+    ): ImportResult {
         val updated = records.toMutableMap()
         val installed = mutableListOf<InstalledTheme>()
         val created = mutableListOf<File>()
         val replaced = mutableListOf<InstalledTheme>()
         var committed = false
+        var updatedHashes = false
         try {
             for (input in inputs) {
                 val path = input.file.toPath()
@@ -355,14 +552,9 @@ internal class DefaultThemeLibrary(
                 val policy = if (input.builtIn) ReservedIdPolicy.ALLOW else ReservedIdPolicy.REJECT
                 val result = ThemeSource.open(path).use { source ->
                     val loaded = LoadedTheme.load(source, policy)
-                    val global = loaded.manifest.extends
-                    if (global != null && repo.find(global.id, global.version) == null) {
-                        return ImportResult.MissingParent(global.id, global.version.text)
-                    }
-                    val missing = ThemeResolver.sectionParents(loaded).values.firstOrNull {
-                        repo.find(it)?.manifest?.kind != ManifestKind.BASE
-                    }
-                    if (missing != null) return ImportResult.MissingParent(missing, "*")
+                    val parents = loaded.manifest.extends?.let { listOf(it.id to it.version) }.orEmpty() +
+                        ThemeResolver.sectionParents(loaded).values.map { it to null }
+                    missingThemeParent(repo, parents)?.let { return it }
                     ThemeValidator(repo, policy).validate(source)
                 }
                 val manifest = result.manifest
@@ -382,12 +574,21 @@ internal class DefaultThemeLibrary(
                             (manifest.versionCode ?: 0) > (installedManifest.versionCode ?: 0))
                     } else manifest.isNewerThan(installedManifest)
                 } ?: true
-                if (previous != null && !newer) {
+                if (allowExisting && input.sourceHash != null && previous?.origin == input.origin &&
+                    (input.sourceHash == previous.sourceHash ||
+                        legacy[manifest.id]?.equal == true)) {
+                    val tagged = previous.copy(sourceHash = input.sourceHash)
+                    updated[manifest.id] = tagged
+                    updatedHashes = updatedHashes || tagged != previous
+                    installed += tagged
+                    continue
+                }
+                if (previous != null && (!newer || allowExisting && input.origin == ThemeOrigin.KMEER &&
+                        manifest.version == previous.loaded.version)) {
                     val sameVersion = manifest.version == previous.loaded.version
                     val sameCompatOrigin = input.origin == ThemeOrigin.KMEER_COMPAT_BASE && previous.origin == input.origin
                     val recoveringChild = sameVersion && input.origin == ThemeOrigin.KMEER && previous.origin == input.origin &&
-                        (previous.loaded.manifest.extends?.id == DEFAULT_THEME ||
-                            (previous.conversion?.needsDistributionZip == true && input.conversion?.needsDistributionZip == false))
+                        canRecoverKmeer(previous, distribution = input.conversion?.needsDistributionZip == false)
                     if (input.builtIn || (sameCompatOrigin && sameVersion && sameTheme(input.file, previous.loaded.source))) {
                         installed += previous
                         continue
@@ -404,43 +605,53 @@ internal class DefaultThemeLibrary(
                 val builtIn = input.builtIn || (previous?.builtIn == true && input.origin == ThemeOrigin.KMEER_COMPAT_BASE)
                 val candidate = InstalledTheme(LoadedTheme.load(directory.toPath()), directory, builtIn,
                     System.currentTimeMillis(), size, issues.filter { it.severity == ValidationIssue.Severity.WARNING },
-                    input.origin, input.conversion)
+                    input.origin, input.conversion, input.sourceHash)
                 updated[manifest.id] = candidate
                 installed += candidate
                 if (previous != null) replaced += previous
             }
             for (previous in replaced) validateDependents(previous.loaded.id, updated)
             progress(.95f)
-            if (created.isNotEmpty()) {
+            if (created.isNotEmpty() || updatedHashes) {
                 val changed = replaced.map { it.loaded.id }.filter { id ->
                     updated[id]?.origin == ThemeOrigin.KMEER_COMPAT_BASE || updated[id]?.origin == ThemeOrigin.KMEER
                 }
-                save(updated, changed)
+                save(updated, changed, pendingDeletes + replaced.map { generationPath(it.directory) })
             }
             committed = true
-            replaced.forEach { it.directory.removeGeneration() }
+            resultOf { retryDeletes() }
             progress(1f)
             val primary = installed.first()
             return ImportResult.Success(primary.summary(), replaced.firstOrNull { it.loaded.id == primary.loaded.id }
-                ?.loaded?.version?.toString(), primary.issues, primary.conversion, installed.drop(1).map(InstalledTheme::summary))
+                ?.loaded?.version?.toString(), primary.issues, primary.conversion, installed.drop(1).map(InstalledTheme::summary), installedCount = created.size)
         } finally {
             if (!committed) created.forEach { it.removeGeneration() }
         }
     }
 
-    private fun sameTheme(candidate: File, installed: ThemeSource): Boolean =
+    private fun canRecoverKmeer(previous: InstalledTheme, distribution: Boolean): Boolean =
+        previous.loaded.manifest.extends?.id == DEFAULT_THEME ||
+            distribution && previous.conversion?.needsDistributionZip == true
+
+    private fun sameTheme(
+        candidate: File, installed: ThemeSource, effectiveKmeer: Boolean = false, checkpoint: () -> Unit = {},
+    ): Boolean =
         ThemeSource.open(candidate.toPath()).use { source ->
-            val paths = source.list()
-            if (paths != installed.list()) return@use false
+            fun ThemeSource.effectivePaths() = list().filterNot { effectiveKmeer && it == KMEER_REPORT }.toSet()
+            val paths = source.effectivePaths()
+            if (paths != installed.effectivePaths()) return@use false
             paths.all { path ->
+                checkpoint()
                 if (path.endsWith(".json")) {
                     val next = ThemeJson.parse(source.read(path), path)
                     val previous = ThemeJson.parse(installed.read(path), path)
                     next == previous || path == LoadedTheme.THEME &&
-                        next.withoutSampledKmeerColors() == previous.withoutSampledKmeerColors()
+                        next.withoutSampledKmeerColors() == previous.withoutSampledKmeerColors() ||
+                        effectiveKmeer && path == LoadedTheme.MANIFEST && next is JsonObject && previous is JsonObject &&
+                        JsonObject(next - "versionCode") == JsonObject(previous - "versionCode")
                 } else {
                     source.size(path) == installed.size(path) && source.open(path).use { left ->
-                        installed.open(path).use { right -> left.sameBytes(right) }
+                        installed.open(path).use { right -> left.sameBytes(right, checkpoint) }
                     }
                 }
             }
@@ -507,11 +718,60 @@ internal class DefaultThemeLibrary(
     override suspend fun delete(id: String): Result<Unit> = ioResult {
         synchronized(lock) {
             initialize()
-            val record = records[id] ?: error("找不到主题 $id")
-            check(!record.builtIn) { "内置主题不能删除" }
-            check(records.values.none { id in dependencies(it) }) { "有已安装主题继承此主题" }
-            save(records - id)
-            record.directory.removeGeneration()
+            check(!isActiveTheme(id)) { "正在使用的主题不能删除" }
+            val record = records[id]
+            if (record != null) {
+                check(!record.builtIn) { "内置主题不能删除" }
+                check(records.values.none { id in dependencies(it) }) { "有已安装主题继承此主题" }
+                save(records - id, deletes = pendingDeletes + generationPath(record.directory))
+            } else {
+                check(pendingDeletes.any { it.substringBefore('/') == id }) { "找不到主题 $id" }
+            }
+            retryDeletes()
+            check(pendingDeletes.none { it.substringBefore('/') == id }) { "主题文件未能删除，可重试" }
+        }
+    }
+
+    override suspend fun rebuildIndex(): Result<Unit> = ioResult {
+        synchronized(lock) {
+            initialize()
+            require(pendingDeletes.all(::validGenerationPath)) { "主题删除记录无效" }
+            val remainingDeletes = remainingDeletes()
+            val rebuilt = records.mapNotNull { (id, record) ->
+                resultOf { record.copy(loaded = LoadedTheme.load(record.directory.toPath())) }
+                    .getOrNull()?.takeIf { it.loaded.id == id }?.let { id to it }
+            }.toMap(linkedMapOf())
+            root.listFiles().orEmpty().filter { it.isDirectory && ThemeManifest.isValidId(it.name) }
+                .filterNot { it.name in rebuilt }.forEach { folder ->
+                    val recovered = folder.listFiles().orEmpty().filter { SemVer.parseOrNull(it.name) != null }
+                        .flatMap { it.listFiles().orEmpty().toList() }
+                        .filterNot { generationPath(it) in pendingDeletes }
+                        .mapNotNull { generation ->
+                            resultOf { LoadedTheme.load(generation.toPath(), ReservedIdPolicy.REJECT) }.getOrNull()
+                                ?.takeIf { it.id == folder.name }?.let { it to generation }
+                        }.maxWithOrNull(compareBy({ it.first.version }, { it.second.lastModified() }))
+                    if (recovered != null) {
+                        val (loaded, directory) = recovered
+                        val report = resultOf { File(directory, KMEER_REPORT).readJson()?.toKmeerReport() }.getOrNull()
+                        val origin = when {
+                            loaded.id.startsWith("kmeer.compat.") -> ThemeOrigin.KMEER_COMPAT_BASE
+                            report != null -> ThemeOrigin.KMEER
+                            else -> ThemeOrigin.KMEEXT
+                        }
+                        rebuilt[folder.name] = InstalledTheme(loaded, directory, false, directory.lastModified(),
+                            directory.walkTopDown().filter(File::isFile).sumOf(File::length), emptyList(), origin, report)
+                    }
+                }
+            while (true) {
+                val validator = ThemeValidator(InMemoryThemeRepository(rebuilt.values.map { it.loaded }), ReservedIdPolicy.ALLOW)
+                val invalid = rebuilt.values.filter { record ->
+                    !resultOf { validator.validate(record.loaded.source).isValid }.getOrDefault(false)
+                }.map { it.loaded.id }
+                if (invalid.isEmpty()) break
+                invalid.forEach(rebuilt::remove)
+            }
+            save(rebuilt, deletes = remainingDeletes)
+            initializeBuiltIns()
         }
     }
 
@@ -526,7 +786,9 @@ internal class DefaultThemeLibrary(
         }
     }
 
-    private fun save(updated: Map<String, InstalledTheme>, changedKmeer: List<String> = emptyList()) {
+    private fun save(
+        updated: Map<String, InstalledTheme>, changedKmeer: List<String> = emptyList(), deletes: Set<String> = pendingDeletes,
+    ) {
         indexFile.writeJson(JsonObject(updated.mapValues { (_, record) ->
             buildJsonObject {
                 put("folder", record.directory.relativeTo(root).invariantSeparatorsPath)
@@ -534,6 +796,7 @@ internal class DefaultThemeLibrary(
                 put("installedAtMillis", record.installedAt)
                 put("sizeBytes", record.size)
                 put("origin", record.origin.name)
+                record.sourceHash?.let { put("sourceHash", it) }
                 record.conversion?.let { put("conversion", it.toJson()) }
                 put("issues", JsonArray(record.issues.map { issue ->
                     buildJsonObject {
@@ -542,7 +805,8 @@ internal class DefaultThemeLibrary(
                     }
                 }))
             }
-        }))
+        } + (DELETE_JOURNAL to jsonStrings(deletes))))
+        pendingDeletes = deletes.toSet()
         records.clear()
         records.putAll(updated)
         imageRecords = records.toMap()
@@ -561,6 +825,7 @@ internal class DefaultThemeLibrary(
         val issues: List<ValidationIssue>,
         val origin: ThemeOrigin,
         val conversion: ConversionReport?,
+        val sourceHash: String? = null,
     ) {
         fun summary(): ThemeSummary = with(loaded.manifest) {
             ThemeSummary(id, name(), author?.name, version.toString(), ThemeKind.valueOf(kind.name),
@@ -569,10 +834,30 @@ internal class DefaultThemeLibrary(
         }
     }
 
-    private fun File.removeGeneration() {
-        deleteRecursively()
+    private fun generationPath(directory: File) = directory.relativeTo(root).invariantSeparatorsPath
+
+    private fun validGenerationPath(path: String): Boolean {
+        val parts = path.split('/')
+        return parts.size == 3 && ThemeManifest.isValidId(parts[0]) &&
+            SemVer.parseOrNull(parts[1]) != null && PathRules.isValid(parts[2])
+    }
+
+    private fun remainingDeletes() = pendingDeletes.filterTo(linkedSetOf()) { path ->
+        val generation = File(root, path)
+        !resultOf { generation.removeGeneration() }.getOrDefault(false)
+    }
+
+    private fun retryDeletes() {
+        if (pendingDeletes.isEmpty()) return
+        val remaining = remainingDeletes()
+        if (remaining != pendingDeletes) save(records.toMap(), deletes = remaining)
+    }
+
+    private fun File.removeGeneration(): Boolean {
+        if (!deleteGeneration(this)) return false
         parentFile?.delete()
         parentFile?.parentFile?.delete()
+        return true
     }
 
     private fun decodeIssues(entry: JsonObject): List<ValidationIssue> =

@@ -65,7 +65,7 @@
 ### 1.5 配置来源
 
 - **主题设置**：当前主题 Realm 的 AobaString（键值）。只有当前主题目录存在 `data` 时（`f7804`）才读，否则一律用模块默认值。
-- **用户偏好**：Kmeer 自己的 SharedPreferences，例如 `blur_bg_home/side/chat/other`（位图模糊）、`top_h_size_f/s/l/fl/b`（各模块头部缩放百分比）、`height_size_b`、`cut_size`、`cb_show`（显示聊天背景）、`is_on_spbg_mode` 与 `is_ex_spbg_mode`（彩蛋开关、主图与彩蛋图互换）、`diy_spbg_str`（自定义彩蛋关键词）、`hide_my_head` 与 `hide_you_head`（隐藏头像）、`bubble_margin_*` 与 `fad_*`（覆盖主题值）、`is_open_rm_theme` 与 `rm_theme_time`（冷启动随机轮换主题，间隔默认 20000 ms）（`K:p149/AbstractC1913` 静态初始化）。
+- **用户偏好**：Kmeer 自己的 SharedPreferences，例如 `blur_bg_home/side/chat/other`（位图模糊）、`top_h_size_f/s/l/fl/b`（各模块头部缩放百分比）、`height_size_b`、`cut_size`、`cb_show`（显示聊天背景）、`is_on_spbg_mode` 与 `is_ex_spbg_mode`（彩蛋开关、主图与彩蛋图互换）、`diy_spbg_str`（自定义彩蛋关键词）、`hide_my_head` 与 `hide_you_head`（隐藏头像）、`bubble_margin_*` 与 `fad_*`（覆盖主题值）（`K:p149/AbstractC1913` 静态初始化）。
 
 ---
 
@@ -346,7 +346,7 @@
 
 | 布局（资源 ID，根类） | 区域 | Kmeer 改动 | 锚点 | Kmeext 做法 |
 |---|---|---|---|---|
-| `ej4`（0x7f0d0f3e，`mobileqq.tab.TabFrameLayout` `33u`） | 主框架（新版 Tab） | 在 `DragFrameLayout`（`b9o`）最底层插入 `NTHomeBG`；`ViewPager2`（`34n`）外包竖向 LinearLayout，上方放 `HomeMarginTop`；`QQBlurViewWrapper`（`kmr`）改为 0 宽、0.1dp 高、alpha 0；`QQTabLayout`（`33s`）改为 0px；`include ati`（`e3u`，头像区）改为 0 宽、alpha 0；顶层追加 `NTHomeView`（全屏控制器：按类名找 QQTabLayout、ViewPager2、ClipSkinnableRecycleView、TitleAreaHeadLayout，按 Tab 文字“消息/频道/联系人”找 Tab 项，主题轮换）、`HomeBottomView`（自绘底栏和弹出菜单）、`getViewLists`（隐藏的“导出布局树”调试按钮，把 View 树写进外部存储的 `LayoutLog.txt`） `X:ej4` | `DragFrameLayout`、`ViewPager2`、`QQBlurViewWrapper`、`QQTabLayout`（背景 `skin_bottom_bar_background_theme_version2`） | 背景层插在 `DragFrameLayout` 的 index 0（或内容根最底层）。`headerHeight` 改成会话 RecyclerView 的顶部 padding + `clipToPadding=false`。`QQBlurViewWrapper` 不改尺寸，停用模糊绘制。`QQTabLayout` 背景换成 `tabBar` 材质。“导出布局树”可放进 Kmeext 管理器的诊断功能 |
+| `ej4`（0x7f0d0f3e，`mobileqq.tab.TabFrameLayout` `33u`） | 主框架（新版 Tab） | 在 `DragFrameLayout`（`b9o`）最底层插入 `NTHomeBG`；`ViewPager2`（`34n`）外包竖向 LinearLayout，上方放 `HomeMarginTop`；`QQBlurViewWrapper`（`kmr`）改为 0 宽、0.1dp 高、alpha 0；`QQTabLayout`（`33s`）改为 0px；`include ati`（`e3u`，头像区）改为 0 宽、alpha 0；顶层追加 `NTHomeView`（全屏控制器：按类名找 QQTabLayout、ViewPager2、ClipSkinnableRecycleView、TitleAreaHeadLayout，按 Tab 文字“消息/频道/联系人”找 Tab 项）、`HomeBottomView`（自绘底栏和弹出菜单）、`getViewLists`（隐藏的“导出布局树”调试按钮，把 View 树写进外部存储的 `LayoutLog.txt`） `X:ej4` | `DragFrameLayout`、`ViewPager2`、`QQBlurViewWrapper`、`QQTabLayout`（背景 `skin_bottom_bar_background_theme_version2`） | 背景层插在 `DragFrameLayout` 的 index 0（或内容根最底层）。`headerHeight` 改成会话 RecyclerView 的顶部 padding + `clipToPadding=false`。`QQBlurViewWrapper` 不改尺寸，停用模糊绘制。`QQTabLayout` 背景换成 `tabBar` 材质。“导出布局树”可放进 Kmeext 管理器的诊断功能 |
 | `ej8`（0x7f0d0f42，ConstraintLayout） | 平板/折叠屏分栏主框架 | 外包一层 ConstraintLayout，追加 `getViewLists` `X:ej8` | 左 `FragmentContainerView`（`r3f`，权重 0.3），右 `FragmentContainerView`（`r3e`、`r3c`，0.7），右侧占位 FrameLayout `r3d`（背景 `qui_common_bg_splash`，中间是 200×96dp 的 `qui_splash_bg`） | PageRules 单列分栏态；右侧占位背景透明化 |
 | `ati`（0x7f0d1849，`mobileqq.activity.home.view.TitleAreaHeadLayout`） | 主页左上头像 | 根与 `QQProAvatarView`（`conversation_head`）alpha 0 `X:ati` | 同左 | 不隐藏；`AvatarStyler` + `icons titleBar.avatarFrame` |
 | `cne`（0x7f0d044e，FrameLayout `19j`） | 会话列表容器 | `HongBaoSmartRefreshLayout`（`17o`）+ `ClipSkinnableRecycleView`（`oaz`）外面依次套 `NTHomeCutListView`（可折叠，高 = cut_size×80dp+5dp）、`FadingEdgeLayout`、RelativeLayout `X:cne` | `ClipSkinnableRecycleView` | 不包裹。渐隐用 OverlayLayer 画蒙版，或用 RecyclerView 自带的 fading edge；`listInset` 用 RecyclerView 的 padding 实现 |

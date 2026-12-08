@@ -37,6 +37,7 @@ import io.github.kazewwk.kmeext.theme.KmeerLab
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -131,17 +132,18 @@ class FakeKmeextManager(
 
     private val labSettings = MutableStateFlow(KmeerLab())
     private val labPending = MutableStateFlow(false)
-    private var publishedLab = KmeerLab().toHostJson()
+    private var publishedLab = KmeerLab().toJson()
 
     override val kmeerLab = object : KmeerLabRepository {
         override val settings = labSettings.asStateFlow()
         override val pendingPublish = labPending.asStateFlow()
 
         override suspend fun update(transform: (KmeerLab) -> KmeerLab): Result<KmeerLab> {
-            val next = transform(labSettings.value).normalized()
+            val previous = labSettings.value
+            val next = transform(previous).normalized()
             labSettings.value = next
-            if (scheme.liveSync.value) scheme.publishNow()
-            else labPending.value = next.toHostJson() != publishedLab
+            if (scheme.liveSync.value && next.toJson() != previous.toJson()) scheme.publishNow()
+            else labPending.value = next.toJson() != publishedLab
             return Result.success(next)
         }
     }
@@ -161,6 +163,8 @@ class FakeKmeextManager(
         private val live = MutableStateFlow(true)
         override val active: StateFlow<Scheme> = flow.asStateFlow()
         override val publish: StateFlow<PublishState> = publishFlow.asStateFlow()
+        override val previewRevision = MutableStateFlow(0L)
+        override val labOverridesReset = emptyFlow<Unit>()
         override val liveSync: StateFlow<Boolean> = live.asStateFlow()
         override suspend fun preview(app: HostApp, dark: Boolean) = ResolvedPreview(
             app = app,
@@ -179,7 +183,7 @@ class FakeKmeextManager(
         }
         override suspend fun importUserAsset(source: Uri, kind: UserAssetKind) = Result.success("user-assets/demo")
         override suspend fun publishNow(): Result<Unit> {
-            publishedLab = labSettings.value.toHostJson()
+            publishedLab = labSettings.value.toJson()
             labPending.value = false
             return Result.success(Unit)
         }

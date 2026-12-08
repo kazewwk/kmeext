@@ -4,6 +4,7 @@ import android.util.Log
 import android.os.ParcelFileDescriptor
 import io.github.kazewwk.kmeext.manager.api.HostApp
 import io.github.kazewwk.kmeext.theme.KmeerLab
+import io.github.kazewwk.kmeext.theme.BundleReader
 import io.github.kazewwk.kmeext.theme.ThemeJson
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -47,7 +48,21 @@ internal class Delivery(
         local.text(PUBLISHED_KMEER_LAB) ?: "{}"
     }
 
-    fun publishBundle(kmeerLab: KmeerLab = KmeerLab(), build: (Long, File) -> Unit): PublishedBundle = synchronized(bundleLock) {
+    private var bundleSources: Pair<String, Set<String>>? = null
+
+    fun publishedThemeIds(): Set<String> = synchronized(lock) {
+        val current = currentFile("bundle") ?: return@synchronized emptySet()
+        bundleSources?.takeIf { it.first == current.name }?.let { return@synchronized it.second }
+        resultOf {
+            BundleReader.open(current.toPath()).use { bundle ->
+                bundle.sources.mapTo(linkedSetOf()) { it.id }
+            }
+        }.getOrDefault(emptySet()).also { bundleSources = current.name to it }
+    }
+
+    fun publishBundle(
+        kmeerLab: KmeerLab = KmeerLab(), validate: () -> Unit = {}, build: (Long, File) -> Unit,
+    ): PublishedBundle = synchronized(bundleLock) {
         val service = if (legacy) null else requireModern()
         val version = synchronized(lock) {
             val remoteVersion = (service?.preferences()?.get("bundleVersion") as? Number)?.toLong() ?: 0
@@ -59,9 +74,11 @@ internal class Delivery(
         val name = "kmeext-b-$version.kxbundle"
         val pending = File.createTempFile(".bundle-", ".tmp", directory)
         try {
+            validate()
             build(version, pending)
             val contentHash = pending.bundleContentHash()
             synchronized(lock) {
+                validate()
                 if (service != null) check(service === remote()) { "发布期间框架连接已变更，请重试" }
                 val prefs = service?.preferences()
                 val remoteFiles = service?.listFiles().orEmpty()
@@ -84,7 +101,7 @@ internal class Delivery(
                 val values = mapOf("bundle" to name, "bundleVersion" to version, "bundleSha256" to pending.sha256())
                 deliver(service, "bundle", name, pending, values, BUNDLE_NAME, remoteCurrent,
                     mapOf("previousBundle" to previous, "bundlePublishedAt" to at,
-                        PUBLISHED_KMEER_LAB to kmeerLab.toHostJson().toString()))
+                        PUBLISHED_KMEER_LAB to kmeerLab.toJson().toString()), validate)
                 PublishedBundle(version, at, File(directory, name).length())
             }
         } finally {
@@ -114,13 +131,16 @@ internal class Delivery(
         service: FrameworkService?, key: String, name: String, pending: File,
         values: Map<String, Any?>, pattern: Regex, remoteCurrent: String?,
         localMetadata: Map<String, Any?> = emptyMap(),
+        validate: () -> Unit = {},
     ) {
         val previous = local.text(key)
         val target = File(directory, name)
         // Stage the complete local copy first. Its pointer remains unchanged during the remote commit.
         RandomAccessFile(pending, "rw").use { it.fd.sync() }
+        validate()
         target.replaceWith(pending)
         service?.writeFile(name, target)
+        validate()
         service?.commit(values)
         updateLocal(values + localMetadata)
         pruneLocal(pattern, setOfNotNull(name, previous))

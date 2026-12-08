@@ -78,8 +78,9 @@ fun PhoneFrame(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
 @Composable
 fun rememberPreview(app: HostApp, dark: Boolean, version: Any? = null): ResolvedPreview? {
     val manager = LocalManager.current
+    val revision by manager.scheme.previewRevision.collectAsStateWithLifecycle()
     return key(manager, app, dark) {
-        val preview by produceState<ResolvedPreview?>(null, version) {
+        val preview by produceState<ResolvedPreview?>(null, version, revision) {
             value = manager.scheme.preview(app, dark)
         }
         preview

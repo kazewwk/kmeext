@@ -37,6 +37,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -71,7 +75,11 @@ fun toneColor(tone: Tone): Color {
     }
 }
 
-/** Small rounded label: status, kind badges, filters. */
+/**
+ * Small rounded label: status, kind badges, filters.
+ * Set [onImage] when the pill sits over artwork: it then gets a near-opaque window backing so the
+ * label keeps its contrast whatever the picture underneath looks like.
+ */
 @Composable
 fun Pill(
     text: String,
@@ -79,12 +87,15 @@ fun Pill(
     tone: Tone = Tone.Neutral,
     dot: Boolean = false,
     icon: ImageVector? = null,
+    onImage: Boolean = false,
 ) {
     val color = toneColor(tone)
+    val colors = Kmeext.colors
     Row(
         modifier
             .clip(CircleShape)
-            .background(color.copy(alpha = if (Kmeext.colors.dark) 0.18f else 0.12f))
+            .then(if (onImage) Modifier.background(colors.window.copy(alpha = 0.9f)) else Modifier)
+            .background(color.copy(alpha = if (colors.dark) 0.18f else 0.12f))
             .padding(horizontal = Space.s - 2.dp, vertical = Space.xxs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -94,6 +105,26 @@ fun Pill(
         Text(text, style = MaterialTheme.typography.labelMedium, color = color, maxLines = 1)
     }
 }
+
+/**
+ * Fades scrolled content out under the page header instead of cutting it with a hard line.
+ * Put it before the scroll modifier so the mask stays fixed to the viewport. [progress] is 0 at
+ * the top of the list and 1 once the content has scrolled past [height].
+ */
+fun Modifier.scrollEdgeFade(progress: () -> Float, height: Dp = 24.dp): Modifier =
+    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            val amount = progress().coerceIn(0f, 1f)
+            if (amount > 0f) {
+                val edge = height.toPx()
+                drawRect(
+                    Brush.verticalGradient(0f to Color.Black.copy(alpha = 1f - amount), 1f to Color.Black, startY = 0f, endY = edge),
+                    size = Size(size.width, edge),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+        }
 
 @Composable
 fun SectionHeader(

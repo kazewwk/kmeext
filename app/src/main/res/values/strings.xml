@@ -122,7 +122,7 @@
     <string name="detail_builtin">内置</string>
     <string name="detail_byline">%1$s · v%2$s · %3$s</string>
     <string name="detail_edit_in_studio">在工作室中编辑</string>
-    <string name="detail_now_using">已切换到“%1$s”</string>
+    <string name="theme_switch_lab_defaults_restored">已切换主题，气泡边距等实验室设置已恢复为主题默认</string>
     <string name="detail_added_to_mix">已把“%1$s”加入混搭</string>
     <string name="detail_exported">已导出</string>
     <string name="detail_delete_failed">删除失败</string>
@@ -571,4 +571,7 @@
     <string name="special_scope_sent">发出的消息</string>
     <string name="special_scope_any">全部</string>
     <string name="pages_special_case">区分大小写</string>
+    <string name="library_kmeer">Kmeer</string>
+    <string name="import_stage_unreadable">无法读取</string>
+    <string name="import_stage_too_large">文件过大</string>
 </resources>

@@ -1,6 +1,5 @@
 package io.github.kazewwk.kmeext.theme
 
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -21,7 +20,6 @@ data class KmeerLab(
     val chat: Chat? = null,
     val egg: Egg? = null,
     val display: Display? = null,
-    val rotation: Rotation? = null,
     val experimental: Experimental? = null,
 ) {
     @Serializable
@@ -51,15 +49,6 @@ data class KmeerLab(
     data class Display(val chatBackground: Boolean? = null, val cameraEntry: Boolean? = null)
 
     @Serializable
-    data class Rotation(val enabled: Boolean? = null, val intervalHours: Int? = null, val scope: Scope? = null) {
-        @Serializable
-        enum class Scope {
-            @SerialName("module") MODULE,
-            @SerialName("all") ALL,
-        }
-    }
-
-    @Serializable
     data class Experimental(val antiRevoke: Boolean? = null)
 
     /** Clamp numeric overrides and canonicalize empty sections to null. */
@@ -78,18 +67,14 @@ data class KmeerLab(
         chat = chat?.takeUnless { it == Chat() },
         egg = egg?.copy(keywords = egg.keywords?.toList())?.takeUnless { it == Egg() },
         display = display?.takeUnless { it == Display() },
-        rotation = rotation?.copy(intervalHours = rotation.intervalHours?.coerceIn(0, 100))?.takeUnless { it == Rotation() },
         experimental = experimental?.takeUnless { it == Experimental() },
     )
 
     fun toJson(): JsonObject = json.encodeToJsonElement(normalized()).jsonObject
 
-    /** The bundle uses the same field names as local settings. */
-    fun toHostJson(): JsonObject = copy(rotation = null).toJson()
-
     /** Resolve at field granularity, with the supplied theme values taking precedence over Kmeer defaults. */
     fun withDefaults(theme: KmeerLab = KmeerLab()): KmeerLab =
-        normalized().over(theme.copy(topScale = null, rotation = null).over(DEFAULTS))
+        normalized().over(theme.copy(topScale = null).over(DEFAULTS))
 
     private fun over(fallback: KmeerLab) = KmeerLab(
         blur = Blur(blur?.home ?: fallback.blur?.home, blur?.chat ?: fallback.blur?.chat,
@@ -108,8 +93,6 @@ data class KmeerLab(
         egg = Egg(egg?.enabled ?: fallback.egg?.enabled, egg?.reverse ?: fallback.egg?.reverse,
             egg?.keywords ?: fallback.egg?.keywords),
         display = Display(display?.chatBackground ?: fallback.display?.chatBackground, display?.cameraEntry ?: fallback.display?.cameraEntry),
-        rotation = Rotation(rotation?.enabled ?: fallback.rotation?.enabled, rotation?.intervalHours ?: fallback.rotation?.intervalHours,
-            rotation?.scope ?: fallback.rotation?.scope),
         experimental = Experimental(experimental?.antiRevoke ?: fallback.experimental?.antiRevoke),
     )
 
@@ -131,15 +114,10 @@ data class KmeerLab(
             chat = Chat(hidePeerAvatar = false, hideSelfAvatar = false, longPressSendVoice = true),
             egg = Egg(enabled = true, reverse = false, keywords = DEFAULT_EGG_KEYWORDS),
             display = Display(chatBackground = true, cameraEntry = true),
-            // Kmeer defaults to a sub-hour delay and rotates among all installed themes.
-            rotation = Rotation(enabled = false, intervalHours = 0, scope = Rotation.Scope.ALL),
             experimental = Experimental(antiRevoke = false),
         )
 
         fun fromJson(value: JsonElement?): KmeerLab =
             if (value == null || value == JsonNull) KmeerLab() else json.decodeFromJsonElement<KmeerLab>(value).normalized()
-
-        internal fun fromHostJson(value: JsonElement?): KmeerLab =
-            fromJson(if (value is JsonObject) value.without("rotation") else value)
     }
 }

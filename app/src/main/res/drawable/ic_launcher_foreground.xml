@@ -1,16 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Kmeext mark: a rounded K with a four-point sparkle in its open side. Keep inside the 66dp safe zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:fillColor="#59FFFFFF"
-        android:pathData="M54,30c13.25,0 24,10.75 24,24s-10.75,24 -24,24s-24,-10.75 -24,-24s10.75,-24 24,-24z" />
-    <path
-        android:pathData="M38,38C44,52 48,64 54,74C60,64 64,52 70,38"
-        android:strokeWidth="7"
+        android:pathData="M38,36L38,72M60,36L42,54M46,51L61,72"
+        android:strokeWidth="7.5"
         android:strokeColor="#FFFFFFFF"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#FFFFF4FA"
+        android:pathData="M66,45Q67,53 75,54Q67,55 66,63Q65,55 57,54Q65,53 66,45Z" />
 </vector>

@@ -214,6 +214,8 @@ sealed interface ImportResult {
         val conversion: ConversionReport? = null,
         /** Additional themes created by the same import, such as Kmeer variants or compatibility bases. */
         val alsoInstalled: List<ThemeSummary> = emptyList(),
+        /** Generations committed by this import. Reusing a matching installation does not count. */
+        val installedCount: Int = 1 + alsoInstalled.size,
     ) : ImportResult
 
     /** The archive is valid but its parent theme is not installed. Nothing was imported. */
@@ -239,6 +241,22 @@ interface ThemeLibrary {
      */
     suspend fun importKmeerLibrary(source: Uri, onProgress: (Float) -> Unit = {}): ImportResult =
         ImportResult.Failure("当前版本还不支持从 Kmeer 适配包生成兼容底包", emptyList())
+
+    /** Inspect a candidate without altering the installed library. Null means unrelated ZIP. */
+    suspend fun inspectKmeer(source: Uri, name: String, size: Long): KmeerScanEntry? = null
+
+    /** Recheck the selected source content before committing an installation. */
+    suspend fun installScanned(entry: KmeerScanEntry, onProgress: (Float) -> Unit = {}): ImportResult =
+        installScanned(entry, shouldStop = { false }, onProgress = onProgress)
+
+    suspend fun installScanned(
+        entry: KmeerScanEntry,
+        shouldStop: () -> Boolean,
+        onProgress: (Float) -> Unit = {},
+    ): ImportResult =
+        import(entry.uri, onProgress)
+
+    suspend fun rebuildIndex(): Result<Unit> = Result.success(Unit)
 
     suspend fun export(id: String, target: Uri): Result<Unit>
 
@@ -284,6 +302,7 @@ data class ResolvedPreview(
 interface PreviewAssets {
     fun open(path: String): InputStream?
     fun exists(path: String): Boolean
+    fun size(path: String): Long? = null
     /** Source reference accepted by scheme overrides for a resolved preview asset. */
     fun editorReference(path: String): String? = null
 }
@@ -308,6 +327,10 @@ data class SubThemeExport(
 interface SchemeRepository {
     val active: StateFlow<Scheme>
     val publish: StateFlow<PublishState>
+    val previewRevision: StateFlow<Long>
+
+    /** Emits after a theme switch removes saved laboratory overrides. */
+    val labOverridesReset: Flow<Unit>
 
     /** When true, every scheme change is published to hosts after a short debounce. */
     val liveSync: StateFlow<Boolean>

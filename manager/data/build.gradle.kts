@@ -9,8 +9,11 @@ android {
     namespace = "io.github.kazewwk.kmeext.manager.data"
     compileSdk = 37
 
+    buildFeatures.buildConfig = true
+
     defaultConfig {
         minSdk = 27
+        buildConfigField("String", "GITHUB_REPOSITORY", "\"kazewwk/kmeext\"")
         consumerProguardFiles("consumer-rules.pro")
     }
 

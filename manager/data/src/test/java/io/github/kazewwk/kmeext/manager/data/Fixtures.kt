@@ -38,6 +38,7 @@ internal class FakeFramework(
     var failCommit = false
     var failAfterLocalPreferenceUpdate = false
     var failWrite = false
+    var beforeListFiles: (() -> Unit)? = null
     val events = mutableListOf<String>()
     val files = linkedMapOf<String, ByteArray>()
     val prefs = linkedMapOf<String, Any?>()
@@ -58,7 +59,10 @@ internal class FakeFramework(
         }
         if (failCommit) error("commit failed")
     }
-    override fun listFiles() = files.keys.toList()
+    override fun listFiles(): List<String> {
+        beforeListFiles?.invoke()
+        return files.keys.toList()
+    }
     override fun writeFile(name: String, from: File) {
         events += "write:$name"
         if (failWrite) error("write failed")

@@ -54,6 +54,7 @@ class DefaultKmeextManager internal constructor(
     override val themes: ThemeLibrary get() = library
     private val schemes = DefaultSchemeRepository(context, storage.root, library, userAssets, storage.delivery, worker)
     override val scheme: SchemeRepository get() = schemes
+
     override val kmeerLab: KmeerLabRepository get() = schemes.kmeerLab
     private val recovery = FrameworkRecovery(legacy, frameworkRepository, storage.delivery, schemes::publishNow) {
         HostApp.entries.filterTo(linkedSetOf()) { app ->

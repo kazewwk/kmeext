@@ -126,7 +126,7 @@ object BundleWriter {
                     if (key == "apply" || key == "darkApply") value.mapStrings(transform = replace)!! else value
                 })
             })))
-            val lab = kmeerLab.toHostJson()
+            val lab = kmeerLab.toJson()
             val rewrittenViews = JsonObject(styles.mapValues { (_, host) ->
                 val modes = host.mapStrings(transform = replace) as JsonObject
                 JsonObject(modes + ("kmeerLab" to lab))
