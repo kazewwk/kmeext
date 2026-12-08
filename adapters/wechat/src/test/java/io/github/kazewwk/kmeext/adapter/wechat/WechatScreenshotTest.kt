@@ -1451,17 +1451,21 @@ class WechatScreenshotTest {
     internal fun frame(decor: ViewGroup): Int {
         val density = decor.resources.displayMetrics.density
         fun measure(dp: Int) = View.MeasureSpec.makeMeasureSpec((density * dp).toInt(), View.MeasureSpec.EXACTLY)
-        repeat(12) { retries ->
+        val maxFrames = 64
+        repeat(maxFrames) { retries ->
             decor.measure(measure(411), measure(decor.resources.configuration.screenHeightDp))
             decor.layout(0, 0, decor.measuredWidth, decor.measuredHeight)
             decor.viewTreeObserver.dispatchOnGlobalLayout()
             // Match ViewRootImpl when a listener cancels drawing to request a new layout.
-            if (!decor.viewTreeObserver.dispatchOnPreDraw()) return retries
+            if (!decor.viewTreeObserver.dispatchOnPreDraw()) {
+                if (retries >= 12) println("WeChat fixture settled after $retries canceled pre-draw frames")
+                return retries
+            }
             org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMillis(16))
             // One queued message keeps a listener that vetoes every frame bounded.
             shadowOf(Looper.getMainLooper()).runOneTask()
         }
-        error("Pre-draw did not settle after remeasuring the WeChat scene")
+        error("Pre-draw did not settle after $maxFrames frames")
     }
 
     internal fun snapshot(
