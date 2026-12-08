@@ -111,7 +111,8 @@ class WindowStylers internal constructor(
                    insets: io.github.kazewwk.kmeext.theme.model.Insets? = null, behindContent: Boolean = false) =
         visuals.background(view, value, radius, insets, behindContent = behindContent)
 
-    fun drawable(view: View, value: Background?, radius: Float = 0f) = value?.let { visuals.drawable(view, it, radius) }
+    fun drawable(view: View, value: Background?, radius: Float = 0f, fitPatch: Boolean = false) =
+        value?.let { visuals.drawable(view, it, radius, fitPatch) }
 
     fun backgroundDrawable(view: View, drawable: Drawable) = visuals.setDrawable(view, drawable)
 

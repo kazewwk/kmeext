@@ -83,13 +83,14 @@ class BubbleStyler @JvmOverloads internal constructor(
 
     /** Shared entry point for a Kmeer skin drawn inside the host's existing message layout. */
     fun applyKmeer(
-        view: View, self: Boolean, margins: Insets, usePressed: Boolean = false,
+        view: View, self: Boolean, margins: Insets, usePressed: Boolean = false, fitPatch: Boolean = false,
     ): Boolean {
         val set = theme.components.bubble ?: return false
         val skin = (if (self) set.self else set.peer) ?: return false
         val budget = styles.budget ?: return false
         val spec = styles.mapper.bubble(skin, budget) ?: return false
-        val mapped = withDarkPatch(spec.copy(pressed = spec.pressed.takeIf { usePressed }, kmeerMargin = styles.mapper.insets(margins)))
+        val mapped = withDarkPatch(spec.copy(pressed = spec.pressed.takeIf { usePressed },
+            kmeerMargin = styles.mapper.insets(margins), fitPatch = fitPatch))
         return styles.bubble(view, mapped, imageDim = skin.imageDim, preserveHostPadding = true)
     }
 

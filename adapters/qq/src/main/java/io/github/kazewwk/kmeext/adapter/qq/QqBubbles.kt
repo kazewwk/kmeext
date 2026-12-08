@@ -322,7 +322,7 @@ internal class QqBubbles(private val runtime: QqRuntime) {
                     margins.right!!.toFloat(), margins.bottom!!.toFloat())
                 val targets = set.applyTo ?: BubbleSetStyle.APPLY_TARGETS
                 stylers.bubble.restore(owner, nativeOwner, text, reply)
-                if (!stylers.bubble.applyKmeer(owner, self, paintMargins)) return@style
+                if (!stylers.bubble.applyKmeer(owner, self, paintMargins, fitPatch = true)) return@style
                 stylers.symmetricQqPadding(nativeOwner, self)
                 val labels = listOfNotNull(text, reply).distinct()
                 val darkImageInk = if (theme.dark && spec.image?.normal != null) model.color("textPrimary")?.let(::StateValue)

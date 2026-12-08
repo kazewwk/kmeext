@@ -285,7 +285,7 @@ internal class VisualStyles(
             replacesNative = effective != Background.None)
     }
 
-    fun drawable(view: View, value: Background, radius: Float = 0f): Drawable? {
+    fun drawable(view: View, value: Background, radius: Float = 0f, fitPatch: Boolean = false): Drawable? {
         fun create(state: VisualState): Drawable? = when (val spec = mapper.background(value, state).spec) {
             is BackgroundSpec.Color -> GradientDrawable().apply {
                 setColor(spec.color)
@@ -295,7 +295,7 @@ internal class VisualStyles(
             is BackgroundSpec.Image -> {
                 val path = assets.path(spec.asset)
                 val image = if (path?.endsWith(".9.png", true) == true) {
-                    factory.create(view, BubbleSpec(BubbleFill.Patch(spec.asset), radius))?.drawable
+                    factory.create(view, BubbleSpec(BubbleFill.Patch(spec.asset), radius, fitPatch = fitPatch))?.drawable
                 } else assets.bitmap(spec.asset)?.let { BitmapDrawable(view.resources, it) }
                 image?.apply { dimImage(spec.dim) }
             }
@@ -305,7 +305,7 @@ internal class VisualStyles(
             is BackgroundSpec.Slideshow -> spec.items.firstOrNull()?.let { assets.bitmap(it) }?.let { BitmapDrawable(view.resources, it) }
             is BackgroundSpec.Layers -> {
                 val layers = (value.forState(state) as? Background.Layers)?.layers.orEmpty()
-                android.graphics.drawable.LayerDrawable(layers.mapNotNull { drawable(view, it, radius) }.toTypedArray())
+                android.graphics.drawable.LayerDrawable(layers.mapNotNull { drawable(view, it, radius, fitPatch) }.toTypedArray())
             }
         }
         val normal = create(VisualState.NORMAL) ?: return null

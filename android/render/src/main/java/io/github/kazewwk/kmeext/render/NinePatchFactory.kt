@@ -1,9 +1,14 @@
 package io.github.kazewwk.kmeext.render
 
 import android.graphics.Bitmap
+import android.graphics.ColorFilter
 import android.graphics.NinePatch
 import android.graphics.Rect
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.DrawableWrapper
 import android.graphics.drawable.NinePatchDrawable
+import android.util.LruCache
+import kotlin.math.floor
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -16,21 +21,39 @@ object NinePatchFactory {
     fun create(
         bitmap: Bitmap, uncompiled: Boolean = false, insets: Rect? = null, autoNinePatch: Boolean = false,
         recolor: ((Bitmap, NinePatchGuides) -> Bitmap)? = null,
-    ): NinePatchDrawable? = createPatch(bitmap, uncompiled, insets, autoNinePatch, 1f, false, recolor)
+    ): NinePatchDrawable? = createPatch(bitmap, uncompiled, insets, autoNinePatch, 1f, false, recolor)?.drawable()
 
     /** Build the same artwork while keeping the bitmap's content hints out of host measurement. */
     fun createKmeer(
         bitmap: Bitmap, scale: Float = 1f, insets: Rect? = null,
         recolor: ((Bitmap, NinePatchGuides) -> Bitmap)? = null,
         inspect: ((Bitmap, NinePatchGuides) -> Rect?)? = null,
-    ): NinePatchDrawable? = createPatch(bitmap, false, insets, true, scale, true, recolor, inspect)
+    ): NinePatchDrawable? = createPatch(bitmap, false, insets, true, scale, true, recolor, inspect)?.drawable()
+
+    internal fun artwork(
+        bitmap: Bitmap, uncompiled: Boolean, insets: Rect?, autoNinePatch: Boolean,
+        scale: Float, hostPadding: Boolean, fit: Boolean, authored: Boolean,
+        recolor: ((Bitmap, NinePatchGuides) -> Bitmap)?,
+        inspect: ((Bitmap, NinePatchGuides) -> Rect?)? = null,
+    ): Drawable? = createPatch(bitmap, uncompiled, insets, autoNinePatch, scale, hostPadding, recolor, inspect)
+        ?.artwork(fit, authored)
+
+    private data class Patch(val bitmap: Bitmap, val chunk: ByteArray, val guides: NinePatchGuides?, val padding: Rect) {
+        fun drawable() = NinePatchDrawable(null, bitmap, chunk, padding, null)
+
+        fun artwork(fit: Boolean, authored: Boolean): Drawable {
+            val patch = drawable()
+            val tagged = if (authored) KmeerAuthorBubblePatch(patch) else patch
+            return if (fit && guides != null) FittedPatch(tagged, this, guides) else tagged
+        }
+    }
 
     private fun createPatch(
         bitmap: Bitmap, uncompiled: Boolean, insets: Rect?, autoNinePatch: Boolean,
         scale: Float, hostPadding: Boolean, recolor: ((Bitmap, NinePatchGuides) -> Bitmap)?,
         inspect: ((Bitmap, NinePatchGuides) -> Rect?)? = null,
-    ): NinePatchDrawable? {
-        fun painted(original: Bitmap, chunk: ByteArray, guides: NinePatchGuides): NinePatchDrawable {
+    ): Patch? {
+        fun painted(original: Bitmap, chunk: ByteArray, guides: NinePatchGuides): Patch {
             val crop = inspect?.invoke(original, guides)
             val image = recolor?.invoke(original, guides) ?: original
             val colors = if (image === original) chunk else buildChunk(image.width, image.height, guides)
@@ -49,7 +72,7 @@ object NinePatchFactory {
                 }
             }
             // The platform may accept artwork whose metadata cannot be used for clearance.
-            if (hostPadding) return make(bitmap, compiled, Rect())
+            if (hostPadding) return Patch(bitmap, compiled, null, Rect())
             if (!autoNinePatch) return null
         }
         return try {
@@ -77,19 +100,21 @@ object NinePatchFactory {
         }
     }
 
-    internal fun stickerMask(image: Bitmap, guides: NinePatchGuides, scale: Float, crop: Rect?): NinePatchDrawable =
-        makeScaled(image, buildChunk(image.width, image.height, guides), guides, Rect(), scale, crop)
+    internal fun stickerMask(
+        image: Bitmap, guides: NinePatchGuides, scale: Float, crop: Rect?, fit: Boolean = false,
+    ): Drawable = makeScaled(image, buildChunk(image.width, image.height, guides), guides, Rect(), scale, crop)
+        .artwork(fit, authored = false)
 
     private fun makeScaled(
         image: Bitmap, chunk: ByteArray, guides: NinePatchGuides, padding: Rect, scale: Float, crop: Rect?,
-    ): NinePatchDrawable {
+    ): Patch {
         if (crop != null) {
             val cropped = Bitmap.createBitmap(image, crop.left, crop.top, crop.width(), crop.height())
             val bounds = NinePatchGuides(guides.xDivs.map { it - crop.left }.toIntArray(),
                 guides.yDivs.map { it - crop.top }.toIntArray(), Rect())
             return makeScaled(cropped, buildChunk(cropped.width, cropped.height, bounds), bounds, padding, scale, null)
         }
-        if (scale == 1f) return make(image, chunk, padding)
+        if (scale == 1f) return Patch(image, chunk, guides, padding)
         val width = (image.width * scale).toInt().coerceAtLeast(1)
         val height = (image.height * scale).toInt().coerceAtLeast(1)
         fun scaled(divs: IntArray, limit: Int) = divs.mapIndexed { index, value ->
@@ -98,16 +123,70 @@ object NinePatchFactory {
             else coordinate
         }.toIntArray()
         return try {
-            val next = NinePatchGuides(scaled(guides.xDivs, width), scaled(guides.yDivs, height), padding)
+            val scaledPadding = Rect((padding.left * scale).toInt(), (padding.top * scale).toInt(),
+                (padding.right * scale).toInt(), (padding.bottom * scale).toInt())
+            val guidePadding = Rect((guides.padding.left * scale).toInt(), (guides.padding.top * scale).toInt(),
+                (guides.padding.right * scale).toInt(), (guides.padding.bottom * scale).toInt())
+            val next = NinePatchGuides(scaled(guides.xDivs, width), scaled(guides.yDivs, height), guidePadding)
             val scaledChunk = buildChunk(width, height, next)
-            make(Bitmap.createScaledBitmap(image, width, height, true), scaledChunk, padding)
+            Patch(Bitmap.createScaledBitmap(image, width, height, true), scaledChunk, next, scaledPadding)
         } catch (_: IllegalArgumentException) {
-            make(image, chunk, padding)
+            Patch(image, chunk, guides, padding)
         }
     }
 
-    private fun make(bitmap: Bitmap, chunk: ByteArray, padding: Rect): NinePatchDrawable =
-        NinePatchDrawable(null, bitmap, chunk, padding, null)
+    // Keep both fixed axes at the same scale when a narrow or short surface cannot contain them.
+    private class FittedPatch(drawable: Drawable, private val source: Patch, guides: NinePatchGuides) :
+        DrawableWrapper(drawable) {
+        private val fixedWidth = fixedSize(source.bitmap.width, guides.xDivs)
+        private val fixedHeight = fixedSize(source.bitmap.height, guides.yDivs)
+        private var scaleStep = STEPS
+        private var filter: ColorFilter? = null
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            filter = colorFilter
+            super.setColorFilter(colorFilter)
+        }
+
+        override fun getColorFilter() = filter
+
+        override fun onBoundsChange(bounds: Rect) {
+            if (!bounds.isEmpty) {
+                val widthScale = if (fixedWidth == 0) 1f else (bounds.width() - 1f) / fixedWidth
+                val heightScale = if (fixedHeight == 0) 1f else (bounds.height() - 1f) / fixedHeight
+                val step = floor(minOf(1f, widthScale, heightScale) * STEPS).toInt().coerceAtLeast(1)
+                if (step != scaleStep) {
+                    scaleStep = step
+                    val next = scaledPatch(source, step).drawable()
+                    val tag = drawable as? KmeerAuthorBubblePatch
+                    val previous = tag?.drawable ?: drawable
+                    if (previous != null) {
+                        next.alpha = previous.alpha
+                        next.colorFilter = filter
+                        next.isFilterBitmap = true
+                    }
+                    if (tag != null) tag.drawable = next else drawable = next
+                }
+            }
+            super.onBoundsChange(bounds)
+        }
+    }
+
+    private const val STEPS = 32
+    private data class FitKey(val bitmap: Bitmap, val chunkHash: Int, val step: Int)
+    private val fits = object : LruCache<FitKey, Patch>(8 * 1024 * 1024) {
+        override fun sizeOf(key: FitKey, value: Patch) = value.bitmap.allocationByteCount
+    }
+
+    private fun scaledPatch(source: Patch, step: Int): Patch {
+        if (step == STEPS) return source
+        val key = FitKey(source.bitmap, source.chunk.contentHashCode(), step)
+        return fits[key] ?: makeScaled(source.bitmap, source.chunk, checkNotNull(source.guides),
+            source.padding, step.toFloat() / STEPS, null).also { fits.put(key, it) }
+    }
+
+    private fun fixedSize(size: Int, divs: IntArray) =
+        size - divs.indices.step(2).sumOf { divs[it + 1] - divs[it] }
 
     private fun hasTransparentCorners(bitmap: Bitmap): Boolean {
         val right = bitmap.width - 1

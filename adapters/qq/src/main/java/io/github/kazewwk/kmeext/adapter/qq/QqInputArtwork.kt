@@ -154,7 +154,7 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
         val editor = signals.edit ?: return
         val send = signals.send ?: return
         if (!editor.visibleOnScreen() || !send.visibleOnScreen()) return
-        val artwork = styler.drawable(row, fill, radius) ?: return
+        val artwork = styler.drawable(row, fill, radius, fitPatch = true) ?: return
         if (darkSurface != null) artwork.colorFilter = LightingColorFilter(darkSurface, 0)
         val origin = IntArray(2)
         row.getLocationInWindow(origin)

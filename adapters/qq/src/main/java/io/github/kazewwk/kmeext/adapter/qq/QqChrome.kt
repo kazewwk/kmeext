@@ -585,7 +585,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
             else -> null
         }
         val bitmap = (fill as? Background.Image)?.src?.normal?.let { runtime.image(bar, it)?.bitmap }
-        val drawable = if (bitmap?.hasVisiblePixels() != false) styler.drawable(bar, fill) else null
+        val drawable = if (bitmap?.hasVisiblePixels() != false) styler.drawable(bar, fill, fitPatch = true) else null
         if (darkSurface != null) {
             val darkDrawable = drawable?.apply {
                 colorFilter = LightingColorFilter(darkSurface, 0)
@@ -597,9 +597,9 @@ internal class QqChrome(private val runtime: QqRuntime) {
     }
 
     private fun WindowStylers.chatInputBackground(view: View, fill: Background, darkSurface: Int?, radius: Float = 0f) {
-        if (darkSurface != null && fill != Background.None) {
-            drawable(view, fill, radius)?.let { artwork ->
-                artwork.colorFilter = LightingColorFilter(darkSurface, 0)
+        if (fill is Background.Image || fill is Background.Layers || darkSurface != null && fill != Background.None) {
+            drawable(view, fill, radius, fitPatch = true)?.let { artwork ->
+                if (darkSurface != null) artwork.colorFilter = LightingColorFilter(darkSurface, 0)
                 backgroundDrawable(view, artwork)
             }
         } else background(view, fill, radius, behindContent = true)
