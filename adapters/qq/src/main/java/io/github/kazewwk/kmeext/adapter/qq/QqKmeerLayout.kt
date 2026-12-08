@@ -25,6 +25,7 @@ import io.github.kazewwk.kmeext.theme.model.KmeerHomeCard
 import io.github.kazewwk.kmeext.theme.model.LayerEnter
 import io.github.kazewwk.kmeext.theme.model.ThemeColor
 import io.github.kazewwk.kmeext.theme.model.BlurMode
+import io.github.kazewwk.kmeext.theme.model.SurfaceStatusBar
 import io.github.kazewwk.kmeext.theme.model.SurfaceStyle
 import io.github.kazewwk.kmeext.theme.model.ScaleMode
 import io.github.kazewwk.kmeext.theme.model.ScrollAnchor
@@ -144,10 +145,7 @@ internal fun ThemeView.qqContactsSurface(): SurfaceStyle {
 internal fun ThemeView.qqChannelSurface(): SurfaceStyle {
     val channel = model.surface("channel")
     if (model.surfaces["channel"]?.background != null) return channel
-    val discover = model.surface("discover")
-    if (model.surfaces["discover"]?.background != null || model.layout["main"]?.kmeerModule == null) return discover
-    val backdrop = if (model.surfaces["other"]?.background != null) model.surface("other") else model.surface("main")
-    return channel.copy(background = backdrop.background, dim = backdrop.dim ?: channel.dim)
+    return model.surface("discover")
 }
 
 internal fun ThemeView.qqLoginSurface(): SurfaceStyle {
@@ -168,18 +166,29 @@ internal fun ThemeView.qqLoginSurface(): SurfaceStyle {
 
 internal fun ThemeView.qqSecondarySurface(): SurfaceStyle {
     val base = model.surface("secondary")
-    if (model.surfaces["secondary"]?.background != null) return base
-    if (model.surfaces["other"]?.background == null) return base
     val other = model.surface("other")
-    return base.copy(background = other.background, dim = other.dim ?: base.dim)
+    val explicit = model.surfaces["secondary"]
+    val statusBar = model.surfaces["other"]?.statusBar?.let { inherited ->
+        SurfaceStatusBar(
+            color = explicit?.statusBar?.color ?: inherited.color ?: base.statusBar?.color,
+            icons = explicit?.statusBar?.icons ?: inherited.icons ?: base.statusBar?.icons,
+        )
+    } ?: base.statusBar
+    val useOtherBackground = explicit?.background == null && model.surfaces["other"]?.background != null
+    return if (useOtherBackground) base.copy(background = other.background, dim = other.dim ?: base.dim, statusBar = statusBar)
+    else base.copy(statusBar = statusBar)
 }
 
-internal fun SurfaceStyle.qqLabBlur(page: String, lab: KmeerLab.Blur?): SurfaceStyle {
+internal fun SurfaceStyle.qqLabBlur(
+    page: String, lab: KmeerLab.Blur?, qzsPage: Boolean = false, kmeer: Boolean = false,
+): SurfaceStyle {
     val enabled = when (page) {
         "main", "contacts" -> lab?.home
         "chat" -> lab?.chat
         "drawer" -> lab?.side
-        "secondary", "other", "discover", "channel", "profile", "settings" -> lab?.other
+        "secondary" -> if (qzsPage) lab?.other else false.takeIf { kmeer }
+        // Old conversions stored the Kmeer "other" switch on the shared artwork.
+        "other", "discover", "profile", "settings" -> false.takeIf { kmeer }
         else -> null
     } ?: return this
     fun apply(layer: Background): Background = when (layer) {

@@ -65,7 +65,9 @@ internal fun kmeerDarkStyle(
                 if ((original?.get("statusBar") as? JsonObject)?.containsKey("color") == true) {
                     put("statusBar", buildJsonObject {
                         put("color", "@color/chrome")
-                        put("icons", "light")
+                        val icons = (original["statusBar"] as? JsonObject)?.get("icons")
+                        if (page in setOf("other", "secondary") && icons != null) put("icons", icons)
+                        else put("icons", "light")
                     })
                 }
                 (original?.get("special") as? JsonArray)?.let { triggers ->

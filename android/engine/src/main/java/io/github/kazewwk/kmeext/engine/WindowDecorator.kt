@@ -356,7 +356,10 @@ class WindowDecorator internal constructor(
             else -> reportWechat("selection", "bundle ${snapshot.version}, ${if (dark) "dark" else "light"}, page=${tracked.key}",
                 verbose = true)
         }
-        val next = selected.takeIf { !tracked.excluded && tracked.key !in adapter.transparency.excluded && gate.mode != SafeMode.Level.DISABLED }
+        val next = selected?.takeUnless {
+            tracked.excluded || tracked.key in adapter.transparency.excluded || gate.mode == SafeMode.Level.DISABLED ||
+                adapter.usesNativePage(tracked.key, it)
+        }
         val pageChanged = next !== theme || tracked.copy(visible = page.visible) != page
         val appearanceChanged = force || pageChanged
         page = tracked

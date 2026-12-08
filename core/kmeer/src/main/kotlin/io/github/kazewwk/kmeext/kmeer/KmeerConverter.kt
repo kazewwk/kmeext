@@ -33,7 +33,7 @@ class KmeerConverter(private val pngReader: KmeerPngReader) {
 
     companion object {
         // The origin version stays the adaptation version; this orders revisions of the conversion.
-        const val CONVERSION_REVISION = 5L
+        const val CONVERSION_REVISION = 6L
         private const val LIBRARY_CONVERSION_REVISION = 7L
 
         fun compatibilityBase(host: String): String? =
@@ -445,11 +445,12 @@ private class StyleConversion(
         val status = raw("other_bar_font_color")
         if (status != null) {
             scalar("other_bar_font_color", "surfaces.other.statusBar.icons", when (status.trim()) {
-                "0" -> JsonPrimitive("light")
-                "1" -> JsonPrimitive("dark")
+                "0" -> JsonPrimitive("dark")
+                "1" -> JsonPrimitive("light")
                 else -> null
             }, "Converted Kmeer system icon contrast")
         }
+        get(listOf("surfaces", "other", "statusBar"))?.let { put("surfaces.secondary.statusBar", it) }
         for ((id, value) in theme.settings) {
             if (id.startsWith('#')) {
                 val comment = if (value.isBlank()) id else "$id=$value"

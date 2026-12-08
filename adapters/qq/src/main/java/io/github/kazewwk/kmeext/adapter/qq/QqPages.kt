@@ -41,6 +41,7 @@ internal object QqPages {
     const val STARTUP = "startupWidget"
     const val CHAT_VISIBLE = "chatVisible"
     const val GROUP_ASSISTANT = "groupAssistant"
+    const val FORWARD_HISTORY = "$MOBILE.activity.MultiForwardActivity"
 
     val rules = PageRules(
         buildList {
@@ -64,7 +65,7 @@ internal object QqPages {
             add(PageRule("excluded", PUBLIC, "*Gallery*Fragment"))
             add(PageRule("excluded", PUBLIC, "*Login*Fragment"))
             add(PageRule("other", PUBLIC))
-            add(PageRule("secondary", "$MOBILE.activity.MultiForwardActivity"))
+            add(PageRule("secondary", FORWARD_HISTORY))
             add(PageRule("secondary", "$MOBILE.activity.*AssistantActivity"))
             add(PageRule("chat", "$MOBILE.activity.ChatActivity"))
             add(PageRule("chat", "com.tencent.aio.main.activity.ChatActivity"))

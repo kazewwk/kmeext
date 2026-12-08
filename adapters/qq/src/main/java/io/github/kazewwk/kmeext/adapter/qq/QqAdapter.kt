@@ -54,8 +54,14 @@ class QqAdapter : HostAdapter, PageAvatarSource {
         return QqFingerprint.calculate(version, File(app.applicationInfo.sourceDir), File(app.applicationInfo.dataDir))
     }
 
-    override fun surface(activity: Activity, page: String, theme: ThemeView, conversation: String?) =
-        theme.qqDefaultTransparency(page, when (page) {
+    override fun usesNativePage(page: String, theme: ThemeView): Boolean =
+        page == "channel" && theme.model.layout["main"]?.kmeerModule != null
+
+    override fun surface(activity: Activity, page: String, theme: ThemeView, conversation: String?): SurfaceStyle {
+        if (usesNativePage(page, theme)) return SurfaceStyle()
+        val qzsPage = page == "secondary" && (activity.javaClass.name == QqPages.FORWARD_HISTORY ||
+            (runtime?.isGroupAssistant(activity) ?: QqViewSignals(activity).isGroupAssistant))
+        return theme.qqDefaultTransparency(page, when (page) {
             "contacts" -> theme.qqContactsSurface()
             "drawer" -> theme.qqKmeerDrawerSurface()
             "secondary" -> theme.qqSecondarySurface()
@@ -69,7 +75,11 @@ class QqAdapter : HostAdapter, PageAvatarSource {
             }
             "channel" -> theme.qqChannelSurface()
             else -> super.surface(activity, page, theme, conversation)
-        }).let { theme.qqWallpaperGeometry(it, page) }.qqLabBlur(page, runtime?.ctx?.kmeerLab?.overrides?.blur)
+        }).let { theme.qqWallpaperGeometry(it, page) }.qqLabBlur(
+            page, runtime?.ctx?.kmeerLab?.overrides?.blur, qzsPage,
+            kmeer = theme.model.layout["main"]?.kmeerModule != null,
+        )
+    }
 
     override fun isDark(activity: Activity) =
         QqColors.nightTheme(activity.classLoader) ?: super.isDark(activity)
@@ -398,6 +408,9 @@ internal class QqRuntime(private val adapter: QqAdapter) {
             }?.filter { it.isType(QqFinders.SWIPE) }?.forEach(rows::apply)
         }
     }
+
+    fun isGroupAssistant(activity: Activity): Boolean =
+        signals(activity).isGroupAssistant || visibleFragments(activity).any { "TroopAssistant" in it.javaClass.name }
 
     private fun visibleFragments(activity: Activity): List<Any> {
         val public = QqReflect.call(activity, "getFragment")

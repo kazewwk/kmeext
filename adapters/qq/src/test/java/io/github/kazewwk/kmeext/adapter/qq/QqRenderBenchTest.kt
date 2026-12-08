@@ -193,28 +193,23 @@ class QqRenderBenchTest {
         }
     }
 
-    @Test fun rrineChannelLabelsUseTheDarkPanelAndStayReadable() = withThemes { loaded ->
-        RuntimeEnvironment.setQualifiers("+night")
+    @Test fun kmeerChannelKeepsQQWallpaperTextAndNavigationNative() = withThemes { loaded ->
         val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.rrine")
         Host(temp.root, theme).use { host ->
-            val fixture = host.show("channel", true)
-            host.awaitArtwork()
-            val channel = checkNotNull(QqViewSignals(host.activity).channelRoot)
-            val panel = (channel.background as android.graphics.drawable.GradientDrawable).color!!.defaultColor
-            assertEquals(theme.view(HostTarget.QQ, true).model.color("surface")?.argb, panel)
-            val decor = host.activity.window.decorView
-            val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
-            try {
-                decor.draw(Canvas(bitmap))
-                val location = IntArray(2)
-                for (label in channel.tree().filterIsInstance<android.widget.TextView>()) {
-                    label.getLocationInWindow(location)
-                    val bg = bitmap.getPixel(location[0] - fixture.dp(3), location[1] + label.height / 2)
-                    val contrast = ColorContrast.ratio(ThemeColor(label.currentTextColor), ThemeColor(bg))
-                    assertTrue("${label.text}: $contrast:1", contrast >= 4.5)
-                }
-            } finally {
-                bitmap.recycle()
+            for (dark in listOf(false, true)) {
+                RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
+                host.show("home", dark)
+                val fixture = host.show("channel", dark)
+                host.awaitArtwork()
+                val channel = checkNotNull(QqViewSignals(host.activity).channelRoot)
+                assertEquals(fixture.secondary, (channel.background as ColorDrawable).color)
+                assertEquals(fixture.ink, checkNotNull(fixture.title).currentTextColor)
+                assertEquals(View.VISIBLE, fixture.tab.visibility)
+                assertNull(host.surface("channel", theme).background)
+                val content = host.activity.findViewById<View>(android.R.id.content)
+                assertNull(content.control("展开快捷导航"))
+                tap(content, fixture.tabButtons[0])
+                assertEquals("conversation", fixture.lastClickedTab)
             }
         }
     }
@@ -990,6 +985,63 @@ class QqRenderBenchTest {
             val collapsed = host.show("assistant", false).list!!.height
             assertTrue(collapsed < expanded)
         }
+    }
+
+    @Test fun qzsBarsAndOtherBlurStayOnTheirIntendedPages() = withThemes { loaded ->
+        val theme = n8ThemeWithOtherBar(loaded)
+        Host(temp.root, theme).use { host ->
+            fun blurred(background: io.github.kazewwk.kmeext.theme.model.Background?): Boolean = when (background) {
+                is io.github.kazewwk.kmeext.theme.model.Background.Image ->
+                    background.blurMode == io.github.kazewwk.kmeext.theme.model.BlurMode.KMEER
+                is io.github.kazewwk.kmeext.theme.model.Background.Layers -> background.layers.any(::blurred)
+                else -> false
+            }
+            host.publish(theme, KmeerLab(blur = KmeerLab.Blur(other = true)))
+            val paths = listOf("assistant" to "secondary", "forward" to "secondary", "settings" to "settings",
+                "discover" to "discover", "channel" to "channel")
+            for ((screen, key) in paths) {
+                host.show(screen, false)
+                val surface = host.surface(key, theme)
+                assertEquals(screen, key == "secondary", blurred(surface.background))
+                if (key == "secondary") {
+                    assertEquals(io.github.kazewwk.kmeext.theme.model.BarStyle.LIGHT, surface.statusBar?.icons)
+                    assertEquals(Color.rgb(32, 33, 36), host.activity.window.statusBarColor)
+                    assertEquals(0, host.activity.window.decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR)
+                }
+            }
+            // No lab override: the imported blur flag still belongs to QQ's two Qzs pages.
+            host.publish(theme)
+            host.show("assistant", false)
+            assertTrue(blurred(host.surface("secondary", theme).background))
+            assertFalse(blurred(host.surface("other", theme).background))
+            host.publish(theme, KmeerLab(blur = KmeerLab.Blur(other = false)))
+            host.show("forward", false)
+            assertFalse(blurred(host.surface("secondary", theme).background))
+        }
+    }
+
+    private fun n8ThemeWithOtherBar(loaded: List<LoadedTheme>, module: String = "hana"): ResolvedTheme {
+        val id = "kmeer.compat.$module"
+        val source = loaded.single { it.id == id }
+        val apps = source.theme.getValue("apps").jsonObject
+        val qq = apps.getValue("qq").jsonObject
+        val surfaces = qq.getValue("surfaces").jsonObject
+        val other = surfaces.getValue("other").jsonObject
+        val backdrop = other.getValue("background").jsonObject
+        val layers = backdrop.getValue("layers") as kotlinx.serialization.json.JsonArray
+        val setBlur = layers.map { layer ->
+            val obj = layer.jsonObject
+            if (obj["type"] == JsonPrimitive("image") && obj["z"] == JsonPrimitive(0))
+                JsonObject(obj + ("blur" to JsonObject(mapOf("mode" to JsonPrimitive("kmeer"))))) else layer
+        }
+        val bar = JsonObject(mapOf("icons" to JsonPrimitive("light"), "color" to JsonPrimitive("#202124")))
+        val nextOther = JsonObject(other + mapOf("statusBar" to bar,
+            "background" to JsonObject(backdrop + ("layers" to kotlinx.serialization.json.JsonArray(setBlur)))))
+        val nextSurfaces = JsonObject(surfaces + ("other" to nextOther))
+        val edited = JsonObject(source.theme + ("apps" to JsonObject(apps + ("qq" to JsonObject(qq + ("surfaces" to nextSurfaces))))))
+        val repository = InMemoryThemeRepository(loaded.filterNot { it === source } +
+            LoadedTheme(source.manifest, edited, source.rulesJson, source.source))
+        return ThemeResolver(repository).resolve(id)
     }
 
     @Test fun captureLabOverrides() = captureLab(false)

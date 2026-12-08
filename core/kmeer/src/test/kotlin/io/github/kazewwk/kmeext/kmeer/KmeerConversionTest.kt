@@ -175,6 +175,23 @@ class KmeerConversionTest {
     }
 
     @Test
+    fun otherBarIconsFollowKmeerAndAreCopiedToSecondary() {
+        for ((raw, mode) in listOf("1" to "light", "0" to "dark")) {
+            val directory = temporary.resolve("qzs-bar-$raw")
+            val theme = KmeerTheme(4, KmeerThemeInfo("二级页", hostModule = "flower"), emptyMap(),
+                mapOf("other_bar_font_color" to raw, "other_bar_color" to "#202124"))
+            KmeerConverter().convert(theme, directory)
+            val design = ThemeJson.parseObject(Files.readAllBytes(directory.resolve("theme.json")), "theme.json")
+            val qq = design.at("apps", "qq").jsonObject
+            val statusBar = qq.at("surfaces", "other", "statusBar").jsonObject
+            assertEquals(JsonPrimitive(mode), statusBar.at("icons"))
+            assertEquals(JsonPrimitive("#FF202124"), statusBar.at("color"))
+            assertEquals(statusBar, qq.at("surfaces", "secondary", "statusBar"))
+            assertEquals(JsonPrimitive(mode), qq.at("dark", "surfaces", "secondary", "statusBar", "icons"))
+        }
+    }
+
+    @Test
     fun convertsFeaturesAndWritesAnAuditableReport() {
         val png = samplePng(sourceNinePatch = true)
         val simple = samplePng()
