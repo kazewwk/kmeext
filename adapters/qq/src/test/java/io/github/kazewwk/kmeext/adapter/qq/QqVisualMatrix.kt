@@ -40,14 +40,21 @@ internal fun QqRenderBenchTest.Host.lintMatrix(
             else { light[state] = frame; emptyList() }
         report.write(SceneKey("qq", screen, label, dark, state), frame, modes + reuse)
     }
+    // The matrix exercises an idle composer. Leave the caret animation to input tests.
+    fixture.editor?.isCursorVisible = false
     val first = capture(fixture, useReference = true)
     record("first", first)
     val scroll = fixture.scrollTarget()
     for (position in listOf(24, 104, 50)) scroll.scrollTo(0, fixture.dp(position))
+    if (fixture.chatViewport != null) {
+        org.robolectric.util.ReflectionHelpers.callInstanceMethod<Unit>(scroll.viewTreeObserver, "dispatchOnScrollChanged")
+    }
     native.scrollTarget().scrollTo(0, native.dp(50))
     controls = VisualLint.controlGeometry(native.visualScene(native.root, screen))
     awaitArtwork()
     val scrolled = capture(fixture)
+    // Complete the redraw after the inspection's temporary visibility changes.
+    if (fixture.chatViewport != null) screenshot(decor).recycle()
     rebind(fixture)
     awaitArtwork()
     val rebound = capture(fixture)
@@ -72,6 +79,7 @@ internal fun QqRenderBenchTest.Host.lintMatrix(
     controls = VisualLint.controlGeometry(nativeLong.visualScene(nativeLong.root, screen))
     publish(stress)
     val long = show(screen, dark, stress = true)
+    long.editor?.isCursorVisible = false
     awaitArtwork()
     if (screen.startsWith("chat")) {
         check(long.messages.first().text.typeface !== nativeLong.messages.first().text.typeface) {

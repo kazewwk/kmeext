@@ -22,6 +22,7 @@ import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Background
 import io.github.kazewwk.kmeext.theme.model.BarStyle
+import io.github.kazewwk.kmeext.theme.model.GradientStop
 import io.github.kazewwk.kmeext.theme.model.StateValue
 import io.github.kazewwk.kmeext.theme.model.Decoration
 import io.github.kazewwk.kmeext.theme.model.KmeerHomeCard
@@ -68,9 +69,26 @@ internal fun SurfaceStyle.qqChatBackground(theme: ThemeView, lab: KmeerLab): Sur
         ThemeModel.parse(JsonObject(mapOf("surfaces" to visible))).surface("chat")
     } else this
     val display = lab.display ?: KmeerLab.Display()
-    return source.withKmeerChatBackground(lab.copy(display = display.copy(
+    val prepared = source.withKmeerChatBackground(lab.copy(display = display.copy(
         chatBackground = display.chatBackground ?: !themeOff,
     )), module != null)
+    if (module != "scarlet" || theme.dark) return prepared
+    val layers = when (val wallpaper = prepared.background) {
+        is Background.Layers -> wallpaper.layers
+        null -> return prepared
+        else -> listOf(wallpaper)
+    }
+    val images = layers.filterIsInstance<Background.Image>().filterNot { it.foreground }
+    if (images.isEmpty()) return prepared
+    val fullBleed = images.any { it.scale == ScaleMode.CROP }
+    // A full-bleed Scarlet wallpaper can place both bright and dark detail under one name.
+    // Use a light gradient at the leading edge and retain the rest of the illustration.
+    val surface = theme.model.color("surface") ?: ThemeColor.WHITE
+    fun stop(position: Float, alpha: Int) = GradientStop(
+        StateValue(ThemeColor.argb(alpha, surface.red, surface.green, surface.blue)), position)
+    val alpha = if (fullBleed) 146 else 104
+    val wash = Background.Gradient(angle = 90f, stops = listOf(stop(0f, alpha), stop(.24f, alpha), stop(.62f, 0)))
+    return prepared.copy(background = Background.Layers(layers + wash))
 }
 
 internal fun ThemeView.qqDefaultTransparency(page: String, surface: SurfaceStyle): SurfaceStyle {
@@ -302,7 +320,20 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
                 val canvas = call.args.firstOrNull() as? Canvas
                 val fade = fades[view]?.effect
                 if (view == null || canvas == null || fade == null) next()
-                else fade.draw(canvas, view.width, view.height, view.paddingTop, view.paddingBottom, next)
+                else {
+                    var top = view.paddingTop
+                    var bottom = view.paddingBottom
+                    if (fade.kmeer && view is ViewGroup) {
+                        for (index in 0 until view.childCount) {
+                            val child = view.getChildAt(index)
+                            if (child.visibility != View.VISIBLE || child.height == 0) continue
+                            val y = child.y.toInt() - view.scrollY
+                            top = minOf(top, y.coerceAtLeast(0))
+                            bottom = minOf(bottom, (view.height - y - child.height).coerceAtLeast(0))
+                        }
+                    }
+                    fade.draw(canvas, view.width, view.height, top, bottom, view.scrollX, view.scrollY, next)
+                }
             }))
         }
     }
@@ -801,15 +832,15 @@ internal class QqListFade(val top: Float, val bottom: Float, val kmeer: Boolean 
 
     fun <T> draw(
         canvas: Canvas, width: Int, height: Int, topPadding: Int = height, bottomPadding: Int = height,
-        content: () -> T,
+        scrollX: Int = 0, scrollY: Int = 0, content: () -> T,
     ): T {
         if (width <= 0 || height <= 0 || top <= 0f && bottom <= 0f) return content()
         // The chat viewport's insets are the space reserved around its messages.
         // In particular the group-todo overlay can move the start of that space.
         val topLimit = if (kmeer) topPadding else height
-        val bottomLimit = if (kmeer) bottomPadding else height
         val topHeight = top.coerceIn(0f, minOf(topLimit, height).toFloat())
-        val bottomHeight = bottom.coerceIn(0f, minOf(bottomLimit, height - topHeight.toInt()).toFloat())
+        val bottomLimit = if (kmeer) minOf(bottomPadding, height - topHeight.toInt()) else height
+        val bottomHeight = bottom.coerceIn(0f, bottomLimit.toFloat())
         if (topHeight == 0f && bottomHeight == 0f) return content()
         val edge = height - bottomHeight
         if (height != size || topHeight != this.topHeight || bottomHeight != this.bottomHeight) {
@@ -823,9 +854,13 @@ internal class QqListFade(val top: Float, val bottom: Float, val kmeer: Boolean 
             this.topHeight = topHeight
             this.bottomHeight = bottomHeight
         }
-        val saved = canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
+        val x = if (kmeer) scrollX.toFloat() else 0f
+        val y = if (kmeer) scrollY.toFloat() else 0f
+        val saved = canvas.saveLayer(x, y, x + width, y + height, null)
         return try {
             val result = content()
+            // View.draw receives content coordinates, but the gradient follows the viewport.
+            canvas.translate(x, y)
             if (topHeight > 0f) canvas.drawRect(0f, 0f, width.toFloat(), if (kmeer) height.toFloat() else topHeight, topPaint)
             if (bottomHeight > 0f) canvas.drawRect(0f, if (kmeer) 0f else edge, width.toFloat(), height.toFloat(), bottomPaint)
             result

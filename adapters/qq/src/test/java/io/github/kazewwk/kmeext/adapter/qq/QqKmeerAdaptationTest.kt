@@ -208,7 +208,9 @@ class QqKmeerAdaptationTest {
         try {
             val canvas = Canvas(image)
             canvas.drawColor(Color.BLUE)
-            QqListFade(50f, 50f, kmeer = true).draw(canvas, 80, 100, topPadding = 8, bottomPadding = 6) {
+            val scroll = 42
+            canvas.translate(0f, -scroll.toFloat())
+            QqListFade(50f, 50f, kmeer = true).draw(canvas, 80, 100, topPadding = 8, bottomPadding = 6, scrollY = scroll) {
                 canvas.drawColor(Color.RED)
             }
             assertTrue(Color.blue(image.getPixel(40, 0)) > Color.red(image.getPixel(40, 0)))

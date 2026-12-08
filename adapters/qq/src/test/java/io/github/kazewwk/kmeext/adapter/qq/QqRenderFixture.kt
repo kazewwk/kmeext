@@ -812,7 +812,12 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean, val st
             val card = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(label, LinearLayout.LayoutParams(-1, -2))
-                addView(text(detail, 12f, muted), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+                val description = if (role == "quote") AIOReplyTextView(activity).apply {
+                    text = detail
+                    textSize = 12f
+                    setTextColor(muted)
+                } else text(detail, 12f, muted)
+                addView(description, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
             }
             bubble.put(card, height = -2)
         }

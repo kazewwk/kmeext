@@ -124,6 +124,8 @@ class WindowStylers internal constructor(
                   minimumRatio: Double? = null) =
         visuals.kmeerText(view, color, hint, onBubble, minimumRatio)
 
+    fun refreshTextContrast() = visuals.refreshTextContrast()
+
     var hasScene: Boolean = false
         internal set
     internal var wechatBackdrop: ViewGroup? = null

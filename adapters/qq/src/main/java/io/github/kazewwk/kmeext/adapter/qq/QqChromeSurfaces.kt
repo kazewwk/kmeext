@@ -220,11 +220,9 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
     }
 
     fun groupTodo(styler: WindowStylers, panel: ViewGroup, theme: ThemeView) {
-        val fill = Background.Color(ThemeColor(qqChromeTint(theme)))
-        val base = qqSurfaceColor(fill, theme.dark)
         styler.background(panel, Background.None)
         panel.tree().filterIsInstance<TextView>().filter { it.text.isNotBlank() }.forEach {
-            styler.qqReadableText(it, theme.model.components.listItem?.titleColor, base)
+            styler.qqWallpaperTextWithShadow(it, theme.model.components.listItem?.titleColor)
         }
     }
 

@@ -5477,7 +5477,7 @@ class QqRenderBenchTest {
             (activity as? QPublicFragmentActivity)?.fixtureFragment = if (screen == "settings")
                 com.tencent.mobileqq.setting.main.MainSettingFragment() else null
             val fixture = newFixture(screen, dark, fidelity, fullMatrix, stress).apply(configure)
-            if (fidelity) fixture.systemTip?.let { tip ->
+            fixture.systemTips.forEach { tip ->
                 backend.hooks.getValue(SYSTEM_TIP).after!!.invoke(HookCall(null, emptyArray()), tip)
             }
             for (view in fixture.root.tree()) {
@@ -5596,6 +5596,7 @@ class QqRenderBenchTest {
         }
 
         fun awaitArtwork(animationMillis: Long = 320) {
+            if (ctx.pages.page(activity).key == "chat") settle()
             RenderThreads.io.submit {}.get(15, TimeUnit.SECONDS)
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(animationMillis))
             settle()
@@ -5608,11 +5609,12 @@ class QqRenderBenchTest {
 
         private fun settle() {
             val decor = activity.window.decorView
-            repeat(3) {
+            repeat(12) { pass ->
                 layout(decor)
                 decor.viewTreeObserver.dispatchOnGlobalLayout()
-                decor.viewTreeObserver.dispatchOnPreDraw()
+                val cancelDraw = decor.viewTreeObserver.dispatchOnPreDraw()
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(32))
+                if (pass >= 2 && !cancelDraw && !decor.isLayoutRequested) return
             }
         }
 
