@@ -22,17 +22,20 @@ internal val QQ_REPLACEMENT_DRAWERS = setOf("hana", "scarlet", "usagi", "rrine",
 
 internal fun ThemeView.qqDrawerModule() = model.layout["drawer"]?.kmeerModule ?: model.layout["main"]?.kmeerModule
 
+internal fun String?.qqDrawerNeedsWallpaperWash() = this == "breeze" || this == "rrine" || this == "scarlet"
+
 internal fun ThemeView.qqKmeerDrawerSurface(): SurfaceStyle {
     val surface = model.surface("drawer")
     if (qqDrawerModule() == null) return surface
     val wallpaper = surface.background?.takeUnless { it == Background.None } ?: return surface
     val underlay = Background.Color(ThemeColor(if (dark) qqDarkPanelColor() else Color.WHITE))
-    return surface.copy(dim = if (dark) maxOf(surface.dim ?: 0f, .82f) else surface.dim,
-        background = if (wallpaper is Background.Layers) {
+    val background = if (wallpaper is Background.Layers) {
         val visible = if (qqDrawerModule() == "rrine") wallpaper.layers.filterNot { it is Background.Image && it.foreground }
             else wallpaper.layers
         wallpaper.copy(layers = listOf(underlay) + visible)
-    } else Background.Layers(listOf(underlay, wallpaper)))
+    } else Background.Layers(listOf(underlay, wallpaper))
+    val dim = if (dark && qqDrawerModule().qqDrawerNeedsWallpaperWash()) maxOf(surface.dim ?: 0f, .82f) else surface.dim
+    return surface.copy(background = background, dim = dim)
 }
 
 private fun ViewGroup.isNativeDrawerContainer(native: ViewGroup): Boolean =

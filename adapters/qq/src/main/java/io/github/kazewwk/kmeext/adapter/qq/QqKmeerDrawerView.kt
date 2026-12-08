@@ -13,8 +13,8 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.DrawableWrapper
 import android.graphics.drawable.GradientDrawable
@@ -74,7 +74,7 @@ internal class QqKmeerDrawerView(
     private val nameInk = if (dark) ink else skin.nameTextColor?.normal?.argb
         ?: if (module in setOf("scarlet", "usagi", "rrine", "breeze")) 0xff666666.toInt() else ink
     val wallpaperHost = FrameLayout(context).apply {
-        if (dark) foreground = ColorDrawable(theme.qqDarkPanelColor(alpha = 184))
+        if (dark && module.qqDrawerNeedsWallpaperWash()) foreground = ColorDrawable(theme.qqDarkPanelColor(alpha = 184))
     }
     private val controls = FrameLayout(context).apply { tag = "kmeext-drawer-controls" }
     private val heading = label("", 20f, nameInk)
@@ -282,7 +282,8 @@ internal class QqKmeerDrawerView(
 
         val cards = LinearLayout(context)
         controls.place(cards, height = 165, start = 15, end = 15, topPx = statusBar + dp(105))
-        listOf(appearanceLong().copy(slot = "top_ico_mod"), SETTINGS.copy(caption = "功能设置", slot = "top_ico_set"))
+        listOf(appearance.copy(caption = "模块管理", slot = "top_ico_mod"),
+            SETTINGS.copy(caption = "功能设置", slot = "top_ico_set"))
             .forEachIndexed { index, item ->
                 val card = FrameLayout(context).apply {
                     fill(skin.menuBackgrounds.getOrNull(index), "card_bg_${index + 1}", raised = true)

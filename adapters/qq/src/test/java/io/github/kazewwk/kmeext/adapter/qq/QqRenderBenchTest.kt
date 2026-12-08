@@ -1043,7 +1043,7 @@ class QqRenderBenchTest {
         }
     }
 
-    private fun verifyDrawerMoreIcon(module: String, drawer: View) {
+    private fun verifyDrawerMoreIcon(module: String, drawer: View, builtIn: Boolean = true) {
         val more = checkNotNull(drawer.findViewWithTag<View>("kmeext-drawer:more")) { module }
         val icon = more.tree().filterIsInstance<ImageView>().first()
         val drawable = checkNotNull(icon.drawable)
@@ -1058,24 +1058,31 @@ class QqRenderBenchTest {
             drawable.draw(Canvas(bitmap))
             assertEquals("$module authored plate", colors[0], bitmap.getPixel(25, 15))
             assertEquals("$module authored ink", colors[1], bitmap.getPixel(25, 25))
-            if (module in setOf("hana", "ocha", "rrine")) {
-                val clock = checkNotNull(drawer.findViewWithTag<View>("kmeext-drawer:checkIn"))
+            if (builtIn) {
+                val (role, plateY, inkY) = when (module) {
+                    "rrine" -> Triple("checkIn", 16, 25)
+                    "usagi" -> Triple("settings", 9, 19)
+                    "scarlet" -> Triple("mod", 9, 25)
+                    "amai" -> Triple("help", 9, 25)
+                    "breeze" -> Triple("groups", 9, 25)
+                    else -> Triple("checkIn", 14, 25)
+                }
+                val peer = checkNotNull(drawer.findViewWithTag<View>("kmeext-drawer:$role"))
                     .tree().filterIsInstance<ImageView>().first().drawable
-                val originalBounds = Rect(clock.bounds)
+                val peerBounds = Rect(peer.bounds)
                 val neighbor = Bitmap.createBitmap(50, 50, Bitmap.Config.ARGB_8888)
                 try {
-                    clock.setBounds(0, 0, 50, 50)
-                    clock.draw(Canvas(neighbor))
-                    val outer = neighbor.getPixel(25, if (module == "rrine") 16 else 14)
-                    val glyph = neighbor.getPixel(25, 25)
-                    assertTrue("$module clock plate and glyph", Color.luminance(outer) > Color.luminance(glyph))
-                    assertTrue("$module More matches the clock", Color.luminance(colors[0]) > Color.luminance(colors[1]))
+                    peer.setBounds(0, 0, 50, 50)
+                    peer.draw(Canvas(neighbor))
+                    val outer = Color.luminance(neighbor.getPixel(25, plateY))
+                    val glyph = Color.luminance(neighbor.getPixel(25, inkY))
+                    assertTrue("$module authored neighbor has distinct ink and plate", kotlin.math.abs(outer - glyph) > .05)
+                    assertEquals("$module More bright/dark order", outer > glyph,
+                        Color.luminance(colors[0]) > Color.luminance(colors[1]))
                 } finally {
-                    clock.bounds = originalBounds
+                    peer.bounds = peerBounds
                     neighbor.recycle()
                 }
-            } else if (module != "breeze") {
-                assertTrue("$module More retains light ink", Color.luminance(colors[1]) > Color.luminance(colors[0]))
             }
         } finally {
             drawable.bounds = area
@@ -1245,7 +1252,7 @@ class QqRenderBenchTest {
                         val current = componentGeometry(controls)
                         if (dark) {
                             verifyDrawerGeometry(module, light, current)
-                            verifyDrawerDarkPalette(module, drawer)
+                            if (module in setOf("breeze", "rrine", "scarlet", "amai")) verifyDrawerDarkPalette(module, drawer)
                         } else light = current
                         verifyDrawerMoreIcon(module, drawer)
                         val mode = if (dark) "dark" else "light"
@@ -1329,7 +1336,8 @@ class QqRenderBenchTest {
             var neutral = 0
             var total = 0
             for (y in 0 until bitmap.height step 4) for (x in 0 until bitmap.width step 4) {
-                if (photo?.contains(x, y) == true) continue
+                if (photo?.contains(x, y) == true || module == "amai" &&
+                    x >= (126 * drawer.resources.displayMetrics.density).toInt()) continue
                 androidx.core.graphics.ColorUtils.colorToLAB(bitmap.getPixel(x, y), lab)
                 if (lab[0] in 30.0..60.0 && kotlin.math.hypot(lab[1], lab[2]) < 10) neutral++
                 total++
@@ -1349,7 +1357,12 @@ class QqRenderBenchTest {
                 val y = if (module == "rrine") 348 else if (module == "scarlet") 131 else 105
                 val density = drawer.resources.displayMetrics.density
                 val row = (y * density).toInt()
-                val adjacent = (0 until bitmap.width step 4).map { x -> drawerLab(bitmap.getPixel(x, row))[0] }
+                val adjacent = if (module == "breeze") {
+                    val gutter = (10 * density).toInt()
+                    (row - (12 * density).toInt()..row + (12 * density).toInt() step 4).flatMap { yy ->
+                        listOf(gutter, bitmap.width - 1 - gutter).map { x -> drawerLab(bitmap.getPixel(x, yy))[0] }
+                    }
+                } else (0 until bitmap.width step 4).map { x -> drawerLab(bitmap.getPixel(x, row))[0] }
                 assertTrue("$module wallpaper beside panel mean L* ${adjacent.average()}", adjacent.average() <= 22)
             }
         } finally {

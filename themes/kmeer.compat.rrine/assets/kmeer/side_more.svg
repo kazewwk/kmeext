@@ -1,7 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="50" height="50" viewBox="0 0 50 50">
-  <path fill="#B37772" fill-opacity="0.05" d="M7.8 25a17.2 17.2 0 1 0 34.4 0a17.2 17.2 0 1 0 -34.4 0z"/>
-  <path fill="#B37772" fill-opacity="0.08" d="M9 25a16 16 0 1 0 32 0a16 16 0 1 0 -32 0z"/>
-  <path fill="#B37772" fill-opacity="0.09" d="M9.9 25a15.1 15.1 0 1 0 30.2 0a15.1 15.1 0 1 0 -30.2 0z"/>
+  <path fill="#000000" fill-opacity="0.016" d="M10.2 25a14.8 14.8 0 1 0 29.6 0a14.8 14.8 0 1 0 -29.6 0z"/>
   <path fill="#FFFFFF" d="M11 25a14 14 0 1 0 28 0a14 14 0 1 0 -28 0z"/>
   <path fill="#FFAFC7" d="M17.6 25a1.9 1.9 0 1 0 3.8 0a1.9 1.9 0 1 0 -3.8 0z M23.1 25a1.9 1.9 0 1 0 3.8 0a1.9 1.9 0 1 0 -3.8 0z M28.6 25a1.9 1.9 0 1 0 3.8 0a1.9 1.9 0 1 0 -3.8 0z"/>
 </svg>
