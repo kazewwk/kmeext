@@ -91,7 +91,7 @@ internal fun QqRuntime.styleKmeerContactRow(
             StateValue(ThemeColor(readable))
         } else itemInk
         when {
-            view is TextView -> styler.qqReadableText(view, ink, surface)
+            view is TextView -> styler.kmeerText(view, ink, minimumRatio = 4.7)
             view.isType(QqFinders.SINGLE_LINE) -> {
                 val current = QqReflect.call(view, "getTextColor") as? android.content.res.ColorStateList ?: continue
                 colors.override(view, -1, current, qqReadableStates(ink, current.defaultColor, surface)

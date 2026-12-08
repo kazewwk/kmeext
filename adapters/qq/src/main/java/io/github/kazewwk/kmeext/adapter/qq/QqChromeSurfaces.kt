@@ -133,11 +133,17 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
             }
         }
         val panel = signals.twoLevel ?: return
+        if (theme.dark && signals.twoLevelOpen) {
+            val scrim = theme.darkPanelColor(runtime.ctx.themes.current?.light, alpha = 200)
+            styler.background(panel, Background.Color(ThemeColor(scrim)))
+        }
         val labels = panel.tree().filterIsInstance<TextView>().filter { it.text.isNotBlank() &&
             signals.refreshHeaders.none { header -> it.parents().any { parent -> parent === header } } }.toList()
         labels.asSequence().flatMap { it.parents().takeWhile { parent -> parent !== panel } }
             .distinct().filter { it.background != null }.forEach { styler.background(it, Background.None) }
-        labels.forEach { styler.qqWallpaperTextWithShadow(it, ink) }
+        labels.forEach { label ->
+            styler.kmeerText(label, ink ?: StateValue(ThemeColor(label.currentTextColor)), minimumRatio = 4.7)
+        }
     }
 
     fun drawerActions(styler: WindowStylers, root: ViewGroup, menu: ViewGroup?, theme: ThemeView) {
