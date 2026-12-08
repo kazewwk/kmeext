@@ -35,13 +35,13 @@ internal class Mask(val bounds: Rect, private val pixels: IntArray) {
         Color.alpha(pixels[(y - bounds.top) * bounds.width() + x - bounds.left])
     } else 0
 
-    fun ink(box: Rect = bounds): Rect {
+    fun ink(box: Rect = bounds, minAlpha: Int = 1): Rect {
         var left = box.right
         var top = box.bottom
         var right = box.left
         var bottom = box.top
         for (y in box.top until box.bottom) for (x in box.left until box.right) {
-            if (alpha(x, y) == 0) continue
+            if (alpha(x, y) < minAlpha) continue
             left = minOf(left, x)
             top = minOf(top, y)
             right = maxOf(right, x + 1)
@@ -89,6 +89,31 @@ private fun Layout.textTop(view: TextView): Int {
         android.view.Gravity.BOTTOM -> slack
         else -> 0
     }
+}
+
+/** Reflow the final, padded content width with Android's actual fallback line metrics. */
+internal fun HostText.fallbackHeight(ellipsized: Boolean): Int {
+    val widget = view as? TextView
+    val width = view.width - (widget?.compoundPaddingLeft ?: view.paddingLeft) -
+        (widget?.compoundPaddingRight ?: view.paddingRight)
+    if (width <= 0) return layout.height
+    // A horizontally scrolling editor intentionally lays out against an unbounded width.
+    val lineWidth = if (widget?.isHorizontallyScrollable == true) layout.width else minOf(width, layout.width)
+    if (android.os.Build.VERSION.SDK_INT >= 35 && layout.isFallbackLineSpacingEnabled && layout.width == lineWidth) {
+        return layout.height
+    }
+    val full = android.text.StaticLayout.Builder.obtain(layout.text, 0, layout.text.length, layout.paint, lineWidth)
+        .setAlignment(layout.alignment)
+        .setTextDirection(widget?.textDirectionHeuristic ?: android.text.TextDirectionHeuristics.FIRSTSTRONG_LTR)
+        .setIncludePad(widget?.includeFontPadding ?: (layout.topPadding != 0 || layout.bottomPadding != 0))
+        .setLineSpacing(layout.spacingAdd, layout.spacingMultiplier)
+        .setBreakStrategy(widget?.breakStrategy ?: android.text.Layout.BREAK_STRATEGY_SIMPLE)
+        .setHyphenationFrequency(widget?.hyphenationFrequency ?: android.text.Layout.HYPHENATION_FREQUENCY_NONE)
+        .setUseLineSpacingFromFallbacks(true)
+    if (ellipsized && widget?.ellipsize != null) {
+        full.setEllipsize(widget.ellipsize).setEllipsizedWidth(layout.ellipsizedWidth).setMaxLines(layout.lineCount)
+    }
+    return maxOf(layout.height, full.build().height)
 }
 
 internal data class TextMasks(val glyph: Mask, val halo: Mask?, val reach: Int)

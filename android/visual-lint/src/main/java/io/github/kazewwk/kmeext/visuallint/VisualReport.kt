@@ -23,9 +23,12 @@ data class SceneKey(val host: String, val page: String, val theme: String, val d
 
 class VisualReport(
     project: File, private val localSample: Boolean = false,
-    output: File = project.resolve(".collab/visual-lint"),
+    output: File = System.getProperty("kmeext.visualLintOutput")?.let(::File)
+        ?: project.resolve(".collab/visual-lint"),
 ) {
     private val root = if (localSample) output.resolve("local") else output
+
+    private val failures = mutableListOf<String>()
 
     fun write(key: SceneKey, frame: Frame, extra: List<Finding> = emptyList()) {
         val findings = frame.findings + extra
@@ -33,12 +36,17 @@ class VisualReport(
         directory.mkdirs()
         val stem = directory.resolve(key.name)
         val screenshot = directory.resolve("${key.name}-lint.png")
-        if (findings.isEmpty()) screenshot.delete() else RedlinePng.write(frame.pixels, findings, screenshot)
+        val redline = findings.isNotEmpty() && java.lang.Boolean.getBoolean("kmeext.visualLintRedlines")
+        if (redline) RedlinePng.write(frame.pixels, findings, screenshot) else screenshot.delete()
+        val shots = System.getProperty("kmeext.visualLintShots").orEmpty().split(',')
+        if ("${key.host}/${key.name}" in shots) {
+            RedlinePng.write(frame.pixels, emptyList(), directory.resolve("${key.name}.png"))
+        }
         val json = JSONObject()
             .put("host", key.host).put("page", key.page).put("theme", key.theme)
             .put("mode", if (key.dark) "dark" else "light").put("state", key.state)
             .put("density", frame.density).put("width", frame.pixels.width).put("height", frame.pixels.height)
-            .put("screenshot", screenshot.name.takeIf { findings.isNotEmpty() } ?: JSONObject.NULL)
+            .put("screenshot", screenshot.name.takeIf { redline } ?: JSONObject.NULL)
         val rules = JSONObject()
         for (rule in Rule.entries) {
             val issues = findings.filter { it.rule == rule }
@@ -59,9 +67,16 @@ class VisualReport(
             }))
         }
         atomic(stem.resolveSibling("${stem.name}.json"), json.toString(2).toByteArray())
-        if (System.getProperty("kmeext.visualLint", "report") == "enforce" && findings.isNotEmpty()) updateSummary()
-        if (System.getProperty("kmeext.visualLint", "report") == "enforce" && findings.isNotEmpty()) {
-            throw AssertionError("${key.host}/${key.name}: ${findings.map { it.rule }.distinct().joinToString()} · $stem.json")
+        if (findings.isNotEmpty()) {
+            failures += "${key.host}/${key.name}: ${findings.map { it.rule }.distinct().joinToString()}"
+        }
+    }
+
+    fun finish() {
+        updateSummary()
+        if (System.getProperty("kmeext.visualLint", "report") == "enforce" && failures.isNotEmpty()) {
+            throw AssertionError("${failures.size} visual scenes failed in $root\n" +
+                failures.take(12).joinToString("\n"))
         }
     }
 
@@ -80,7 +95,9 @@ class VisualReport(
                             .getJSONArray("findings").length() }
                         issues.count { it != 0 } to issues.sum()
                     }
-                    val failed = index.filter { (_, json) -> json.optString("screenshot").endsWith(".png") }
+                    val failed = index.filter { (_, json) ->
+                        Rule.entries.any { !json.getJSONObject("rules").getJSONObject(it.name).getBoolean("pass") }
+                    }
                     val markdown = buildString {
                         appendLine("# VisualLint ${if (localSample) "local samples" else "baseline"}")
                         appendLine()
@@ -95,8 +112,11 @@ class VisualReport(
                         for ((file, json) in failed) {
                             val relative = file.relativeTo(root).invariantSeparatorsPath
                             val rules = Rule.entries.filterNot { json.getJSONObject("rules").getJSONObject(it.name).getBoolean("pass") }
-                            val image = "${checkNotNull(file.parentFile).name}/${json.getString("screenshot")}"
-                            appendLine("| [${relative.removeSuffix(".json")}]($relative) | ${rules.joinToString()} | [$image]($image) |")
+                            val image = json.optString("screenshot").takeIf { it.endsWith(".png") }?.let {
+                                "${checkNotNull(file.parentFile).name}/$it"
+                            }
+                            appendLine("| [${relative.removeSuffix(".json")}]($relative) | ${rules.joinToString()} | " +
+                                (image?.let { "[$it]($it)" } ?: "—") + " |")
                         }
                     }
                     atomic(root.resolve("SUMMARY.md"), markdown.toByteArray())

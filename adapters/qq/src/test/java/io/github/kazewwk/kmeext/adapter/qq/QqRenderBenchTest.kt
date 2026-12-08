@@ -4521,7 +4521,7 @@ class QqRenderBenchTest {
                         val filename = if (suffix == "qq4" && screen == "chat-enabled") {
                             "qq-chat-${label.removeSuffix("-static")}-$mode.png"
                         } else "$key-$phase$postfix.png"
-                        save(output.resolve(filename), content, reference?.root)
+                        if (suffix != "lint") save(output.resolve(filename), content, reference?.root)
                         val referenceEdges = reference?.let {
                             referenceBubbleEdges(it.visualScene(it.root, screen).bubbles, it.root)
                         }.orEmpty()
@@ -4557,7 +4557,7 @@ class QqRenderBenchTest {
                 }
             }
         }
-        report.updateSummary()
+        report.finish()
     }
 
     @Test
@@ -5392,8 +5392,9 @@ class QqRenderBenchTest {
         }
 
         private val voiceArtwork by lazy {
-            val directory = File(checkNotNull(System.getProperty("kmeext.qq.referenceDir")))
-            checkNotNull(BitmapFactory.decodeFile(directory.resolve(qqVoiceFile).path)) { "Missing QQ native playback artwork" }
+            val hostIcon = System.getProperty("kmeext.qq.hostVoiceIcon")?.let(::File)
+            val file = hostIcon ?: File(checkNotNull(System.getProperty("kmeext.qq.referenceDir"))).resolve(qqVoiceFile)
+            checkNotNull(BitmapFactory.decodeFile(file.path)) { "Missing QQ native playback artwork at $file" }
         }
 
         fun newFixture(
@@ -5403,7 +5404,8 @@ class QqRenderBenchTest {
             when {
                 screen.startsWith("chat") -> chat(screen == "chat-enabled", fidelity,
                     stickerMatrix = fidelity && (fullMatrix || suffix == "fidelity3"), fullMatrix = fullMatrix,
-                    voiceArtwork = if (fidelity && suffix in setOf("fidelity9", "integ3a")) voiceArtwork else null)
+                    voiceArtwork = if (fidelity && suffix in setOf("fidelity9", "integ3a") ||
+                        System.getProperty("kmeext.qq.hostVoiceIcon") != null) voiceArtwork else null)
                 screen == "settings" -> settings()
                 screen == "login" -> login()
                 screen == "splash" -> startup()

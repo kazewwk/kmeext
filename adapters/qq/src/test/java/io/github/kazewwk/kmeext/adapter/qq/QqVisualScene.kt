@@ -8,16 +8,24 @@ import io.github.kazewwk.kmeext.visuallint.Bubble
 import io.github.kazewwk.kmeext.visuallint.Column
 import io.github.kazewwk.kmeext.visuallint.Control
 import io.github.kazewwk.kmeext.visuallint.Seam
+import io.github.kazewwk.kmeext.visuallint.IconGroup
 import io.github.kazewwk.kmeext.visuallint.VisualScene
 
 internal fun QqRenderFixture.visualScene(finalRoot: View, page: String, night: Boolean = dark): VisualScene {
     val drawer = root.tree().firstOrNull { it.javaClass.simpleName == "QQSettingMeFloatingViewV3" }
-    val visibleHost = drawer ?: root
+    val themedDrawer = root.tree().firstOrNull { it.tag == "kmeext-drawer" }
+    val visibleHost = themedDrawer ?: drawer ?: root
     val headers = root.tree().filter { it.javaClass.simpleName in setOf("TitleAreaHeadLayout", "AIOTitleRelativeLayout") }.toSet()
     val actions = listOf("返回", "聊天设置", "添加", "表情", "更多")
+    val navigation = root.tree().filterIsInstance<QqKmeerNavigationView>().singleOrNull()
+    val replacementHeader = root.tree().filterIsInstance<QqHomeHeaderView>().singleOrNull()
     val controls = buildList {
+        if (navigation != null && themedDrawer == null) {
+            navigation.tree().filter { it.isShown && it.isClickable && !it.contentDescription.isNullOrBlank() }
+                .forEachIndexed { index, action -> add(Control(action, "kmeer-navigation-$index", action as? ImageView)) }
+        }
         tabButtons.forEachIndexed { i, tab ->
-            if (drawer == null || tab.left + tab.width / 2 > drawer.right) {
+            if (drawer == null && themedDrawer == null && navigation == null) {
                 add(Control(tab, "tab-$i", tab.tree().filterIsInstance<ImageView>().firstOrNull()))
             }
         }
@@ -26,8 +34,13 @@ internal fun QqRenderFixture.visualScene(finalRoot: View, page: String, night: B
                 val name = image.contentDescription?.toString()
                 if (name in actions) add(Control(image, checkNotNull(name), image))
             }
-            root.tree().firstOrNull { it.javaClass.simpleName == "QUISearchBar" }?.let { search ->
-                add(Control(search, "search", search.tree().filterIsInstance<TextView>().firstOrNull(), iconTextLength = 1))
+            if (replacementHeader == null) {
+                root.tree().firstOrNull { it.javaClass.simpleName == "QUISearchBar" }?.let { search ->
+                    add(Control(search, "search", search.tree().filterIsInstance<TextView>().firstOrNull(), iconTextLength = 1))
+                }
+            } else {
+                replacementHeader.tree().filter { it.isClickable && it.isShown && !it.contentDescription.isNullOrBlank() }
+                    .forEachIndexed { i, entry -> add(Control(entry, "kmeer-title-$i")) }
             }
             editor?.let { add(Control(it, "editor")) }
             send?.let { add(Control(it, "send", it, it.background is QqGlyphDrawable)) }
@@ -62,16 +75,27 @@ internal fun QqRenderFixture.visualScene(finalRoot: View, page: String, night: B
         if (page in setOf("home-refresh", "home-half", "home-open") && header != null) panel?.let { add(Seam(it, header)) }
     }
     val text = visibleHost.tree().filterIsInstance<TextView>().toList()
+    val drawerActions = themedDrawer?.tree()?.filterIsInstance<ImageView>()?.filter { image ->
+        val role = image.tag?.toString()?.removePrefix("kmeext-drawer:").orEmpty()
+        role in setOf("more", "back", "checkIn", "refresh", "avatarEdit", "module")
+    }?.groupBy { it.parent }.orEmpty()
+    val iconGroups = drawerActions.values.map { IconGroup("drawer actions", it) }
     val bubbles = messages.map {
         val role = it.text.contentDescription?.toString() ?: "text"
         val content = it.bubble.tree().filter { if (role == "image") it is ImageView else it is TextView }.toList()
-        Bubble(it.row, it.bubble, content, it.self, role)
+        Bubble(it.row, it.bubble, content, it.self, role, checkNativeCard = role in setOf("image", "file", "quote"))
     }
     return VisualScene(finalRoot, visibleHost, controls, columns, bubbles, seams,
         ellipsisAllowed = (listOfNotNull(title) + rows.map { it.name }).toSet(),
         protected = (visibleHost.tree().filter { it is QqRenderFixture.FixtureAvatarImageView }.toList() +
             text.filter { it.contentDescription == "unread" || it.text.toString().matches(Regex(".*\\d:\\d\\d")) }).toSet(),
-        chrome = headers + listOfNotNull(footer, shortcuts), viewport = viewport, dark = night)
+        chrome = headers + listOfNotNull(footer, shortcuts), viewport = viewport, dark = night,
+        iconGroups = iconGroups,
+        textBackingComponents = (rows.map { it.fill } + contactRows.map { it.view } + bubbles.map { it.view } +
+            text.filter { it.contentDescription == "unread" } + listOfNotNull(list, panel, editor, send) +
+            root.tree().filter { it.javaClass.simpleName in setOf("Cards", "HeaderScrollView", "GuildMainFrameLayout") }).toSet(),
+        shapes = (rows.map { it.fill } + contactRows.map { it.view } + listOfNotNull(editor, send) +
+            themedDrawer?.tree().orEmpty().filter { it.tag?.toString()?.startsWith("kmeext-drawer-group-") == true }).toList())
 }
 
 internal fun QqRenderFixture.scrollTarget(): View =

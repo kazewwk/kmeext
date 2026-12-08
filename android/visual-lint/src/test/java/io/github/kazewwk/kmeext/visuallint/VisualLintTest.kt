@@ -182,7 +182,7 @@ class VisualLintTest {
         val width = 720
         val paint = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textSize = 48f }
         val layout = android.text.StaticLayout.Builder.obtain(content, 0, content.length, paint, width)
-            .setIncludePad(false).build()
+            .setIncludePad(false).setUseLineSpacingFromFallbacks(true).build()
         val text = object : View(context) {
             override fun onDraw(canvas: android.graphics.Canvas) = layout.draw(canvas)
         }
@@ -191,6 +191,122 @@ class VisualLintTest {
         val widest = (0 until layout.lineCount).maxOf(layout::getLineWidth)
         assertTrue("$width px available, full line width $widest", widest > width + 1)
         frame.expect(Rule.V4, false)
+    }
+
+    @Test fun w5FallbackMetricsExposeClippedLastLineAfterPadding() {
+        val content = "Latin 😀中文\nLatin 😀中文\nLatin 😀中文"
+        val paint = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = 25f
+            typeface = android.graphics.Typeface.create("sans-serif-condensed", 0)
+        }
+        fun layout(fallback: Boolean) = android.text.StaticLayout.Builder.obtain(content, 0, content.length, paint, 155)
+            .setIncludePad(false).setUseLineSpacingFromFallbacks(fallback).build()
+        val small = layout(false)
+        val complete = layout(true)
+        assertTrue("Fallback font must increase the specimen's line height", complete.height > small.height)
+        for ((actual, clipped) in listOf(small to true, complete to false)) {
+            val root = root()
+            val text = View(context).apply { setPadding(8, 7, 8, 7) }
+            root.place(text, 0, 0, 171, actual.height + 14)
+            inspect(VisualScene(root, hostText = { listOf(HostText(text, actual, 8, 7)) })).expect(Rule.V4, clipped)
+        }
+    }
+
+    @Test fun w9AndMarisaMeasureClearanceFromFirstVisibleBorder() {
+        for ((offset, framed, bad) in listOf(Triple(1, false, true), Triple(12, true, true), Triple(32, true, false))) {
+            val root = root()
+            val bubble = root()
+            val fill = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.WHITE)
+                if (framed) setStroke(8, Color.BLACK)
+            }
+            val skin = if (framed) {
+                // A framed author patch supplies an outer body mask and an independent artwork border.
+                val drawable = android.graphics.drawable.Drawable::class.java
+                Class.forName("io.github.kazewwk.kmeext.render.AuthoredBubblePatch")
+                    .getConstructor(drawable, drawable, drawable, Rect::class.java)
+                    .newInstance(fill, null, ColorDrawable(Color.WHITE), null) as android.graphics.drawable.Drawable
+            } else fill
+            bubble.background = io.github.kazewwk.kmeext.render.KmeerBubbleDrawable(skin, 1f,
+                io.github.kazewwk.kmeext.render.Insets())
+            val text = label("富").apply { gravity = Gravity.TOP or Gravity.LEFT }
+            root.place(bubble, 10, 10, 120, 65)
+            bubble.place(text, offset, offset / 2, 34, 25)
+            inspect(VisualScene(root, bubbles = listOf(Bubble(root, bubble, listOf(text), false)))).expect(Rule.V8c, bad)
+        }
+    }
+
+    @Test fun w5AndN7bCatchMixedEntryStylesAndRecoloredAuthorIcons() {
+        val scene = root()
+        val author = android.widget.ImageView(context)
+        val sibling = android.widget.ImageView(context)
+        val bitmap = Bitmap.createBitmap(40, 40, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.RED)
+            for (y in 20 until 40) for (x in 0 until 40) setPixel(x, y, Color.GREEN)
+        }
+        fun picture() = android.graphics.drawable.BitmapDrawable(context.resources, bitmap)
+        val art = picture()
+        author.setImageDrawable(io.github.kazewwk.kmeext.render.ArtworkDrawable(art))
+        sibling.setImageDrawable(ColorDrawable(Color.GRAY))
+        scene.place(author, 0, 0, 40, 40)
+        scene.place(sibling, 40, 0, 40, 40)
+        val entries = VisualScene(scene, iconGroups = listOf(IconGroup("search/add", listOf(author, sibling))))
+        inspect(entries).expect(Rule.V13, true)
+        sibling.setImageDrawable(io.github.kazewwk.kmeext.render.ArtworkDrawable(picture()))
+        inspect(entries).apply { expect(Rule.V13, false); expect(Rule.V18, false) }
+        art.setTint(Color.BLUE)
+        inspect(entries).expect(Rule.V18, true)
+        art.setTint(Color.GRAY)
+        inspect(entries).expect(Rule.V18, true)
+    }
+
+    @Test fun w5AndW7SpotFlatReplacementWhereWallpaperShouldShow() {
+        for (color in listOf(0xffffe176.toInt(), 0xff806042.toInt())) {
+            val root = root(color)
+            val wallpaper = WallpaperArea(Rect(0, 20, 200, 190))
+            val scene = VisualScene(root, wallpaper = wallpaper)
+            inspect(scene).expect(Rule.V14, true)
+            inspect(scene.copy(wallpaper = wallpaper.copy(expected = false))).expect(Rule.V14, false)
+            root.background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR, intArrayOf(color, Color.BLUE))
+            inspect(scene).expect(Rule.V14, false)
+        }
+    }
+
+    @Test fun captionBackingAndDarkGrayFailWhileAllowedSurfacesPass() {
+        val root = root(0xff1b1b1b.toInt())
+        val caption = label("Caption", Color.WHITE)
+        root.place(caption, 0, 10, 190, 38)
+        val scene = VisualScene(root, dark = true)
+        caption.setBackgroundColor(0xff686868.toInt())
+        inspect(scene).apply { expect(Rule.V15, true); expect(Rule.V16, true) }
+        caption.background = null
+        inspect(scene).apply { expect(Rule.V15, false); expect(Rule.V16, false) }
+        root.setBackgroundColor(0xff393939.toInt())
+        inspect(scene).expect(Rule.V16, true)
+        root.setBackgroundColor(Color.BLACK)
+        caption.text = "TOP"
+        caption.layoutParams.width = 65
+        caption.setBackgroundColor(0xff202020.toInt())
+        inspect(scene).expect(Rule.V15, false)
+    }
+
+    @Test fun lightAndDarkShapesKeepTheSameOutlineWithinOnePixel() {
+        fun frame(dark: Boolean, corner: Float, x: Int): Frame {
+            val root = root(if (dark) Color.BLACK else Color.WHITE)
+            val card = View(context).apply {
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(if (dark) 0xff211e2b.toInt() else 0xffefe8f5.toInt())
+                    cornerRadius = corner
+                }
+            }
+            root.place(card, x, 15, 120, 60)
+            return inspect(VisualScene(root, dark = dark, shapes = listOf(card)))
+        }
+        val day = frame(false, 14f, 9)
+        assertTrue(VisualLint.compareModes(day, frame(true, 14f, 10)).isEmpty())
+        assertTrue(VisualLint.compareModes(day, frame(true, 4f, 9)).any { it.rule == Rule.V17 })
+        assertTrue(VisualLint.compareModes(day, frame(true, 14f, 12)).any { it.rule == Rule.V17 })
     }
 
     @Test fun v5RequiresNativeCenterHitAndTouchSize() {

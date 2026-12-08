@@ -14,6 +14,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import java.util.Locale
 import io.github.kazewwk.kmeext.render.KmeerBubbleDrawable
+import io.github.kazewwk.kmeext.render.KmeerBubbleEdges
 import kotlin.math.abs
 
 // The Visual QA list plus reproducible charset round trips, e.g. "测试" UTF-8 as GBK
@@ -30,7 +31,10 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
     private val findings = mutableListOf<Finding>()
     private val shadowContrast = mutableListOf<ShadowContrast>()
     private val textBoxes = mutableMapOf<View, Rect>()
+    private val bubbleText = scene.bubbles.flatMapTo(mutableSetOf()) { it.content }
+    private val bodyInk = mutableMapOf<View, Rect>()
     private val glyphLines = mutableMapOf<View, List<Rect>>()
+    private val bubbleEdges = KmeerBubbleEdges()
     private val authoredGlyphMasks = mutableMapOf<View, Mask>()
     private val authorText = scene.bubbles.filter { it.view.background?.authorPatch() != null }
         .flatMap { it.content }.toSet()
@@ -57,29 +61,32 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
             fail(Rule.V10, scene.host, "L* > 85, area ${number(fraction * 100)}% ≥ 2%", box)
         }
         images(placements)
-        return Frame(findings.toList(), identityGeometry(), controlGeometry(scene), pixels, density, shadowContrast.toList())
+        findings += artworkFindings(scene, g)
+        findings += wallpaperFindings(scene, pixels)
+        findings += SceneSurfaceChecks.findings(scene, g, textRuns.values.filter { !visibleText(it.view).isEmpty() })
+        return Frame(findings.toList(), identityGeometry(), controlGeometry(scene), pixels, density,
+            shadowContrast.toList(), componentShapes(scene, g))
     }
 
     private fun visibleText(view: View): Rect {
         val box = Rect(g.visible(view))
         val viewport = scene.viewport
-        if (viewport == null) {
-            val position = stacking[view] ?: return box
-            for (occluder in scene.occluders) {
-                val overlay = g.visible(occluder)
-                if ((stacking[occluder] ?: -1) > position && overlay.left <= box.left &&
-                    overlay.right >= box.right && overlay.top <= box.top) box.top = minOf(box.bottom, maxOf(box.top, overlay.bottom))
+        val position = stacking[view] ?: return box
+        for (occluder in scene.occluders) {
+            if (view.isInside(occluder) || (stacking[occluder] ?: -1) <= position) continue
+            val overlay = g.visible(occluder)
+            if (overlay.left > box.left || overlay.right < box.right) continue
+            if (overlay.top <= box.top && overlay.bottom > box.top) {
+                box.top = minOf(box.bottom, overlay.bottom)
+            } else if (overlay.bottom >= box.bottom && overlay.top < box.bottom) {
+                box.bottom = maxOf(box.top, overlay.top)
             }
-            return box
         }
-        if (box.isEmpty || !view.isInside(viewport)) return box
+        if (viewport == null || box.isEmpty || !view.isInside(viewport)) return box
         val viewportBox = g.visible(viewport)
         if (!box.intersect(viewportBox)) return Rect()
-        // The chat fixtures lay their native bars over the scrolling surface.
-        // Clip the connected bands at the viewport edges, including stacked input/shortcut bars.
-        if (scene.bubbles.isEmpty()) return box
-        val position = stacking[view] ?: return box
-        val bars = scene.chrome.filter { (stacking[it] ?: -1) > position }.map(g::visible)
+        // Native title and bottom chrome may share the scrolling viewport at its edges.
+        val bars = scene.chrome.filter { !view.isInside(it) && (stacking[it] ?: -1) > position }.map(g::visible)
             .filter { !it.isEmpty && it.left <= viewportBox.left && it.right >= viewportBox.right }
             .sortedBy { it.top }
         var top = viewportBox.top
@@ -102,6 +109,7 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
             val mask = masks.glyph
             val ink = mask.ink(box)
             if (!ink.isEmpty) textBoxes[view] = ink
+            if (view in bubbleText) bodyInk[view] = mask.ink(box, minAlpha = 96)
             if (view in authorText) {
                 authoredGlyphMasks[view] = mask
                 glyphLines[view] = (0 until layout.lineCount).mapNotNull { line ->
@@ -147,6 +155,7 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
             val available = view.height - (widget?.compoundPaddingTop ?: view.paddingTop) -
                 (widget?.compoundPaddingBottom ?: view.paddingBottom)
             val ellipsized = (0 until layout.lineCount).any { layout.getEllipsisCount(it) > 0 }
+            val requiredHeight = run.fallbackHeight(ellipsized)
             val last = layout.lineCount - 1
             val end = if (last >= 0) layout.getLineEnd(last) else 0
             val missingLine = end < content.length || content.endsWith('\n') &&
@@ -157,10 +166,10 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
                 (widget?.compoundPaddingRight ?: view.paddingRight)
             if (ellipsized && widget !in scene.ellipsisAllowed) {
                 fail(Rule.V4, view, "ellipsis outside native nickname/preview/title")
-            } else if ((!ellipsized && (layout.height > available || missingLine ||
+            } else if ((!ellipsized && (requiredHeight > available || missingLine ||
                     view !is EditText && widest > availableWidth + 1f)) ||
-                ellipsized && layout.height > available) {
-                fail(Rule.V4, view, "needs ${number(widest.toDouble())}×${layout.height}px, available " +
+                ellipsized && requiredHeight > available) {
+                fail(Rule.V4, view, "needs ${number(widest.toDouble())}×${requiredHeight}px with fallback, available " +
                     "${availableWidth}×${available}px, ${layout.lineCount} lines, laid out $end/${content.length} UTF-16 units")
             }
         }
@@ -344,6 +353,24 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
             val art = if (author != null) paintedBackground(view, g, drawable) else null
             val region = art?.ink()?.takeUnless(Rect::isEmpty) ?: visibleBackground(view)?.let { g.box(view, it) } ?: full
             val row = g.box(bubble.row)
+            if (kmeer != null && !bubble.checkNativeCard && g.visible(view).contains(full)) {
+                val ink = Rect()
+                bubble.content.mapNotNull(bodyInk::get).forEach(ink::union)
+                if (!ink.isEmpty) {
+                    val localInk = android.graphics.RectF(ink)
+                    val inverse = Matrix()
+                    if (g.matrix(view).invert(inverse)) {
+                        inverse.mapRect(localInk)
+                        val local = Rect().also(localInk::roundOut)
+                        bubbleEdges.measure(kmeer, local)?.let { body ->
+                            val x = minOf(local.left - body.left, body.right - local.right) / density
+                            val y = minOf(local.top - body.top, body.bottom - local.bottom) / density
+                            if (x < 10f || y < 7f) fail(Rule.V8c, view,
+                                "glyph clearance x=${number(x.toDouble())}dp, y=${number(y.toDouble())}dp; minimum 10dp / 7dp", ink)
+                        }
+                    }
+                }
+            }
             if (author != null) {
                 val lines = bubble.content.flatMap { glyphLines[it].orEmpty() }
                 if (lines.isNotEmpty()) stickerPatch(author)?.let { sticker ->
@@ -384,15 +411,19 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
             val contentBox = Rect()
             for (content in bubble.content) {
                 val run = textRuns[content]
-                val box = if (run == null) g.box(content) else Rect().apply {
-                    for (line in 0 until run.layout.lineCount) union(g.box(content, run.localLineBox(line)))
+                val box = if (run == null) g.box(content) else {
+                    val label = content as? TextView
+                    // Compare the area available to the text, independently of ragged line endings.
+                    val left = label?.compoundPaddingLeft ?: content.paddingLeft
+                    val right = label?.compoundPaddingRight ?: content.paddingRight
+                    g.box(content, Rect(left, run.top, content.width - right, run.top + run.layout.height))
                 }
                 if (box.isEmpty) continue
                 if (!allowed.contains(box)) fail(Rule.V4, content, "content ${box.toShortString()} outside " +
                     "${bubble.role} content ${allowed.toShortString()}", box)
                 contentBox.union(box)
             }
-            if (contentBox.isEmpty || bubble.checkNativeCard) continue
+            if (contentBox.isEmpty || bubble.checkNativeCard || kmeer != null) continue
             val horizontal = abs((contentBox.left - region.left) - (region.right - contentBox.right)) / density
             val vertical = abs((contentBox.top - region.top) - (region.bottom - contentBox.bottom)) / density
             if (horizontal > 2 || vertical > 2) fail(Rule.V8, view, "${bubble.role} inset Δ x=${number(horizontal.toDouble())}dp, " +
@@ -501,6 +532,7 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
         }
 
         fun compareModes(light: Frame, dark: Frame): List<Finding> = buildList {
+            addAll(compareShapes(light.shapes, dark.shapes))
             for (key in light.geometry.keys + dark.geometry.keys) {
                 val first = light.geometry[key]
                 val second = dark.geometry[key]

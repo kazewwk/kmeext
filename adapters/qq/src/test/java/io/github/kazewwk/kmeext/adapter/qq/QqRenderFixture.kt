@@ -583,11 +583,16 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean, val st
         }
         chatViewport = messagesViewport
         body.put(messagesViewport)
-        val canvas = LinearLayout(activity).apply {
+        val rows = if (stress) object : LinearLayout(activity) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            }
+        } else LinearLayout(activity)
+        val canvas = rows.apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(14), 0, 0)
         }
-        messagesViewport.put(canvas, height = if (stress) 1800 else -2)
+        messagesViewport.put(canvas, height = -2)
         val tip = text("今天 09:36 · 对方撤回了一条消息", 12f, if (fidelity) ink else muted).apply {
             gravity = Gravity.CENTER
         }
@@ -600,7 +605,7 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean, val st
             message(canvas, "引用回复", 228, false, role = "quote", detail = PressureContent.quote)
             message(canvas, PressureContent.file, 235, true, role = "file")
             message(canvas, "图片", 170, false, role = "image")
-            message(canvas, "▮ ▰ ▮ ▰ ▯   8″", 154, false, voice = true)
+            message(canvas, "8″", 154, false, voice = true, voiceArtwork = voiceArtwork)
             message(canvas, PressureContent.mention, 187, false, role = "mention")
             message(canvas, PressureContent.longMessage, 263, true, role = "long")
         }
@@ -622,7 +627,7 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean, val st
             message(canvas, "周末的路线定好了吗？", 208, false)
             message(canvas, "下午如果下雨，​我们就去展馆。", 246, false)
             message(canvas, "好，我把车票发给你。", 197, true)
-            message(canvas, "▮ ▰ ▮ ▰ ▯   8″", 154, false, voice = true)
+            message(canvas, "8″", 154, false, voice = true, voiceArtwork = voiceArtwork)
             message(canvas, "到啦！入口在左边。", 208, false, member = true)
             message(canvas, "看到了，马上来。", 176, true)
         }
@@ -775,7 +780,8 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean, val st
 
     private fun message(parent: LinearLayout, body: String, width: Int, self: Boolean,
                         voice: Boolean = false, member: Boolean = false, role: String = if (voice) "voice" else "text",
-                        detail: String? = if (role == "file") "PDF · 128 KB" else null) {
+                        detail: String? = if (role == "file") "PDF · 128 KB" else null,
+                        voiceArtwork: android.graphics.Bitmap? = null) {
         val row = FrameLayout(activity).apply { minimumHeight = dp(64) }
         parent.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(3) })
         row.put(avatar(if (self) 3 else 1), 36, 36, top = 8,
@@ -807,7 +813,17 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean, val st
             }
             bubble.put(card, height = -2)
         }
-        if (voice) label.contentDescription = "语音 8 秒"
+        if (voice) {
+            label.contentDescription = "语音 8 秒"
+            voiceArtwork?.let {
+                val play = android.graphics.drawable.BitmapDrawable(activity.resources, it).apply {
+                    setBounds(0, 0, dp(24), dp(24))
+                    setTint(ink)
+                }
+                label.setCompoundDrawablesRelative(play, null, null, null)
+                label.compoundDrawablePadding = dp(8)
+            }
+        }
         if (role != "text") label.contentDescription = role
         if (role == "image") {
             label.visibility = View.GONE

@@ -1,6 +1,11 @@
 package io.github.kazewwk.kmeext.adapter.wechat
 
+import android.graphics.Rect
+import android.view.View
+import io.github.kazewwk.kmeext.theme.model.Background
+import io.github.kazewwk.kmeext.theme.model.VisualState
 import io.github.kazewwk.kmeext.visuallint.Finding
+import io.github.kazewwk.kmeext.visuallint.WallpaperArea
 import io.github.kazewwk.kmeext.visuallint.Frame
 import io.github.kazewwk.kmeext.visuallint.SceneKey
 import io.github.kazewwk.kmeext.visuallint.VisualLint
@@ -9,14 +14,13 @@ import io.github.kazewwk.kmeext.visuallint.withoutFrameworkAnimations
 import org.robolectric.RuntimeEnvironment
 import java.nio.file.Path
 
-internal fun WechatScreenshotTest.matrix(name: String, id: String, directory: Path, local: Boolean) =
-    withoutFrameworkAnimations(RuntimeEnvironment.getApplication()) { stillMatrix(name, id, directory, local) }
+internal fun WechatScreenshotTest.matrix(name: String, id: String, directory: Path, report: VisualReport) =
+    withoutFrameworkAnimations(RuntimeEnvironment.getApplication()) { stillMatrix(name, id, directory, report) }
 
-private fun WechatScreenshotTest.stillMatrix(name: String, id: String, directory: Path, local: Boolean) {
+private fun WechatScreenshotTest.stillMatrix(name: String, id: String, directory: Path, report: VisualReport) {
     val themeFilter = System.getenv("KMEEXT_VISUAL_LINT_THEMES").orEmpty().split(',').filter(String::isNotBlank)
     if (themeFilter.isNotEmpty() && name !in themeFilter) return
     val pageFilter = System.getenv("KMEEXT_VISUAL_LINT_PAGES").orEmpty().split(',').filter(String::isNotBlank)
-    val report = VisualReport(project.toFile(), local)
     val normal = bundle(id, name, directory)
     val stress = bundle(id, "$name-pressure", directory, pressure = true)
     val alternate = if (id == "kmeext.sub.sakura") "kmeext.base.glass" else "kmeext.sub.sakura"
@@ -33,7 +37,7 @@ private fun WechatScreenshotTest.stillMatrix(name: String, id: String, directory
                     else { light[state] = frame; emptyList() }
                 report.write(SceneKey("wechat", page, name, dark, state), frame, modes + extra)
             }
-            scene(hostPage, dark, pull = pull, stillFrames = true) { scene, window, decor ->
+            scene(hostPage, dark, pull = pull, geometryChat = true, stillFrames = true) { scene, window, decor ->
                 var native = VisualLint.controlGeometry(scene.visualScene(decor))
                 val scroll = checkNotNull(scene.viewport)
                 scroll.scrollTo(0, scene.dp(50))
@@ -42,7 +46,9 @@ private fun WechatScreenshotTest.stillMatrix(name: String, id: String, directory
                 val back = scene.title.tree().firstOrNull { it.contentDescription == "Back" }
                 val nativeBack = back?.let { receivesBackTap(decor, scene, it) } == true
                 window.publish(normal)
-                fun capture(night: Boolean = dark) = snapshot(decor, null, scene.visualScene(decor, night), native)
+                fun capture() = snapshot(decor, null, scene.visualScene(decor, dark).copy(
+                    wallpaper = scene.exposedWallpaper(decor, window.selected().model.surface(hostPage).background),
+                ), native)
                 val first = capture()
                 val lostTap = if (back != null && nativeBack && !receivesBackTap(decor, scene, back)) listOf(
                     VisualLint.rejectedTap(decor, back, "native Back did not receive its center tap after styling"),
@@ -62,24 +68,48 @@ private fun WechatScreenshotTest.stillMatrix(name: String, id: String, directory
                     RuntimeEnvironment.setQualifiers("+notnight")
                     window.refresh()
                     check(!window.selected().dark)
-                    capture(false)
+                    settleArtwork(decor)
                     RuntimeEnvironment.setQualifiers("+night")
                     window.refresh()
                     check(window.selected().dark)
                     reuse += VisualLint.compareReuse(rebound, capture(), "night round trip")
                     window.publish(other)
-                    capture()
+                    settleArtwork(decor)
                     window.publish(normal)
                     reuse += VisualLint.compareReuse(rebound, capture(), "theme round trip")
                 }
                 record("scrolled", rebound, reuse)
             }
-            scene(hostPage, dark, stress = true, pull = pull, stillFrames = true) { scene, window, decor ->
+            scene(hostPage, dark, stress = true, pull = pull, geometryChat = true, stillFrames = true) { scene, window, decor ->
                 val native = VisualLint.controlGeometry(scene.visualScene(decor))
                 window.publish(stress)
                 scene.applyPressureFont(window.pressureTypeface())
-                record("long", snapshot(decor, null, scene.visualScene(decor), native))
+                record("long", snapshot(decor, null, scene.visualScene(decor).copy(
+                    wallpaper = scene.exposedWallpaper(decor, window.selected().model.surface(hostPage).background),
+                ), native))
             }
         }
     }
+}
+
+
+private fun Wechat3220Scene.exposedWallpaper(decor: View, background: Background?): WallpaperArea? {
+    fun hasImage(value: Background?): Boolean = when (val current = value?.forState(VisualState.NORMAL)) {
+        is Background.Image -> !current.aboveWallpaperMask
+        is Background.Animated, is Background.Video, is Background.Slideshow -> true
+        is Background.Layers -> current.layers.any(::hasImage)
+        else -> false
+    }
+    if (!hasImage(background) || pullPanel != null) return null
+    val list = viewport ?: return null
+    val origin = IntArray(2).also(decor::getLocationOnScreen)
+    val bounds = Rect()
+    if (!list.getGlobalVisibleRect(bounds)) return null
+    fun bottom(view: View): Int = Rect().takeIf(view::getGlobalVisibleRect)?.bottom ?: bounds.top
+    val occupied = conversationRows + menuRows + messages.map { it.first } + listOfNotNull(timestamp)
+    val top = (occupied.maxOfOrNull(::bottom) ?: bounds.top) + dp(4)
+    if (bounds.bottom - top < dp(48)) return null
+    return WallpaperArea(Rect(bounds.left, top, bounds.right, bounds.bottom - dp(4)).apply {
+        offset(-origin[0], -origin[1])
+    })
 }

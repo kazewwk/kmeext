@@ -20,7 +20,6 @@ android {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
             it.systemProperty("kmeext.root", rootProject.projectDir.absolutePath)
-            it.systemProperty("kmeext.visualLint", providers.gradleProperty("kmeext.visualLint").orElse("report").get())
             for (name in listOf("KMEEXT_W5_STAGE", "KMEEXT_W5_THEMES", "KMEEXT_W5_PAGES", "KMEEXT_W5_MARISA")) {
                 it.inputs.property(name, providers.environmentVariable(name).orElse(""))
             }
@@ -59,5 +58,14 @@ if (visualSamples.isPresent && providers.environmentVariable("KMEEXT_WECHAT_SHOT
         dependsOn(":adapters:qq:prepareQqKmeerHanaSample", ":adapters:qq:prepareQqKmeerScarletSample")
         inputs.dir(converted)
         systemProperty("kmeext.wechat.samplesConverted", converted.get().asFile.absolutePath)
+    }
+}
+
+tasks.withType<Test>().configureEach {
+    providers.environmentVariable("KMEEXT_WECHAT_VOICE_ASSETS").orNull?.let { inputs.dir(it) }
+    for ((name, default) in mapOf("kmeext.visualLint" to "report", "kmeext.visualLintOutput" to "",
+        "kmeext.visualLintShots" to "", "kmeext.visualLintRedlines" to "true")) {
+        val value = providers.gradleProperty(name).orElse(default).get()
+        if (value.isNotEmpty()) systemProperty(name, value)
     }
 }

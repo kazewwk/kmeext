@@ -1257,15 +1257,18 @@ class WechatScreenshotTest {
 
     @Test fun visualLintBuiltIns() {
         phase()
+        val report = VisualReport(project.toFile())
         val installed = Files.list(themes).use { stream -> stream.filter(Files::isDirectory).sorted().toList() }
         for (path in installed) {
             val id = path.fileName.toString()
-            matrix(id.substringAfterLast('.'), id, path, local = false)
+            matrix(id.substringAfterLast('.'), id, path, report)
         }
+        report.finish()
     }
 
     @Test fun visualLintLocalSamples() {
         phase()
+        val report = VisualReport(project.toFile(), localSample = true)
         val samples = samples
         assumeNotNull(samples)
         convertedSamples?.let { folder ->
@@ -1274,9 +1277,10 @@ class WechatScreenshotTest {
                     stream.filter(Files::isDirectory).sorted().toList()
                 }
                 for ((index, path) in variants.withIndex()) {
-                    matrix("$family-${index + 1}", path.fileName.toString(), path, local = true)
+                    matrix("$family-${index + 1}", path.fileName.toString(), path, report)
                 }
             }
+            report.finish()
             return
         }
         for ((archive, family) in listOf("初音未来1.0（花翼）.zip" to "miku", "魔理沙1.0（芙兰）.zip" to "marisa")) {
@@ -1284,9 +1288,10 @@ class WechatScreenshotTest {
             val reports = KmeerConverter().convertArchive(Path.of(samples, archive), converted, themes)
             for ((index, entry) in reports.entries.sortedBy { it.key }.withIndex()) {
                 val id = entry.value.themeId
-                matrix("$family-${index + 1}", id, converted.resolve(id), local = true)
+                matrix("$family-${index + 1}", id, converted.resolve(id), report)
             }
         }
+        report.finish()
     }
 
     internal fun bundle(
@@ -1439,7 +1444,7 @@ class WechatScreenshotTest {
         }
     }
 
-    private fun settleArtwork(decor: ViewGroup): Int {
+    internal fun settleArtwork(decor: ViewGroup): Int {
         var retries = frame(decor)
         repeat(3) {
             // Image surfaces and particle sprites decode on the renderer's single FIFO worker.

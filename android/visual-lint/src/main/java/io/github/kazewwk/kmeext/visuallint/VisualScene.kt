@@ -12,7 +12,7 @@ import android.widget.TextView
 import kotlin.math.ceil
 import kotlin.math.floor
 
-enum class Rule { V1, V2, V3, V4, V5, V6, V7, V8, V8b, V9, V10, V11, V12 }
+enum class Rule { V1, V2, V3, V4, V5, V6, V7, V8, V8b, V8c, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18 }
 
 data class Finding(val rule: Rule, val element: String, val box: Rect, val measured: String)
 
@@ -27,7 +27,15 @@ data class Bubble(
 data class Seam(val upper: View, val lower: View, val designedDivider: Boolean = false)
 
 /** Text drawn by a host widget with its own Layout and Paint. */
-data class HostText(val view: View, val layout: Layout, val left: Int, val top: Int)
+data class HostText(val view: View, val layout: Layout, val left: Int, val top: Int,
+    val suppressInk: ((Boolean) -> Unit)? = null,
+)
+
+/** Entries that share an interaction area, such as a title bar's trailing actions. */
+data class IconGroup(val name: String, val entries: List<android.widget.ImageView>)
+
+/** Exposed wallpaper area in root coordinates, when the resolved theme calls for image artwork. */
+data class WallpaperArea(val box: Rect, val expected: Boolean = true)
 
 data class VisualScene(
     val root: View,
@@ -44,6 +52,10 @@ data class VisualScene(
     val hostText: () -> List<HostText> = { emptyList() },
     val checkNativePadding: Boolean = false,
     val occluders: Set<View> = emptySet(),
+    val iconGroups: List<IconGroup> = emptyList(),
+    val wallpaper: WallpaperArea? = null,
+    val shapes: List<View> = emptyList(),
+    val textBackingComponents: Set<View> = emptySet(),
 )
 
 data class NativeControl(val box: Rect, val enabled: Boolean, val clickable: Boolean)
@@ -61,7 +73,10 @@ data class Frame(
     val pixels: Pixels,
     val density: Float,
     val shadowContrast: List<ShadowContrast> = emptyList(),
+    val shapes: Map<String, ShapeEdges> = emptyMap(),
 )
+
+data class ShapeEdges(val element: ElementBox, val rows: IntArray, val columns: IntArray)
 
 class Pixels(val width: Int, val height: Int, val data: IntArray) {
     constructor(bitmap: Bitmap) : this(bitmap.width, bitmap.height, IntArray(bitmap.width * bitmap.height).also {

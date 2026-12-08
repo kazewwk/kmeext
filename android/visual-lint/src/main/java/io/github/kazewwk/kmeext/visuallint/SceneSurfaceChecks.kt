@@ -17,7 +17,7 @@ import kotlin.math.pow
 
 /** Shared QQ and WeChat assertions for adapter-rendered scenes. */
 object SceneSurfaceChecks {
-    private val componentDrawables = setOf("KmeerBubbleDrawable", "InsetCardDrawable", "QqDrawerPanelColor", "QqGlyphDrawable")
+    private val componentDrawables = setOf("KmeerBubbleDrawable", "InsetCardDrawable", "QqDrawerPanelColor", "QqGlyphDrawable", "KmeerAuthorBubblePatch")
     private val componentIds = setOf("read_item", "top_tag", "time_capsule", "search_bar", "chat_input_area")
     // WeChat 3220 message containers retain their native quote and file-card artwork.
     private val wechatComponentIds = setOf(0x7f0a12c4, 0x7f0a1677)
@@ -26,6 +26,7 @@ object SceneSurfaceChecks {
     private val regionTypes = setOf(
         "QQTabLayout", "TitleAreaHeadLayout", "AIOTitleRelativeLayout", "AIOInputPanel", "AIOInputRoot", "MMTabView",
         "ActionBarContainer", "LauncherUIBottomTabView", "ChatFooter", "TaskBarContainer", "WeUIBounceViewV2",
+        "ConversationListView", "GuildMainFrameLayout",
     )
 
     private fun id(view: View): String? = if (view.id == View.NO_ID) null else
@@ -50,22 +51,37 @@ object SceneSurfaceChecks {
             (0 until view.childCount).any { view.getChildAt(it).javaClass.simpleName == "AIOInputSendBtn" }
 
     fun inspect(root: View, dark: Boolean): List<String> {
-        val views = visibleViews(root).toList()
-        val labels = views.filterIsInstance<TextView>().filter { it.text.isNotBlank() || !it.hint.isNullOrBlank() }
-        val violations = linkedSetOf<String>()
+        val scene = VisualScene(root, dark = dark)
+        val runs = visibleViews(root).filterIsInstance<TextView>().mapNotNull { view ->
+            view.displayLayout()?.takeUnless { it.text.isBlank() }?.let(view::hostText)
+        }.toList()
+        return findings(scene, ViewGeometry(root), runs).map(Finding::measured)
+    }
+
+    internal fun findings(scene: VisualScene, geometry: ViewGeometry, text: Collection<HostText>): List<Finding> {
+        val runs = text.filter { !it.layout.text.isBlank() }
+        val views = visibleViews(scene.root).toList()
+        val violations = mutableListOf<Finding>()
         val inspected = mutableMapOf<View, Boolean>()
-        for (label in labels) {
-            for (view in generateSequence<View>(label) { it.parent as? View }) {
-                if (isComponent(view) || isRegion(view, root)) break
+        val reported = mutableSetOf<View>()
+        for ((label, layout) in runs) {
+            for (view in generateSequence(label) { it.parent as? View }) {
+                if (view in scene.textBackingComponents || isComponent(view) ||
+                    isRegion(view, scene.host) || view in scene.chrome) break
                 val background = view.background ?: continue
-                if (inspected.getOrPut(view) { paints(background) }) {
-                    violations += "background under «${label.text}» on ${view.javaClass.simpleName}" +
-                        "[${id(view) ?: view.tag ?: ""}]/${background.javaClass.simpleName}"
+                if (inspected.getOrPut(view) { paints(background) } && reported.add(view)) {
+                    violations += Finding(Rule.V15, view.path(), geometry.visible(view),
+                        "background under «${layout.text}» on ${view.javaClass.simpleName}" +
+                            "[${id(view) ?: view.tag ?: ""}]/${background.javaClass.simpleName}")
                 }
             }
         }
-        if (dark) violations += darkViolations(root, views, labels)
-        return violations.toList()
+        if (scene.dark) {
+            violations += darkViolations(scene.root, views, runs).map {
+                Finding(Rule.V16, scene.host.path(), geometry.visible(scene.host), it)
+            }
+        }
+        return violations
     }
 
     private fun visibleViews(view: View): Sequence<View> = sequence {
@@ -92,7 +108,8 @@ object SceneSurfaceChecks {
         }
     }
 
-    private fun darkViolations(root: View, views: List<View>, labels: List<TextView>): List<String> {
+    private fun darkViolations(root: View, views: List<View>, runs: List<HostText>): List<String> {
+        val labels = runs.mapNotNull { it.view as? TextView }
         val width = 240
         val scale = width.toFloat() / root.width
         val height = (root.height * scale).toInt()
@@ -143,22 +160,23 @@ object SceneSurfaceChecks {
                 it.setTextColor(Color.TRANSPARENT)
                 it.setHintTextColor(Color.TRANSPARENT)
             }
+            runs.forEach { it.suppressInk?.invoke(true) }
             // Erase glyphs while leaving the window wallpaper, panels and authored bubbles in place.
             bitmap.eraseColor(Color.TRANSPARENT)
             root.draw(canvas)
             bitmap.getPixels(raw, 0, width, 0, 0, width, height)
-            val underText = labels.flatMap { label ->
+            val underText = runs.flatMap { run ->
+                val label = run.view
                 val rect = bounds(label) ?: return@flatMap emptyList()
-                val layout = label.layout
-                if (layout != null && layout.lineCount > 0 && !label.text.isNullOrBlank()) {
-                    val xy = IntArray(2).also(label::getLocationOnScreen)
-                    val originX = xy[0] - position[0] + label.compoundPaddingLeft - label.scrollX
-                    val originY = xy[1] - position[1] + label.totalPaddingTop - label.scrollY
-                    val ink = Rect(((originX + (0 until layout.lineCount).minOf(layout::getLineLeft)) * scale).toInt(),
-                        (originY * scale).toInt(), ((originX + (0 until layout.lineCount).maxOf(layout::getLineRight)) * scale).toInt(),
-                        ((originY + layout.height) * scale).toInt())
-                    if (!rect.intersect(ink)) return@flatMap emptyList()
-                }
+                val layout = run.layout
+                if (layout.lineCount == 0) return@flatMap emptyList()
+                val xy = IntArray(2).also(label::getLocationOnScreen)
+                val originX = xy[0] - position[0] + run.left
+                val originY = xy[1] - position[1] + run.top
+                val ink = Rect(((originX + (0 until layout.lineCount).minOf(layout::getLineLeft)) * scale).toInt(),
+                    (originY * scale).toInt(), ((originX + (0 until layout.lineCount).maxOf(layout::getLineRight)) * scale).toInt(),
+                    ((originY + layout.height) * scale).toInt())
+                if (!rect.intersect(ink)) return@flatMap emptyList()
                 (rect.top until rect.bottom step 2).flatMap { y ->
                     (rect.left until rect.right step 2).mapNotNull { x ->
                         raw[y * width + x].takeIf { Color.alpha(it) > 0 && images.none { image -> image.contains(x, y) } }
@@ -170,6 +188,7 @@ object SceneSurfaceChecks {
                 if (mean > 22) result += "mean L* under visible text is %.1f".format(mean)
             }
         } finally {
+            runs.forEach { it.suppressInk?.invoke(false) }
             for (label in labels) {
                 label.setTextColor(inks.getValue(label))
                 label.setHintTextColor(hints.getValue(label))

@@ -45,7 +45,7 @@ class MMNeat7extView(context: Context) : View(context) {
 
     fun layoutForLint(): HostText? = lines?.let { layout ->
         paint.color = color
-        HostText(this, layout, paddingLeft, paddingTop)
+        HostText(this, layout, paddingLeft, paddingTop) { hideInk = it }
     }
 
     fun setPressureTypeface(typeface: Typeface) {

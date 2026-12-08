@@ -28,6 +28,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
+import io.github.kazewwk.kmeext.render.ArtworkDrawable
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -807,9 +808,9 @@ internal class QqKmeerDrawerView(
 
     private fun icon(item: Item): ImageView {
         if (item == MORE) {
-            if (module == "rrine" && !dark) raw("top_ico_more")?.let { return image(it) }
+            if (module == "rrine" && !dark) raw("top_ico_more")?.let { return image(ArtworkDrawable(it)) }
             val paths = qqFilledSvgPaths("/kmeext-qq-drawer/$module/side_more.svg")
-            return image(navigationGlyph(dp(50), false, paths))
+            return image(ArtworkDrawable(navigationGlyph(dp(50), false, paths)))
         }
         val original = artwork(if (item == CLOSE) "back" else item.role, item.slot)
         val fallback = when (item) {
@@ -820,7 +821,7 @@ internal class QqKmeerDrawerView(
             SCAN -> android.R.drawable.ic_menu_camera
             else -> android.R.drawable.ic_menu_manage
         }
-        return image(original ?: fallback?.let { context.getDrawable(it)?.mutate()?.apply { setTint(ink) } })
+        return image(original?.let(::ArtworkDrawable) ?: fallback?.let { context.getDrawable(it)?.mutate()?.apply { setTint(ink) } })
     }
 
     private fun artwork(role: String, slot: String?): Drawable? {

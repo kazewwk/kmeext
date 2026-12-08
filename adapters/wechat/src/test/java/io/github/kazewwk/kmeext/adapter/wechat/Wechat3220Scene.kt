@@ -465,7 +465,7 @@ internal class Wechat3220Scene(
             chatRow(rows, false, "引用回复", 225, reply = PressureContent.quote, role = "quote")
             chatRow(rows, true, PressureContent.file, 218, file = true, role = "file")
             chatRow(rows, false, "图片", 170, role = "image")
-            chatRow(rows, true, "▮ ▰ ▮ ▰ ▯   8″", 156, voice = true)
+            chatRow(rows, true, "8″", 156, voice = true)
             chatRow(rows, false, PressureContent.mention, 200, role = "mention")
             chatRow(rows, true, PressureContent.longMessage, 264, role = "long")
         }
@@ -506,9 +506,9 @@ internal class Wechat3220Scene(
         auditFooter = footer
         val voiceToggle = icon("Voice", "voice", ink)
         apkVoiceAssets?.let {
-            voiceToggle.setImageDrawable(apkIcon("icons_outlined_voice"))
+            voiceToggle.setImageDrawable(apkIcon("icons_outlined_voice").apply { setTint(ink) })
             val voice = voiceToggle.drawable
-            val keyboard = apkIcon("icons_outlined_keyboard")
+            val keyboard = apkIcon("icons_outlined_keyboard").apply { setTint(ink) }
                 var showKeyboard = false
             voiceToggle.setOnClickListener {
                     showKeyboard = !showKeyboard
@@ -575,7 +575,7 @@ internal class Wechat3220Scene(
                 } ?: fill(panel, 5f)
                 setPadding(dp(if (self) 12 else 17), dp(8), dp(if (self) 17 else 12), dp(8))
                 val wave = if (apkVoiceAssets != null) {
-                    apkIcon(if (self) "chatto_voice_playing" else "chatfrom_voice_playing_f3")
+                    apkIcon(if (self) "chatto_voice_playing" else "chatfrom_voice_playing_f3").apply { setTint(ink) }
                 } else Glyph("wave", ink)
                 setCompoundDrawablesWithIntrinsicBounds(if (self) null else wave, null, if (self) wave else null, null)
             }

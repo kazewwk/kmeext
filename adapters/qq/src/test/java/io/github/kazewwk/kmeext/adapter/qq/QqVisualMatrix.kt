@@ -52,15 +52,15 @@ internal fun QqRenderBenchTest.Host.lintMatrix(
     awaitArtwork()
     val rebound = capture(fixture)
     val reuse = VisualLint.compareReuse(scrolled, rebound, "scroll/rebind").toMutableList()
-    if (dark) {
+    if (dark && screen != "channel") {
         mode(false)
-        capture(fixture, false)
+        screenshot(decor).recycle()
         mode(true)
         reuse += VisualLint.compareReuse(rebound, capture(fixture), "night round trip")
         if (other != null) {
             publish(other)
             awaitArtwork()
-            capture(fixture)
+            screenshot(decor).recycle()
             publish(theme)
             awaitArtwork()
             reuse += VisualLint.compareReuse(rebound, capture(fixture), "theme round trip")

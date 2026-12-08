@@ -202,7 +202,7 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
         }
     }
 
-    private class ProtectedContent(private val views: () -> Sequence<View>) {
+    private class ProtectedContent(var views: () -> Sequence<View>) {
         private val origin = IntArray(2)
         private val point = IntArray(2)
 
@@ -225,8 +225,8 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
         private const val LIST_PROTECTED = 0x76656c07
 
         fun protectWechatFadeContent(list: ViewGroup, views: () -> Sequence<View>): AutoCloseable {
-            val protected = ProtectedContent(views)
-            list.setTag(LIST_PROTECTED, protected)
+            val protected = (list.getTag(LIST_PROTECTED) as? ProtectedContent)?.apply { this.views = views }
+                ?: ProtectedContent(views).also { list.setTag(LIST_PROTECTED, it) }
             return AutoCloseable {
                 if (list.getTag(LIST_PROTECTED) === protected) list.setTag(LIST_PROTECTED, null)
             }
