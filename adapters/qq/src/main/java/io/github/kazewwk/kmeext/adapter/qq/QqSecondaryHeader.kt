@@ -2,22 +2,27 @@
 package io.github.kazewwk.kmeext.adapter.qq
 
 import android.app.Activity
-import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
+import io.github.kazewwk.kmeext.engine.Feature
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.IconSpec
+import io.github.kazewwk.kmeext.theme.model.StateValue
+import io.github.kazewwk.kmeext.theme.model.ThemeColor
 import io.github.kazewwk.kmeext.theme.model.VisualState
 import java.util.WeakHashMap
+
+// RunnableC0007.java:907–917 stacks a 110dp header above the existing list.
+internal const val QQ_GROUP_ASSISTANT_LIST_TOP_DP = 110
 
 internal class QqSecondaryHeader(private val runtime: QqRuntime) {
     private data class Mount(
         val root: FrameLayout, val native: View, val originalVisibility: Int,
-        val header: FrameLayout, val fold: ImageView, val theme: ThemeView,
+        val header: FrameLayout, val title: TextView, val fold: ImageView, val theme: ThemeView,
     )
     private val mounts = WeakHashMap<Activity, Mount>()
 
@@ -27,10 +32,12 @@ internal class QqSecondaryHeader(private val runtime: QqRuntime) {
         val nav = signals.secondaryNav ?: return null
         val module = theme.model.layout["main"]?.kmeerModule ?: return null
         val status = root.qqStatusBarHeight()
-        if (root.width < root.dp(240) || root.height < root.dp(110) || !nav.isAttachedToWindow) return null
+        if (root.width < root.dp(240) || root.height < root.dp(QQ_GROUP_ASSISTANT_LIST_TOP_DP) || !nav.isAttachedToWindow) return null
         val preference = QqFoldPreference(runtime.ctx.app.getSharedPreferences("kmeext_qq_home_fold", 0),
             module, listOfNotNull("secondary", initial?.toString()).joinToString(":"))
         val folded = preference.folded(initial ?: true)
+        val titleInk = if (theme.dark) theme.model.color("textPrimary")?.argb ?: 0xfff3f1f6.toInt()
+            else 0xff666666.toInt()
         val mount = mounts[activity]?.takeIf { it.root === root && it.native === nav && it.theme === theme &&
             it.header.parent === root } ?: run {
             restore(activity)
@@ -40,6 +47,7 @@ internal class QqSecondaryHeader(private val runtime: QqRuntime) {
             val foldArt = artwork(nav, theme, "secondary.right") ?: return null
             val original = nav.visibility
             val header = FrameLayout(activity).apply { tag = "kmeext-qzs-header" }
+            // QzsView.java:64–95 centers two 60dp assets and the title in this row.
             val center = status + (root.dp(100) + status) / 2
             val top = center - root.dp(30)
             fun button(caption: String, art: Drawable) = ImageView(activity).apply {
@@ -80,20 +88,18 @@ internal class QqSecondaryHeader(private val runtime: QqRuntime) {
                 setSingleLine()
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                val plate = qqChromeTint(theme) or Color.BLACK
-                background = QqCaptionSurface(this, plate)
-                val ink = if (theme.dark) 0xfff3f1f6.toInt() else 0xff444444.toInt()
-                setTextColor(qqReadableColor(ink, plate))
+                setTextColor(titleInk)
             }
             header.addView(title, FrameLayout.LayoutParams(-1, root.dp(60), Gravity.TOP or Gravity.START).apply {
                 marginStart = root.dp(75)
-                marginEnd = root.dp(75)
+                marginEnd = root.dp(80)
                 topMargin = top
             })
-            root.addView(header, FrameLayout.LayoutParams(-1, root.dp(110)))
+            root.addView(header, FrameLayout.LayoutParams(-1, root.dp(QQ_GROUP_ASSISTANT_LIST_TOP_DP)))
             nav.visibility = View.INVISIBLE
-            Mount(root, nav, original, header, fold, theme).also { mounts[activity] = it }
+            Mount(root, nav, original, header, title, fold, theme).also { mounts[activity] = it }
         }
+        runtime.ctx.style(activity, Feature.COMPONENTS) { it.qqWallpaperTextWithShadow(mount.title, StateValue(ThemeColor(titleInk))) }
         mount.fold.contentDescription = if (folded) "展开群助手" else "收起群助手"
         mount.fold.setOnClickListener {
             preference.setFolded(!folded)

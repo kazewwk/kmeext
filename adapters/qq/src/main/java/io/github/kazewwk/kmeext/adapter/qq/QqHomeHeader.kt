@@ -128,6 +128,7 @@ internal class QqHomeHeader(private val runtime: QqRuntime) {
                 it.hidden.firstOrNull { state -> state.view === search }?.hide()
                 if (list != null) runtime.homeSearchChanged(list, search)
             }
+            it.layer.ensureLogoContrast(activity)
             syncUnread(activity)
             return
         }
@@ -159,6 +160,7 @@ internal class QqHomeHeader(private val runtime: QqRuntime) {
             installed[activity] = Binding(plan, layer, hidden, searchRoute)
             mounting = null
             hidden.forEach(NativeState::hide)
+            layer.ensureLogoContrast(activity)
             if (list != null && search != null) runtime.homeSearchChanged(list, search)
             syncUnread(activity)
         }.onFailure {

@@ -449,11 +449,13 @@ internal class QqChrome(private val runtime: QqRuntime) {
                     ?.secondary?.itemBackground?.forState(VisualState.NORMAL) as? Background.Image else null
                 if (page == "secondary" && theme != null) signals.secondaryNav?.let { nav ->
                     style(nav) { styler ->
-                        val base = runtime.qqTitleSurfaceColor(nav, backdrop, theme.dark)
-                        nav.tree().filterIsInstance<TextView>().forEach {
-                            val ink = theme.model.tokens.colors["textPrimary"]
-                            if (forward) styler.qqWallpaperCaption(it, ink, theme)
-                            else styler.qqReadableText(it, ink, base)
+                        val ink = theme.model.tokens.colors["textPrimary"]
+                        if (forward) styler.qqForwardLabels(nav, ink)
+                        else {
+                            val base = runtime.qqTitleSurfaceColor(nav, backdrop, theme.dark)
+                            nav.tree().filterIsInstance<TextView>().forEach {
+                                styler.qqReadableText(it, ink, base)
+                            }
                         }
                     }
                 }
@@ -464,10 +466,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
                     style(row) {
                         if (page == "settings") it.components.settingsItem(row)
                         else if (forward && theme != null) {
-                            it.background(row, Background.None)
-                            val ink = theme.model.tokens.colors["textPrimary"]
-                            row.tree().filterIsInstance<TextView>().filter { label -> label.text.isNotBlank() }
-                                .forEach { label -> it.qqWallpaperCaption(label, ink, theme) }
+                            it.qqForwardLabels(row, theme.model.tokens.colors["textPrimary"])
                         } else {
                             val shape = if (lightShape != null && darkFill != null) {
                                 it.qqTintedShape(row, lightShape, darkFill.color.argb)

@@ -14,6 +14,7 @@ import android.graphics.PorterDuffColorFilter
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.DrawableWrapper
 import android.graphics.drawable.GradientDrawable
@@ -56,9 +57,7 @@ internal class QqKmeerDrawerView(
     private val skin = light.model.components.drawerPanel ?: DrawerPanelStyle()
     private val statusBar = qqStatusBarHeight()
     private val dark = theme.dark
-    private val darkSurface = theme.model.color("surface")?.takeIf {
-        it.alpha > 0 && ColorContrast.luminance(it) < .12
-    }
+    private val darkSurface = theme.qqDarkPanelColor()
     private val appearance = if (targets.has("mod")) MOD.copy(caption = "装扮", title = "Style")
         else MOD.copy(caption = "账号", title = "Account", destination = "account")
     private val help = if (targets.has("help")) HELP else HELP.copy(caption = "设置", destination = "settings")
@@ -68,13 +67,15 @@ internal class QqKmeerDrawerView(
 
     private val panelSample by lazy(::BackgroundColorSample)
     private val ink = if (dark) {
-        val fill = darkSurface ?: ThemeColor(0xff342b32.toInt())
+        val fill = ThemeColor(darkSurface)
         val preferred = theme.model.color("textPrimary") ?: ThemeColor(0xfff5eef4.toInt())
         ColorContrast.adjust(preferred, fill, 4.5)?.argb ?: Color.WHITE
     } else skin.menuTextColor?.normal?.argb ?: 0xff444444.toInt()
     private val nameInk = if (dark) ink else skin.nameTextColor?.normal?.argb
         ?: if (module in setOf("scarlet", "usagi", "rrine", "breeze")) 0xff666666.toInt() else ink
-    val wallpaperHost = FrameLayout(context)
+    val wallpaperHost = FrameLayout(context).apply {
+        if (dark && module.qqDrawerNeedsWallpaperWash()) foreground = ColorDrawable(theme.qqDarkPanelColor(alpha = 184))
+    }
     private val controls = FrameLayout(context).apply { tag = "kmeext-drawer-controls" }
     private val heading = label("", 20f, nameInk)
     private val signature = label("", 16f, if (dark) ink else
@@ -94,7 +95,7 @@ internal class QqKmeerDrawerView(
     }
 
     fun build() {
-        setBackgroundColor(if (dark) qqChromeTint(theme) else Color.WHITE)
+        setBackgroundColor(if (dark) darkSurface else Color.WHITE)
         place(wallpaperHost)
         place(controls)
         when (module) {
@@ -213,12 +214,15 @@ internal class QqKmeerDrawerView(
     }
 
     private fun rabbit() {
-        val profile = profile(42, 42, 30, 92, 115, "avatarFrame", drawFrame = false, showSignature = false)
+        val hasMore = overflowEntries().isNotEmpty()
+        val spacing = 45
+        val shift = if (hasMore) spacing else 0
+        val profile = profile(42, 42, 30, 92, 115 + shift, "avatarFrame", drawFrame = false, showSignature = false)
         profile.fill(skin.profileCard ?: topCard(), "top_bg_card")
         controls.place(profile, height = 100, start = 15, end = 15, topPx = statusBar + dp(15))
-        topButton(CHECK_IN, 30, statusBar + dp(50), 90)
-        topButton(SETTINGS.copy(slot = "top_ico_set"), 30, statusBar + dp(50), 45)
-        if (overflowEntries().isNotEmpty()) topButton(MORE, 30, statusBar + dp(50), 15)
+        topButton(CHECK_IN, 30, dp(35), 30 + spacing + shift, profile)
+        topButton(SETTINGS.copy(slot = "top_ico_set"), 30, dp(35), 30 + shift, profile)
+        if (hasMore) topButton(MORE, 30, dp(35), 30, profile)
 
         val trio = LinearLayout(context).apply {
             tag = "kmeext-drawer-group-0"
@@ -262,7 +266,10 @@ internal class QqKmeerDrawerView(
             fill(topCard(), "top_bg_card")
         }
         val lower = image(sceneArtwork(theme.model.surface("drawer").background.drawerLowerArt(), "main_bg_2"))
-            .apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+            .apply {
+                tag = "kmeext-drawer-lower-artwork"
+                scaleType = ImageView.ScaleType.CENTER_CROP
+            }
         controls.place(lower, topPx = statusBar + dp(390))
         controls.addView(upper, LayoutParams(-1, statusBar + dp(315)))
 
@@ -275,10 +282,11 @@ internal class QqKmeerDrawerView(
 
         val cards = LinearLayout(context)
         controls.place(cards, height = 165, start = 15, end = 15, topPx = statusBar + dp(105))
-        listOf(appearanceLong().copy(slot = "top_ico_mod"), SETTINGS.copy(caption = "功能设置", slot = "top_ico_set"))
+        listOf(appearance.copy(caption = "模块管理", slot = "top_ico_mod"),
+            SETTINGS.copy(caption = "功能设置", slot = "top_ico_set"))
             .forEachIndexed { index, item ->
                 val card = FrameLayout(context).apply {
-                    fill(skin.menuBackgrounds.getOrNull(index), "card_bg_${index + 1}")
+                    fill(skin.menuBackgrounds.getOrNull(index), "card_bg_${index + 1}", raised = true)
                     place(label(item.caption, 22f), width = -2, height = -2, start = 37, top = 32)
                     place(label(if (index == 0) "璃音已启用" else "调整与帮助", 14f),
                         width = -2, height = -2, start = 38, top = 66)
@@ -595,7 +603,7 @@ internal class QqKmeerDrawerView(
     }
 
     private fun captionBacking(label: TextView) {
-        val plate = qqChromeTint(theme) or Color.BLACK
+        val plate = if (dark) darkSurface else qqChromeTint(theme) or Color.BLACK
         label.background = QqCaptionSurface(label, plate)
         label.setTextColor(qqReadableColor(label.currentTextColor, plate))
     }
@@ -820,30 +828,34 @@ internal class QqKmeerDrawerView(
         }
     }
 
-    private fun View.fill(value: Background?, slot: String? = null, fallbackColor: Int? = null, radius: Int = 0) {
-        background = material(value, slot, fallbackColor, radius)
+    private fun View.fill(
+        value: Background?, slot: String? = null, fallbackColor: Int? = null, radius: Int = 0,
+        raised: Boolean = false,
+    ) {
+        background = material(value, slot, fallbackColor, radius, raised)
         setPadding(0, 0, 0, 0)
     }
 
     private fun material(
         value: Background?, slot: String? = null, fallbackColor: Int? = null, radius: Int = 0,
+        raised: Boolean = false,
     ): Drawable? {
         val fill = value?.forState(VisualState.NORMAL)
-        if (fill is Background.Color) return rounded(panelColor(fill.color.argb), radius)
+        if (fill is Background.Color) return rounded(panelColor(fill.color.argb, raised), radius)
         val shape = styler.drawable(this, value) ?: slot?.let(::raw)
-            ?: return fallbackColor?.let { rounded(panelColor(it), radius) }
+            ?: return fallbackColor?.let { rounded(panelColor(it, raised), radius) }
         if (!dark) return shape
-        val swatch = darkSurface ?: run {
+        val shade = if (raised) {
             val sample = panelSample.drawable(shape, Rect(0, 0, 96, 96), RectF(32f, 32f, 64f, 64f))
-            qqDrawerFallbackSurface(ThemeColor(sample ?: Color.WHITE), light.model.color("primary"))
-        }
-        return QqDrawerPanelColor(shape, swatch.argb or Color.BLACK)
+            qqRaisedDarkCardColor(sample ?: Color.WHITE, darkSurface)
+        } else darkSurface
+        return QqDrawerPanelColor(shape, shade)
     }
 
-    private fun panelColor(lightColor: Int): Int {
+    private fun panelColor(lightColor: Int, raised: Boolean = false): Int {
         if (!dark) return lightColor
-        val shade = darkSurface ?: qqDrawerFallbackSurface(ThemeColor(lightColor), light.model.color("primary"))
-        return (shade.argb and 0x00ffffff) or (lightColor and Color.BLACK)
+        if (!raised) return theme.qqDarkPanelColor(Color.alpha(lightColor))
+        return (qqRaisedDarkCardColor(lightColor, darkSurface) and 0x00ffffff) or (lightColor and Color.BLACK)
     }
 
     private fun sceneArtwork(value: Background?, slot: String) =
@@ -919,22 +931,6 @@ internal class QqKmeerDrawerView(
         val MORE = Item("more", "更多", title = "More")
         val SHORTCUTS = listOf(CREATE, WALLET, FILES, FAVORITES)
     }
-}
-
-internal fun qqDrawerFallbackSurface(light: ThemeColor, accent: ThemeColor?): ThemeColor {
-    val source = if (maxOf(light.red, light.green, light.blue) - minOf(light.red, light.green, light.blue) <= 2) {
-        accent ?: ThemeColor(0xffeeb3c7.toInt())
-    } else light
-    val seed = ThemeColor(source.argb or Color.BLACK)
-    // CIE L*=21 corresponds to this relative luminance. Keep HSL hue and 23% saturation.
-    val target = ((21.0 + 16) / 116).let { it * it * it }
-    var low = 0.0
-    var high = .5
-    repeat(10) {
-        val level = (low + high) / 2
-        if (ColorContrast.luminance(ColorContrast.withHsl(seed, .23, level)) < target) low = level else high = level
-    }
-    return ColorContrast.withHsl(seed, .23, (low + high) / 2)
 }
 
 /** Recolor the rendered plate after NinePatch sampling so the palette cannot change its edges. */

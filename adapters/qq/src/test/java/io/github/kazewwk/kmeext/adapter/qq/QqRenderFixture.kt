@@ -530,7 +530,7 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean, val st
     }
 
     fun secondary(assistant: Boolean) {
-        val heading = if (assistant) "群助手设置" else "转发的聊天记录"
+        val heading = if (assistant) "群助手" else "转发的聊天记录"
         val bar = QUISecNavBar(activity).apply { setBackgroundColor(paper) }
         root.put(bar, height = 64)
         bar.put(text(heading, 21f).apply { gravity = Gravity.CENTER }, height = 64)

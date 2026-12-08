@@ -37,14 +37,21 @@ internal class TextContrast(
 
     fun colors(
         view: View, requested: StateValue<ThemeColor>, original: ColorStateList?, hint: Boolean = false,
-        minimumRatio: Double? = null, pendingGlass: (View) -> Drawable? = { null },
+        minimumRatio: Double? = null, sourceColor: ThemeColor? = null, wallpaperOnly: Boolean = false,
+        pendingGlass: (View) -> Drawable? = { null },
     ): ColorStateList? {
-        val background = background(view, hint, pendingGlass = pendingGlass)
+        val background = background(view, hint, wallpaperOnly = wallpaperOnly, pendingGlass = pendingGlass)
         val minimum = minimumRatio ?: minimum(view)
+        if (sourceColor != null && ColorContrast.ratio(sourceColor, background) >= minimum) return original
+        fun readable(color: ThemeColor): ThemeColor? = protect(color, background, minimum) ?: if (wallpaperOnly) {
+            val dark = ColorContrast.lightness(color, 0.0)
+            val light = ColorContrast.lightness(color, 1.0)
+            if (ColorContrast.ratio(dark, background) >= ColorContrast.ratio(light, background)) dark else light
+        } else null
         fun adjust(color: ThemeColor?, vararg state: Int): ThemeColor? = color?.let {
-            protect(it, background, minimum) ?: original?.getColorForState(state, original.defaultColor)?.let(::ThemeColor)
+            readable(it) ?: original?.getColorForState(state, original.defaultColor)?.let(::ThemeColor)
         }
-        val normal = requested.normal?.let { protect(it, background, minimum) }
+        val normal = requested.normal?.let(::readable)
         if (normal == null && !requested.hasVariants) return original
         val transformed = StateValue(
             normal,
@@ -63,7 +70,7 @@ internal class TextContrast(
         minimumRatio: Double?, pendingGlass: (View) -> Drawable?, shadow: (ThemeColor?) -> Unit,
     ): ColorStateList? {
         val range = textPixelRange(view, hint, pendingGlass)
-            ?: return colors(view, requested, original, hint, minimumRatio, pendingGlass)
+            ?: return colors(view, requested, original, hint, minimumRatio, pendingGlass = pendingGlass)
         val darkest = ThemeColor(range.darkest)
         val brightest = ThemeColor(range.brightest)
         val limit = minimumRatio ?: minimum(view)
@@ -241,7 +248,7 @@ internal class TextContrast(
     fun paintedColor(view: View, excluding: View? = null): ThemeColor = background(view, false, excluding) { null }
 
     private fun background(
-        view: View, hint: Boolean, excluding: View? = null, pendingGlass: (View) -> Drawable?,
+        view: View, hint: Boolean, excluding: View? = null, wallpaperOnly: Boolean = false, pendingGlass: (View) -> Drawable?,
     ): ThemeColor {
         view.getLocationInWindow(targetPosition)
         val area = textArea(view, hint).also { it.offset(targetPosition[0].toFloat(), targetPosition[1].toFloat()) }
@@ -257,7 +264,7 @@ internal class TextContrast(
         }
         var gathered = ThemeColor.TRANSPARENT
         var sampled = false
-        var current: View? = view
+        var current: View? = view.takeUnless { wallpaperOnly }
         while (current != null) {
             // The painted layer is a child of this parent and lies above the parent's own fill.
             if (painted != null && current === paintParent) {

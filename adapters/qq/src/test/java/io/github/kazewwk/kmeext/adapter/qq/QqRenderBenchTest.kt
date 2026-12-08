@@ -107,6 +107,8 @@ import javax.imageio.IIOImage
 import javax.imageio.ImageIO
 import javax.imageio.ImageWriteParam
 import kotlin.math.roundToInt
+import kotlin.math.abs
+import kotlin.math.cbrt
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = QqLiveChatTest.QqApplication::class, qualifiers = "w411dp-h891dp-xxhdpi",
@@ -1360,7 +1362,7 @@ class QqRenderBenchTest {
         }
     }
 
-    private fun verifyDrawerMoreIcon(module: String, drawer: View) {
+    private fun verifyDrawerMoreIcon(module: String, drawer: View, builtIn: Boolean = true) {
         val more = checkNotNull(drawer.findViewWithTag<View>("kmeext-drawer:more")) { module }
         val icon = more.tree().filterIsInstance<ImageView>().first()
         val drawable = checkNotNull(icon.drawable)
@@ -1375,6 +1377,32 @@ class QqRenderBenchTest {
             drawable.draw(Canvas(bitmap))
             assertEquals("$module authored plate", colors[0], bitmap.getPixel(25, 15))
             assertEquals("$module authored ink", colors[1], bitmap.getPixel(25, 25))
+            if (builtIn) {
+                val (role, plateY, inkY) = when (module) {
+                    "rrine" -> Triple("checkIn", 16, 25)
+                    "usagi" -> Triple("settings", 9, 19)
+                    "scarlet" -> Triple("mod", 9, 25)
+                    "amai" -> Triple("help", 9, 25)
+                    "breeze" -> Triple("groups", 9, 25)
+                    else -> Triple("checkIn", 14, 25)
+                }
+                val peer = checkNotNull(drawer.findViewWithTag<View>("kmeext-drawer:$role"))
+                    .tree().filterIsInstance<ImageView>().first().drawable
+                val peerBounds = Rect(peer.bounds)
+                val neighbor = Bitmap.createBitmap(50, 50, Bitmap.Config.ARGB_8888)
+                try {
+                    peer.setBounds(0, 0, 50, 50)
+                    peer.draw(Canvas(neighbor))
+                    val outer = Color.luminance(neighbor.getPixel(25, plateY))
+                    val glyph = Color.luminance(neighbor.getPixel(25, inkY))
+                    assertTrue("$module authored neighbor has distinct ink and plate", kotlin.math.abs(outer - glyph) > .05)
+                    assertEquals("$module More bright/dark order", outer > glyph,
+                        Color.luminance(colors[0]) > Color.luminance(colors[1]))
+                } finally {
+                    peer.bounds = peerBounds
+                    neighbor.recycle()
+                }
+            }
         } finally {
             drawable.bounds = area
             bitmap.recycle()
@@ -1394,7 +1422,26 @@ class QqRenderBenchTest {
                 assertEquals(lab.width, more.width)
                 assertEquals(x(clock) - x(lab), x(lab) - x(more))
             }
-            "usagi", "ocha" -> {
+            "usagi" -> {
+                val settings = control("settings")
+                val capsule = checkNotNull(drawer.findViewWithTag<View>("kmeext-drawer-profile"))
+                assertEquals(y(clock), y(more))
+                assertEquals(y(settings), y(more))
+                assertEquals(clock.width, more.width)
+                val slot = (45 * drawer.resources.displayMetrics.density).toInt()
+                // Pixel rounding of independent dp offsets can change a slot by one pixel.
+                assertTrue(kotlin.math.abs(x(settings) - x(clock) - slot) <= 1)
+                assertTrue(kotlin.math.abs(x(more) - x(settings) - slot) <= 1)
+                val inset = (15 * drawer.resources.displayMetrics.density).toInt()
+                for (badge in listOf(clock, settings, more)) {
+                    assertSame(capsule, badge.parent)
+                    assertTrue(x(badge) >= x(capsule) + inset)
+                    assertTrue(x(badge) + badge.width <= x(capsule) + capsule.width - inset)
+                    assertTrue(y(badge) >= y(capsule) + inset)
+                    assertTrue(y(badge) + badge.height <= y(capsule) + capsule.height - inset)
+                }
+            }
+            "ocha" -> {
                 assertEquals(y(clock), y(more))
                 assertEquals(clock.width, more.width)
                 assertTrue(x(more) > x(clock))
@@ -1487,19 +1534,19 @@ class QqRenderBenchTest {
         }
     }
 
-    @Test fun drawerWithoutADarkSurfaceKeepsTheLightPanelsHue() {
-        val light = 0xccffe6ef.toInt()
-        val derived = qqDrawerFallbackSurface(ThemeColor(light), null).argb
-        val before = FloatArray(3).also { androidx.core.graphics.ColorUtils.colorToHSL(light, it) }
-        val after = FloatArray(3).also { androidx.core.graphics.ColorUtils.colorToHSL(derived, it) }
-        val lab = DoubleArray(3).also { androidx.core.graphics.ColorUtils.colorToLAB(derived, it) }
-        assertEquals(before[0], after[0], 2f)
-        assertTrue(after[1] in .18f.. .28f)
-        assertTrue(lab[0] in 18.0..24.0)
+    @Test fun raisedDarkCardsKeepTheirHueAndSitSevenLabPointsAboveThePanel() {
+        val panel = 0xff271f1b.toInt()
+        for (light in listOf(0xfffff7ee.toInt(), 0xffffefef.toInt())) {
+            val raised = qqRaisedDarkCardColor(light, panel)
+            val before = FloatArray(3).also { androidx.core.graphics.ColorUtils.colorToHSL(light, it) }
+            val after = FloatArray(3).also { androidx.core.graphics.ColorUtils.colorToHSL(raised, it) }
+            assertEquals(before[0], after[0], 4f)
+            assertTrue(drawerLab(raised)[0] - drawerLab(panel)[0] in 6.0..8.0)
+        }
     }
 
     @Test fun drawerDarkModePreservesEveryComponentShape() {
-        val capture = phase == "after" && suffix == "qqnav-n7c"
+        val capture = phase == "after" && suffix in setOf("qqnav-n7c", "qqnav-n11")
         val originals = if (capture) KmeerReferenceAssets(File(checkNotNull(System.getProperty("kmeext.qq.referenceDir"))))
             else null
         val output = if (capture) File(checkNotNull(System.getProperty("kmeext.qq.shotDirectory"))).apply { mkdirs() }
@@ -1522,10 +1569,15 @@ class QqRenderBenchTest {
                         val drawer = checkNotNull(content.findViewWithTag<View>("kmeext-drawer"))
                         val controls = checkNotNull(drawer.findViewWithTag<View>("kmeext-drawer-controls"))
                         val current = componentGeometry(controls)
-                        if (dark) verifyDrawerGeometry(module, light, current) else light = current
+                        if (dark) {
+                            verifyDrawerGeometry(module, light, current)
+                            if (module in setOf("breeze", "rrine", "scarlet", "amai")) verifyDrawerDarkPalette(module, drawer)
+                        } else light = current
                         verifyDrawerMoreIcon(module, drawer)
                         val mode = if (dark) "dark" else "light"
-                        if (output != null && originals != null) {
+                        val requested = if (dark) setOf("breeze", "rrine", "scarlet", "amai")
+                            else setOf("hana", "ocha", "rrine", "usagi")
+                        if (output != null && originals != null && (suffix != "qqnav-n11" || module in requested)) {
                             val reference = host.newFixture("drawer", dark)
                             val source = originals.source(module, "Kmeer $module", qhd = true)
                             // The reference is the original Kmeer palette for both comparisons.
@@ -1536,15 +1588,19 @@ class QqRenderBenchTest {
                             val expected = drawerBounds(plate, "kmeer-drawer")
                             for ((key, bounds) in expected) {
                                 val actual = checkNotNull(observed[key]) { "$module: $key" }
-                                // Sweet extends its final group by the authored 44dp More row.
-                                val expectedBounds = if (module == "amai" && key == "-group-0") {
-                                    bounds.take(3) + (bounds[3] + reference.dp(44))
-                                } else bounds
+                                val expectedBounds = when {
+                                    // Sweet extends its final group by the authored 44dp More row.
+                                    module == "amai" && key == "-group-0" -> bounds.take(3) + (bounds[3] + reference.dp(44))
+                                    // Rabbit shifts the original badge pair one slot inside the capsule.
+                                    module == "usagi" && key in setOf(":checkIn", ":settings") ->
+                                        listOf(bounds[0] - reference.dp(45)) + bounds.drop(1)
+                                    else -> bounds
+                                }
                                 assertTrue("$module $key: $actual vs $expectedBounds",
                                     actual.zip(expectedBounds).all { (v, w) -> kotlin.math.abs(v - w) <= reference.dp(4) })
                             }
                             save(output.resolve("drawer-$module-$mode.png"), content, reference.root)
-                            if (module == "hana") {
+                            if (module == "hana" && suffix != "qqnav-n11") {
                                 tap(content, checkNotNull(drawer.findViewWithTag<View>("kmeext-drawer:more")))
                                 host.awaitNavigation()
                                 save(output.resolve("more-hana-$mode.png"), content, reference.root)
@@ -2219,6 +2275,66 @@ class QqRenderBenchTest {
                 bounds.union(x, y, x + 1, y + 1)
             }
             return bounds
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private fun drawerLab(color: Int) =
+        DoubleArray(3).also { androidx.core.graphics.ColorUtils.colorToLAB(color, it) }
+
+    private fun verifyDrawerDarkPalette(module: String, drawer: View) {
+        val base = (drawer.background as ColorDrawable).color
+        assertEquals("$module opaque drawer blocks home text", 255, Color.alpha(base))
+        assertTrue("$module panel L*", drawerLab(base)[0] in 10.0..18.0)
+        val rootLocation = IntArray(2).also(drawer::getLocationInWindow)
+        val photoTag = when (module) {
+            "rrine" -> "kmeext-drawer-lower-artwork"
+            "breeze" -> "kmeext-drawer-illustration"
+            else -> null
+        }
+        val photo = photoTag?.let { tag -> drawer.findViewWithTag<View>(tag) }?.let { view ->
+            val xy = IntArray(2).also(view::getLocationInWindow)
+            val left = xy[0] - rootLocation[0]
+            val top = xy[1] - rootLocation[1]
+            Rect(left, top, left + view.width, top + view.height)
+        }
+        val bitmap = Bitmap.createBitmap(drawer.width, drawer.height, Bitmap.Config.ARGB_8888)
+        try {
+            drawer.draw(Canvas(bitmap))
+            val lab = DoubleArray(3)
+            var neutral = 0
+            var total = 0
+            for (y in 0 until bitmap.height step 4) for (x in 0 until bitmap.width step 4) {
+                if (photo?.contains(x, y) == true || module == "amai" &&
+                    x >= (126 * drawer.resources.displayMetrics.density).toInt()) continue
+                androidx.core.graphics.ColorUtils.colorToLAB(bitmap.getPixel(x, y), lab)
+                if (lab[0] in 30.0..60.0 && kotlin.math.hypot(lab[1], lab[2]) < 10) neutral++
+                total++
+            }
+            assertTrue("$module mid-gray occupies ${100f * neutral / total}% of non-photo area", neutral <= total * .05)
+            if (module == "rrine") {
+                for (role in listOf("mod", "settings")) {
+                    val card = checkNotNull(drawer.findViewWithTag<View>("kmeext-drawer:$role"))
+                    val xy = IntArray(2).also(card::getLocationInWindow)
+                    val sample = bitmap.getPixel(xy[0] - rootLocation[0] + card.width / 2,
+                        xy[1] - rootLocation[1] + card.height / 8)
+                    val delta = drawerLab(sample)[0] - drawerLab(base)[0]
+                    assertTrue("rrine card $role ΔL* $delta", delta in 6.0..8.0)
+                }
+            }
+            if (module in setOf("breeze", "rrine", "scarlet")) {
+                val y = if (module == "rrine") 348 else if (module == "scarlet") 131 else 105
+                val density = drawer.resources.displayMetrics.density
+                val row = (y * density).toInt()
+                val adjacent = if (module == "breeze") {
+                    val gutter = (10 * density).toInt()
+                    (row - (12 * density).toInt()..row + (12 * density).toInt() step 4).flatMap { yy ->
+                        listOf(gutter, bitmap.width - 1 - gutter).map { x -> drawerLab(bitmap.getPixel(x, yy))[0] }
+                    }
+                } else (0 until bitmap.width step 4).map { x -> drawerLab(bitmap.getPixel(x, row))[0] }
+                assertTrue("$module wallpaper beside panel mean L* ${adjacent.average()}", adjacent.average() <= 22)
+            }
         } finally {
             bitmap.recycle()
         }
@@ -2947,11 +3063,14 @@ class QqRenderBenchTest {
         val width = view.width
         val height = view.height
         if (width == 0 || height == 0) return emptyList()
-        val outline = android.graphics.Outline().also(background::getOutline)
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val oldBounds = Rect(background.bounds)
         try {
             background.setBounds(0, 0, width, height)
+            // DrawableWrappers and NinePatches can report different fallback outlines for the same mask.
+            val radius = if (view.clipToOutline) view.outlineProvider?.let { provider ->
+                android.graphics.Outline().also { provider.getOutline(view, it) }.radius
+            } ?: 0f else 0f
             background.draw(Canvas(bitmap))
             val row = IntArray(width)
             val edges = (0..32).map { it * (height - 1) / 32 }.toMutableSet()
@@ -2963,7 +3082,7 @@ class QqRenderBenchTest {
             val centerAlpha = Color.alpha(bitmap.getPixel(width / 2, height / 2))
             // Measure the solid silhouette at half opacity. The low-alpha shadow is not a corner.
             val threshold = maxOf(16, centerAlpha / 2)
-            return listOf(outline.radius, centerAlpha.toFloat()) + edges.sorted().flatMap { y ->
+            return listOf(radius, centerAlpha.toFloat()) + edges.sorted().flatMap { y ->
                     bitmap.getPixels(row, 0, width, 0, y, width, 1)
                     listOf(row.indexOfFirst { Color.alpha(it) > threshold }.toFloat(),
                         row.indexOfLast { Color.alpha(it) > threshold }.toFloat())
@@ -3243,6 +3362,248 @@ class QqRenderBenchTest {
             (listOf("scene\tmeasurements\tmaxDp\tresidualDp\toutOfTolerance\ttextIssues") + tracked).joinToString("\n", postfix = "\n"))
         output.resolve("differences-$batch.txt").writeText(issues.joinToString("\n", postfix = "\n"))
         assertTrue(issues.joinToString("\n"), issues.isEmpty())
+    }
+
+    @Test fun miniAppsPullHintAndAssistantHeaderMatchN11() = withThemes { loaded ->
+        val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
+        val hana = resolver.resolve("kmeer.compat.hana")
+        val output = n11Output()
+        val originals = n11References(output)
+        Host(temp.root, hana).use { host ->
+            RuntimeEnvironment.setQualifiers("+notnight")
+            host.publish(hana, KmeerLab(display = KmeerLab.Display(pullDownMiniApps = true)))
+            val miniApps = host.show("home-n8", false)
+            pullMiniApps(miniApps)
+            host.awaitArtwork(650)
+            val hint = checkNotNull(miniApps.panel).tree().filterIsInstance<TextView>()
+                .single { it.text.toString() == "下滑查看全部" }
+            assertFalse(hint.background is QqCaptionSurface)
+            val density = hint.resources.displayMetrics.density
+            assertEquals(2 * density, hint.shadowRadius, .01f)
+            assertEquals(0f, hint.shadowDx, .01f)
+            assertEquals(density, hint.shadowDy, .01f)
+            assertEquals(102, Color.alpha(hint.shadowColor))
+            assertEquals(hint.currentTextColor xor 0x00ffffff, hint.shadowColor or Color.BLACK)
+            if (output != null && originals != null) {
+                val content = host.activity.findViewById<View>(android.R.id.content)
+                val reference = host.newFixture("home-open", false)
+                KmeerRenderReference(hana, hana.view(HostTarget.QQ), reference,
+                    originals.source("hana", null, qhd = true)).assembleOpenMiniApps()
+                host.layout(reference.root, content.width, content.height)
+                save(output.resolve("miniapps-on.png"), content, reference.root, bottom = miniApps.dp(690))
+                val bitmap = Bitmap.createBitmap(content.width, content.height, Bitmap.Config.ARGB_8888)
+                try {
+                    content.draw(Canvas(bitmap))
+                    val y = hint.qqWindowY() - content.qqWindowY()
+                    val paper = ThemeColor(bitmap.getPixel(content.width / 2, y + hint.height / 5))
+                    assertTrue("Mini-apps hint contrast on its wallpaper",
+                        ColorContrast.ratio(ThemeColor(hint.currentTextColor), paper) >= 4.5)
+                } finally { bitmap.recycle() }
+            }
+            for (module in QQ_REPLACEMENT_DRAWERS) {
+                val theme = resolver.resolve("kmeer.compat.$module")
+                host.publish(theme)
+                val fixture = host.show("assistant", false)
+                host.awaitArtwork(480)
+                val content = host.activity.findViewById<View>(android.R.id.content)
+                val header = checkNotNull(content.findViewWithTag<View>("kmeext-qzs-header")) { module }
+                val title = checkNotNull(header.findViewWithTag<TextView>("kmeext-qzs-title"))
+                val left = checkNotNull(header.control("返回")) as ImageView
+                val right = checkNotNull(header.findViewWithTag<ImageView>("kmeext-qzs-fold"))
+                val list = checkNotNull(fixture.list)
+                val status = content.qqStatusBarHeight()
+                val buttonTop = status + (fixture.dp(100) + status) / 2 - fixture.dp(30)
+                assertEquals(module, "群助手", title.text.toString())
+                assertEquals(module, 22 * title.resources.displayMetrics.scaledDensity, title.textSize, .01f)
+                assertEquals(module, fixture.dp(110), header.height)
+                assertEquals(module, fixture.dp(110), list.qqWindowY() - content.qqWindowY())
+                assertEquals(module, fixture.dp(15), left.left)
+                assertEquals(module, fixture.dp(75), title.left)
+                assertEquals(module, header.width - fixture.dp(15), right.right)
+                for (button in listOf(left, right)) {
+                    assertEquals(module, fixture.dp(60), button.width)
+                    assertEquals(module, fixture.dp(60), button.height)
+                    assertEquals(module, buttonTop, button.top)
+                }
+                val source = originals?.source(module, null, qhd = true)
+                if (source != null) {
+                    assertAuthorColor(left, checkNotNull(source.image("qzs_top_ico_left")))
+                    assertAuthorColor(right, checkNotNull(source.image("qzs_top_ico_right")))
+                }
+                if (output != null && source != null && module in setOf("usagi", "hana")) {
+                    val reference = host.newFixture("assistant", false)
+                    KmeerRenderReference(theme, theme.view(HostTarget.QQ), reference, source).assemble("assistant")
+                    host.layout(reference.root, content.width, content.height)
+                    val window = host.activity.window
+                    val darkIcons = window.decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR != 0
+                    val statusBar = CapturedStatusBar(window.statusBarColor, if (darkIcons) Color.BLACK else Color.WHITE)
+                    save(output.resolve("assistant-$module-light.png"), content, reference.root,
+                        statusBars = statusBar to statusBar)
+                }
+                host.assertNoHostErrors("$module assistant")
+            }
+        }
+    }
+
+    private fun n11Output(): File? = if (phase == "after" && suffix == "qqnav-n11") {
+        File(checkNotNull(System.getProperty("kmeext.qq.shotDirectory"))).apply { mkdirs() }
+    } else null
+
+    private fun n11References(output: File?): KmeerReferenceAssets? = output?.let {
+        KmeerReferenceAssets(File(checkNotNull(System.getProperty("kmeext.qq.referenceDir"))))
+    }
+
+    @Test fun secondaryCaptionsStayTransparentAcrossKmeerBases() = withThemes { loaded ->
+        val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
+        Host(temp.root, resolver.resolve("kmeer.compat.hana")).use { host ->
+            for (module in bases) {
+                host.publish(resolver.resolve("kmeer.compat.$module"))
+                for (dark in listOf(false, true)) {
+                    RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
+                    for (screen in listOf("forward", "assistant")) {
+                        val fixture = host.show(screen, dark)
+                        val content = host.activity.findViewById<View>(android.R.id.content)
+                        if (screen == "forward") {
+                            val nav = checkNotNull(QqViewSignals(host.activity).secondaryNav)
+                            assertEquals("$module forward navigation height", fixture.dp(64), nav.height)
+                            tap(content, checkNotNull(nav.control("返回")))
+                            assertEquals("返回", fixture.lastClickedHostControl)
+                        }
+                        assertSecondaryCaptions(content, screen == "assistant")
+                        host.assertNoHostErrors("$module $screen dark=$dark")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun assertSecondaryCaptions(content: View, assistant: Boolean) {
+        val titles = if (assistant) setOf("群助手") else setOf("转发的聊天记录")
+        val labels = content.qqRenderedViews().filterIsInstance<TextView>().filter { it.text.isNotBlank() }.toList()
+        assertTrue("Visible secondary title", labels.any { it.text.toString() in titles })
+        assertTrue("Visible secondary entries", labels.any { it.text.toString() !in titles })
+        labels.forEach { label ->
+            val path = label.parents().takeWhile { view ->
+                view !== content && view !is androidx.recyclerview.widget.RecyclerView &&
+                    !(assistant && view.isType(QqFinders.SWIPE))
+            }
+            path.forEach { view ->
+                val background = view.background
+                if (background != null && !background.bounds.isEmpty) {
+                    val sample = Bitmap.createBitmap(128, 32, Bitmap.Config.ARGB_8888)
+                    try {
+                        val canvas = Canvas(sample)
+                        canvas.scale(sample.width.toFloat() / background.bounds.width(),
+                            sample.height.toFloat() / background.bounds.height())
+                        canvas.translate(-background.bounds.left.toFloat(), -background.bounds.top.toFloat())
+                        background.draw(canvas)
+                        val pixels = IntArray(sample.width * sample.height)
+                        sample.getPixels(pixels, 0, sample.width, 0, 0, sample.width, sample.height)
+                        assertTrue("${label.text} background on ${view.javaClass.simpleName}: ${background.javaClass.simpleName}",
+                            pixels.all { Color.alpha(it) == 0 })
+                    } finally { sample.recycle() }
+                }
+            }
+        }
+    }
+
+    @Test fun captureContactsAndSecondaryN12() {
+        assumeTrue("Run the N12 comparisons", phase == "after" && suffix == "qqnav-n12")
+        val originals = KmeerReferenceAssets(File(checkNotNull(System.getProperty("kmeext.qq.referenceDir"))))
+        val output = File(checkNotNull(System.getProperty("kmeext.qq.shotDirectory"))).apply { mkdirs() }
+        val prepared = File(checkNotNull(System.getProperty("kmeext.qq.samplesConverted")))
+        val cases = listOf(
+            Triple("forward", "hana", false), Triple("forward", "usagi", false), Triple("forward", "hana", true),
+            Triple("assistant", "usagi", false), Triple("assistant", "rrine", false),
+            Triple("contacts", "marisa", false), Triple("contacts", "miku", false), Triple("contacts", "hana", false),
+        )
+        val samples = listOf(Triple("miku", "hana", "无漂浮"), Triple("marisa", "scarlet", "静态"))
+            .associate { (name, module, marker) ->
+                val variants = checkNotNull(prepared.resolve(module).listFiles(File::isDirectory)).map { LoadedTheme.load(it.toPath()) }
+                val match = variants.single { marker in it.manifest.name.get() }
+                variants.filterNot { it === match }.forEach { it.source.close() }
+                name to match
+            }
+        val contrastIssues = mutableListOf<String>()
+        try {
+            withThemes { loaded ->
+                val resolver = ThemeResolver(InMemoryThemeRepository(loaded + samples.values))
+                Host(temp.root, resolver.resolve("kmeer.compat.hana")).use { host ->
+                    for ((screen, name, dark) in cases) {
+                        val sample = samples[name]
+                        val theme = if (sample == null) resolver.resolve("kmeer.compat.$name") else resolver.resolve(sample)
+                        val module = checkNotNull(theme.view(HostTarget.QQ).model.layout.getValue("main").kmeerModule)
+                        val source = originals.source(module, sample?.manifest?.name?.get(), qhd = true)
+                        val key = "$screen-$name-${if (dark) "dark" else "light"}"
+                        val qzs = screen != "contacts"
+                        RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
+                        if (screen == "forward") {
+                            host.publish(theme, KmeerLab(blur = KmeerLab.Blur(other = false)))
+                            host.show(screen, dark)
+                            host.awaitArtwork(480)
+                            captionRatios(host.activity.findViewById(android.R.id.content), "$key-sharp")
+                        }
+                        host.publish(theme, if (screen == "assistant") KmeerLab(blur = KmeerLab.Blur(other = true)) else KmeerLab())
+                        val fixture = host.show(screen, dark)
+                        host.awaitArtwork(480)
+                        val content = host.activity.findViewById<View>(android.R.id.content)
+                        val reference = host.newFixture(screen, false)
+                        KmeerRenderReference(theme, theme.view(HostTarget.QQ, dark), reference, source,
+                            if (qzs) mapOf("blur_bg_other" to "true") else emptyMap()).assemble(screen)
+                        host.layout(reference.root, content.width, content.height)
+                        val status = if (qzs) {
+                            val window = host.activity.window
+                            val liveInk = if (window.decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR != 0)
+                                Color.BLACK else Color.WHITE
+                            val sourceInk = if (source.setting("other_bar_font_color") == "1") Color.WHITE else Color.BLACK
+                            CapturedStatusBar(window.statusBarColor, liveInk) to
+                                CapturedStatusBar(if (sourceInk == Color.BLACK) Color.WHITE else Color.BLACK, sourceInk)
+                        } else null
+                        val file = output.resolve("$key.png")
+                        save(file, content, reference.root, statusBars = status)
+                        if (qzs) {
+                            assertSecondaryCaptions(content, screen == "assistant")
+                            contrastIssues += captionRatios(content, key)
+                                .filter { (_, ratio) -> (ratio.toDoubleOrNull() ?: 0.0) < 4.5 }
+                                .map { (label, ratio) -> "$key $label $ratio:1" }
+                        } else {
+                            assertContactRendering(host.activity, fixture, name)
+                            if (sample != null) assertSampleContactRows(file, content, fixture)
+                        }
+                        host.assertNoHostErrors(key)
+                    }
+                }
+            }
+        } finally { samples.values.forEach { it.source.close() } }
+        assertTrue(contrastIssues.joinToString("\n"), contrastIssues.isEmpty())
+    }
+
+    private fun captionRatios(content: View, key: String): List<Pair<String, String>> {
+        val audit = temp.root.resolve("$key.tsv")
+        auditQqText(audit, content, 540, content.qqRenderedViews().filter { view ->
+            val bounds = Rect()
+            view.getGlobalVisibleRect(bounds) && bounds.height() >= view.height
+        }.toList())
+        val ratios = audit.readLines().drop(1).map { it.split('\t') }.map { it[0] to it[3] }
+        println("$key minimum caption contrast ${ratios.mapNotNull { it.second.toDoubleOrNull() }.minOrNull()}")
+        return ratios
+    }
+
+    private fun assertSampleContactRows(file: File, content: View, fixture: QqRenderFixture) {
+        val image = ImageIO.read(file)
+        val width = image.width / 2
+        val scale = width.toFloat() / content.width
+        val top = image.height - (content.height * scale).toInt()
+        for (row in fixture.contactRows.filter { it.view.visibleOnScreen() }) {
+            val center = top + ((row.view.qqWindowY() - content.qqWindowY() + row.view.height / 2) * scale).roundToInt()
+            val ys = maxOf(top, center - 5) until minOf(image.height, center + 5)
+            // Both strips lie beyond the names and avatars on these two published wallpapers.
+            fun mean(from: Float, to: Float) = ys.flatMap { y ->
+                ((width * from).roundToInt() until (width * to).roundToInt()).map { x -> labLightness(image.getRGB(x, y)) }
+            }.average()
+            val delta = abs(mean(.37f, .47f) - mean(.713f, .813f))
+            assertTrue("${file.name} ${row.name.text} list backing ΔL*=$delta", delta <= 3.0)
+        }
     }
 
     @Test fun captureMiniAppsChannelAndQzsStatusN8() {
@@ -3672,6 +4033,124 @@ class QqRenderBenchTest {
         }
     }
 
+    @Test fun darkHomeRetainsWordmarksDecorationsAndRaisedCardsN11() = withThemes { loaded ->
+        val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
+        val output = n11Output()
+        val originals = n11References(output)
+        RuntimeEnvironment.setQualifiers("+night")
+        Host(temp.root, resolver.resolve("kmeer.compat.hana")).use { host ->
+            for (module in QQ_REPLACEMENT_DRAWERS) {
+                val theme = resolver.resolve("kmeer.compat.$module")
+                host.publish(theme, KmeerLab(fold = KmeerLab.Fold(initialFold = true)))
+                val fixture = host.show("home", true)
+                host.awaitArtwork(650)
+                val content = host.activity.findViewById<ViewGroup>(android.R.id.content)
+                val view = theme.view(HostTarget.QQ, true)
+                val panel = view.qqHomePanelColor()
+                val logo = content.homeHeader().findViewWithTag<ImageView>("qq-home-logo")
+                if (module in setOf("hana", "ocha", "scarlet", "amai")) {
+                    val original = checkNotNull(logo?.drawable as? BitmapDrawable).bitmap
+                    val color = qqMonochromeLogoColor(original)
+                    if (module == "amai") {
+                        assertNull(color)
+                        assertNull(logo.imageTintList)
+                    } else {
+                        assertNotNull("$module monochrome wordmark", color)
+                        if (module == "scarlet") {
+                            assertEquals(view.model.color("textPrimary")?.argb, logo.imageTintList?.defaultColor)
+                            assertTrue(ColorContrast.ratio(ThemeColor(checkNotNull(logo.imageTintList).defaultColor),
+                                ThemeColor(panel)) >= 3)
+                        }
+                    }
+                }
+                val bitmap = Bitmap.createBitmap(content.width, content.height, Bitmap.Config.ARGB_8888)
+                try {
+                    content.draw(Canvas(bitmap))
+                    if (module == "scarlet") {
+                        val start = fixture.dp(120)
+                        val end = checkNotNull(fixture.list).qqWindowY() - content.qqWindowY()
+                        var linePixels = 0
+                        for (y in start until end step 2) for (x in 0 until bitmap.width step 2) {
+                            if (bitmap.getPixel(x, y) == 0xffffe0e0.toInt()) linePixels++
+                        }
+                        assertTrue("Flan wave retains the authored pink line", linePixels > 100)
+                    }
+                    if (module == "rrine") {
+                        val panelL = drawerLab(panel)[0]
+                        fun lAt(x: Int, y: Int) = drawerLab(bitmap.getPixel(x, y))[0]
+                        for ((i, row) in fixture.rows.take(4).withIndex()) {
+                            val y = row.fill.qqWindowY() - content.qqWindowY() + row.fill.height / 4
+                            val delta = lAt(content.width * 2 / 3, y) - panelL
+                            assertTrue("Rrine conversation row $i ΔL* $delta", delta in 6.0..8.0)
+                        }
+                        for (role in listOf("profile", "message")) {
+                            val card = checkNotNull(content.findViewWithTag<View>("qq-home-rrine-$role-card"))
+                            val xy = IntArray(2).also(card::getLocationInWindow)
+                            val origin = IntArray(2).also(content::getLocationInWindow)
+                            val delta = lAt(xy[0] - origin[0] + card.width / 2,
+                                xy[1] - origin[1] + card.height / 7) - panelL
+                            assertTrue("Rrine $role header card ΔL* $delta", delta in 6.0..8.0)
+                        }
+                    }
+                    if (module in setOf("breeze", "ocha", "usagi")) {
+                        val row = fixture.rows.first().fill
+                        val y = row.qqWindowY() - content.qqWindowY() + row.height / 4
+                        val fill = drawerLab(bitmap.getPixel(content.width * 2 / 3, y))[0]
+                        val gutter = drawerLab(bitmap.getPixel(fixture.dp(8), y))[0]
+                        assertTrue("$module row remains visible against its wallpaper", kotlin.math.abs(fill - gutter) >= 6)
+                    }
+                } finally { bitmap.recycle() }
+                if (output != null && originals != null && module in setOf("scarlet", "rrine")) {
+                    val reference = host.newFixture("home", true)
+                    KmeerRenderReference(theme, view, reference, originals.source(module, null, qhd = true),
+                        mapOf("h_fold" to "true")).assemble("home")
+                    host.layout(reference.root, content.width, content.height)
+                    save(output.resolve("home-$module-dark.png"), content, reference.root)
+                }
+                host.assertNoHostErrors("$module dark home")
+            }
+        }
+    }
+
+    @Test fun n11KmeerReleaseSamplesUseTheirArtworkAndNativeControls() {
+        val prepared = System.getProperty("kmeext.qq.samplesConverted")?.let(::File)
+        assumeTrue("Set KMEEXT_KMEER_SAMPLES to check converted releases", prepared != null)
+        val variants = mapOf("hana" to "无漂浮", "scarlet" to "静态")
+        val samples = variants.keys.flatMap { module ->
+            checkNotNull(prepared).resolve(module).listFiles(File::isDirectory).orEmpty().map { LoadedTheme.load(it.toPath()) }
+        }
+        try {
+            withThemes { loaded ->
+                val resolver = ThemeResolver(InMemoryThemeRepository(loaded + samples))
+                RuntimeEnvironment.setQualifiers("+night")
+                Host(temp.root, resolver.resolve("kmeer.compat.hana")).use { host ->
+                    for ((module, marker) in variants) {
+                        val sample = samples.single { marker in it.manifest.name.get() }
+                        host.publish(resolver.resolve(sample), KmeerLab(display = KmeerLab.Display(pullDownMiniApps = true)))
+                        host.show("drawer", true)
+                        host.awaitArtwork()
+                        val drawer = checkNotNull(host.activity.findViewById<View>(android.R.id.content)
+                            .findViewWithTag<View>("kmeext-drawer"))
+                        verifyDrawerMoreIcon(module, drawer, builtIn = false)
+                        val assistant = host.show("assistant", true)
+                        val content = host.activity.findViewById<View>(android.R.id.content)
+                        val header = checkNotNull(content.findViewWithTag<View>("kmeext-qzs-header"))
+                        assertEquals("群助手", header.findViewWithTag<TextView>("kmeext-qzs-title")?.text?.toString())
+                        assertEquals(assistant.dp(110), checkNotNull(assistant.list).qqWindowY() - content.qqWindowY())
+                        val home = host.show("home-n8", true)
+                        pullMiniApps(home)
+                        host.awaitArtwork()
+                        val hint = checkNotNull(home.panel).tree().filterIsInstance<TextView>()
+                            .single { it.text.toString() == "下滑查看全部" }
+                        assertFalse(hint.background is QqCaptionSurface)
+                        assertTrue(hint.shadowRadius > 0f)
+                        host.assertNoHostErrors(sample.manifest.name.get())
+                    }
+                }
+            }
+        } finally { samples.forEach { it.source.close() } }
+    }
+
     @Test fun captureHomepageAcceptanceN9() {
         assumeTrue("Run only the N9 captures", phase == "after" && suffix == "qqnav-n9")
         val originals = KmeerReferenceAssets(File(checkNotNull(System.getProperty("kmeext.qq.referenceDir"))))
@@ -3760,7 +4239,9 @@ class QqRenderBenchTest {
                     if (module in setOf("hana", "scarlet", "ocha")) {
                         val logo = checkNotNull(header.findViewWithTag<ImageView>("qq-home-logo"))
                         val original = checkNotNull(reference.root.findViewWithTag<ImageView>("kmeer-head-logo"))
-                        assertAuthorColor(logo, (original.drawable as BitmapDrawable).bitmap)
+                        val bitmap = (original.drawable as BitmapDrawable).bitmap
+                        if (!dark || logo.imageTintList == null) assertAuthorColor(logo, bitmap)
+                        else assertNotNull(qqMonochromeLogoColor(bitmap))
                     }
                     if (referenceFold != null) {
                         val runtimeFold = checkNotNull(content.control("展开会话列表")) as ImageView
@@ -4175,6 +4656,52 @@ class QqRenderBenchTest {
             drawable.bounds = oldBounds
             bitmap.recycle()
         }
+    }
+
+    @Test fun contactsHaveUniformListBackingAndKmeerArrows() = withThemes { loaded ->
+        val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
+        Host(temp.root, resolver.resolve("kmeer.compat.hana")).use { host ->
+            for (module in bases) {
+                host.publish(resolver.resolve("kmeer.compat.$module"))
+                val fixture = host.show("contacts", false)
+                host.awaitArtwork()
+                assertContactRendering(host.activity, fixture, module)
+            }
+        }
+    }
+
+    private fun assertContactRendering(activity: Activity, fixture: QqRenderFixture, name: String) {
+        val pager = checkNotNull(QqViewSignals(activity).contactsPager)
+        val backing = Bitmap.createBitmap(pager.width, pager.height, Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = Canvas(backing)
+            canvas.drawColor(0xffaaaaaa.toInt())
+            // Isolate the list backing from the authored wallpaper, row artwork, text and avatars.
+            pager.background?.draw(canvas)
+            for (row in fixture.contactRows.filter { it.view.visibleOnScreen() }) {
+                val y = (row.view.qqWindowY() - pager.qqWindowY() + row.view.height / 2).coerceIn(0, backing.height - 1)
+                val center = backing.width / 2
+                val left = (0 until center).map { x -> labLightness(backing.getPixel(x, y)) }.average()
+                val right = (center until backing.width).map { x -> labLightness(backing.getPixel(x, y)) }.average()
+                assertTrue("$name ${row.name.text} list backing ΔL*=${abs(left - right)}", abs(left - right) <= 3.0)
+            }
+        } finally { backing.recycle() }
+        val content = activity.findViewById<View>(android.R.id.content)
+        for (entry in listOf("friends", "groups")) {
+            val card = checkNotNull(content.findViewWithTag<ViewGroup>("kmeext-contact-entry-$entry"))
+            val arrow = card.getChildAt(card.childCount - 1) as ImageView
+            assertNull("$name $entry preserves the artwork pigment", arrow.colorFilter)
+            val bitmap = (arrow.drawable as BitmapDrawable).bitmap
+            val opaque = (0 until bitmap.height).flatMap { y -> (0 until bitmap.width).map { x -> bitmap.getPixel(x, y) } }
+                .filter { Color.alpha(it) == 255 }
+            assertTrue("$name $entry has opaque arrow pixels", opaque.isNotEmpty())
+            assertEquals("$name $entry arrow pigment", setOf(0xffaaaaaa.toInt()), opaque.toSet())
+        }
+    }
+
+    private fun labLightness(pixel: Int): Double {
+        val luminance = ColorContrast.luminance(ThemeColor(pixel))
+        return if (luminance <= .008856) 903.3 * luminance else 116 * cbrt(luminance) - 16
     }
 
     @Test fun contactsKeepNativeSwitchingAndMatchRowGeometryN6() = withThemes { loaded ->
@@ -4633,14 +5160,14 @@ class QqRenderBenchTest {
         val columns = if (reference == null) 1 else 2
         val cleanContacts = suffix == "qqnav-n6b"
         val width = if (cleanContacts || suffix in setOf(
-                "r3", "dark", "qq4", "qqnav", "qqnav-n4b", "qqnav-n4c", "qqnav-n7b", "qqnav-n7c", "qqnav-n9", "qqnav-n10",
+                "r3", "dark", "qq4", "qqnav", "qqnav-n4b", "qqnav-n4c", "qqnav-n7b", "qqnav-n7c", "qqnav-n9", "qqnav-n10", "qqnav-n11", "qqnav-n12",
                 "fidelity2", "fidelity3", "qqchat-all", "fidelity5", "fidelity6", "fidelity7", "fidelity9", "integ3a",
             )) 1080 / columns
             else if (reference == null) 620 else 600
         val scale = width.toFloat() / kmeext.width
         val height = ((bottom - cropTop) * scale).toInt()
         val captionHeight = if (cleanContacts) 0 else 32
-        val statusInContent = suffix == "qqnav-n10"
+        val statusInContent = suffix in setOf("qqnav-n10", "qqnav-n11", "qqnav-n12")
         val statusHeight = if (statusBars == null || statusInContent) 0 else 32
         val bitmap = Bitmap.createBitmap(width * columns, height + captionHeight + statusHeight, Bitmap.Config.ARGB_8888)
         try {
@@ -4662,7 +5189,7 @@ class QqRenderBenchTest {
                 if (statusBars != null && statusInContent) drawCapturedStatusBar(canvas, width, index, captionHeight,
                     if (index == 0) statusBars.first else statusBars.second)
             }
-            if (cleanContacts || suffix in setOf("qqnav-n7c", "qqnav-n9", "qqnav-n10")) saveComparisonPng(file, bitmap)
+            if (cleanContacts || suffix in setOf("qqnav-n7c", "qqnav-n9", "qqnav-n10", "qqnav-n11", "qqnav-n12")) saveComparisonPng(file, bitmap)
             else file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         } finally { bitmap.recycle() }
     }

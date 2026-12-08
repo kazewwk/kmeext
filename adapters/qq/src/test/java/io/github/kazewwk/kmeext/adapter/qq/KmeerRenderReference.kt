@@ -781,7 +781,7 @@ internal class KmeerRenderReference(
         header.place(actions, h = dp(100) + statusBar, top = statusBar, start = dp(15), end = dp(15))
         actions.place(art("qzs_top_ico_left", label = "返回"), dp(60), dp(60),
             gravity = Gravity.CENTER_VERTICAL or Gravity.START)
-        actions.place(label("群助手", 22f, 0xff666666.toInt()), start = dp(60), end = dp(60))
+        actions.place(label("群助手", 22f, 0xff666666.toInt()), start = dp(60), end = dp(65))
         actions.place(art("qzs_top_ico_right", label = "折叠"), dp(60), dp(60),
             gravity = Gravity.CENTER_VERTICAL or Gravity.END)
         list.background = null
@@ -1590,10 +1590,16 @@ internal class KmeerRenderReference(
         val layer = (backup as? Background.Layers)?.layers?.filterIsInstance<Background.Image>()?.firstOrNull()
             ?: backup as? Background.Image
         val home = key == "home_main_bg_1"
-        val image = original?.image(key) ?: layer?.src?.normal?.takeIf { home }?.let(::bitmap) ?: return null
-        val blur = key.startsWith("chat_") && (lab.blur?.chat ?: (original?.setting("blur_bg_chat") == "1"))
-        val bitmap = if (blur) Bitmap.createScaledBitmap(image, maxOf(1, image.width / 8), maxOf(1, image.height / 8), true)
-            .copy(Bitmap.Config.ARGB_8888, true).also { StackBlur().blurKmeer(it) } else image
+        val qzs = key == "other_main_bg_1"
+        val image = original?.image(key) ?: layer?.src?.normal?.takeIf { home || qzs }?.let(::bitmap) ?: return null
+        val chatBlur = key.startsWith("chat_") && (lab.blur?.chat ?: (original?.setting("blur_bg_chat") == "1"))
+        val otherBlur = qzs && setting("blur_bg_other") in setOf("true", "1")
+        val bitmap = if (chatBlur || otherBlur) {
+            Bitmap.createScaledBitmap(image, maxOf(1, image.width / 8), maxOf(1, image.height / 8), true)
+                .copy(Bitmap.Config.ARGB_8888, true).also { blurred ->
+                    if (chatBlur) StackBlur().blurKmeer(blurred) else StackBlur().blur(blurred, 25)
+                }
+        } else image
         val module = model.layout["main"]?.kmeerModule
         val side = key == "side_main_bg_1"
         val defaultMode = when {

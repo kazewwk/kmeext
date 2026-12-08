@@ -41,6 +41,7 @@ import io.github.kazewwk.kmeext.theme.model.SpecialBackgroundTrigger as ThemeSpe
 import io.github.kazewwk.kmeext.theme.model.SpecialDisplay
 import io.github.kazewwk.kmeext.theme.model.SpecialKeywordEdit
 import io.github.kazewwk.kmeext.theme.model.SurfaceStyle
+import io.github.kazewwk.kmeext.theme.model.ThemeColor
 
 class OverlayLayer(context: android.content.Context) : FrameLayout(context), EngineLayer {
     init {
@@ -121,6 +122,13 @@ class WindowStylers internal constructor(
                   hint: Boolean = false, onBubble: Boolean = false, contrastHalo: Boolean = false,
                   minimumRatio: Double? = null) =
         visuals.kmeerText(view, color, hint, onBubble, contrastHalo, minimumRatio)
+
+    /** For bare text drawn directly over the page wallpaper. */
+    fun wallpaperText(view: TextView,
+                      color: io.github.kazewwk.kmeext.theme.model.StateValue<io.github.kazewwk.kmeext.theme.model.ThemeColor>,
+                      minimumRatio: Double,
+                      setter: (View, android.content.res.ColorStateList) -> Unit) =
+        visuals.customText(view, color, view.textColors, setter, minimumRatio, wallpaperOnly = true)
 
     var hasScene: Boolean = false
         internal set
@@ -258,8 +266,10 @@ class WindowStylers internal constructor(
     fun hint(view: android.widget.TextView, colors: io.github.kazewwk.kmeext.theme.model.StateValue<io.github.kazewwk.kmeext.theme.model.ThemeColor>,
              minimumRatio: Double? = null) = visuals.hint(view, colors, minimumRatio = minimumRatio)
 
-    fun readableIconTint(view: android.widget.ImageView, colors: io.github.kazewwk.kmeext.theme.model.StateValue<io.github.kazewwk.kmeext.theme.model.ThemeColor>) =
-        visuals.readableIconTint(view, colors)
+    fun readableIconTint(
+        view: android.widget.ImageView, colors: io.github.kazewwk.kmeext.theme.model.StateValue<ThemeColor>,
+        sourceColor: ThemeColor? = null, backdrop: Int? = null,
+    ) = visuals.readableIconTint(view, colors, sourceColor, backdrop)
 
     fun paintedColor(view: View, excluding: View? = null) = visuals.paintedColor(view, excluding)
 

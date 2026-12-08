@@ -2,8 +2,13 @@ package io.github.kazewwk.kmeext.adapter.qq
 
 import android.app.Activity
 import android.view.View
+import android.widget.TextView
 import io.github.kazewwk.kmeext.engine.Feature
 import io.github.kazewwk.kmeext.engine.HookCallbacks
+import io.github.kazewwk.kmeext.engine.WindowStylers
+import io.github.kazewwk.kmeext.theme.model.Background
+import io.github.kazewwk.kmeext.theme.model.StateValue
+import io.github.kazewwk.kmeext.theme.model.ThemeColor
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
@@ -63,4 +68,10 @@ internal class QqMiniApps(private val runtime: QqRuntime) {
         page == "main" && runtime.allowsWallpaper(activity) && runtime.ctx.features.allows(Feature.LAYOUT) &&
             runtime.theme(activity)?.model?.layout?.get("main")?.kmeerModule != null &&
             runtime.ctx.kmeerLab.resolve().display?.pullDownMiniApps != true
+}
+
+internal fun WindowStylers.qqMiniAppsPullHint(label: TextView, ink: StateValue<ThemeColor>?) {
+    background(label, Background.None)
+    val requested = ink ?: StateValue()
+    qqWallpaperTextWithShadow(label, requested.copy(normal = requested.normal ?: ThemeColor(label.currentTextColor)))
 }

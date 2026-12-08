@@ -267,12 +267,18 @@ internal class QqRows(private val runtime: QqRuntime) {
             runtime.assets()?.snapshot?.light?.model?.components?.listItem
         } else null
         val lightShape = rowBackground(lightItem)?.forState(VisualState.NORMAL) as? Background.Image
+        val raised = if (ling && darkFill != null && lightShape != null) {
+            val bitmap = lightShape.src.normal?.let { runtime.image(card, it)?.bitmap }
+            val sample = bitmap?.getPixel(bitmap.width / 2, bitmap.height / 2)
+                ?.takeIf { Color.alpha(it) > 0 } ?: 0xffffefef.toInt()
+            qqRaisedDarkCardColor(sample, theme.qqHomePanelColor())
+        } else null
         val authorInset = if (lightItem?.card != null) lightItem.card?.inset else item?.card?.inset
         val inset = authorInset ?: if (kmeer && replacement != null && replacement != Background.None) {
             val side = if (module == "breeze") 15f else 18f
             Insets(side, 0f, side, 0f)
         } else null
-        val rowSurface = (pageCard ?: replacement?.takeUnless { it == Background.None })?.let {
+        val rowSurface = raised ?: (pageCard ?: replacement?.takeUnless { it == Background.None })?.let {
             val material = if (pageCard != null && theme.dark) model.color("surface")?.let { color -> Background.Color(color) } else it
             runtime.qqTitleSurfaceColor(card, material, theme.dark).also { color -> rowSurfaces[row] = color }
         }
@@ -290,7 +296,7 @@ internal class QqRows(private val runtime: QqRuntime) {
                 val rawCard = if (model.layout["main"]?.kmeerModule == "scarlet") legacyFlanCard(card, replacement) else null
                 val darkCard = if (darkFill != null && lightShape != null) {
                     fun colored(color: Int) = styler.qqTintedShape(card, lightShape, color)
-                    colored(darkFill.color.argb)?.let { normal ->
+                    colored(raised ?: darkFill.color.argb)?.let { normal ->
                         StateDrawableFactory.drawables(VisualStates(normal,
                             item?.pressedColor?.normal?.argb?.let(::colored)))
                     }

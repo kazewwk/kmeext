@@ -1,13 +1,17 @@
 // Ported from Kmeer (red.lolita.aoba) with the author's permission.
 package io.github.kazewwk.kmeext.adapter.qq
 
+import android.app.Activity
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.LightingColorFilter
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -17,10 +21,12 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
+import io.github.kazewwk.kmeext.engine.Feature
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Background
 import io.github.kazewwk.kmeext.theme.model.ColorContrast
 import io.github.kazewwk.kmeext.theme.model.IconSpec
+import io.github.kazewwk.kmeext.theme.model.StateValue
 import io.github.kazewwk.kmeext.theme.model.ThemeColor
 import io.github.kazewwk.kmeext.theme.model.VisualState
 import kotlinx.serialization.json.JsonPrimitive
@@ -55,6 +61,7 @@ internal class QqHomeHeaderView(
     private var unreadOverlay: ImageView? = null
     private var boxButton: View? = null
     private var renderedTotal = -1
+    private var monochromeLogo: Pair<ImageView, ThemeColor>? = null
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -81,6 +88,16 @@ internal class QqHomeHeaderView(
         renderedTotal = total
         unreadOverlay?.visibility = if (total > 0) VISIBLE else GONE
         boxButton?.contentDescription = qqUnreadDescription("消息盒子", total)
+    }
+
+    fun ensureLogoContrast(activity: Activity) {
+        val (logo, source) = monochromeLogo ?: return
+        val body = theme.model.color("textPrimary") ?: ThemeColor(0xfff3f1f6.toInt())
+        // The Flan logo sits on an authored decoration layered in front of the wallpaper.
+        val backdrop = if (module == "scarlet") theme.qqHomePanelColor() else null
+        runtime.ctx.style(activity, Feature.ICONS) { styler ->
+            styler.readableIconTint(logo, StateValue(body), source, backdrop)
+        }
     }
 
     private fun logoHeader(row: Int, outer: Int, leading: Int, trailing: Int, avatarIsFrame: Boolean) {
@@ -152,10 +169,11 @@ internal class QqHomeHeaderView(
         val x = dp(98)
         val profile = FrameLayout(context).apply {
             val art = image("homeHeader.profileCard") ?: authored("home_top_card_bg")
-            background = patch(art, darkPlate = true) ?: rounded(plate, 24)
+            val surface = profileColor(art, raised = true)
+            background = patch(art, darkPlate = true, darkColor = surface) ?: rounded(surface, 24)
+            tag = "qq-home-rrine-profile-card"
             rawPlace(action("avatar", avatarFrame = true, avatarSize = 60, foreground = true),
                 dp(13), dp(15), frame, frame)
-            val surface = profileColor(art)
             rawPlace(label(qqHomeGreeting(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)), 18f,
                 theme.model.color("qqHomeGreeting")?.argb ?: 0xff888888.toInt(), surface, Gravity.START or Gravity.CENTER_VERTICAL),
                 x, dp(23), area - x - dp(8), dp(31))
@@ -211,6 +229,9 @@ internal class QqHomeHeaderView(
             (art.intrinsicWidth.toFloat() * height / art.intrinsicHeight).roundToInt().coerceAtLeast(1)
         } else height
         val artwork = icon(art ?: HeaderGlyph("avatar", ink, density)).apply { tag = "qq-home-logo" }
+        if (theme.dark && art is BitmapDrawable) {
+            qqMonochromeLogoColor(art.bitmap)?.let { monochromeLogo = artwork to it }
+        }
         val logo = if (avatar) PressTarget(context, artwork, "头像") { open("avatar") }.apply {
             setOnLongClickListener {
                 open("avatar")
@@ -252,7 +273,9 @@ internal class QqHomeHeaderView(
                     FrameLayout(context).apply {
                         if (backed) {
                             val backgroundArt = image("homeHeader.messageBoxCard") ?: authored("home_msgbox_bg")
-                            background = patch(backgroundArt, darkPlate = true) ?: rounded(plate, 24)
+                            val surface = profileColor(backgroundArt, raised = true)
+                            background = patch(backgroundArt, darkPlate = true, darkColor = surface) ?: rounded(surface, 24)
+                            tag = "qq-home-rrine-message-card"
                         }
                         addView(icon(art ?: HeaderGlyph("messageBox", ink, density)).apply {
                             if (art == null && !backed) background = rounded(plate, 28)
@@ -296,10 +319,12 @@ internal class QqHomeHeaderView(
             else -> null
         }
 
-    private fun patch(art: Drawable?, darkPlate: Boolean): Drawable? {
+    private fun patch(art: Drawable?, darkPlate: Boolean, darkColor: Int? = null): Drawable? {
         val bitmap = (art as? BitmapDrawable)?.bitmap ?: return art
         return (io.github.kazewwk.kmeext.render.NinePatchFactory.create(bitmap, autoNinePatch = true) ?: art)?.apply {
-            if (theme.dark && darkPlate) colorFilter = LightingColorFilter(plate, 0)
+            if (theme.dark && darkPlate) colorFilter = if (darkColor != null) {
+                PorterDuffColorFilter(darkColor, PorterDuff.Mode.SRC_IN)
+            } else LightingColorFilter(plate, 0)
         }
     }
 
@@ -310,11 +335,13 @@ internal class QqHomeHeaderView(
             else -> default
         }
 
-    private fun profileColor(art: Drawable?): Int {
-        if (theme.dark) return plate
-        val bitmap = (art as? BitmapDrawable)?.bitmap ?: return plate
-        return qqSurfaceColor(Background.Color(ThemeColor(
-            bitmap.getPixel(bitmap.width / 2, bitmap.height / 2))), false)
+    private fun profileColor(art: Drawable?, raised: Boolean = false): Int {
+        val bitmap = (art as? BitmapDrawable)?.bitmap
+        val sample = bitmap?.getPixel(bitmap.width / 2, bitmap.height / 2)
+        if (theme.dark) return if (raised) {
+            qqRaisedDarkCardColor(sample ?: 0xffffefef.toInt(), theme.qqHomePanelColor())
+        } else plate
+        return sample?.let { qqSurfaceColor(Background.Color(ThemeColor(it)), false) } ?: plate
     }
 
     private fun label(value: String, sp: Float, requested: Int, backdrop: Int, align: Int = Gravity.CENTER) =
@@ -441,4 +468,27 @@ internal fun qqHomeGreeting(hour: Int): String = when (hour) {
     22 -> "夜色已深"
     23 -> "星空作伴"
     else -> "午夜好，"
+}
+
+
+/** A flat wordmark uses alpha for its shape, including its antialiased edges. */
+internal fun qqMonochromeLogoColor(bitmap: Bitmap): ThemeColor? {
+    val pixels = IntArray(bitmap.width * bitmap.height)
+    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+    val source = pixels.maxByOrNull(Color::alpha)?.takeIf { Color.alpha(it) > 0 } ?: return null
+    val sourceAlpha = Color.alpha(source)
+    if (pixels.none { Color.alpha(it) < sourceAlpha }) return null
+    val red = Color.red(source)
+    val green = Color.green(source)
+    val blue = Color.blue(source)
+    for (pixel in pixels) {
+        val alpha = Color.alpha(pixel)
+        if (alpha == 0) continue
+        // Decoding a premultiplied pixel can round each RGB component before unpremultiplication.
+        val tolerance = if (alpha == 255) 0 else (128 + alpha - 1) / alpha
+        if (kotlin.math.abs(Color.red(pixel) - red) > tolerance ||
+            kotlin.math.abs(Color.green(pixel) - green) > tolerance ||
+            kotlin.math.abs(Color.blue(pixel) - blue) > tolerance) return null
+    }
+    return ThemeColor(Color.argb(sourceAlpha, red, green, blue))
 }

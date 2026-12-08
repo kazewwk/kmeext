@@ -205,7 +205,10 @@ internal class QqViewSignals(activity: Activity) {
     val inputBar by lazy { chatInputBar(chatContainer, edit, inputIcons, messageLists, send) }
     val blurWrappers by lazy { views.filter { it.isType(QqFinders.BLUR) } }
     val secondaryNav = type(QqPages.SECONDARY_NAV)
-    val isGroupAssistant = secondaryNav?.tree()?.any { it.label().contains("群助手设置") } == true
+    val isGroupAssistant = secondaryNav?.tree()?.any {
+        val title = it.label()
+        title == "群助手" || title.contains("群助手设置")
+    } == true
 
     fun pageAvatars(page: String): List<View> = when (page) {
         "main" -> listOfNotNull(homeAvatar)

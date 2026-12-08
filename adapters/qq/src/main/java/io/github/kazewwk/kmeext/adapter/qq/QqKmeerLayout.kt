@@ -4,9 +4,6 @@ package io.github.kazewwk.kmeext.adapter.qq
 import android.app.Activity
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.PixelFormat
-import android.graphics.ColorFilter
-import android.graphics.ComposeShader
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PorterDuff
@@ -220,12 +217,13 @@ internal fun ThemeView.qqQzsStatusBar(surface: SurfaceStyle): SurfaceStyle {
 
 internal fun SurfaceStyle.qqLabBlur(
     page: String, lab: KmeerLab.Blur?, qzsPage: Boolean = false, kmeer: Boolean = false,
+    defaultOtherBlur: Boolean? = null,
 ): SurfaceStyle {
     val enabled = when (page) {
         "main", "contacts" -> lab?.home
         "chat" -> lab?.chat
         "drawer" -> lab?.side
-        "secondary" -> if (qzsPage) lab?.other else false.takeIf { kmeer }
+        "secondary" -> if (qzsPage) lab?.other ?: defaultOtherBlur else false.takeIf { kmeer }
         // Old conversions stored the Kmeer "other" switch on the shared artwork.
         "other", "discover", "profile", "settings" -> false.takeIf { kmeer }
         else -> null
@@ -293,7 +291,6 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
     private val secondaryHeader = QqSecondaryHeader(runtime)
     private data class FadeBinding(val effect: QqListFade, val originalWillNotDraw: Boolean)
     private val fades = WeakHashMap<View, FadeBinding>()
-    private val contactWashes = WeakHashMap<View, ContactWallpaperWash>()
 
     fun hasHomeFold(activity: Activity) = controls.hasHomeFold(activity)
 
@@ -317,7 +314,7 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
         val density = activity.resources.displayMetrics.density
         val layout = QqKmeerLayoutSpec.from(theme?.layoutFields(page), page, density)
         val lab = runtime.ctx.kmeerLab.overrides
-        val secondary = page == "secondary" && signals.isGroupAssistant
+        val secondary = page == "secondary" && runtime.isGroupAssistant(activity)
         val forward = page == "secondary" && activity.javaClass.name == QqPages.FORWARD_HISTORY &&
             theme?.model?.layout?.get("main")?.kmeerModule != null && runtime.allowsWallpaper(activity)
         val typed = theme?.model?.layout?.get(page)
@@ -427,7 +424,7 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
         val qzsViewport = qzsFolded != null
         if (qzsViewport) signals.content?.let { parent ->
             layouts.getOrPut(list) { QqViewGeometry(list) }.viewport(list,
-                parent.qqWindowY() + parent.dp(110), parent.qqWindowY() + parent.height, 0)
+                parent.qqWindowY() + parent.dp(QQ_GROUP_ASSISTANT_LIST_TOP_DP), parent.qqWindowY() + parent.height, 0)
         } else if (secondary) layouts[list]?.restoreViewport(list)
         if (forward) layouts.getOrPut(list) { QqViewGeometry(list) }.padding(list, Rect(list.dp(15), 0, 0, 0))
         val collapsedHeight = if (qzsViewport) {
@@ -524,7 +521,6 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
         }
         homeOffsets.keep(activity, null)
         layouts.keys.toList().filter { it.context.activity() === activity }.forEach(::restore)
-        contactWashes.keys.toList().filter { it.context.activity() === activity }.forEach(contactWashes::remove)
         fades.keys.toList().filter { it.context.activity() === activity }.forEach(::restoreFade)
     }
 
@@ -542,32 +538,6 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
 // Number of standard-height rows plus the folded container's tail.
 internal fun kmeerCollapsedHeight(rows: Int, density: Float): Int = (5f * density).roundToInt() +
     rows * (80f * density).roundToInt() + (2f * density).roundToInt()
-
-/** Continues the illustrated backdrop under the contact text without creating row cards. */
-private class ContactWallpaperWash(private val ramp: Int, private val bottomSpace: Int) : Drawable() {
-    private val paint = Paint()
-
-    override fun onBoundsChange(bounds: Rect) {
-        super.onBoundsChange(bounds)
-        val height = bounds.height().coerceAtLeast(1)
-        val top = (ramp.toFloat() / height).coerceIn(0.01f, .45f)
-        val bottom = (1f - bottomSpace.toFloat() / height).coerceIn(.55f, .99f)
-        if (bounds.width() <= 0) return
-        val across = LinearGradient(bounds.left.toFloat(), 0f, bounds.right.toFloat(), 0f,
-            intArrayOf(0xc9ffffff.toInt(), 0xc9ffffff.toInt(), Color.TRANSPARENT),
-            floatArrayOf(0f, .52f, 1f), Shader.TileMode.CLAMP)
-        val fromEdges = LinearGradient(0f, bounds.top.toFloat(), 0f, bounds.bottom.toFloat(),
-            intArrayOf(Color.TRANSPARENT, Color.WHITE, Color.WHITE, Color.TRANSPARENT),
-            floatArrayOf(0f, top, bottom, 1f), Shader.TileMode.CLAMP)
-        paint.shader = ComposeShader(across, fromEdges, PorterDuff.Mode.DST_IN)
-    }
-
-    override fun draw(canvas: Canvas) = canvas.drawRect(bounds, paint)
-    override fun setAlpha(alpha: Int) { paint.alpha = alpha; invalidateSelf() }
-    override fun setColorFilter(colorFilter: ColorFilter?) { paint.colorFilter = colorFilter }
-    @Deprecated("Translucent wallpaper wash")
-    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
-}
 
 /** Flan's two arrangements use either a screen-width offset or a fixed spacer. */
 internal fun kmeerHeaderSpace(preset: Int, page: String, width: Int, density: Float): Float =

@@ -171,8 +171,12 @@ internal class VisualStyles(
     fun customText(
         view: View, color: StateValue<ThemeColor>?, original: ColorStateList,
         setter: (View, ColorStateList) -> Unit, tintedBackground: Int? = null,
+        minimumRatio: Double? = null, wallpaperOnly: Boolean = false,
     ) {
-        applyText(view, color, original, "textColor", tintedBackground = tintedBackground) { host, next -> if (next != null) setter(host, next) }
+        applyText(view, color, original, "textColor", tintedBackground = tintedBackground,
+            minimumRatio = minimumRatio, wallpaperOnly = wallpaperOnly) { host, next ->
+            if (next != null) setter(host, next)
+        }
     }
 
     fun link(view: TextView?, color: StateValue<ThemeColor>?) {
@@ -192,8 +196,12 @@ internal class VisualStyles(
         }
     }
 
-    fun readableIconTint(view: ImageView, color: StateValue<ThemeColor>) {
-        applyText(view, color, view.imageTintList, "iconTint", minimumRatio = 3.0) { host, next ->
+    fun readableIconTint(
+        view: ImageView, color: StateValue<ThemeColor>, sourceColor: ThemeColor? = null, backdrop: Int? = null,
+    ) {
+        val originalTint = view.imageTintList.takeIf { sourceColor == null }
+        applyText(view, color, originalTint, "iconTint", tintedBackground = backdrop,
+            minimumRatio = 3.0, sourceColor = sourceColor) { host, next ->
             (host as ImageView).imageTintList = next
         }
     }
@@ -201,7 +209,8 @@ internal class VisualStyles(
     private fun applyText(
         view: View, color: StateValue<ThemeColor>?, original: ColorStateList?, key: String,
         tintedBackground: Int? = null, minimumRatio: Double? = null, textured: Boolean = false,
-        onBubble: Boolean = false, contrastHalo: Boolean = false, setter: (View, ColorStateList?) -> Unit,
+        onBubble: Boolean = false, contrastHalo: Boolean = false, sourceColor: ThemeColor? = null,
+        wallpaperOnly: Boolean = false, setter: (View, ColorStateList?) -> Unit,
     ) {
         color ?: return
         val changesForView = changes.getOrPut(view, ::linkedMapOf)
@@ -218,7 +227,7 @@ internal class VisualStyles(
                     }
                 } ?: original
             }
-            return contrast.colors(host, color, original, hint, minimumRatio) {
+            return contrast.colors(host, color, original, hint, minimumRatio, sourceColor, wallpaperOnly) {
                 if (it === host && tint != null) tint else pendingGlass[it]
             } ?: original
         }
