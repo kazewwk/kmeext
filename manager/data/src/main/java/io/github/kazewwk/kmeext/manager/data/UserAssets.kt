@@ -2,17 +2,27 @@ package io.github.kazewwk.kmeext.manager.data
 
 import android.content.Context
 import android.net.Uri
+import io.github.kazewwk.kmeext.manager.api.UserAssetImport
 import io.github.kazewwk.kmeext.manager.api.UserAssetKind
 import io.github.kazewwk.kmeext.theme.AssetRefs
 import io.github.kazewwk.kmeext.theme.PathRules
 import io.github.kazewwk.kmeext.theme.source.DirectoryThemeSource
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.DataInputStream
 import java.io.File
 import java.io.InputStream
+import java.nio.file.Files
 import java.util.UUID
 
 internal class UserAssets(private val context: Context, private val root: File) {
     private val directory get() = File(root, "user-assets").ensureDirectory()
+    private val batches = Mutex()
     fun source() = DirectoryThemeSource(root.ensureDirectory().toPath())
 
     fun file(path: String): File? =
@@ -21,18 +31,82 @@ internal class UserAssets(private val context: Context, private val root: File) 
     fun open(path: String): InputStream? = resultOf { file(path)?.inputStream() }.getOrNull()
 
     fun import(uri: Uri, kind: UserAssetKind): String {
+        val prepared = prepare(uri, kind, directory) {}
+        try {
+            val name = "${UUID.randomUUID()}.${prepared.extension}"
+            File(directory, name).replaceWith(prepared.file)
+            return "user-assets/$name"
+        } finally {
+            prepared.file.delete()
+        }
+    }
+
+    suspend fun <T> importBatch(
+        requests: List<UserAssetImport>,
+        dispatcher: CoroutineDispatcher,
+        build: (List<String>) -> T,
+    ): T = batches.withLock {
+        val written = mutableListOf<File>()
+        try {
+            withContext(dispatcher) {
+                val context = currentCoroutineContext()
+                val target = directory
+                val staging = Files.createTempDirectory(target.toPath(), ".batch-").toFile()
+                try {
+                    val prepared = requests.map { request ->
+                        context.ensureActive()
+                        val asset = prepare(request.source, request.kind, staging, context::ensureActive)
+                        asset.file.sha256() + "." + asset.extension to asset.file
+                    }
+                    val result = build(prepared.map { (name, _) -> "user-assets/$name" })
+                    for ((name, candidate) in prepared) {
+                        context.ensureActive()
+                        val installed = File(target, name)
+                        if (installed.exists()) {
+                            check(installed.isFile && installed.length() == candidate.length()) {
+                                "现有素材无法复用：$name"
+                            }
+                        } else {
+                            installed.replaceWith(candidate)
+                            written += installed
+                        }
+                    }
+                    context.ensureActive()
+                    result
+                } finally {
+                    staging.deleteRecursively()
+                }
+            }
+        } catch (failure: Throwable) {
+            // Keep the batch lock while removing only files published by this batch.
+            withContext(NonCancellable + dispatcher) {
+                for (file in written.asReversed()) {
+                    try {
+                        Files.deleteIfExists(file.toPath())
+                    } catch (cleanup: Exception) {
+                        failure.addSuppressed(cleanup)
+                    }
+                }
+            }
+            throw failure
+        }
+    }
+
+    private data class Prepared(val file: File, val extension: String)
+
+    private fun prepare(uri: Uri, kind: UserAssetKind, staging: File, checkActive: () -> Unit): Prepared {
         val limit = when (kind) {
             UserAssetKind.VIDEO -> 200L * 1024 * 1024
             UserAssetKind.FONT -> 30L * 1024 * 1024
             else -> 20L * 1024 * 1024
         }
         val mime = context.contentResolver.getType(uri)?.substringBefore(';')?.trim()?.lowercase()
-        val temp = File.createTempFile(".import-", ".tmp", directory)
+        val temp = File.createTempFile(".import-", ".tmp", staging)
         try {
             context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { asset ->
                 require(asset.length <= limit) { "素材超过大小上限（${limit / (1024 * 1024)} MiB）" }
                 asset.createInputStream().use { input ->
-                    temp.outputStream().use { input.copyBounded(it, limit) }
+                    temp.outputStream().use { output -> input.copyBounded(output, limit) { checkActive() } }
                 }
             } ?: error("无法读取素材")
             val format = identify(temp) ?: error("不支持的素材格式")
@@ -53,11 +127,10 @@ internal class UserAssets(private val context: Context, private val root: File) 
             }
             require(valid) { "素材类型与所选用途不符" }
             val extension = if (kind == UserAssetKind.NINE_PATCH) "9.png" else format.extension
-            val name = "${UUID.randomUUID()}.$extension"
-            File(directory, name).replaceWith(temp)
-            return "user-assets/$name"
-        } finally {
+            return Prepared(temp, extension)
+        } catch (failure: Throwable) {
             temp.delete()
+            throw failure
         }
     }
 

@@ -14,18 +14,18 @@ import io.github.kazewwk.kmeext.manager.api.ImportResult
 import io.github.kazewwk.kmeext.manager.api.KmeerDiyImporter
 import io.github.kazewwk.kmeext.manager.api.KmeerDiyProject
 import io.github.kazewwk.kmeext.manager.api.KmeextManager
+import io.github.kazewwk.kmeext.manager.api.UserAssetImport
 import io.github.kazewwk.kmeext.manager.api.UserAssetKind
 import io.github.kazewwk.kmeext.theme.AssetRefs
 import io.github.kazewwk.kmeext.theme.LoadedTheme
 import io.github.kazewwk.kmeext.theme.ThemeExporter
+import io.github.kazewwk.kmeext.theme.ThemeResolver
 import io.github.kazewwk.kmeext.manager.api.MixLayer
 import io.github.kazewwk.kmeext.manager.api.Scheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -33,48 +33,92 @@ data class KmeerDiyImportResult(
     val installation: ImportResult,
     val scheme: Scheme?,
     val conversion: ConversionReport,
-)
+) {
+    val notices: List<String> get() = conversion.notices
+}
+
+data class KmeerStudioProject(
+    val name: String,
+    val baseId: String,
+    val overrides: JsonObject,
+    val layers: List<MixLayer>,
+    val notices: List<String>,
+) {
+    fun applyTo(scheme: Scheme): Scheme = scheme.copy(
+        name = name, baseId = baseId, layers = layers, overrides = overrides, perConversation = emptyMap(),
+    )
+}
 
 class DefaultKmeerDiyImporter(context: Context, private val manager: KmeextManager) : KmeerDiyImporter {
     private val app = context.applicationContext
 
     override suspend fun importProject(source: Uri): Result<KmeerDiyProject> = interopResult {
-        convert(source) { directory, theme, _ ->
-            val parent = requireNotNull(theme.manifest.extends?.id)
-            checkNotNull(manager.themes.details(parent)) { "请先安装 Kmeer 兼容底包 $parent" }
-            val paths = mutableMapOf<String, String>()
-            suspend fun localize(value: JsonElement): JsonElement = when (value) {
-                is JsonObject -> JsonObject(value.mapValues { (_, child) -> localize(child) })
-                is JsonArray -> JsonArray(value.map { localize(it) })
-                is JsonPrimitive -> {
-                    val path = value.content
-                    if (!value.isString || !AssetRefs.isLocal(path) || !theme.source.exists(path)) value
-                    else JsonPrimitive(paths.getOrPut(path) {
-                        val kind = when (AssetRefs.extension(path)) {
-                            "9.png" -> UserAssetKind.NINE_PATCH
-                            "mp4", "webm" -> UserAssetKind.VIDEO
-                            "png", "apng", "jpg", "webp", "gif" -> UserAssetKind.IMAGE
-                            else -> throw KmeerFormatException("工作室素材库暂不支持该素材格式：$path")
-                        }
-                        val safeName = "asset-${paths.size}.${AssetRefs.extension(path)}"
-                        val file = directory.resolve(safeName)
-                        theme.source.open(path).use { input -> Files.copy(input, file) }
-                        try {
-                            manager.scheme.importUserAsset(Uri.fromFile(file.toFile()), kind).getOrThrow()
-                        } finally {
-                            Files.deleteIfExists(file)
-                        }
-                    })
-                }
+        convert(source) { directory, theme, report ->
+            check(ThemeResolver.sectionParents(theme).isEmpty()) {
+                "此工程使用分区底包，请在工作室的 DIY 导入入口打开"
             }
-            KmeerDiyProject(theme.manifest.name(), parent, localize(theme.theme) as JsonObject)
+            localize(directory, theme, report) { KmeerDiyProject(it.name, it.baseId, it.overrides) }
         }
+    }
+
+    suspend fun importForStudio(source: Uri): Result<KmeerStudioProject> = interopResult {
+        convert(source) { directory, theme, report ->
+            if (ThemeResolver.sectionParents(theme).isEmpty()) {
+                localize(directory, theme, report) { it }
+            } else {
+                val installed = installConverted(directory, report)
+                val scheme = installed.scheme ?: when (val failure = installed.installation) {
+                    is ImportResult.MissingParent -> error("请先安装 Kmeer 兼容底包 ${failure.parentId}")
+                    is ImportResult.Failure -> error(failure.message)
+                    is ImportResult.Success -> error("找不到已导入工程的底包")
+                }
+                KmeerStudioProject(scheme.name, scheme.baseId, scheme.overrides, scheme.layers, report.notices)
+            }
+        }
+    }
+
+    private suspend fun <T> localize(
+        directory: Path,
+        theme: LoadedTheme,
+        report: ConversionReport,
+        build: (KmeerStudioProject) -> T,
+    ): T {
+        val parent = requireNotNull(theme.manifest.extends?.id)
+        checkNotNull(manager.themes.details(parent)) { "请先安装 Kmeer 兼容底包 $parent" }
+        val requests = linkedMapOf<String, UserAssetImport>()
+        ThemeExporter.mapLocalAssets(theme.theme) { path ->
+            requests.getOrPut(path) {
+                check(theme.source.exists(path)) { "DIY 工程缺少素材 $path" }
+                val kind = when (AssetRefs.extension(path)) {
+                    "9.png" -> UserAssetKind.NINE_PATCH
+                    "mp4", "webm" -> UserAssetKind.VIDEO
+                    "png", "apng", "jpg", "webp", "gif" -> UserAssetKind.IMAGE
+                    "mp3", "ogg", "wav", "m4a", "aac", "flac" ->
+                        throw KmeerFormatException("工作室暂不支持此音频，请改用「导入主题文件」入口。")
+                    else -> throw KmeerFormatException("工作室素材库暂不支持该素材格式：$path")
+                }
+                UserAssetImport(Uri.fromFile(directory.resolve("project").resolve(path).toFile()), kind)
+            }
+            path
+        }
+        fun localized(overrides: JsonObject) = build(
+            KmeerStudioProject(theme.manifest.name(), parent, overrides, emptyList(), report.notices),
+        )
+        if (requests.isEmpty()) return localized(theme.theme)
+        return manager.scheme.importUserAssets(requests.values.toList()) { paths ->
+            val replacements = requests.keys.zip(paths).toMap()
+            localized(ThemeExporter.mapLocalAssets(theme.theme, replacements::getValue))
+        }.getOrThrow()
     }
 
     /** Retains the full editable theme as a library layer, including audio supported by the theme engine. */
     suspend fun install(source: Uri): KmeerDiyImportResult = convert(source) { directory, _, report ->
+        installConverted(directory, report)
+    }
+
+    private suspend fun installConverted(directory: Path, report: ConversionReport): KmeerDiyImportResult {
         val archive = directory.resolve("project.kxtheme")
-        ThemeExporter.pack(directory.resolve("project"), archive)
+        withContext(Dispatchers.IO) { ThemeExporter.pack(directory.resolve("project"), archive) }
         val outcome = manager.themes.import(Uri.fromFile(archive.toFile()))
         val scheme = if (outcome is ImportResult.Success) {
             val summary = outcome.theme
@@ -82,29 +126,36 @@ class DefaultKmeerDiyImporter(context: Context, private val manager: KmeextManag
             Scheme(summary.name, base, if (base == summary.id) emptyList() else listOf(MixLayer(summary.id)),
                 JsonObject(emptyMap()), emptyMap(), System.currentTimeMillis())
         } else null
-        KmeerDiyImportResult(outcome, scheme, report)
+        return KmeerDiyImportResult(outcome, scheme, report)
     }
 
     private suspend fun <T> convert(
         source: Uri,
         action: suspend (Path, LoadedTheme, ConversionReport) -> T,
-    ): T = withContext(Dispatchers.IO) {
+    ): T {
         val directory = Files.createTempDirectory(app.cacheDir.toPath(), "kmeer-diy-")
         try {
-            val project = directory.resolve("project.cmoera.png")
-            val stream = app.contentResolver.openInputStream(source) ?: error("无法打开所选 DIY 工程")
-            stream.use { input ->
-                Files.newOutputStream(project).use { output ->
-                    check(input.copyToBounded(output) > 0) { "DIY 工程为空" }
+            val (loaded, report) = withContext(Dispatchers.IO) {
+                val project = directory.resolve("project.cmoera.png")
+                val stream = app.contentResolver.openInputStream(source) ?: error("无法打开所选 DIY 工程")
+                stream.use { input ->
+                    Files.newOutputStream(project).use { output ->
+                        check(input.copyToBounded(output) > 0) { "DIY 工程为空" }
+                    }
+                }
+                val parsed = DiyContainer.read(project, directory.resolve("unpacked"), AndroidPngReader::bounds)
+                val converted = directory.resolve("project")
+                val report = KmeerConverter(AndroidPngReader).convert(parsed, converted)
+                LoadedTheme.load(converted) to report
+            }
+            // Let the asset transaction deliver its result directly to the import caller's dispatcher.
+            return loaded.source.use { action(directory, loaded, report) }
+        } finally {
+            withContext(NonCancellable) {
+                withContext(Dispatchers.IO) {
+                    directory.toFile().deleteRecursively()
                 }
             }
-            val parsed = DiyContainer.read(project, directory.resolve("unpacked"), AndroidPngReader::bounds)
-            val converted = directory.resolve("project")
-            val report = KmeerConverter(AndroidPngReader).convert(parsed, converted)
-            val loaded = LoadedTheme.load(converted)
-            loaded.source.use { action(directory, loaded, report) }
-        } finally {
-            directory.toFile().deleteRecursively()
         }
     }
 

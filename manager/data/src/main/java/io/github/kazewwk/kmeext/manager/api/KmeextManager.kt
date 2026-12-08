@@ -297,6 +297,8 @@ sealed interface PublishState {
 
 enum class UserAssetKind { IMAGE, ANIMATED, VIDEO, FONT, NINE_PATCH }
 
+data class UserAssetImport(val source: Uri, val kind: UserAssetKind)
+
 data class SubThemeExport(
     val id: String,
     val name: String,
@@ -322,6 +324,11 @@ interface SchemeRepository {
 
     /** Copies a user-picked file into manager storage and returns its "user-assets/..." path. */
     suspend fun importUserAsset(source: Uri, kind: UserAssetKind): Result<String>
+
+    /** Validate all sources before publishing a batch. The builder receives paths in source order. */
+    suspend fun <T> importUserAssets(sources: List<UserAssetImport>, build: (List<String>) -> T): Result<T> =
+        Result.failure(UnsupportedOperationException("当前素材库不支持批量导入"))
+
 
     suspend fun publishNow(): Result<Unit>
 

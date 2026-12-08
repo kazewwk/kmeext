@@ -537,7 +537,9 @@
     <string name="studio_inherit">沿用宿主</string>
     <string name="studio_color_value">颜色 %1$s</string>
     <string name="import_theme_file">导入主题文件</string>
-    <string name="import_theme_file_hint">Kmeext .kxtheme、Kmeer 发行 ZIP 或 .cmo.png</string>
+    <string name="import_theme_file_hint">Kmeext .kxtheme、Kmeer 发行 ZIP、.cmo.png 或 .cmoera.png</string>
+    <string name="import_kmeer_diy">导入 DIY 工程</string>
+    <string name="import_diy_ready">工程已导入，可以在工作室继续编辑。</string>
     <string name="import_kmeer_library">导入 Kmeer 适配包</string>
     <string name="import_kmeer_library_hint">从你的适配包生成 Kmeer 兼容底包</string>
     <string name="import_success_kmeer">已转换 Kmeer 主题“%1$s”：映射 %2$d 项，%3$d 项未能映射</string>

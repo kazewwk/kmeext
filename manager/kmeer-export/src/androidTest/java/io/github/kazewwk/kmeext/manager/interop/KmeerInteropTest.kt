@@ -21,6 +21,7 @@ import io.github.kazewwk.kmeext.manager.api.ImageRef
 import io.github.kazewwk.kmeext.manager.api.KmeextManagerProvider
 import io.github.kazewwk.kmeext.manager.api.KmeerExportCheck
 import io.github.kazewwk.kmeext.theme.LoadedTheme
+import io.github.kazewwk.kmeext.theme.ThemeResolver
 import io.realm.DynamicRealm
 import io.realm.RealmFieldType
 import io.realm.RealmList
@@ -180,6 +181,56 @@ class KmeerInteropTest {
             assertEquals(theme.resources.keys, check.resourceIds)
             val roundTrip = KmeerDiyProject.read(file.toPath(), File(directory, "roundtrip").toPath(), AndroidPngReader::bounds)
             assertEquals(signature(theme), signature(roundTrip))
+        }
+    }
+
+    @Test
+    fun studioKeepsSectionParentsAndReturnsEncodingNotices() = runBlocking {
+        temporary { directory ->
+            val image = png(0xff315788.toInt())
+            val invalid = byteArrayOf(0xff.toByte())
+            val file = File(directory, "section.cmoera.png")
+            fun writeProject(target: File, metadata: ByteArray, index: ByteArray, extra: Map<String, ByteArray>) {
+                target.outputStream().use { raw ->
+                    raw.write(image)
+                    ZipOutputStream(raw).use { zip ->
+                        val files = mapOf("主题信息.ini" to metadata, "索引.ini" to index, "封面.png" to image) + extra
+                        for ((name, bytes) in files) {
+                            zip.putNextEntry(ZipEntry(name))
+                            zip.write(bytes)
+                            zip.closeEntry()
+                        }
+                    }
+                }
+            }
+            writeProject(file, "主题名称=P1 分区工程\n宿主模块=flower\n聊天宿主=flan\n作者=杭".toByteArray() + invalid,
+                "chat_edit_hint_text=聊天".toByteArray() + invalid + "提示".toByteArray(), emptyMap())
+            val manager = KmeextManagerProvider.get(context)
+            val importer = DefaultKmeerDiyImporter(context, manager)
+            val result = importer.importForStudio(Uri.fromFile(file)).getOrThrow()
+            assertEquals("kmeer.compat.hana", result.baseId)
+            assertEquals(2, result.notices.count { "含无效编码" in it })
+            assertTrue(result.overrides.isEmpty())
+            val id = result.layers.single().themeId
+            val archive = File(directory, "installed.kxtheme")
+            manager.themes.export(id, Uri.fromFile(archive)).getOrThrow()
+            val loaded = LoadedTheme.load(archive.toPath())
+            loaded.source.use {
+                assertEquals(mapOf("chat" to "kmeer.compat.scarlet"), ThemeResolver.sectionParents(loaded))
+            }
+            manager.scheme.update(result::applyTo).getOrThrow()
+            val preview = manager.scheme.preview(HostApp.QQ, false)
+            assertTrue(preview.issues.toString(), preview.issues.none { it.severity.name == "ERROR" })
+            assertTrue(preview.theme.toString().contains("聊天提示"))
+
+            val audio = File(directory, "audio.cmoera.png")
+            writeProject(audio, "主题名称=P1 音频工程\n宿主模块=flower".toByteArray(),
+                "home_top_ico_logo=logo.png\nring_1=ring.ogg".toByteArray(),
+                mapOf("资源/logo.png" to image, "资源/ring.ogg" to "OggSfixture".toByteArray()))
+            val unsupported = importer.importForStudio(Uri.fromFile(audio)).exceptionOrNull()
+            assertTrue(unsupported?.message.orEmpty(), unsupported?.message.orEmpty().contains("导入主题文件"))
+            val installed = importer.install(Uri.fromFile(audio))
+            assertTrue(installed.installation.toString(), installed.installation is ImportResult.Success)
         }
     }
 

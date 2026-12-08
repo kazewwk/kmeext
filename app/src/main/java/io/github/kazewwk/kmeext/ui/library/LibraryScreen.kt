@@ -43,9 +43,11 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -90,6 +92,8 @@ import androidx.compose.material3.DropdownMenuItem
 import io.github.kazewwk.kmeext.manager.api.ThemeSummary
 import io.github.kazewwk.kmeext.manager.data.ImportFailure
 import io.github.kazewwk.kmeext.manager.data.ImportStage
+import io.github.kazewwk.kmeext.manager.interop.DefaultKmeerDiyImporter
+import io.github.kazewwk.kmeext.manager.interop.KmeerStudioProject
 import io.github.kazewwk.kmeext.ui.BottomBarSpace
 import io.github.kazewwk.kmeext.ui.LocalManager
 import io.github.kazewwk.kmeext.ui.LocalSnackbar
@@ -102,6 +106,7 @@ import io.github.kazewwk.kmeext.ui.components.Tone
 import io.github.kazewwk.kmeext.ui.theme.Space
 import io.github.kazewwk.kmeext.ui.theme.Kmeext
 import io.github.kazewwk.kmeext.ui.theme.glass
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -114,16 +119,20 @@ fun LibraryScreen(
     onOpenTheme: (String) -> Unit,
     openKmeerImport: Boolean = false,
     onKmeerImportOpened: () -> Unit = {},
+    onOpenStudio: () -> Unit = {},
 ) {
     val manager = LocalManager.current
     val snackbar = LocalSnackbar.current
     val scope = rememberCoroutineScope()
-    val resolver = LocalContext.current.contentResolver
+    val context = LocalContext.current
+    val resolver = context.contentResolver
+    val diyImporter = remember(context, manager) { DefaultKmeerDiyImporter(context, manager) }
     val themes by manager.themes.themes.collectAsStateWithLifecycle()
     val scheme by manager.scheme.active.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf(LibraryFilter.ALL) }
     var query by rememberSaveable { mutableStateOf("") }
     var importing by remember { mutableStateOf<Float?>(null) }
+    var diyProject by remember { mutableStateOf<KmeerStudioProject?>(null) }
     var failure by remember { mutableStateOf<ImportFailure?>(null) }
     var resultCard by remember { mutableStateOf<Pair<ThemeSummary, Int>?>(null) }
     var basesExpanded by rememberSaveable { mutableStateOf(false) }
@@ -138,14 +147,26 @@ fun LibraryScreen(
     val msgDirectory = stringResource(R.string.import_directory_summary)
     val themeMimes = arrayOf("application/zip", "application/octet-stream", "image/png", "*/*")
 
+    suspend fun displayName(uri: Uri): String? = withContext(Dispatchers.IO) {
+        if (uri.scheme == "content") runCatching {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        }.getOrNull() else uri.lastPathSegment
+    }
+
     fun importTheme(uri: Uri?, compatibilityBase: Boolean) {
         if (uri == null || importing != null) return
         importing = 0f
         resultCard = null
         scope.launch {
             try {
-                val result = if (compatibilityBase) manager.themes.importKmeerLibrary(uri) { importing = it }
-                else manager.themes.import(uri) { importing = it }
+                val name = if (compatibilityBase) null else displayName(uri)
+                val diy = if (name?.endsWith(".cmoera.png", true) == true) diyImporter.install(uri) else null
+                val result = when {
+                    compatibilityBase -> manager.themes.importKmeerLibrary(uri) { importing = it }
+                    diy != null -> diy.installation
+                    else -> manager.themes.import(uri) { importing = it }
+                }
                 when (result) {
                     is ImportResult.Failure -> failure = result.diagnostic(msgFailed, msgDirectory)
                     is ImportResult.MissingParent -> failure = ImportFailure(
@@ -160,26 +181,43 @@ fun LibraryScreen(
                         } else {
                             val conversion = result.conversion
                             val missing = if (conversion == null) 0 else {
-                                val name = withContext(Dispatchers.IO) {
-                                    if (uri.scheme == "content") runCatching {
-                                        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                                            ?.use { if (it.moveToFirst()) it.getString(0) else null }
-                                    }.getOrNull() else uri.lastPathSegment
-                                }
                                 manager.themes.missingLooseMedia(result.theme.id, name?.endsWith(".cmo.png", true) == true)
                             }
                             if (missing > 0) {
                                 resultCard = result.theme to missing
                                 gridState.scrollToItem(0)
                             } else {
-                                snackbar.showSnackbar(msgImported.format(result.theme.name))
+                                val notes = diy?.notices.orEmpty()
+                                snackbar.showSnackbar((listOf(msgImported.format(result.theme.name)) + notes).joinToString("\n"))
                                 onOpenTheme(result.theme.id)
                             }
                         }
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                failure = ImportFailure(ImportStage.VALIDATION, msgFailed, error.message.orEmpty())
             } finally {
                 importing = null
+            }
+        }
+    }
+
+    val diyPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && importing == null) {
+            importing = 0f
+            scope.launch {
+                try {
+                    diyImporter.importForStudio(uri).fold(
+                        onSuccess = { diyProject = it },
+                        onFailure = {
+                            failure = ImportFailure(ImportStage.VALIDATION, it.message ?: msgFailed, "")
+                        },
+                    )
+                } finally {
+                    importing = null
+                }
             }
         }
     }
@@ -204,6 +242,28 @@ fun LibraryScreen(
     val (builtInBases, regularThemes) = visible.partition(ThemeSummary::isBuiltInKmeerBase)
 
     failure?.let { ImportFailureDialog(it, onDismiss = { failure = null }) }
+    diyProject?.let { project ->
+        AlertDialog(
+            onDismissRequest = { diyProject = null },
+            title = { Text(project.name) },
+            text = { Text(project.notices.joinToString("\n").ifEmpty { stringResource(R.string.import_diy_ready) }) },
+            confirmButton = {
+                TextButton(onClick = {
+                    diyProject = null
+                    scope.launch {
+                        manager.scheme.update(project::applyTo).fold(
+                            onSuccess = { onOpenStudio() },
+                            onFailure = { failure = ImportFailure(ImportStage.VALIDATION, msgFailed, it.message.orEmpty()) },
+                        )
+                    }
+                }) { Text(stringResource(R.string.detail_edit_in_studio)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { diyProject = null }) { Text(stringResource(R.string.action_close)) }
+            },
+        )
+    }
+
 
     val collapsed by remember { derivedStateOf { gridState.firstVisibleItemIndex > 0 } }
 
@@ -283,6 +343,10 @@ fun LibraryScreen(
                         }
                     },
                     onClick = { menuOpen = false; picker.launch(themeMimes) },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.import_kmeer_diy)) },
+                    onClick = { menuOpen = false; diyPicker.launch(themeMimes) },
                 )
                 DropdownMenuItem(
                     text = {

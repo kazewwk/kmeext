@@ -140,6 +140,7 @@ fun KmeextApp(
                         onOpenTheme = { navController.navigate(Routes.themeDetail(it)) },
                         openKmeerImport = openImport,
                         onKmeerImportOpened = { entry.savedStateHandle[Routes.OPEN_KMEER_IMPORT] = false },
+                        onOpenStudio = { navController.navigateTop(TopDestination.Studio) },
                     )
                 }
                 composable(TopDestination.Studio.route) { StudioScreen() }

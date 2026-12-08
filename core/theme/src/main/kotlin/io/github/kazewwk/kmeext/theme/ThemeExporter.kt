@@ -28,6 +28,13 @@ object ThemeExporter {
             } else JsonPrimitive(value)
         } as JsonObject
 
+    /** Rewrites package-local asset references without treating literal editor text as a path. */
+    fun mapLocalAssets(theme: JsonObject, replace: (String) -> String): JsonObject =
+        theme.mapStrings { path, value ->
+            if (AssetRefs.isLocal(value) && !AssetRefs.isLiteral(path)) JsonPrimitive(replace(value))
+            else JsonPrimitive(value)
+        } as JsonObject
+
     fun write(source: DirectoryThemeSource, output: Path) {
         val outputPath = output.toAbsolutePath().normalize()
         val previousOutput = if (outputPath.startsWith(source.root)) {

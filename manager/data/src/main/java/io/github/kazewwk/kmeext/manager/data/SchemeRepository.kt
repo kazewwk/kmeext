@@ -10,6 +10,7 @@ import io.github.kazewwk.kmeext.manager.api.ResolvedPreview
 import io.github.kazewwk.kmeext.manager.api.Scheme
 import io.github.kazewwk.kmeext.manager.api.SchemeRepository
 import io.github.kazewwk.kmeext.manager.api.SubThemeExport
+import io.github.kazewwk.kmeext.manager.api.UserAssetImport
 import io.github.kazewwk.kmeext.manager.api.UserAssetKind
 import io.github.kazewwk.kmeext.manager.api.ValidationIssue
 import io.github.kazewwk.kmeext.theme.AssetLocation
@@ -157,6 +158,10 @@ internal class DefaultSchemeRepository(
 
     override suspend fun importUserAsset(source: Uri, kind: UserAssetKind): Result<String> =
         ioResult(io) { assets.import(source, kind) }
+
+    override suspend fun <T> importUserAssets(sources: List<UserAssetImport>, build: (List<String>) -> T): Result<T> =
+        resultOf { assets.importBatch(sources, io, build) }
+
 
     override suspend fun publishNow(): Result<Unit> = publish(PublishReason.MANUAL)
 
