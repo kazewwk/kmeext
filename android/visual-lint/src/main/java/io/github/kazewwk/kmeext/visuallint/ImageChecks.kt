@@ -1,8 +1,9 @@
 package io.github.kazewwk.kmeext.visuallint
 
 import android.graphics.Bitmap
-import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.NinePatch
+import android.graphics.Shader
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.RectF
@@ -15,14 +16,19 @@ import android.view.View
 import android.widget.ImageView
 import io.github.kazewwk.kmeext.render.BackgroundLayerView
 import io.github.kazewwk.kmeext.render.BackgroundSpec
+import io.github.kazewwk.kmeext.render.BlurMode
 import io.github.kazewwk.kmeext.render.NinePatchFactory
 import io.github.kazewwk.kmeext.render.NinePatchGuides
 import io.github.kazewwk.kmeext.render.KmeerAuthorBubblePatch
 import kotlin.math.abs
 
-internal data class Placement(val view: View, val source: Any, val width: Float, val height: Float, val drawn: RectF) {
+internal data class Placement(
+    val view: View, val source: Any, val width: Float, val height: Float, val drawn: RectF,
+    val resolutionExemption: String? = null,
+) {
     val resolution: Double get() = minOf(width / drawn.width(), height / drawn.height()).toDouble()
     val distortion: Double get() = abs(drawn.width() * height / (drawn.height() * width) - 1).toDouble()
+    fun failsQuality() = distortion > .01 || resolutionExemption == null && resolution < .75
 }
 
 // The adapter bench runs against the actual renderer. Read the destination written by ImagePlacement
@@ -46,7 +52,15 @@ internal fun rendererPlacements(views: List<View>, geometry: ViewGeometry): List
             }
             val destination = RectF(layer.field("dest") as RectF)
             geometry.matrix(layer).mapRect(destination)
-            if (!destination.isEmpty) add(Placement(layer, source, size.first, size.second, destination))
+            val image = spec as? BackgroundSpec.Image
+            val blur = (image?.blurDp ?: 0f).coerceIn(0f, 128f) * layer.resources.displayMetrics.density
+            val exemption = when {
+                picture?.field("tile") != null -> "tiled source"
+                image?.blurMode == BlurMode.KMEER -> "Kmeer blur"
+                blur >= 8f -> "display blur ≥ 8px"
+                else -> null
+            }
+            if (!destination.isEmpty) add(Placement(layer, source, size.first, size.second, destination, exemption))
         }
     }
     for (view in views) {
@@ -55,7 +69,9 @@ internal fun rendererPlacements(views: List<View>, geometry: ViewGeometry): List
         if (image == null && view is ImageView && (view.width >= geometry.box(views.first()).width() / 2 ||
                 view.javaClass.simpleName.contains("BGView"))) image = view.drawable as? BitmapDrawable
         if (image == null) continue
-        val drawn = RectF(image.bounds)
+        val pattern = listOf(image.tileModeX, image.tileModeY).any { it == Shader.TileMode.REPEAT || it == Shader.TileMode.MIRROR }
+        val drawn = if (pattern) RectF(0f, 0f, image.intrinsicWidth.toFloat(), image.intrinsicHeight.toFloat())
+            else RectF(image.bounds)
         if (view is ImageView && image === view.drawable) {
             view.imageMatrix.mapRect(drawn)
             drawn.offset(view.paddingLeft.toFloat(), view.paddingTop.toFloat())
@@ -63,7 +79,8 @@ internal fun rendererPlacements(views: List<View>, geometry: ViewGeometry): List
         geometry.matrix(view).mapRect(drawn)
         if (!drawn.isEmpty) {
             val bitmap = image.bitmap
-            add(Placement(view, bitmap, bitmap.width.toFloat(), bitmap.height.toFloat(), drawn))
+            add(Placement(view, bitmap, bitmap.width.toFloat(), bitmap.height.toFloat(), drawn,
+                if (pattern) "bitmap pattern" else null))
         }
     }
 }
@@ -132,6 +149,25 @@ internal fun NinePatchDrawable.guides(): NinePatchGuides? {
 }
 
 internal fun NinePatchDrawable.targetDensity(): Int = field("mTargetDensity") as Int
+
+/** Compare the size of the fixed artwork after Android's target-density conversion. */
+internal fun NinePatchDrawable.fixedAspectError(transform: Matrix): Double? {
+    val bitmap = sourceBitmap() ?: return null
+    val guides = guides() ?: return null
+    fun fixedSize(size: Int, divs: IntArray) =
+        size - divs.indices.step(2).sumOf { divs[it + 1] - divs[it] }
+    val width = fixedSize(bitmap.width, guides.xDivs)
+    val height = fixedSize(bitmap.height, guides.yDivs)
+    if (width == 0 || height == 0 || bounds.isEmpty) return null
+    val scale = if (bitmap.density == Bitmap.DENSITY_NONE) 1f else targetDensity().toFloat() / bitmap.density
+    val displayedWidth = minOf(width * scale, bounds.width().toFloat())
+    val displayedHeight = minOf(height * scale, bounds.height().toFloat())
+    val axes = floatArrayOf(displayedWidth, 0f, 0f, displayedHeight)
+    transform.mapVectors(axes)
+    val ratioX = kotlin.math.hypot(axes[0], axes[1]) / width
+    val ratioY = kotlin.math.hypot(axes[2], axes[3]) / height
+    return if (ratioY > 0) abs(ratioX / ratioY - 1).toDouble() else null
+}
 
 private fun NinePatchDrawable.nativePatch() = field("mNinePatchState")?.field("mNinePatch") as? NinePatch
 internal fun NinePatchDrawable.sourceBitmap(): Bitmap? = nativePatch()?.field("mBitmap") as? Bitmap

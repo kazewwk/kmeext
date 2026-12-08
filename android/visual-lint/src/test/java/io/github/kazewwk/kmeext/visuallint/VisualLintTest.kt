@@ -1,29 +1,47 @@
 package io.github.kazewwk.kmeext.visuallint
 
+import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
+import android.graphics.Shader
+import android.os.Looper
 import android.graphics.drawable.ColorDrawable
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
+import io.github.kazewwk.kmeext.render.BackgroundLayerView
+import io.github.kazewwk.kmeext.render.BackgroundSpec
+import io.github.kazewwk.kmeext.render.BlurMode
 import io.github.kazewwk.kmeext.render.KmeerAuthorBubblePatch
+import io.github.kazewwk.kmeext.render.RenderAssets
+import io.github.kazewwk.kmeext.render.RenderThreads
+import io.github.kazewwk.kmeext.render.ScaleMode
+import io.github.kazewwk.kmeext.render.asset.AssetRef
+import io.github.kazewwk.kmeext.render.asset.DirectoryAssetSource
 import io.github.kazewwk.kmeext.render.NinePatchFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.Rule as JUnitRule
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34, 35], qualifiers = "mdpi", shadows = [VisualNinePatchShadow::class])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class VisualLintTest {
+    @get:JUnitRule val temp = TemporaryFolder()
+
     private val context get() = RuntimeEnvironment.getApplication()
     private fun root(color: Int = Color.WHITE) = FrameLayout(context).apply { setBackgroundColor(color) }
     private fun box(color: Int) = View(context).apply { setBackgroundColor(color) }
@@ -282,6 +300,52 @@ class VisualLintTest {
         source.setPixels(IntArray(16) { Color.BLACK }, 0, 1, 8, 0, 1, 16)
         assertTrue(stretchCrossesArtwork(source, intArrayOf(4, 12), intArrayOf(4, 12)))
         inspect(sceneWithPatch()).expect(Rule.V11, true)
+    }
+
+    @Test fun v11ExemptsBlurredResolutionButChecksDistortion() {
+        val file = temp.newFile("wall.png")
+        val bitmap = Bitmap.createBitmap(60, 40, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.MAGENTA) }
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap.recycle()
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val root = FrameLayout(activity)
+            val wall = BackgroundLayerView(activity, RenderAssets(activity, DirectoryAssetSource(file.parentFile!!)))
+            root.place(wall, 0, 0, 200, 200)
+            activity.setContentView(root)
+            wall.onVisible()
+            fun capture(radius: Float, mode: ScaleMode, blurMode: BlurMode = BlurMode.DISPLAY): Frame {
+                wall.setBackgroundSpec(BackgroundSpec.Image(AssetRef("wall.png"),
+                    io.github.kazewwk.kmeext.render.Placement(mode), blurDp = radius, blurMode = blurMode))
+                inspect(VisualScene(root))
+                RenderThreads.io.submit {}.get(5, TimeUnit.SECONDS)
+                shadowOf(Looper.getMainLooper()).idle()
+                return inspect(VisualScene(root)).also { assertEquals(Color.MAGENTA, it.pixels[100, 100]) }
+            }
+            capture(7f, ScaleMode.CROP).expect(Rule.V11, true)
+            capture(8f, ScaleMode.CROP).expect(Rule.V11, false)
+            capture(0f, ScaleMode.CROP, BlurMode.KMEER).expect(Rule.V11, false)
+            capture(8f, ScaleMode.STRETCH).expect(Rule.V11, true)
+            wall.release()
+        }
+    }
+
+    @Test fun v11MeasuresOnlyFixedPatchArtwork() {
+        for ((width, bad) in listOf(160 to false, 20 to true)) {
+            val root = root()
+            val patch = authoredBubble()
+            root.place(patch, 0, 0, width, 120)
+            inspect(VisualScene(root)).expect(Rule.V11, bad)
+        }
+    }
+
+    @Test fun v11UsesOneTileForDeclaredBitmapPattern() {
+        val root = root()
+        val tile = Bitmap.createBitmap(40, 14, Bitmap.Config.ARGB_8888)
+        root.background = android.graphics.drawable.BitmapDrawable(root.resources, tile).apply {
+            setTileModeXY(Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+        }
+        inspect(VisualScene(root)).expect(Rule.V11, false)
     }
 
     @Test fun v12ComparesUnchangedPixelsAndRuleResultsAcrossReuse() {

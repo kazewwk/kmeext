@@ -2,6 +2,7 @@ package io.github.kazewwk.kmeext.visuallint
 
 import android.graphics.Bitmap
 import android.graphics.Paint
+import android.graphics.Matrix
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
@@ -400,19 +401,32 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
 
     private fun images(placements: List<Placement>) {
         for (placement in placements) {
-            if (placement.resolution < .75 || placement.distortion > .01) {
-                fail(Rule.V11, placement.view, "source/display ${number(placement.resolution)}, " +
+            if (placement.failsQuality()) {
+                val ratioNote = placement.resolutionExemption?.let { " (exempt: $it)" }.orEmpty()
+                fail(Rule.V11, placement.view, "source/display ${number(placement.resolution)}$ratioNote, " +
                     "aspect error ${number(placement.distortion * 100)}%; source ${placement.width}×${placement.height}px, " +
                     "placement ${placement.drawn.toShortString()}")
             }
         }
         val patchResults = mutableMapOf<Bitmap, Boolean>()
         for (view in order.filter { !g.visible(it).isEmpty }) {
-            val bad = view.background?.patches()?.any { patch ->
-                val bitmap = patch.sourceBitmap() ?: return@any false
-                patchResults.getOrPut(bitmap, patch::stretchCrossesArtwork)
-            } ?: false
-            if (bad) fail(Rule.V11, view, "9-patch stretch band crosses source artwork")
+            val drawables = listOfNotNull(view.background, (view as? ImageView)?.drawable)
+            val patches = drawables.flatMap { it.patches().toList() }
+            if (patches.any { patch ->
+                    val bitmap = patch.sourceBitmap() ?: return@any false
+                    patchResults.getOrPut(bitmap, patch::stretchCrossesArtwork)
+                }) {
+                fail(Rule.V11, view, "9-patch stretch band crosses source artwork")
+            }
+            val distortion = drawables.flatMap { drawable ->
+                val transform = if (view is ImageView && drawable === view.drawable) {
+                    Matrix(g.matrix(view)).apply { preConcat(view.imageMatrix) }
+                } else g.matrix(view)
+                drawable.patches().mapNotNull { it.fixedAspectError(transform) }.toList()
+            }.maxOrNull()
+            if (distortion != null && distortion > .01) {
+                fail(Rule.V11, view, "9-patch fixed-region aspect error ${number(distortion * 100)}% > 1%")
+            }
         }
     }
 
