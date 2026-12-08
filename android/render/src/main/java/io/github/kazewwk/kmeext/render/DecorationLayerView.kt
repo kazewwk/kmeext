@@ -21,6 +21,7 @@ data class DecorationSpec(
     val placement: Placement = Placement(),
     val fadeOnScroll: Boolean = false,
     val timing: LayerTiming = LayerTiming(),
+    val ninePatch: Boolean = false,
 )
 
 /** The engine places this View behind or in front of its content according to the decoration slot. */
@@ -92,6 +93,7 @@ class DecorationLayerView(context: Context, private val assets: RenderAssets) : 
         private val matrix = Matrix()
         private var bitmap: Bitmap? = null
         private var shader: BitmapShader? = null
+        private var patch: android.graphics.drawable.NinePatchDrawable? = null
         private var generation = 0
         private var pending: java.util.concurrent.Future<*>? = null
 
@@ -112,13 +114,16 @@ class DecorationLayerView(context: Context, private val assets: RenderAssets) : 
                     val boxWidth = spec.widthDp?.let { it * density }
                         ?: spec.heightDp?.let { it * density * ratio } ?: availableWidth.toFloat()
                     val boxHeight = spec.heightDp?.let { it * density } ?: boxWidth / ratio
-                    val image = assets.bitmap(path, boxWidth.roundToInt(), boxHeight.roundToInt(),
-                        decodeMode(spec.placement.scale), 0f) ?: return@firstUsable null
+                    val image = if (spec.ninePatch) assets.bitmap(AssetRef(path)) else
+                        assets.bitmap(path, boxWidth.roundToInt(), boxHeight.roundToInt(),
+                            decodeMode(spec.placement.scale), 0f)
+                    if (image == null) return@firstUsable null
                     Picture(image, sourceWidth, sourceHeight, boxWidth, boxHeight)
                 } ?: return@submit
                 RenderThreads.main.post {
                     if (token != generation) return@post
                     bitmap = image
+                    patch = if (spec.ninePatch) NinePatchFactory.create(image, autoNinePatch = true) else null
                     val x = inset.left + (availableWidth - boxWidth) * spec.anchor.x
                     val y = inset.top + (availableHeight - boxHeight) * spec.anchor.y
                     region.set(x, y, x + boxWidth, y + boxHeight)
@@ -141,10 +146,16 @@ class DecorationLayerView(context: Context, private val assets: RenderAssets) : 
             val save = canvas.save()
             canvas.clipRect(region)
             paint.shader = shader
-            if (shader == null) canvas.drawBitmap(image, null, dest, paint) else canvas.drawRect(region, paint)
+            val ninePatch = patch
+            if (ninePatch != null) {
+                ninePatch.setBounds(region.left.roundToInt(), region.top.roundToInt(), region.right.roundToInt(), region.bottom.roundToInt())
+                ninePatch.alpha = paint.alpha
+                ninePatch.draw(canvas)
+            } else if (shader == null) canvas.drawBitmap(image, null, dest, paint)
+            else canvas.drawRect(region, paint)
             canvas.restoreToCount(save)
         }
 
-        fun close() { generation++; pending?.cancel(false); motion.stop(); bitmap = null; shader = null }
+        fun close() { generation++; pending?.cancel(false); motion.stop(); bitmap = null; shader = null; patch = null }
     }
 }

@@ -58,6 +58,9 @@ data class PageBindings(
     val showOnlyCurrentWallpaper: Boolean = false,
     /** Lets a host decline a decoration if it would obscure an interactive or message surface. */
     val showDecoration: ((io.github.kazewwk.kmeext.theme.model.Decoration) -> Boolean)? = null,
+    /** Provide measured bounds for a host-positioned decoration. Null leaves that slot empty. */
+    val positionDecoration: ((View, io.github.kazewwk.kmeext.theme.model.Decoration) ->
+        io.github.kazewwk.kmeext.theme.model.Decoration?)? = null,
 )
 
 fun interface ScrollSource {

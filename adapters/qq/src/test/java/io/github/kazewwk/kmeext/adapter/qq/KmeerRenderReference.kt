@@ -113,7 +113,7 @@ internal class KmeerRenderReference(
             else -> screen
         }
         when (key) {
-            "main" -> home()
+            "main" -> home(screen == "home-scroll")
             "chat" -> chat()
             "splash" -> {
                 page.root.tree().filterIsInstance<ViewGroup>().filter { it !== page.root }.forEach { it.background = null }
@@ -179,7 +179,7 @@ internal class KmeerRenderReference(
         }
     }
 
-    private fun home() {
+    private fun home(scrolled: Boolean) {
         val geometry = homeGeometry()
         val module = geometry.module
         page.nativeHome().visibility = View.GONE
@@ -221,6 +221,7 @@ internal class KmeerRenderReference(
         // viewport height would cut off the last visible row before the fade starts.
         val rowsHeight = geometry.firstItemTop + page.rows.size * dp(80) + geometry.lastItemBottom
         viewport.place(stack, h = rowsHeight)
+        if (scrolled) stack.translationY = -dp(160).toFloat()
         val fold = if (geometry.folded) geometry.foldedHeight - geometry.controlStrip else -1
         page.root.place(viewport, h = fold, start = geometry.viewportInset, end = geometry.viewportInset,
             top = geometry.viewportTop + geometry.controlStrip, bottom = if (fold < 0) geometry.viewportBottom else 0)
@@ -874,7 +875,8 @@ internal class KmeerRenderReference(
         background is Background.Video || background is Background.Layers && background.layers.any(::hasVideo)
 
     private fun rawWall(key: String, backup: Background?): View? {
-        val layer = ((backup as? Background.Layers)?.layers?.firstOrNull() ?: backup) as? Background.Image
+        val layer = (backup as? Background.Layers)?.layers?.filterIsInstance<Background.Image>()?.firstOrNull()
+            ?: backup as? Background.Image
         val home = key == "home_main_bg_1"
         val bitmap = original?.image(key) ?: layer?.src?.normal?.takeIf { home }?.let(::bitmap) ?: return null
         val module = model.layout["main"]?.kmeerModule

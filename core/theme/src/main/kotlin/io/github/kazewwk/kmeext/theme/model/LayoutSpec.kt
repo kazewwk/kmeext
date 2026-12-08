@@ -26,6 +26,10 @@ data class LayoutSpec(
     val contactGroupInset: Float? = null,
     val floatingTabButton: FloatingTabButtonSpec? = null,
     val floatingTabBar: FloatingTabBarSpec? = null,
+    val kmeerTopHeight: Int? = null,
+    val kmeerTopScale: Int? = null,
+    val kmeerListTopMargin: Int = 0,
+    val kmeerListBottomMargin: Int = 0,
 ) {
     companion object {
         val HEADER_HEIGHT = 0f..320f
@@ -56,6 +60,8 @@ enum class FadeUnit(val key: String) { DP("dp"), PX("px") }
 
 enum class DecorationYield(val key: String) { PAGE_BACKGROUND("pageBackground") }
 
+enum class KmeerHomeCard(val key: String) { PAGE("page"), TOP("top"), FOREGROUND("foreground") }
+
 data class Decoration(
     val src: StateValue<AssetRef>,
     val anchor: Alignment = Alignment.TOP,
@@ -69,6 +75,7 @@ data class Decoration(
     val topInsetWidthRatio: Float = 0f,
     val yieldTo: DecorationYield? = null,
     internal val origin: Long = 0,
+    val kmeerHomeCard: KmeerHomeCard? = null,
 ) {
     companion object {
         const val MAX_PER_PAGE = 8

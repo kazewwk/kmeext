@@ -47,7 +47,7 @@ internal object KmeerSlots {
     }
 
     val foregrounds = mapOf(
-        "home" to listOf("home_main_bg_2", "home_card_fg"),
+        "home" to listOf("home_main_bg_2"),
         "side" to listOf("side_main_bg_2"),
     )
 
@@ -90,6 +90,7 @@ internal object KmeerSlots {
             "chat_sp_bg_key" to "surfaces.chat.special", "home_layout_mode" to "layout.main.headerHeight",
             "side_layout_mode" to "layout.drawer.headerHeight", "other_bar_font_color" to "surfaces.other.statusBar.icons",
             "home_top_bg_card" to "decorations.main", "home_top_card_bg" to "decorations.main",
+            "home_card_bg" to "decorations.main", "home_card_fg" to "decorations.main",
             "home_head_fg" to "decorations.main", "side_top_bg_card" to "decorations.drawer",
             "chat_card_fg" to "decorations.chat", "chat_main_fg_1" to "decorations.chat",
             "side_head_fg" to "decorations.drawer",
@@ -146,7 +147,7 @@ internal object KmeerSlots {
         add(Kind.TEXT, "home_item_topico_text" to "components.listItem.tag.text", "chat_edit_hint_text" to "components.inputField.hintText")
         add(Kind.FILL,
             "splash_main_bg" to "surfaces.splash.background",
-            "home_card_bg" to "components.card.background", "chat_card_bg" to "components.card.background",
+            "chat_card_bg" to "components.card.background",
             "home_pop_menu_bg" to "components.popupMenu.background",
             "home_item_time_bg" to "components.listItem.timeBackground", "home_item_topico_bg" to "components.listItem.tag.background",
             "chat_titlebar_bg" to "components.titleBar.background", "chat_title_bg" to "components.titleBar.background",
@@ -159,7 +160,7 @@ internal object KmeerSlots {
             "dialog_bg" to "components.dialog.background", "dialog_line" to "components.dialog.divider",
             "home_tab_bg" to "components.tabBar.background",
             "home_item_bg_untop" to "components.listItem.card.background",
-            "home_item_bg_top" to "components.listItem.card.background",
+            "home_item_bg_top" to "components.listItem.pinnedBackground",
             "home_item_time_cutline" to "components.listItem.timeDivider",
             "home_msgbox_bg" to "components.listItem.card.background",
             "home_search_bg_left" to "components.searchBar.left",

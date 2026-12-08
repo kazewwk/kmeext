@@ -92,6 +92,9 @@ internal fun kmeerDarkStyle(
         "divider" to divider, "titleColor" to primaryText, "subtitleColor" to secondaryText,
         "contentColor" to secondaryText, "timeColor" to mutedText,
     )
+    if ((components["listItem"] as? JsonObject)?.containsKey("pinnedBackground") == true) {
+        update("listItem", "pinnedBackground" to surface)
+    }
     update("inputBar", "background" to surface, "fieldBackground" to surface, "textColor" to primaryText, "hintColor" to mutedText)
     update("inputField", "background" to surface, "textColor" to primaryText, "hintColor" to mutedText)
     val search = (components["searchBar"] as? JsonObject).orEmpty()

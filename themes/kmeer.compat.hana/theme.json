@@ -7,6 +7,12 @@
             "type": "layers",
             "layers": [
               {
+                "type": "color",
+                "color": "#FFFFFFFF",
+                "z": -1,
+                "visible": true
+              },
+              {
                 "type": "image",
                 "src": {
                   "qhd": "assets/kmeer/home_main_bg_1.qhd.webp",
@@ -15,9 +21,11 @@
                 "scale": "scroll",
                 "anchor": "top",
                 "shortImageAnchor": "top",
-                "follow": true,
+                "follow": false,
                 "z": 0,
-                "visible": true
+                "visible": true,
+                "enter": "fade",
+                "enterDuration": 222
               }
             ]
           },
@@ -162,14 +170,16 @@
           "fadeUnit": "px",
           "listTopFade": 40,
           "listBottomFade": 120,
-          "headerHeight": 56
+          "headerHeight": 160,
+          "kmeerTopHeight": 160
         },
         "chat": {
           "kmeerModule": "hana",
           "fadeUnit": "px",
           "listTopFade": 160,
           "listBottomFade": 120,
-          "headerHeight": 56
+          "headerHeight": 56,
+          "kmeerTopHeight": 160
         },
         "drawer": {
           "kmeerModule": "hana",
@@ -188,6 +198,19 @@
             "scale": "stretch",
             "layer": "back",
             "fadeOnScroll": false
+          }
+        ],
+        "main": [
+          {
+            "src": {
+              "hd": "assets/kmeer/chat_card_bg.hd.9.png",
+              "fhd": "assets/kmeer/chat_card_bg.fhd.9.png",
+              "qhd": "assets/kmeer/chat_card_bg.qhd.9.png"
+            },
+            "anchor": "top",
+            "scale": "stretch",
+            "layer": "back",
+            "kmeerHomeCard": "page"
           }
         ]
       },

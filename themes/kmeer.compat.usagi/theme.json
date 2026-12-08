@@ -7,6 +7,12 @@
             "type": "layers",
             "layers": [
               {
+                "type": "color",
+                "color": "#FFFFFFFF",
+                "z": -1,
+                "visible": true
+              },
+              {
                 "type": "image",
                 "src": {
                   "qhd": "assets/kmeer/home_main_bg_1.qhd.webp",
@@ -14,10 +20,12 @@
                 },
                 "scale": "scroll",
                 "anchor": "bottom",
-                "shortImageAnchor": "top",
-                "follow": true,
+                "shortImageAnchor": "bottom",
+                "follow": false,
                 "z": 0,
-                "visible": true
+                "visible": true,
+                "enter": "fade",
+                "enterDuration": 222
               }
             ]
           },
@@ -214,6 +222,11 @@
               "qhd": "assets/kmeer/home_item_bg_untop.qhd.9.png",
               "preferred": "auto"
             }
+          },
+          "pinnedBackground": {
+            "hd": "assets/kmeer/home_item_bg_top.hd.9.png",
+            "fhd": "assets/kmeer/home_item_bg_top.fhd.9.png",
+            "qhd": "assets/kmeer/home_item_bg_top.qhd.9.png"
           }
         },
         "titleBar": {
@@ -801,7 +814,8 @@
             "titleColor": "@color/textPrimary",
             "subtitleColor": "@color/textSecondary",
             "contentColor": "@color/textSecondary",
-            "timeColor": "@color/textTertiary"
+            "timeColor": "@color/textTertiary",
+            "pinnedBackground": "@color/surface"
           },
           "titleBar": {
             "background": "@color/chrome",

@@ -20,9 +20,13 @@ object NinePatchFactory {
         if (compiled != null && NinePatch.isNinePatchChunk(compiled)) {
             val guides = parseChunk(compiled)
             if (guides != null && validDivs(guides.xDivs, bitmap.width) && validDivs(guides.yDivs, bitmap.height) &&
-                validPadding(guides.padding, bitmap.width, bitmap.height) &&
-                compiled[3].toInt() == segments(guides.xDivs, bitmap.width) * segments(guides.yDivs, bitmap.height)) {
-                return make(bitmap, compiled, guides.padding)
+                validPadding(guides.padding, bitmap.width, bitmap.height)) {
+                val count = segments(guides.xDivs, bitmap.width) * segments(guides.yDivs, bitmap.height)
+                if (compiled[3].toInt() == count) return make(bitmap, compiled, guides.padding)
+                // Kmeer can include a redundant color cell at an edge touched by a stretch guide.
+                if (autoNinePatch && count in 1..127) {
+                    return make(bitmap, buildChunk(bitmap.width, bitmap.height, guides), guides.padding)
+                }
             }
             if (!autoNinePatch) return null
         }

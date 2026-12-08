@@ -105,6 +105,10 @@ internal class ModelParser(
         contactRowHeight = n["contactRowHeight"].bounded(40f..160f, clamp = true),
         contactCardInset = n["contactCardInset"].bounded(0f..40f, clamp = true),
         contactGroupInset = n["contactGroupInset"].bounded(0f..40f, clamp = true),
+        kmeerTopHeight = n["kmeerTopHeight"].int()?.coerceIn(0, 320),
+        kmeerTopScale = n["kmeerTopScale"].int()?.coerceIn(0, 150),
+        kmeerListTopMargin = n["kmeerListTopMargin"].int()?.coerceIn(-320, 320) ?: 0,
+        kmeerListBottomMargin = n["kmeerListBottomMargin"].int()?.coerceIn(-320, 320) ?: 0,
         floatingTabButton = n["floatingTabButton"].obj {
             val size = this["size"].required().bounded(36f..100f, clamp = true) ?: return@obj null
             val bottom = this["bottom"].bounded(0f..120f, clamp = true) ?: 0f
@@ -133,6 +137,7 @@ internal class ModelParser(
             topInsetWidthRatio = n["topInsetWidthRatio"].bounded(0f..1f) ?: 0f,
             yieldTo = n["yieldTo"].choice(DecorationYield.entries, DecorationYield::key),
             origin = n[DECORATION_ORIGIN].long() ?: 0,
+            kmeerHomeCard = n["kmeerHomeCard"].choice(KmeerHomeCard.entries, KmeerHomeCard::key),
         )
 
     }

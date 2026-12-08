@@ -482,7 +482,7 @@ class QqRenderBenchTest {
                 blur = KmeerLab.Blur(home = true, chat = true, side = true, other = true)))
             val short = host.show("home", false)
             val firstHeight = checkNotNull(short.list).height
-            val firstPadding = checkNotNull(short.list).paddingTop
+            val firstTop = checkNotNull(short.list).qqWindowY()
             val pageKeys = mapOf("home" to "main", "chat-enabled" to "chat", "drawer" to "drawer", "forward" to "secondary")
             for ((screen, key) in pageKeys) {
                 host.show(screen, false)
@@ -500,7 +500,7 @@ class QqRenderBenchTest {
                 topScale = 150))
             val tall = host.show("home", false)
             assertTrue(tall.list!!.height > firstHeight)
-            assertTrue(tall.list!!.paddingTop > firstPadding)
+            assertTrue(tall.list!!.qqWindowY() > firstTop)
             val collapsed = host.show("assistant", false).list!!.height
             assertTrue(collapsed < expanded)
         }
@@ -559,7 +559,7 @@ class QqRenderBenchTest {
                             assertEquals("Whole conversation rows for $name", lab.fold?.cutSize, visible.size)
                             assertTrue("Trailing conversation is clipped for $name", visible.all { it.last < bottom })
                         }
-                        name.startsWith("top-") -> offsets += checkNotNull(fixture.list).paddingTop
+                        name.startsWith("top-") -> offsets += checkNotNull(fixture.list).qqWindowY()
                         name.startsWith("assistant-fold-") -> secondaryHeights += checkNotNull(fixture.list).height
                     }
                     save(output.resolve("lab-$name$mode.png"), host.activity.findViewById(android.R.id.content), null)
@@ -569,6 +569,70 @@ class QqRenderBenchTest {
                 assertEquals("Four measured title spacers: $offsets", 4, offsets.distinct().size)
                 assertTrue("Secondary fold must shorten the native viewport", secondaryHeights[1] < secondaryHeights[0])
             }
+        }
+    }
+
+    @Test fun captureN2HomeLayouts() {
+        assumeTrue("Run the N2 QQ navigation captures", phase == "after" && suffix == "qqnav")
+        val referenceDir = File(checkNotNull(System.getProperty("kmeext.qq.referenceDir")))
+        val originals = KmeerReferenceAssets(referenceDir)
+        val output = File(checkNotNull(System.getProperty("kmeext.qq.shotDirectory")))
+        val audit = output.resolve("audit").apply { mkdirs() }
+        RuntimeEnvironment.setQualifiers("+notnight")
+        withThemes { loaded ->
+            val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
+            for (module in listOf("hana", "scarlet", "amai")) {
+                val theme = resolver.resolve("kmeer.compat.$module")
+                val source = originals.source(module, "Kmeer $module", qhd = true)
+                Host(temp.newFolder(), theme).use { host ->
+                    val topPositions = mutableMapOf<Int, Int>()
+                    fun sample(key: String, scale: Int = 100, scrolled: Boolean = false) {
+                        host.publish(theme, KmeerLab(topScale = scale))
+                        val fixture = host.show("home", false)
+                        host.awaitArtwork(650)
+                        val list = checkNotNull(fixture.list)
+                        val content = host.activity.findViewById<View>(android.R.id.content)
+                        if (scrolled) {
+                            val first = fixture.rows.first().row.qqWindowY()
+                            val stripBefore = captureTopStrip(content, fixture.dp(20))
+                            (list as androidx.recyclerview.widget.RecyclerView).moveFixtureContent(fixture.dp(160))
+                            host.awaitArtwork(650)
+                            assertEquals(fixture.dp(160), first - fixture.rows.first().row.qqWindowY())
+                            assertTrue("The wallpaper region stays fixed while the native list moves",
+                                stripBefore.contentEquals(captureTopStrip(content, fixture.dp(20))))
+                        } else topPositions[scale] = list.qqWindowY()
+                        val reference = host.newFixture("home", false)
+                        KmeerRenderReference(theme, theme.view(HostTarget.QQ), reference, source,
+                            mapOf("top_h_size_f" to scale.toString()))
+                            .assemble(if (scrolled) "home-scroll" else "home")
+                        host.layout(reference.root, content.width, content.height)
+                        save(output.resolve("$key.png"), content, reference.root)
+                        val labels = fixture.rows.asSequence().filter { row -> insideAuditViewport(row.row, list, theme, false) }
+                            .flatMap { row -> row.row.tree() } + fixture.tab.tree()
+                        auditQqText(audit.resolve("$key.tsv"), content, 540, labels.asIterable())
+                        host.assertNoHostErrors(key)
+                    }
+                    sample("home-$module-light")
+                    if (module == "hana") {
+                        sample("home-hana-scrolled-light", scrolled = true)
+                        for (scale in listOf(0, 100, 150)) sample("home-hana-top-$scale-light", scale)
+                        assertEquals(host.activity.resources.displayMetrics.density * 160,
+                            (topPositions.getValue(100) - topPositions.getValue(0)).toFloat())
+                        assertEquals(host.activity.resources.displayMetrics.density * 80,
+                            (topPositions.getValue(150) - topPositions.getValue(100)).toFloat())
+                    }
+                }
+            }
+        }
+    }
+
+    private fun captureTopStrip(content: View, height: Int): IntArray {
+        val bitmap = Bitmap.createBitmap(content.width, height, Bitmap.Config.ARGB_8888)
+        try {
+            content.draw(Canvas(bitmap))
+            return IntArray(bitmap.width * height).also { bitmap.getPixels(it, 0, bitmap.width, 0, 0, bitmap.width, height) }
+        } finally {
+            bitmap.recycle()
         }
     }
 
@@ -671,7 +735,7 @@ class QqRenderBenchTest {
         val origin = IntArray(2).also(list::getLocationInWindow)[1]
         val top = IntArray(2).also(view::getLocationInWindow)[1] - origin
         // Lab and module gradients intentionally make text fade at the edges of the viewport.
-        return top >= fade.topFade && top + view.height <= list.height - fade.bottomFade
+        return top >= (fade.topFade ?: 40f) && top + view.height <= list.height - (fade.bottomFade ?: 120f)
     }
 
     private fun View.control(label: String, exclude: View? = null): View? {
@@ -788,8 +852,16 @@ class QqRenderBenchTest {
                     }
                 }
                 when (view) {
-                    is androidx.recyclerview.widget.RecyclerView -> view.drawThroughHost = { canvas, draw ->
-                        chain(androidx.recyclerview.widget.RecyclerView::class.java.getMethod("draw", Canvas::class.java), canvas, draw)
+                    is androidx.recyclerview.widget.RecyclerView -> {
+                        val type = androidx.recyclerview.widget.RecyclerView::class.java
+                        view.drawThroughHost = { canvas, draw ->
+                            chain(type.getMethod("draw", Canvas::class.java), canvas, draw)
+                        }
+                        val offsets = type.getMethod("getItemDecorInsetsForChild", View::class.java)
+                        view.decorateInsetsThroughHost = { child, insets ->
+                            backend.hooks[offsets]?.after?.invoke(HookCall(view, arrayOf(child)), insets)
+                                as? android.graphics.Rect ?: insets
+                        }
                     }
                     is androidx.viewpager.widget.ViewPager -> view.drawThroughHost = { canvas, draw ->
                         chain(androidx.viewpager.widget.ViewPager::class.java.getMethod("draw", Canvas::class.java), canvas, draw)
@@ -813,9 +885,9 @@ class QqRenderBenchTest {
             backend.errors.peek()?.let { throw AssertionError("QQ render scenario $scene", it) }
         }
 
-        fun awaitArtwork() {
+        fun awaitArtwork(waitMs: Long = 320) {
             RenderThreads.io.submit {}.get(15, TimeUnit.SECONDS)
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(320))
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(waitMs))
             settle()
         }
 

@@ -68,7 +68,7 @@ class QqAdapter : HostAdapter, PageAvatarSource {
             }
             "channel" -> theme.qqChannelSurface()
             else -> super.surface(activity, page, theme, conversation)
-        }).let(theme::qqWallpaperGeometry).qqLabBlur(page, runtime?.ctx?.kmeerLab?.overrides?.blur)
+        }).let { theme.qqWallpaperGeometry(it, page) }.qqLabBlur(page, runtime?.ctx?.kmeerLab?.overrides?.blur)
 
     override fun isDark(activity: Activity) =
         QqColors.nightTheme(activity.classLoader) ?: super.isDark(activity)
@@ -244,7 +244,15 @@ internal class QqRuntime(private val adapter: QqAdapter) {
             else binding.transparentViews + listOfNotNull(tab, tab.qqNativeTabBacking())
         // The Kmeer preset defines an absolute spacer. Keep the engine from also adding headerHeight.
         val list = binding.listContainer.takeUnless { page == "main" || theme?.qqLayoutPreset(page) != null }
-        return binding.copy(listContainer = list, transparentViews = surfaces)
+        val kmeerHome = page == "main" && theme?.model?.layout?.get("main")?.kmeerModule != null
+        return binding.copy(
+            listContainer = list,
+            headerContainer = binding.headerContainer.takeUnless { kmeerHome },
+            transparentViews = surfaces,
+            positionDecoration = if (kmeerHome && theme != null) {
+                { parent, decoration -> positionHomeDecoration(activity, theme, parent, decoration) }
+            } else null,
+        )
     }
 
     fun signals(activity: Activity) = watches[activity]?.signals ?: QqViewSignals(activity)

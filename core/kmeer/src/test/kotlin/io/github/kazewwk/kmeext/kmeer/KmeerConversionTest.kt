@@ -147,6 +147,8 @@ class KmeerConversionTest {
             "ring_1" to image("RIFF".toByteArray() + ByteArray(4) + "WAVE".toByteArray()),
             "home_search_bg_left" to image(simple),
             "home_item_bg_top" to image(simple),
+            "home_item_bg_untop" to image(simple),
+            "home_card_bg" to image(png),
             "bubble" to image(png),
             "dialog_button_4" to image(simple),
             "chat_input_ico_send" to image(simple),
@@ -167,17 +169,22 @@ class KmeerConversionTest {
         val full = ThemeJson.parseObject(Files.readAllBytes(directory.resolve("theme.json")), "theme.json")
         val style = full.at("apps", "qq").jsonObject
         val wechat = full.at("apps", "wechat").jsonObject
-        assertEquals(style.at("surfaces", "main", "background"), wechat.at("surfaces", "main", "background"))
+        val wechatWallpaper = wechat.at("surfaces", "main", "background", "layers").jsonArray.first().jsonObject
+        assertEquals(JsonPrimitive(true), wechatWallpaper["follow"])
+        assertEquals(JsonPrimitive("bottom"), wechatWallpaper["shortImageAnchor"])
         assertEquals(style.at("components", "bubble"), wechat.at("components", "bubble"))
         assertNull((wechat["effects"] as? JsonObject)?.get("particles"))
         assertEquals(JsonPrimitive(40), wechat.at("layout", "main", "listTopFade"))
         assertNull(wechat.at("layout", "main").jsonObject["headerHeight"])
         val layers = style.at("surfaces", "main", "background", "layers").jsonArray.map { it.jsonObject }
-        assertEquals(listOf(JsonPrimitive(0), JsonPrimitive(10)), layers.map { it["z"] })
-        assertEquals(listOf(JsonPrimitive(true), JsonPrimitive(true)), layers.map { it["visible"] })
-        assertEquals(JsonPrimitive("bottom"), layers[0]["shortImageAnchor"])
-        assertEquals(JsonPrimitive("kmeer"), layers[0].at("blur", "mode"))
-        val video = layers[1]
+        assertEquals(listOf(JsonPrimitive(-1), JsonPrimitive(0), JsonPrimitive(10)), layers.map { it["z"] })
+        assertEquals(listOf(JsonPrimitive(true), JsonPrimitive(true), JsonPrimitive(true)), layers.map { it["visible"] })
+        assertEquals(JsonPrimitive("#FFFFFFFF"), layers[0]["color"])
+        assertEquals(JsonPrimitive("bottom"), layers[1]["shortImageAnchor"])
+        assertEquals(JsonPrimitive(false), layers[1]["follow"])
+        assertEquals(JsonPrimitive(222), layers[1]["enterDuration"])
+        assertEquals(JsonPrimitive("kmeer"), layers[1].at("blur", "mode"))
+        val video = layers[2]
         assertEquals(JsonPrimitive("video"), video["type"])
         assertEquals(JsonPrimitive("bottom"), video["align"])
         assertEquals(JsonPrimitive(1), video["volumeSwitch"])
@@ -207,12 +214,16 @@ class KmeerConversionTest {
         assertNotNull(style.at("components", "searchBar", "left"))
         assertNotNull(style.at("components", "listItem", "card", "background"))
         assertNull(style.at("components", "listItem").jsonObject["pinnedBackground"])
+        val card = style.at("decorations", "main").jsonArray.single().jsonObject
+        assertEquals(JsonPrimitive("page"), card["kmeerHomeCard"])
+        assertEquals(JsonPrimitive("back"), card["layer"])
         assertNull(style.at("dark", "components", "bubble", "peer").jsonObject["imageDim"])
         assertNull(style.at("dark", "components", "bubble", "peer").jsonObject["image"])
         assertContains(style.at("effects", "audio", "ring.1", "qhd").jsonPrimitive.content, ".wav")
         assertEquals(4, style.at("components", "dialog", "buttons").jsonArray.size)
         assertNotNull(style.at("icons", "input.send", "disabled"))
-        assertEquals(JsonPrimitive(56), style.at("layout", "main", "headerHeight"))
+        assertEquals(JsonPrimitive(320), style.at("layout", "main", "headerHeight"))
+        assertEquals(JsonPrimitive(320), style.at("layout", "main", "kmeerTopHeight"))
         assertContains(Files.readString(directory.resolve("theme.json")), "// line two")
         assertContentEquals(simple, Files.readAllBytes(directory.resolve("preview/cover.png")))
 

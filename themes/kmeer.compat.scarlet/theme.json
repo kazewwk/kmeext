@@ -7,6 +7,12 @@
             "type": "layers",
             "layers": [
               {
+                "type": "color",
+                "color": "#FFFFFFFF",
+                "z": -1,
+                "visible": true
+              },
+              {
                 "type": "image",
                 "src": {
                   "qhd": "assets/kmeer/home_main_bg_1.qhd.png",
@@ -15,9 +21,11 @@
                 "scale": "scroll",
                 "anchor": "top",
                 "shortImageAnchor": "top",
-                "follow": true,
+                "follow": false,
                 "z": 0,
-                "visible": true
+                "visible": true,
+                "enter": "fade",
+                "enterDuration": 222
               }
             ]
           },
@@ -148,7 +156,8 @@
           "fadeUnit": "px",
           "listTopFade": 40,
           "listBottomFade": 120,
-          "headerHeight": 56
+          "headerHeight": 60,
+          "kmeerTopHeight": 60
         },
         "chat": {
           "kmeerModule": "scarlet",
@@ -166,20 +175,23 @@
         "main": [
           {
             "src": {
-              "qhd": "assets/kmeer/home_top_bg_card.qhd.png",
-              "preferred": "qhd"
+              "qhd": "assets/kmeer/home_top_bg_card.qhd.png"
             },
             "anchor": "top",
             "scale": "stretch",
             "layer": "back",
-            "inset": [
-              0,
-              119,
-              0,
-              0
-            ],
-            "topInsetWidthRatio": 0.125,
-            "fadeOnScroll": true
+            "kmeerHomeCard": "top"
+          },
+          {
+            "src": {
+              "hd": "assets/kmeer/home_card_bg.hd.9.png",
+              "fhd": "assets/kmeer/home_card_bg.fhd.9.png",
+              "qhd": "assets/kmeer/home_card_bg.qhd.9.png"
+            },
+            "anchor": "top",
+            "scale": "stretch",
+            "layer": "back",
+            "kmeerHomeCard": "page"
           }
         ],
         "drawer": [

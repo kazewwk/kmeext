@@ -581,12 +581,17 @@ class WindowDecorator internal constructor(
         val next = if (gate.allows(Feature.DECORATIONS)) {
             model.decorationsFor(page.key)
                 .filter { signals.showDecoration?.invoke(it) != false }
-                .groupBy({ decoration ->
-                    if (wechat && page.key == "chat" && decoration.width == null && decoration.height == null &&
-                        decoration.scale == io.github.kazewwk.kmeext.theme.model.ScaleMode.STRETCH
-                    ) ParticleLayer.BACK else decoration.layer
-                }, { mapper.decoration(it) })
-                .mapValues { (_, specs) -> specs.filterNotNull().mapNotNull { layout.headerDecoration(parent, header, it) } }
+                .mapNotNull { decoration ->
+                    val custom = signals.positionDecoration.takeIf { decoration.kmeerHomeCard != null }
+                    val placed = if (custom != null) custom(parent, decoration) ?: return@mapNotNull null else decoration
+                    val spec = mapper.decoration(placed) ?: return@mapNotNull null
+                    val fitted = if (custom != null) spec else layout.headerDecoration(parent, header, spec)
+                        ?: return@mapNotNull null
+                    val layer = if (wechat && page.key == "chat" && placed.width == null && placed.height == null &&
+                        placed.scale == io.github.kazewwk.kmeext.theme.model.ScaleMode.STRETCH
+                    ) ParticleLayer.BACK else placed.layer
+                    layer to fitted
+                }.groupBy({ it.first }, { it.second })
                 .filterValues { it.isNotEmpty() }
         } else emptyMap()
         if (next == decorationSpecs) return

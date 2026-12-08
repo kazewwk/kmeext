@@ -197,14 +197,17 @@ internal class QqRows(private val runtime: QqRuntime) {
             isPinned && item?.pinnedBackground != null -> item.pinnedBackground
             else -> rowFill(card, item?.card?.background ?: item?.background, model)
         }
-        val replacement = rowBackground(item)
+        val pageCard = if (model.layout["main"]?.kmeerModule in setOf("hana", "scarlet", "amai")) {
+            runtime.homePageCard(card, theme)
+        } else null
+        val replacement = if (pageCard != null) Background.None else rowBackground(item)
         val darkFill = replacement?.forState(VisualState.NORMAL) as? Background.Color
         val lightItem = if (theme.dark && darkFill != null && model.layout["main"]?.kmeerModule != null) {
             runtime.assets()?.snapshot?.light?.model?.components?.listItem
         } else null
         val lightShape = rowBackground(lightItem)?.forState(VisualState.NORMAL) as? Background.Image
         val inset = if (lightItem?.card != null) lightItem.card?.inset else item?.card?.inset
-        val rowSurface = replacement?.takeUnless { it == Background.None }?.let {
+        val rowSurface = (pageCard ?: replacement?.takeUnless { it == Background.None })?.let {
             runtime.qqTitleSurfaceColor(card, it, theme.dark).also { color -> rowSurfaces[row] = color }
         }
         if (rowSurface == null) rowSurfaces.remove(row)
@@ -238,7 +241,7 @@ internal class QqRows(private val runtime: QqRuntime) {
                             (inset.right * density).roundToInt(), (inset.bottom * density).roundToInt())) else artwork)
                 } else styler.background(card, fill, model.tokens.radius["card"] ?: 0f, item?.card?.inset)
                 val themedDarkDivider = theme.dark && item?.divider?.color != null && lightShape == null
-                if (replacement != Background.None && item?.card?.background != null && !themedDarkDivider) {
+                if (pageCard != null || replacement != Background.None && item?.card?.background != null && !themedDarkDivider) {
                     for (divider in children.filter { it.isQqRowDivider(card) }) {
                         val alpha = divider.alpha
                         if (alpha == 0f) continue

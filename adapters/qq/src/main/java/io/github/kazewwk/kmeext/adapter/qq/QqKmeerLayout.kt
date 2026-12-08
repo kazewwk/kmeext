@@ -17,6 +17,10 @@ import io.github.kazewwk.kmeext.engine.HookCallbacks
 import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Background
+import io.github.kazewwk.kmeext.theme.model.Decoration
+import io.github.kazewwk.kmeext.theme.model.KmeerHomeCard
+import io.github.kazewwk.kmeext.theme.model.LayerEnter
+import io.github.kazewwk.kmeext.theme.model.ThemeColor
 import io.github.kazewwk.kmeext.theme.model.BlurMode
 import io.github.kazewwk.kmeext.theme.model.SurfaceStyle
 import io.github.kazewwk.kmeext.theme.model.ScaleMode
@@ -54,20 +58,67 @@ internal fun ThemeView.qqDefaultTransparency(page: String, surface: SurfaceStyle
     return if (kmeer) surface.copy(transparent = true) else surface
 }
 
-internal fun ThemeView.qqWallpaperGeometry(surface: SurfaceStyle): SurfaceStyle {
-    if (model.layout["main"]?.kmeerModule == null) return surface
+internal fun ThemeView.qqWallpaperGeometry(surface: SurfaceStyle, page: String = "main"): SurfaceStyle {
+    val module = model.layout["main"]?.kmeerModule ?: return surface
     fun position(value: Background): Background = when (value) {
         is Background.Layers -> value.copy(layers = value.layers.map(::position))
-        // Static mode 0 inverts both viewport and content. A short image rests at
-        // the bottom of the inverted viewport as well as a long image's first frame.
-        is Background.Image -> if (value.scale == ScaleMode.SCROLL && value.anchor == ScrollAnchor.BOTTOM)
-            value.copy(shortImageAnchor = ScrollAnchor.BOTTOM) else value
+        is Background.Image -> when {
+            page == "main" || page == "contacts" -> {
+                val teaOverlay = module == "ocha" && value.foreground
+                value.copy(
+                    scale = if (teaOverlay) ScaleMode.SCROLL else value.scale,
+                    follow = false,
+                    anchor = if (teaOverlay) ScrollAnchor.TOP else value.anchor,
+                    shortImageAnchor = if (teaOverlay) ScrollAnchor.TOP
+                        else if (value.scale == ScaleMode.SCROLL) value.anchor else value.shortImageAnchor,
+                    blur = if (teaOverlay) 0f else value.blur,
+                    motion = value.motion.copy(enter = LayerEnter.FADE, enterDuration = 222),
+                )
+            }
+            value.scale == ScaleMode.SCROLL && value.anchor == ScrollAnchor.BOTTOM ->
+                value.copy(shortImageAnchor = ScrollAnchor.BOTTOM)
+            else -> value
+        }
         else -> value
     }
+    val fill = surface.background?.let(::position)
+    val layers = when (fill) {
+        is Background.Layers -> fill.layers
+        null -> emptyList()
+        else -> listOf(fill)
+    }
+    val white = Background.Color(ThemeColor.WHITE)
+    val backing = page in setOf("main", "contacts") && layers.any { it is Background.Image && !it.aboveWallpaperMask } &&
+        layers.firstOrNull() != white
     return surface.copy(
-        background = surface.background?.let(::position),
+        background = if (!backing) fill else if (fill is Background.Layers) fill.copy(layers = listOf(white) + layers)
+            else Background.Layers(listOf(white) + layers),
         special = surface.special.map { it.copy(background = position(it.background)) },
     )
+}
+
+internal fun QqRuntime.positionHomeDecoration(
+    activity: Activity, theme: ThemeView, parent: View, decoration: Decoration,
+): Decoration? {
+    val spec = theme.model.layout["main"] ?: return null
+    if (!ctx.features.allows(Feature.LAYOUT) || !allowsWallpaper(activity)) return null
+    val signals = signals(activity)
+    val root = signals.content ?: parent
+    val geometry = QqKmeerHomeGeometry(spec, root.width, root.resources.displayMetrics.density,
+        root.qqStatusBarHeight(), ctx.kmeerLab.overrides.topScale, root.qqImeVisible())
+    val listBottom = signals.homeList?.takeIf { it.height > 0 }?.let { it.qqWindowY() + it.height }
+    return geometry.card(decoration, parent.qqWindowY(), listBottom, parent.qqWindowY() + parent.height)
+}
+
+internal fun QqRuntime.homePageCard(view: View, theme: ThemeView): Background.Image? {
+    val activity = view.context.activity() ?: return null
+    if (!ctx.features.allows(Feature.DECORATIONS) || !ctx.features.allows(Feature.LAYOUT) ||
+        !hasHomeArtwork(activity)) return null
+    val card = theme.model.decorationsFor("main").firstOrNull { it.kmeerHomeCard == KmeerHomeCard.PAGE } ?: return null
+    val asset = card.src.normal ?: return null
+    val assets = assets() ?: return null
+    if (assets.render.path(assets.resolve(asset)) == null) return null
+    return Background.Image(card.src, scale = ScaleMode.STRETCH)
 }
 
 internal fun ThemeView.qqContactsSurface(): SurfaceStyle {
@@ -142,8 +193,8 @@ internal fun SurfaceStyle.qqLabBlur(page: String, lab: KmeerLab.Blur?): SurfaceS
 
 internal data class QqKmeerLayoutSpec(
     val collapsedHeightPx: Int?,
-    val topFade: Float,
-    val bottomFade: Float,
+    val topFade: Float?,
+    val bottomFade: Float?,
     val clipTop: Float,
     val hideAvatar: Boolean,
     val notificationInsets: List<Float>?,
@@ -152,11 +203,11 @@ internal data class QqKmeerLayoutSpec(
         fun from(fields: JsonObject?, page: String, density: Float): QqKmeerLayoutSpec {
             fun number(key: String) = (fields?.get(key) as? JsonPrimitive)?.floatOrNull?.takeIf(Float::isFinite)
             fun integer(key: String) = (fields?.get(key) as? JsonPrimitive)?.intOrNull
-            fun fade(normalized: String, edge: String): Float {
+            fun fade(normalized: String, edge: String): Float? {
                 val factor = if ((fields?.get("fadeUnit") as? JsonPrimitive)?.content == "px") 1f else density
                 number(normalized)?.let { return it.coerceIn(0f, 320f) * factor }
                 val kmeerPage = if (page == "chat") "chat" else "home"
-                return (number("fad_${kmeerPage}_$edge") ?: 0f).coerceIn(0f, 320f * density)
+                return number("fad_${kmeerPage}_$edge")?.coerceIn(0f, 320f)
             }
             val insets = (fields?.get("notificationInsets") as? JsonArray)?.takeIf { it.size == 4 }?.mapNotNull {
                 (it as? JsonPrimitive)?.floatOrNull?.takeIf { inset -> inset.isFinite() && inset in 0f..120f }
@@ -181,6 +232,7 @@ internal data class QqKmeerLayoutSpec(
 internal class QqKmeerLayout(private val runtime: QqRuntime) {
     private val layouts = WeakHashMap<View, QqViewGeometry>()
     private val controls = QqHomeControls(runtime)
+    private val homeOffsets = QqHomeItemOffsets(runtime)
     private data class FadeBinding(val effect: QqListFade, val originalWillNotDraw: Boolean)
     private val fades = WeakHashMap<View, FadeBinding>()
 
@@ -215,7 +267,10 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
         val notification = signals.notificationContainer.takeIf { enabled && page == "chat" && layout.notificationInsets != null }
         val preset = theme?.qqLayoutPreset(page).takeIf { enabled }
         val spacer = if (preset != null && page == "contacts") signals.contactsHeader ?: list else list
-        val kept = listOfNotNull(list, spacer, notification).toSet()
+        val home = typed?.takeIf { enabled && page == "main" && it.kmeerModule != null && list != null }
+        val header = signals.homeTitle.takeIf { home != null }
+        val kept = listOfNotNull(list, spacer, notification, header).toSet()
+        homeOffsets.keep(activity, list.takeIf { home != null && !signals.twoLevelOpen })
         layouts.keys.toList().filter { it.context.activity() === activity && it !in kept }.forEach(::restore)
         fades.keys.toList().filter { it.context.activity() === activity && it !== list }.forEach(::restoreFade)
         if (notification != null) {
@@ -227,10 +282,27 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
             controls.removeFold(activity)
             return
         }
-        if (page == "main" && spacer != null && typed != null && spacer.width > 0) {
+        if (home != null) {
+            val root = signals.content ?: activity.window.decorView
+            val geometry = QqKmeerHomeGeometry(home, root.width.takeIf { it > 0 } ?: list.width, density,
+                root.qqStatusBarHeight(), lab.topScale, root.qqImeVisible())
+            val binding = layouts.getOrPut(list) { QqViewGeometry(list) }
+            if (signals.twoLevelOpen) binding.restoreViewport(list)
+            else if (binding.viewport(list, geometry.viewportTop,
+                    root.qqWindowY() + root.height - geometry.bottomReserve,
+                    ((home.listInset ?: 0f) * density).roundToInt())) {
+                homeOffsets.apply(list, geometry.firstItem, geometry.lastItem)
+                binding.fadeIn(list)
+            }
+            if (header != null) {
+                val headerGeometry = layouts.getOrPut(header) { QqViewGeometry(header) }
+                headerGeometry.shiftHeader(header, geometry.headerShift)
+                headerGeometry.clipTop(header, layout.clipTop.roundToInt())
+            }
+        } else if (page == "main" && spacer != null && typed != null && spacer.width > 0) {
             val view = checkNotNull(theme)
             val titleHeight = signals.homeTitle?.height?.takeIf { it > 0 } ?: (60f * density).roundToInt()
-            val top = qqHomeContentTop(typed, spacer.width, density, runtime.ctx.kmeerLab.topScale)
+            val top = ((typed.headerHeight ?: 0f) * density * runtime.ctx.kmeerLab.topScale / 100f).roundToInt()
             val gap = if (runtime.hasHomeArtwork(activity) && runtime.homeArtReachesTop(spacer, view.model.surface("main").background)) {
                 (top - titleHeight).coerceAtLeast(0)
             } else 0
@@ -288,17 +360,25 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
         } else restore(list)
         val fade = lab.fade
         val secondaryLayout = if (secondary) QqKmeerLayoutSpec.from(theme?.layoutFields("main"), "main", density) else layout
+        val resolvedHome = home?.let {
+            runtime.ctx.kmeerLab.resolve(KmeerLab(fade = KmeerLab.Fade(
+                homeTop = layout.topFade?.roundToInt(),
+                homeBottom = layout.bottomFade?.roundToInt() ?: 40.takeIf { home.kmeerModule == "rrine" },
+            ))).fade
+        }
         val top = when {
-            page == "chat" -> fade?.chatTop?.toFloat() ?: layout.topFade
-            page in setOf("main", "contacts") || secondary -> fade?.homeTop?.toFloat() ?: secondaryLayout.topFade
-            else -> layout.topFade
+            home != null -> resolvedHome?.homeTop?.toFloat() ?: 0f
+            page == "chat" -> fade?.chatTop?.toFloat() ?: layout.topFade ?: 0f
+            page == "contacts" || secondary -> fade?.homeTop?.toFloat() ?: secondaryLayout.topFade ?: 0f
+            else -> layout.topFade ?: 0f
         }
         val bottom = when {
-            page == "chat" -> fade?.chatBottom?.toFloat() ?: layout.bottomFade
-            page in setOf("main", "contacts") || secondary -> fade?.homeBottom?.toFloat() ?: secondaryLayout.bottomFade
-            else -> layout.bottomFade
+            home != null -> resolvedHome?.homeBottom?.toFloat() ?: 0f
+            page == "chat" -> fade?.chatBottom?.toFloat() ?: layout.bottomFade ?: 0f
+            page == "contacts" || secondary -> fade?.homeBottom?.toFloat() ?: secondaryLayout.bottomFade ?: 0f
+            else -> layout.bottomFade ?: 0f
         }
-        val hasFade = top > 0f || bottom > 0f
+        val hasFade = (top > 0f || bottom > 0f) && !(home != null && signals.twoLevelOpen)
         val current = fades[list]
         if (hasFade && (current?.effect?.top != top || current.effect.bottom != bottom)) {
             fades[list] = FadeBinding(QqListFade(top, bottom), current?.originalWillNotDraw ?: list.willNotDraw())
@@ -310,6 +390,7 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
 
     fun restore(activity: Activity, releaseControls: Boolean = false) {
         if (releaseControls) controls.removeFold(activity)
+        homeOffsets.keep(activity, null)
         layouts.keys.toList().filter { it.context.activity() === activity }.forEach(::restore)
         fades.keys.toList().filter { it.context.activity() === activity }.forEach(::restoreFade)
     }
@@ -336,26 +417,6 @@ internal fun kmeerHeaderSpace(preset: Int, page: String, width: Int, density: Fl
     } else {
         if (preset == 0) 50f * density + width / 2.5f else 185f * density
     }
-
-/** HomeMarginTop contributes the themed spacer; the NT controller supplies the page offset. */
-internal fun qqHomeContentTop(
-    layout: io.github.kazewwk.kmeext.theme.model.LayoutSpec, width: Int, density: Float, scale: Int = 100,
-): Int {
-    val height = layout.headerHeight
-    val factor = scale / 100f
-    val mode = layout.preset ?: 0
-    val dp = when (layout.kmeerModule) {
-        "hana" -> 80f + (height ?: 160f) * factor
-        "amai" -> 90f + (height ?: 190f) * factor
-        "breeze" -> 65f + (height ?: 10f) * factor
-        "scarlet" -> {
-            val top = if (mode == 0) 60f + width / density / 2.5f else 185f
-            top + (height?.takeUnless { it == if (mode == 0) 119f else 110f } ?: 60f) + scale - 100
-        }
-        else -> (height ?: 0f) * factor
-    }
-    return (dp * density).roundToInt()
-}
 
 private fun QqRuntime.homeArtReachesTop(view: View, fill: Background?): Boolean =
     when (val bg = fill?.forState(io.github.kazewwk.kmeext.theme.model.VisualState.NORMAL)) {
@@ -392,6 +453,17 @@ internal class QqViewGeometry(view: View) {
     private val originalVisibility = view.visibility
     private val layoutParams = view.layoutParams
     private val originalHeight = layoutParams?.height
+    private val margins = (layoutParams as? ViewGroup.MarginLayoutParams)?.let {
+        Rect(it.leftMargin, it.topMargin, it.rightMargin, it.bottomMargin)
+    }
+    private val nativeTop = view.top - (margins?.top ?: 0)
+    private val nativeBottom = ((view.parent as? View)?.height ?: 0) - view.bottom - (margins?.bottom ?: 0)
+    private val nativeTranslation = view.translationY
+    private val nativeAlpha = view.alpha
+    private var ownedMargins: Rect? = null
+    private var shifted = false
+    private var entered = false
+    private var animating = false
     private var ownedHeight: Int? = null
     private var paddingOwned = false
     private var clipOwned = false
@@ -422,7 +494,64 @@ internal class QqViewGeometry(view: View) {
         paddingOwned = false
     }
 
+    fun viewport(view: View, windowTop: Int, windowBottom: Int, side: Int): Boolean {
+        val parent = view.parent as? View ?: return false
+        val params = layoutParams as? ViewGroup.MarginLayoutParams ?: return false
+        val original = margins ?: return false
+        if (view.layoutParams !== params || view.width == 0 || parent.height == 0) return false
+        val parentY = parent.qqWindowY()
+        val target = Rect(original.left + side, (windowTop - parentY - nativeTop).coerceAtLeast(0),
+            original.right + side, maxOf(original.bottom, parentY + parent.height - nativeBottom - windowBottom))
+        if (target.top + target.bottom >= parent.height) {
+            restoreViewport(view)
+            return false
+        }
+        if (ownedMargins != target) {
+            params.setMargins(target.left, target.top, target.right, target.bottom)
+            view.layoutParams = params
+            ownedMargins = target
+        }
+        padding(view, Rect())
+        if (view is ViewGroup) view.clipToPadding = true
+        return true
+    }
+
+    fun restoreViewport(view: View) {
+        val owned = ownedMargins ?: return
+        val params = layoutParams as? ViewGroup.MarginLayoutParams ?: return
+        val original = margins ?: return
+        if (view.layoutParams === params) {
+            if (params.leftMargin == owned.left) params.leftMargin = original.left
+            if (params.topMargin == owned.top) params.topMargin = original.top
+            if (params.rightMargin == owned.right) params.rightMargin = original.right
+            if (params.bottomMargin == owned.bottom) params.bottomMargin = original.bottom
+            view.layoutParams = params
+        }
+        restorePadding(view)
+        ownedMargins = null
+    }
+
+    fun shiftHeader(view: View, pixels: Int) {
+        if (pixels == 0 && !shifted) return
+        val target = nativeTranslation + pixels
+        if (view.translationY != target) view.translationY = target
+        shifted = pixels != 0
+    }
+
+    fun fadeIn(view: View) {
+        if (entered || !view.isShown) return
+        entered = true
+        animating = true
+        view.alpha = 0f
+        view.animate().alpha(nativeAlpha).setDuration(550).withEndAction { animating = false }.start()
+    }
+
     fun clipTop(view: View, pixels: Int) {
+        if (pixels <= 0) {
+            if (clipOwned) view.clipBounds = originalClip
+            clipOwned = false
+            return
+        }
         if (view.width <= 0 || view.height <= 0) return
         val crop = originalClip?.let(::Rect) ?: Rect(0, 0, view.width, view.height)
         crop.top = maxOf(crop.top, pixels).coerceAtMost(crop.bottom)
@@ -433,7 +562,8 @@ internal class QqViewGeometry(view: View) {
     fun collapse(view: View, height: Int?) {
         if (view.layoutParams !== layoutParams || layoutParams == null || originalHeight == null) return
         val parentHeight = (view.parent as? View)?.height ?: 0
-        val limit = if (originalHeight > 0) originalHeight else parentHeight
+        val reserved = ownedMargins?.let { it.top + it.bottom } ?: 0
+        val limit = if (originalHeight > 0) originalHeight else parentHeight - reserved
         val target = if (height == null || limit <= 0) originalHeight else minOf(height, limit)
         if (height == null && ownedHeight == null || layoutParams.height == target) return
         layoutParams.height = target
@@ -458,6 +588,13 @@ internal class QqViewGeometry(view: View) {
     }
 
     fun restore(view: View) {
+        restoreViewport(view)
+        shiftHeader(view, 0)
+        if (animating) {
+            view.animate().cancel()
+            view.alpha = nativeAlpha
+            animating = false
+        }
         restorePadding(view)
         if (clipOwned) view.clipBounds = originalClip
         if (visibilityOwned && view.visibility == View.INVISIBLE) view.visibility = originalVisibility
