@@ -50,6 +50,10 @@ val qqInputFallbacks = tasks.register<PackQqInputFallbacks>("packQqInputFallback
             into("kmeext-qq-input/$module")
         }
     }
+    from(rootProject.layout.projectDirectory.dir("themes/kmeer.compat.hana/assets/kmeer")) {
+        include("chat_titlebar_ico_back.qhd.png", "chat_titlebar_ico_backun.qhd.png", "chat_titlebar_ico_menu.qhd.png")
+        into("kmeext-qq-input/hana")
+    }
     from(rootProject.layout.projectDirectory.dir("themes/kmeer.compat.scarlet/assets/kmeer")) {
         include("home_popmenu_ico_open.qhd.png")
         into("kmeext-qq-home")

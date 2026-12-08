@@ -1001,6 +1001,19 @@ class QqRenderBenchTest {
         }
     }
 
+    private fun assertFlowerTitleUsesEmbeddedArtwork(fixture: QqRenderFixture) {
+        val header = checkNotNull(fixture.title).parent as ViewGroup
+        for ((label, color) in listOf("返回" to 0xffffa3ac.toInt(), "聊天设置" to 0xffc7daff.toInt())) {
+            val button = header.tree().filterIsInstance<ImageView>().single { it.contentDescription == label }
+            val pixels = drawBubble(button.drawable as QqGlyphDrawable)
+            try {
+                assertEquals(label, color, pixels.getPixel(270, 90))
+            } finally {
+                pixels.recycle()
+            }
+        }
+    }
+
     private fun assertTeaBackdropHasUniformDim(content: View, fixture: QqRenderFixture) {
         val ys = listOf(90, 138, 152, 180, 233).map(fixture::dp)
         for ((x, expected) in listOf(
@@ -1097,6 +1110,7 @@ class QqRenderBenchTest {
                                     if (ratio < 4.5) failures += "$sampleId-$mode core glyph contrast = $ratio"
                                     assertChatControls(fixture)
                                     if (sixth && sampleId == "ocha" && dark) assertTeaBackdropHasUniformDim(content, fixture)
+                                    if (sixth && sampleId == "miku") assertFlowerTitleUsesEmbeddedArtwork(fixture)
                                 } else if (sampleId == "miku") {
                                     assertAuthoredStickerClearance("$sampleId-$name-$mode", fixture, reference)
                                     if (stickerMatrix && name == "default") {

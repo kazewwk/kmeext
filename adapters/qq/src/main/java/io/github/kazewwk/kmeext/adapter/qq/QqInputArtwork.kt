@@ -109,7 +109,10 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
                 styler.background(send, Background.Color(accent), 8f)
                 val ink = ThemeColor(qqReadableColor(Color.WHITE, accent.argb))
                 styler.text(send, StateValue(ink))
-                if (send.hasQqSendIcon()) styler.tint(send, ColorStateList.valueOf(ink.argb))
+                val nativeIcons = send.compoundDrawables.filterNotNull()
+                if (nativeIcons.isNotEmpty() && nativeIcons.all { it.isMonochrome() }) {
+                    styler.tint(send, ColorStateList.valueOf(ink.argb))
+                }
             }
             return
         }

@@ -29,6 +29,7 @@ import kotlin.math.roundToInt
 internal class QqChromeSurfaces(private val runtime: QqRuntime) {
     private val overlays = QqSlotOverlays()
     private val titleImages = QqDrawableOverrides()
+    private val flowerTitleDefaults = mutableMapOf<String, Bitmap?>()
     private val homeLaunchers = WeakHashMap<FrameLayout, WeakReference<ImageView>>()
     private val flanLauncher by lazy {
         javaClass.getResourceAsStream("/kmeext-qq-home/home_popmenu_ico_open.qhd.png")
@@ -179,7 +180,10 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
             }
             titleImages.restore(image)
             val themed = icon?.src?.let { runtime.image(image, it)?.bitmap }
-            val visible = themed?.takeUnless { module == "hana" && isLegacyFlowerGlyph(it) }?.visibleGlyph()
+            val bitmap = if (module == "hana" && themed != null && isLegacyFlowerGlyph(themed)) {
+                flowerTitleDefault(key)
+            } else themed
+            val visible = bitmap?.visibleGlyph()
             val bounds = nativeGlyphBounds(image)
             if (visible != null && !bounds.isEmpty) {
                 val artwork = BitmapDrawable(image.resources, visible)
@@ -198,6 +202,13 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
                 styleNativeChatAction(styler, image, theme.dark, tint)
             }
         }
+    }
+
+    // C1942 reads Flower's embedded artwork. Older conversions used the loose monochrome files.
+    private fun flowerTitleDefault(key: String): Bitmap? = flowerTitleDefaults.getOrPut(key) {
+        val slot = if (key == "titleBar.backUnread") "backun" else key.substringAfterLast('.')
+        javaClass.getResourceAsStream("/kmeext-qq-input/hana/chat_titlebar_ico_$slot.qhd.png")
+            ?.use(BitmapFactory::decodeStream)
     }
 
     private fun styleNativeChatAction(styler: WindowStylers, view: View, dark: Boolean, tint: ThemeColor?) {
