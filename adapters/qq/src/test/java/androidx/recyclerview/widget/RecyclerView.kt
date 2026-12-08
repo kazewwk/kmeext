@@ -38,9 +38,16 @@ open class RecyclerView(context: Context) : FrameLayout(context) {
 
     private val itemStack get() = getChildAt(0) as? android.widget.LinearLayout
     fun getChildAdapterPosition(child: View): Int = itemStack?.indexOfChild(child) ?: indexOfChild(child)
-    fun getAdapter() = Adapter(itemStack?.childCount ?: childCount)
-    class Adapter(private val size: Int) {
-        fun getItemCount(): Int = size
+    var rebindFixtureItems: (() -> Unit)? = null
+    private val fixtureAdapter = Adapter({ itemStack?.childCount ?: childCount }) {
+        post { if (isAttachedToWindow) rebindFixtureItems?.invoke() }
+    }
+
+    fun getAdapter() = fixtureAdapter
+
+    class Adapter(private val size: () -> Int, private val rebind: () -> Unit) {
+        fun getItemCount(): Int = size()
+        fun notifyDataSetChanged() = rebind()
     }
 
     fun getItemDecorInsetsForChild(child: View): Rect =

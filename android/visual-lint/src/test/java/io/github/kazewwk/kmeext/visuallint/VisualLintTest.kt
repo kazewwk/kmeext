@@ -399,7 +399,7 @@ class VisualLintTest {
 
     @Test fun v15ChecksTightPaintedBackingWithinListBoundaries() {
         val root = root(Color.BLACK)
-        val panel = box(0xff303030.toInt())
+        val panel = root(0xff303030.toInt())
         val row = FrameLayout(context).apply {
             isClickable = true
             background = android.graphics.drawable.StateListDrawable().apply {
@@ -407,7 +407,7 @@ class VisualLintTest {
                 addState(intArrayOf(), ColorDrawable(0xff202020.toInt()))
             }
         }
-        val plate = box(Color.GRAY)
+        val plate = root(Color.GRAY)
         val caption = label("Mira Chen", Color.WHITE)
         root.place(panel, 0, 0, 200, 200)
         panel.place(row, 0, 0, 200, 56)
@@ -418,7 +418,7 @@ class VisualLintTest {
         plate.tag = "qq-kmeer-conversation-clock"
         inspect(scene).expect(Rule.V15, false)
         plate.tag = null
-        plate.layoutParams.width = 150
+        plate.layoutParams = plate.layoutParams.apply { width = 150 }
         inspect(scene).expect(Rule.V15, false)
     }
 

@@ -5456,6 +5456,13 @@ class QqRenderBenchTest {
         fun rebind(fixture: QqRenderFixture) {
             fixture.rows.forEach(::bindConversation)
             fixture.contactRows.forEach(::bindContact)
+            fixture.messages.forEach(::bindMessage)
+        }
+
+        private fun bindMessage(message: QqRenderFixture.MessageRow) {
+            val binder = Binder(message.row, message.self, message.nativeSkin, message.photo)
+            backend.hooks.getValue(SKIN_INFO).after!!.invoke(HookCall(null, arrayOf(activity, binder.item())), Any())
+            backend.hooks.getValue(BIND).after!!.invoke(HookCall(binder, emptyArray()), null)
         }
 
         fun show(
@@ -5503,6 +5510,9 @@ class QqRenderBenchTest {
                     }
                 }
             }
+            (fixture.list as? androidx.recyclerview.widget.RecyclerView)?.rebindFixtureItems = {
+                fixture.rows.forEach(::bindConversation)
+            }
             activity.setContentView(fixture.root)
             fixture.miniApps?.let { part ->
                 part.onInitView(fixture.root)
@@ -5512,13 +5522,7 @@ class QqRenderBenchTest {
             settle()
             fixture.rows.forEach(::bindConversation)
             fixture.contactRows.forEach(::bindContact)
-            fixture.messages.forEach { message ->
-                val hook = backend.hooks.getValue(BIND)
-                val binder = Binder(message.row, message.self, message.nativeSkin, message.photo)
-                val item = binder.item()
-                backend.hooks.getValue(SKIN_INFO).after!!.invoke(HookCall(null, arrayOf(activity, item)), Any())
-                hook.after!!.invoke(HookCall(binder, emptyArray()), null)
-            }
+            fixture.messages.forEach(::bindMessage)
             settle()
             return fixture
         }
@@ -5597,6 +5601,12 @@ class QqRenderBenchTest {
             RenderThreads.io.submit {}.get(15, TimeUnit.SECONDS)
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(animationMillis))
             settle()
+        }
+
+        fun awaitMatrixArtwork() {
+            // Pre-draw and layout can enqueue decodes whose results post back to the main looper.
+            settle()
+            repeat(3) { awaitArtwork(animationMillis = 16) }
         }
 
         fun awaitNavigation() {

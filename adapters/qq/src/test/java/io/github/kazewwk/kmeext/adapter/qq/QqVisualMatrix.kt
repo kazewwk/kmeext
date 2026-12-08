@@ -46,23 +46,25 @@ internal fun QqRenderBenchTest.Host.lintMatrix(
     for (position in listOf(24, 104, 50)) scroll.scrollTo(0, fixture.dp(position))
     native.scrollTarget().scrollTo(0, native.dp(50))
     controls = VisualLint.controlGeometry(native.visualScene(native.root, screen))
-    awaitArtwork()
+    awaitMatrixArtwork()
     val scrolled = capture(fixture)
     rebind(fixture)
-    awaitArtwork()
+    awaitMatrixArtwork()
     val rebound = capture(fixture)
     val reuse = VisualLint.compareReuse(scrolled, rebound, "scroll/rebind").toMutableList()
     if (dark && screen != "channel") {
         mode(false)
+        awaitMatrixArtwork()
         screenshot(decor).recycle()
         mode(true)
+        awaitMatrixArtwork()
         reuse += VisualLint.compareReuse(rebound, capture(fixture), "night round trip")
         if (other != null) {
             publish(other)
-            awaitArtwork()
+            awaitMatrixArtwork()
             screenshot(decor).recycle()
             publish(theme)
-            awaitArtwork()
+            awaitMatrixArtwork()
             reuse += VisualLint.compareReuse(rebound, capture(fixture), "theme round trip")
         }
     }
@@ -72,7 +74,7 @@ internal fun QqRenderBenchTest.Host.lintMatrix(
     controls = VisualLint.controlGeometry(nativeLong.visualScene(nativeLong.root, screen))
     publish(stress)
     val long = show(screen, dark, stress = true)
-    awaitArtwork()
+    awaitMatrixArtwork()
     if (screen.startsWith("chat")) {
         check(long.messages.first().text.typeface !== nativeLong.messages.first().text.typeface) {
             "Pressure theme font was not applied to the QQ message fixture"

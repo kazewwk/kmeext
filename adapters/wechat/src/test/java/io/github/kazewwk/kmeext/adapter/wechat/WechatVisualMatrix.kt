@@ -10,6 +10,7 @@ import io.github.kazewwk.kmeext.visuallint.Frame
 import io.github.kazewwk.kmeext.visuallint.SceneKey
 import io.github.kazewwk.kmeext.visuallint.VisualLint
 import io.github.kazewwk.kmeext.visuallint.VisualReport
+import io.github.kazewwk.kmeext.visuallint.screenshot
 import io.github.kazewwk.kmeext.visuallint.withoutFrameworkAnimations
 import org.robolectric.RuntimeEnvironment
 import java.nio.file.Path
@@ -51,6 +52,15 @@ private fun WechatScreenshotTest.stillMatrix(name: String, id: String, directory
                         wallpaper = scene.exposedWallpaper(decor, window.selected().model.surface(hostPage).background, window.wallpaper()),
                     )
                 }
+                fun warmUpDraw() {
+                    settleArtwork(decor)
+                    // Chrome can schedule another paint from its first draw against restored artwork.
+                    screenshot(decor).recycle()
+                }
+                fun captureReuse(): Frame {
+                    warmUpDraw()
+                    return capture()
+                }
                 val first = capture()
                 val lostTap = if (back != null && nativeBack && !receivesBackTap(decor, scene, back)) listOf(
                     VisualLint.rejectedTap(decor, back, "native Back did not receive its center tap after styling"),
@@ -58,27 +68,27 @@ private fun WechatScreenshotTest.stillMatrix(name: String, id: String, directory
                 record("first", first, lostTap)
                 for (position in listOf(24, 104, 50)) scroll.scrollTo(0, scene.dp(position))
                 native = nativeScrolled
-                val scrolled = capture()
+                val scrolled = captureReuse()
                 scene.messages.forEach { (row, self) -> window.rebind(row, self) }
                 if (page != "chat") {
                     scene.rebindListRows()
                     window.refresh()
                 }
-                val rebound = capture()
+                val rebound = captureReuse()
                 val reuse = VisualLint.compareReuse(scrolled, rebound, "scroll/rebind").toMutableList()
                 if (dark) {
                     RuntimeEnvironment.setQualifiers("+notnight")
                     window.refresh()
                     check(!window.selected().dark)
-                    settleArtwork(decor)
+                    warmUpDraw()
                     RuntimeEnvironment.setQualifiers("+night")
                     window.refresh()
                     check(window.selected().dark)
-                    reuse += VisualLint.compareReuse(rebound, capture(), "night round trip")
+                    reuse += VisualLint.compareReuse(rebound, captureReuse(), "night round trip")
                     window.publish(other)
-                    settleArtwork(decor)
+                    warmUpDraw()
                     window.publish(normal)
-                    reuse += VisualLint.compareReuse(rebound, capture(), "theme round trip")
+                    reuse += VisualLint.compareReuse(rebound, captureReuse(), "theme round trip")
                 }
                 record("scrolled", rebound, reuse)
             }
