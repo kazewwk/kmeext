@@ -913,7 +913,9 @@ class QqRenderBenchTest {
                     host.layout(reference.root, content.width, content.height)
                     val mode = if (dark) "dark" else "light"
                     val key = "bottom-$module" + (if (expanded) "-expanded" else "") + "-$mode"
-                    val top = if (expanded) 0 else content.height - fixture.dp(250)
+                    // Keep the crop edge between complete text rows in both panes.
+                    val cropDepth = if (module in setOf("amai", "scarlet")) 206 else 250
+                    val top = if (expanded) 0 else content.height - fixture.dp(cropDepth)
                     save(output.resolve("$key.png"), content, reference.root, top)
                     val viewport = checkNotNull(fixture.list)
                     val visibleRows = if (expanded) emptySequence() else fixture.rows.asSequence()
