@@ -116,8 +116,9 @@ class DecorationLayerView(context: Context, private val assets: RenderAssets) : 
                     val sourceWidth = DecodeMath.width(size).toFloat()
                     val sourceHeight = DecodeMath.height(size).toFloat()
                     val ratio = sourceWidth / sourceHeight
-                    val boxWidth = spec.widthDp?.let { it * density }
-                        ?: spec.heightDp?.let { it * density * ratio } ?: availableWidth.toFloat()
+                    val boxWidth = spec.widthDp?.let { it * density } ?: if (spec.ninePatch) {
+                        availableWidth.toFloat()
+                    } else spec.heightDp?.let { it * density * ratio } ?: availableWidth.toFloat()
                     val boxHeight = spec.heightDp?.let { it * density } ?: boxWidth / ratio
                     val patchBitmap = if (spec.ninePatch) assets.patch(path) else null
                     val image = patchBitmap ?: assets.bitmap(path, boxWidth.roundToInt(), boxHeight.roundToInt(),

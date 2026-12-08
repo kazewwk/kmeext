@@ -636,6 +636,16 @@ class QqRenderBenchTest {
                             assertTrue("The wallpaper region stays fixed while the native list moves",
                                 stripBefore.contentEquals(captureTopStrip(content, fixture.dp(20))))
                         } else topPositions[scale] = list.qqWindowY()
+                        if (key == "home-hana-light") {
+                            val edgeY = content.qqStatusBarHeight() + fixture.dp(230)
+                            val strip = captureTopStrip(content, edgeY + 3)
+                            fun lightness(dy: Int): Double {
+                                val relative = Color.luminance(strip[(edgeY + dy) * content.width + 3]).toDouble()
+                                return if (relative <= .008856) 903.3 * relative else 116 * Math.cbrt(relative) - 16
+                            }
+                            assertTrue("The rounded upper corner must not jump by 12 L* at the sheet edge",
+                                kotlin.math.abs(lightness(-2) - lightness(2)) < 12)
+                        }
                         val reference = host.newFixture("home", false)
                         KmeerRenderReference(theme, theme.view(HostTarget.QQ), reference, source,
                             mapOf("top_h_size_f" to scale.toString()))
