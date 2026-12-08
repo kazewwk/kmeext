@@ -72,7 +72,10 @@ class BubbleStyler @JvmOverloads internal constructor(
         return styles.bubble(view, mapped, imageDim = skin.imageDim, preserveHostPadding = true)
     }
 
-    /** Call after layout, before sampling the text backdrop. True requests another layout pass. */
+    /**
+     * Keep native ink 10dp from the sides and 7dp from the ends of the authored body, and clear its
+     * sticker. Call after layout. True requests remeasurement before drawing the new padding.
+     */
     fun avoidKmeerSticker(bubble: View, labels: List<View>, paddingOwner: View = bubble): Boolean =
         stickerLayout.avoid(bubble, labels, paddingOwner)
 

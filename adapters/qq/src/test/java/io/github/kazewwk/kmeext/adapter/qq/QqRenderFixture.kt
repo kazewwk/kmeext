@@ -255,7 +255,8 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
         }
     }
 
-    fun chat(enabled: Boolean, fidelity: Boolean = false, stickerMatrix: Boolean = false, fullMatrix: Boolean = false) {
+    fun chat(enabled: Boolean, fidelity: Boolean = false, stickerMatrix: Boolean = false, fullMatrix: Boolean = false,
+             voiceArtwork: android.graphics.Bitmap? = null) {
         val inner = FitSystemWindowVB(activity).apply { setBackgroundColor(secondary) }
         root.put(inner)
         chatRoot = inner
@@ -285,11 +286,13 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
                 fidelityMessage(canvas, "好", 57, true)
                 fidelityMessage(canvas, "我快到啦。", 150, false)
             }
+            if (voiceArtwork != null) fidelityMessage(canvas, "😊🎉", 85, false)
             fidelityMessage(canvas, "周六早上九点在展馆入口见。带上车票和身份证，我们从东门一起进去。", 238, true)
             fidelityMessage(canvas, "收到，我先排队。", 178, false, quote = "今天的计划")
             fidelityMessage(canvas, "文件 · 行程计划.pdf", 199, true, skin = false)
             fidelityMessage(canvas, "图片 · 展馆地图", 187, false, skin = false, image = true, showMap = fullMatrix)
-            fidelityMessage(canvas, "8″ 语音", 110, true, voice = true)
+            fidelityMessage(canvas, if (voiceArtwork != null) "8″" else "8″ 语音", 110, true, voice = true,
+                voiceArtwork = voiceArtwork)
         } else {
             tip.text = "今天 09:36"
             message(canvas, "周末的路线定好了吗？", 208, false)
@@ -357,7 +360,8 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
     }
 
     private fun fidelityMessage(parent: LinearLayout, body: String, width: Int, self: Boolean,
-        quote: String? = null, skin: Boolean = true, image: Boolean = false, voice: Boolean = false, showMap: Boolean = false) {
+        quote: String? = null, skin: Boolean = true, image: Boolean = false, voice: Boolean = false, showMap: Boolean = false,
+        voiceArtwork: android.graphics.Bitmap? = null) {
         val row = FrameLayout(activity)
         parent.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
         val line = LinearLayout(activity).apply {
@@ -406,6 +410,14 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
             maxWidth = dp(width - 32)
             setTextColor(ink)
             if (voice) contentDescription = "语音 8 秒"
+            if (voiceArtwork != null) {
+                val play = android.graphics.drawable.BitmapDrawable(resources, voiceArtwork).apply {
+                    setBounds(0, 0, dp(24), dp(24))
+                    setTint(ink)
+                }
+                setCompoundDrawablesRelative(play, null, null, null)
+                compoundDrawablePadding = dp(8)
+            }
         }
         inside.addView(label, LinearLayout.LayoutParams(-2, -2))
         messages += MessageRow(row, bubble, label, self, member = false, nativeSkin = skin, avatarSlot = frame, photo = image)

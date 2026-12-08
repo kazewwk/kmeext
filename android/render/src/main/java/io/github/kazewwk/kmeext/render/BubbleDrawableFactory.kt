@@ -85,24 +85,28 @@ class BubbleDrawableFactory(private val assets: RenderAssets) {
                     AssetTier.FHD -> .75f
                     AssetTier.QHD -> 1f
                 } else 1f
-                var sticker: StickerPatch? = null
+                var sticker: Drawable? = null
+                var body: Drawable? = null
+                var paddingLimit: Rect? = null
                 val drawable = NinePatchFactory.createKmeer(bitmap, scale, fill.insetsPx, recolor) { image, guides ->
                     val authored = assets.bubbleArtwork(path, image, guides)
                     // With no authored clearance, keep the original envelope. This
                     // preserves the built-in asymmetric Flan bubble and its native anchor.
                     val crop = authored.transparentCrop.takeIf { guides.padding != Rect() }
-                    authored.stickerMask?.let { mask ->
-                        val rendered = NinePatchFactory.stickerMask(mask, guides, scale, crop)
-                        val densityScale = rendered.intrinsicWidth.toFloat() / (crop?.width() ?: image.width)
+                    sticker = authored.stickerMask?.let { NinePatchFactory.stickerMask(it, guides, scale, crop) }
+                    body = authored.bodyMask?.let { NinePatchFactory.stickerMask(it, guides, scale, crop) }
+                    (body ?: sticker)?.let { mask ->
+                        val densityScale = mask.intrinsicWidth.toFloat() / (crop?.width() ?: image.width)
                         val padding = guides.padding
-                        sticker = StickerPatch(rendered, Rect((padding.left * densityScale).roundToInt(),
+                        paddingLimit = Rect((padding.left * densityScale).roundToInt(),
                             (padding.top * densityScale).roundToInt(), (padding.right * densityScale).roundToInt(),
-                            (padding.bottom * densityScale).roundToInt()))
+                            (padding.bottom * densityScale).roundToInt())
                     }
                     crop
                 }
-                val decoration = sticker
-                if (drawable != null && decoration != null) AuthoredBubblePatch(drawable, decoration) else drawable
+                if (drawable != null && (sticker != null || body != null)) {
+                    AuthoredBubblePatch(drawable, sticker, body, paddingLimit)
+                } else drawable
             }
         }
     }

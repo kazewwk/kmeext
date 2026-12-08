@@ -14,8 +14,9 @@ import android.graphics.drawable.DrawableWrapper
 import android.graphics.drawable.NinePatchDrawable
 import io.github.kazewwk.kmeext.render.asset.AssetTier
 
-internal data class StickerPatch(val mask: Drawable, val paddingLimit: Rect)
-internal class AuthoredBubblePatch(drawable: Drawable, val sticker: StickerPatch) : DrawableWrapper(drawable)
+internal class AuthoredBubblePatch(
+    drawable: Drawable, val sticker: Drawable?, val body: Drawable?, val paddingLimit: Rect?,
+) : DrawableWrapper(drawable)
 
 /** C1917 draws the skin independently of the host's text layout. */
 class KmeerBubbleDrawable(artwork: Drawable, private val density: Float, private val margin: Insets) :
@@ -81,16 +82,33 @@ class KmeerBubbleDrawable(artwork: Drawable, private val density: Float, private
         drawable?.takeUnless { it.bounds.isEmpty }?.draw(canvas)
     }
 
-    private fun sticker(): StickerPatch? = (drawable?.current as? AuthoredBubblePatch)?.sticker
-        ?: (drawable as? AuthoredBubblePatch)?.sticker
+    private fun authoredPatch(): AuthoredBubblePatch? =
+        (drawable?.current as? AuthoredBubblePatch) ?: (drawable as? AuthoredBubblePatch)
 
-    fun stickerPaddingLimit(): Rect? = sticker()?.paddingLimit?.let(::Rect)
+    fun bodyPaddingLimit(): Rect? = authoredPatch()?.paddingLimit?.let(::Rect)
+
+    fun stickerPaddingLimit(): Rect? = authoredPatch()?.takeIf { it.sticker != null }?.paddingLimit?.let(::Rect)
 
     /** Draw only the author ornament, with the same NinePatch geometry as the installed skin. */
     fun drawStickerMask(canvas: Canvas, destination: Rect = paintBounds) {
-        val mask = sticker()?.mask ?: return
-        mask.bounds = destination
-        if (!mask.bounds.isEmpty) mask.draw(canvas)
+        authoredPatch()?.sticker?.let { drawMask(canvas, it, destination) }
+    }
+
+    /** Draw the visible body, excluding corner art. */
+    fun drawBodyMask(canvas: Canvas, destination: Rect = paintBounds) {
+        val mask = authoredPatch()?.body ?: drawable ?: return
+        drawMask(canvas, mask, destination)
+    }
+
+    private fun drawMask(canvas: Canvas, artwork: Drawable, destination: Rect) {
+        if (destination.isEmpty) return
+        val previous = artwork.copyBounds()
+        try {
+            artwork.bounds = destination
+            artwork.draw(canvas)
+        } finally {
+            artwork.bounds = previous
+        }
     }
 
     /** Return the first painted pixel and the exclusive right edge of the visible body. */
@@ -125,7 +143,7 @@ internal fun kmeerBubbleTier(screenWidth: Int): AssetTier = when (screenWidth) {
     else -> AssetTier.FHD
 }
 
-internal fun kmeerSolidBubble(density: Float, color: Int): NinePatchDrawable {
+internal fun kmeerSolidBubble(density: Float, color: Int): Drawable {
     val edge = (30f * density).toInt().coerceAtLeast(1)
     val border = (7f * density).toInt()
     val radius = (10f * density).toInt().coerceAtMost(edge / 2).toFloat()
@@ -152,6 +170,9 @@ internal fun kmeerSolidBubble(density: Float, color: Int): NinePatchDrawable {
     val stretch = minOf(10, size)
     val start = (size - stretch) / 2
     val axis = intArrayOf(start, start + stretch)
-    val chunk = NinePatchFactory.buildChunk(size, size, NinePatchGuides(axis, axis, Rect()))
-    return NinePatchDrawable(null, bitmap, chunk, Rect(), null)
+    // Generated art has no author content markers. Its own transparent border caps added clearance.
+    val padding = Rect(border, border, border, border)
+    val chunk = NinePatchFactory.buildChunk(size, size, NinePatchGuides(axis, axis, padding))
+    val patch = NinePatchDrawable(null, bitmap, chunk, Rect(), null)
+    return AuthoredBubblePatch(patch, sticker = null, body = null, paddingLimit = padding)
 }

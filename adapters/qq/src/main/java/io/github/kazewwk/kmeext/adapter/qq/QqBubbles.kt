@@ -339,7 +339,8 @@ internal class QqBubbles(private val runtime: QqRuntime) {
                         stylers.linkSpans(text, spec.linkColor?.normal?.argb ?: 0xfff57882.toInt())
                     }
                 }
-                stylers.layoutKmeerText(owner, nativeOwner, labels, ::styleText)
+                val voiceInk = if (voice) qqVoiceInk(text) else emptyList()
+                stylers.layoutKmeerText(owner, nativeOwner, labels + voiceInk, ::styleText)
                 if (listOf(paintMargins.left, paintMargins.top, paintMargins.right, paintMargins.bottom).any { it < 0f }) {
                     (owner.parent as? ViewGroup)?.takeIf { it.clipChildren }?.let { parent ->
                         parent.clipChildren = false
@@ -469,11 +470,19 @@ private fun WindowStylers.linkSpans(view: TextView, color: Int) {
     view.text = result
 }
 
+private fun qqVoiceInk(duration: TextView?): List<View> {
+    val player = duration?.parent as? ViewGroup ?: return emptyList()
+    val waveform = "${QqFinders.AIO}.msglist.holder.component.ptt.PttAudioWaveView"
+    val views = player.tree().toList()
+    if (views.none { it.isType(waveform) }) return emptyList()
+    return views.filter { it.isType(waveform) || it is android.widget.ImageView }
+}
+
 private fun WindowStylers.layoutKmeerText(
-    owner: View, paddingOwner: View, labels: List<TextView>, styleText: () -> Unit,
+    owner: View, paddingOwner: View, labels: List<View>, styleText: () -> Unit,
 ) {
     val art = owner.background as? KmeerBubbleDrawable
-    if (art == null || labels.isEmpty() || art.stickerPaddingLimit() == null && !art.needsInsetLimit) {
+    if (art == null || labels.isEmpty() || art.bodyPaddingLimit() == null && !art.needsInsetLimit) {
         styleText()
         return
     }
@@ -490,8 +499,8 @@ private fun WindowStylers.layoutKmeerText(
                 return true
             }
             if (!owner.isShown || owner.isLayoutRequested || labels.any { it.isLayoutRequested }) return true
-            if (bubble.avoidKmeerSticker(owner, labels, paddingOwner)) return false
             bubble.limitExtremeBubbleInsets(owner, labels)
+            if (bubble.avoidKmeerSticker(owner, labels, paddingOwner)) return false
             detach(this)
             styleText()
             return true

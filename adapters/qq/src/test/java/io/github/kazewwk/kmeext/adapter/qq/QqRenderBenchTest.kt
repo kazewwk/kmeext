@@ -1148,6 +1148,121 @@ class QqRenderBenchTest {
         }
     }
 
+    @Test fun captureChatBubbleClearance() {
+        assumeTrue("Use -PqqShotSuffix=fidelity8 for the bubble audit", suffix == "fidelity8")
+        captureKmeerChatFidelity(null)
+    }
+
+    private fun auditBubbleClearance(actual: QqRenderFixture, reference: QqRenderFixture, scene: String) {
+        val density = actual.activity.resources.displayMetrics.density
+        var measured = 0
+        for ((row, raw) in actual.messages.zip(reference.messages)) {
+            if (!row.nativeSkin) continue
+            val bubble = row.bubble
+            val skin = bubble.background as KmeerBubbleDrawable
+            val saved = skin.copyBounds()
+            val labels = bubble.tree().filterIsInstance<TextView>().toList()
+            val role = when {
+                row.text.compoundDrawables.any { it != null } -> "voice"
+                labels.size > 1 -> "quote"
+                row.text.text.any { Character.isSurrogate(it) } -> "emoji"
+                row.text.length() == 1 -> "single"
+                row.text.layout.lineCount > 1 -> "paragraph"
+                else -> "short"
+            }
+            val visible = Rect()
+            assertTrue("$scene $role stays fully in the visible viewport",
+                row.text.getLocalVisibleRect(visible) && visible == Rect(0, 0, row.text.width, row.text.height))
+            skin.setBounds(0, 0, bubble.width, bubble.height)
+            try {
+                val paint = skin.paintBounds
+                val body = inkBounds(paint.width(), paint.height(), 128) { canvas ->
+                    canvas.translate(-paint.left.toFloat(), -paint.top.toFloat())
+                    skin.drawBodyMask(canvas)
+                }.apply { offset(paint.left, paint.top) }
+                val glyph = Rect()
+                for (label in labels) {
+                    val bounds = inkBounds(label.width, label.height, 96) { canvas ->
+                        if (label.compoundDrawables.any { it != null }) label.draw(canvas)
+                        else drawGlyphMask(label, canvas)
+                    }
+                    val xy = Rect().also { bubble.offsetDescendantRectToMyCoords(label, it) }
+                    bounds.offset(xy.left, xy.top)
+                    glyph.union(bounds)
+                }
+                check(!body.isEmpty && !glyph.isEmpty) { "$scene has no body or glyph pixels for $role" }
+                val clearance = Rect(glyph.left - body.left, glyph.top - body.top,
+                    body.right - glyph.right, body.bottom - glyph.bottom)
+                val padding = Rect(bubble.paddingLeft - raw.bubble.paddingLeft,
+                    bubble.paddingTop - raw.bubble.paddingTop, bubble.paddingRight - raw.bubble.paddingRight,
+                    bubble.paddingBottom - raw.bubble.paddingBottom)
+                val limit = requireNotNull(skin.bodyPaddingLimit()) { "$scene $role has no padding limit" }
+                val edges = listOf("left", "top", "right", "bottom")
+                val gaps = listOf(clearance.left, clearance.top, clearance.right, clearance.bottom)
+                val additions = listOf(padding.left, padding.top, padding.right, padding.bottom)
+                val caps = listOf(limit.left, limit.top, limit.right, limit.bottom)
+                val capped = ArrayList<String>()
+                for (edge in edges.indices) {
+                    val target = kotlin.math.ceil((if (edge % 2 == 0) 10 else 7) * density).toInt()
+                    assertTrue("$scene $role ${edges[edge]} exceeds its npTc cap", additions[edge] in 0..caps[edge])
+                    if (gaps[edge] < target) {
+                        assertEquals("$scene $role ${edges[edge]} must reach $target px where allowed",
+                            caps[edge], additions[edge])
+                        capped += edges[edge]
+                    }
+                }
+                assertEquals("$scene $role remeasured width", raw.bubble.width + padding.left + padding.right, bubble.width)
+                assertEquals("$scene $role remeasured height", raw.bubble.height + padding.top + padding.bottom, bubble.height)
+                if (padding == Rect()) {
+                    fun withinRow(row: QqRenderFixture.MessageRow) = Rect(0, 0, row.bubble.width, row.bubble.height).also {
+                        row.row.offsetDescendantRectToMyCoords(row.bubble, it)
+                    }
+                    assertEquals("$scene $role unchanged geometry", withinRow(raw), withinRow(row))
+                }
+                fun report(rect: Rect) = listOf(rect.left, rect.top, rect.right, rect.bottom)
+                    .joinToString(",") { "%.2f".format(java.util.Locale.ROOT, it / density) }
+                val voice = if (role == "voice") {
+                    val icon = row.text.compoundDrawablesRelative.first() as android.graphics.drawable.BitmapDrawable
+                    val directory = File(checkNotNull(System.getProperty("kmeext.qq.referenceDir")))
+                    val expected = checkNotNull(BitmapFactory.decodeFile(directory.resolve(qqVoiceFile).path))
+                    try {
+                        assertTrue("Voice icon must match the QQ playback asset", expected.sameAs(icon.bitmap))
+                    } finally {
+                        expected.recycle()
+                    }
+                    "|native-play"
+                } else ""
+                println("BUBBLE_CLEARANCE|$scene|$role|${row.text.text}|${report(clearance)}|${report(padding)}|" +
+                    "${skin.bodyPaddingLimit()?.let(::report) ?: "none"}|${bubble.width},${bubble.height}|" +
+                    "${raw.bubble.width},${raw.bubble.height}$voice|capped=${capped.joinToString(",")}")
+                measured++
+            } finally {
+                skin.bounds = saved
+            }
+        }
+        assertEquals("Includes both single-glyph sides and five other message types", 7, measured)
+    }
+
+    private fun inkBounds(width: Int, height: Int, alpha: Int, draw: (Canvas) -> Unit): Rect {
+        require(width > 0 && height > 0)
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        try {
+            draw(Canvas(bitmap))
+            val pixels = IntArray(width * height)
+            bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+            val bounds = Rect()
+            for (i in pixels.indices) {
+                if (Color.alpha(pixels[i]) < alpha) continue
+                val x = i % width
+                val y = i / width
+                bounds.union(x, y, x + 1, y + 1)
+            }
+            return bounds
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     private fun sixthShotArtworkIsVisible(content: View, fixture: QqRenderFixture, sample: String): Boolean {
         val base = wallpaperPixel(content, fixture.dp(6), fixture.dp(238))
         return when {
@@ -1219,15 +1334,16 @@ class QqRenderBenchTest {
                 val filter = System.getProperty("kmeext.qq.shotThemes").orEmpty().split(',').filter(String::isNotBlank)
                 val sixth = suffix == "fidelity6"
                 val seventh = suffix == "fidelity7"
+                val eighth = suffix == "fidelity8"
                 val active = matrix.filter { (id, _) -> (selected == null || id == selected) &&
                     (filter.isEmpty() || id in filter) && (!sixth || id in setOf("usagi", "ocha", "miku")) }
                 assumeTrue(active.isNotEmpty())
-                val fullMatrix = suffix == "qqchat-all" || sixth
+                val fullMatrix = suffix == "qqchat-all" || sixth || eighth
                 val fifth = suffix == "fidelity5"
                 val stickerMatrix = suffix == "fidelity3" || fullMatrix
                 val requestedCases = System.getProperty("kmeext.qq.shotCases").orEmpty().split(',').filter(String::isNotBlank)
                 val references = KmeerReferenceAssets(checkNotNull(sourceDir))
-                val heightDp = if (stickerMatrix) 1160 else 1040
+                val heightDp = if (eighth) 1280 else if (stickerMatrix) 1160 else 1040
                 val failures = ArrayList<String>()
                 RuntimeEnvironment.setQualifiers("w411dp-h${heightDp}dp-notnight-xxhdpi")
                 Host(temp.root, resolver.resolve(active.first().second), heightDp = heightDp).use { host ->
@@ -1240,7 +1356,7 @@ class QqRenderBenchTest {
                         val source = references.source(module, manifest.name.get(), qhd = false, tier = "fhd")
                         var lightStickers: List<BubbleSample> = emptyList()
                         val modes = when {
-                            seventh && sampleId != "marisa" -> listOf(false)
+                            eighth || seventh && sampleId != "marisa" -> listOf(false)
                             sixth && sampleId == "miku" -> listOf(true)
                             sixth && sampleId == "usagi" -> listOf(false)
                             suffix == "fidelity3" && sampleId != "miku" || fifth && sampleId == "miku" -> listOf(false)
@@ -1280,7 +1396,11 @@ class QqRenderBenchTest {
                                     KmeerRenderReference(theme, theme.view(HostTarget.QQ), it, source, lab).assemble("chat-enabled")
                                     host.layout(it.root, content.width, content.height)
                                 }
-                                if (fullMatrix) {
+                                if (eighth) {
+                                    auditBubbleClearance(fixture, reference, sampleId)
+                                    assertChatControls(fixture)
+                                    assertTrue("$sampleId message text contrast $ratio:1", ratio >= 4.5)
+                                } else if (fullMatrix) {
                                     failures += chatGeometryFailures("$sampleId-$mode", fixture, reference)
                                     if (ratio < 4.5) failures += "$sampleId-$mode core glyph contrast = $ratio"
                                     assertChatControls(fixture)
@@ -1314,8 +1434,10 @@ class QqRenderBenchTest {
                                 if (!fullMatrix) assertTrue("$sampleId-$name-$mode body contrast $ratio:1", ratio >= 4.5)
                                 if (sixth) assertTrue("Artwork must stay visible through capture",
                                     sixthShotArtworkIsVisible(content, fixture, sampleId))
-                                if (writeShot) save(checkNotNull(destination).resolve("$sampleId-$name-$mode.png"), content, reference.root,
-                                    if (fullMatrix) "$sampleId · $mode" else name)
+                                if (writeShot && (!eighth || sampleId in setOf("miku", "marisa", "usagi"))) {
+                                    save(checkNotNull(destination).resolve("$sampleId-$name-$mode.png"), content, reference.root,
+                                        if (fullMatrix) "$sampleId · $mode" else name)
+                                }
                             }
                             capture("default", KmeerLab())
                             if (fullMatrix || sampleId != "miku") continue
@@ -1535,8 +1657,10 @@ class QqRenderBenchTest {
             val bottom = row.bubble.paddingBottom - original.bubble.paddingBottom
             assertTrue("$scene top clearance $top is outside $limit", top in 0..limit.top)
             assertTrue("$scene bottom clearance $bottom is outside $limit", bottom in 0..limit.bottom)
-            assertEquals(original.bubble.paddingLeft, row.bubble.paddingLeft)
-            assertEquals(original.bubble.paddingRight, row.bubble.paddingRight)
+            val left = row.bubble.paddingLeft - original.bubble.paddingLeft
+            val right = row.bubble.paddingRight - original.bubble.paddingRight
+            assertTrue("$scene left clearance $left is outside $limit", left in 0..limit.left)
+            assertTrue("$scene right clearance $right is outside $limit", right in 0..limit.right)
 
             val previous = art.copyBounds()
             art.setBounds(0, 0, row.bubble.width, row.bubble.height)
@@ -1734,7 +1858,9 @@ class QqRenderBenchTest {
             if (patch is io.github.kazewwk.kmeext.render.KmeerBubbleDrawable) {
                 assertTrue("An unsupported message must keep its native background", row.nativeSkin)
                 assertEquals(-1, patch.intrinsicWidth)
-                assertEquals(row.bubble.paddingLeft, row.bubble.paddingRight)
+                if (patch.bodyPaddingLimit().let { it == null || it == Rect() }) {
+                    assertEquals(row.bubble.paddingLeft, row.bubble.paddingRight)
+                }
             } else {
                 assertTrue("A declined skin must keep the native background",
                     patch is android.graphics.drawable.GradientDrawable)
@@ -1764,7 +1890,8 @@ class QqRenderBenchTest {
     private fun minimumPaintedBodyContrast(content: View, fixture: QqRenderFixture, strict: Boolean = false): Double {
         val painted = Bitmap.createBitmap(content.width, content.height, Bitmap.Config.ARGB_8888)
         val backdrop = Bitmap.createBitmap(painted.width, painted.height, Bitmap.Config.ARGB_8888)
-        val messages = fixture.messages.map { it.text }
+        // Color emoji is artwork; its alpha still contributes to the glyph-clearance audit.
+        val messages = fixture.messages.map { it.text }.filterNot { it.text.toString() == "😊🎉" }
         val originalColors = messages.associateWith { it.textColors }
         val visibleColors = messages.associateWith { it.currentTextColor }
         try {
@@ -1878,7 +2005,7 @@ class QqRenderBenchTest {
 
     private fun save(file: File, kmeext: View, reference: View?, caption: String? = phase, cropTop: Int = 0) {
         val columns = if (reference == null) 1 else 2
-        val width = if (suffix in setOf("r3", "dark", "qq4", "fidelity2", "fidelity3", "qqchat-all", "fidelity5", "fidelity6", "fidelity7")) 1080 / columns else if (reference == null) 620 else 600
+        val width = if (suffix in setOf("r3", "dark", "qq4", "fidelity2", "fidelity3", "qqchat-all", "fidelity5", "fidelity6", "fidelity7", "fidelity8")) 1080 / columns else if (reference == null) 620 else 600
         val scale = width.toFloat() / kmeext.width
         val height = ((kmeext.height - cropTop) * scale).toInt()
         val bitmap = Bitmap.createBitmap(width * columns, height + 32, Bitmap.Config.ARGB_8888)
@@ -1953,9 +2080,16 @@ class QqRenderBenchTest {
             return EngineSettings(file.name, bundleVersion = version, render = RenderSettings(quality = RenderQuality.MEDIUM))
         }
 
+        private val voiceArtwork by lazy {
+            val directory = File(checkNotNull(System.getProperty("kmeext.qq.referenceDir")))
+            checkNotNull(BitmapFactory.decodeFile(directory.resolve(qqVoiceFile).path)) { "Missing QQ native playback artwork" }
+        }
+
         fun newFixture(screen: String, dark: Boolean, fidelity: Boolean = false, fullMatrix: Boolean = false) = QqRenderFixture(activity, dark).apply {
             val suffix = System.getProperty("kmeext.qq.shotSuffix").orEmpty()
-            if (screen.startsWith("chat")) chat(screen == "chat-enabled", fidelity, stickerMatrix = fidelity && (fullMatrix || suffix == "fidelity3"), fullMatrix = fullMatrix) else home(screen)
+            if (screen.startsWith("chat")) chat(screen == "chat-enabled", fidelity,
+                stickerMatrix = fidelity && (fullMatrix || suffix == "fidelity3"), fullMatrix = fullMatrix,
+                voiceArtwork = if (fidelity && suffix == "fidelity8") voiceArtwork else null) else home(screen)
         }
 
         fun show(screen: String, dark: Boolean, fidelity: Boolean = false, fullMatrix: Boolean = false): QqRenderFixture {
@@ -2119,6 +2253,7 @@ class QqRenderBenchTest {
     class MentionBinding { fun highlight(): SpannableString = SpannableString("") }
 
     companion object {
+        private const val qqVoiceFile = "base-apk/decoded/res/drawable-xxhdpi/qui_play_filled_new.png"
         private val ROW_FILL = RecentBackground::class.java.getMethod("bind", Conversation::class.java, View::class.java)
         private val SKIN_INFO = SkinFactory::class.java.getMethod("info", android.content.Context::class.java, Message::class.java)
         private val SCROLL_DRAW = androidx.recyclerview.widget.RecyclerView::class.java.getMethod("draw", Canvas::class.java)

@@ -9,7 +9,7 @@ import kotlin.math.roundToInt
 /** The connected body and the independent ink authored in the fixed NinePatch corners. */
 internal class BubbleArtwork private constructor(
     val body: BooleanArray, val bodyColor: Int, val stickerMask: Bitmap?, val transparentCrop: Rect? = null,
-    val continuousFrame: Boolean = false,
+    val continuousFrame: Boolean = false, val bodyMask: Bitmap? = null,
 ) {
     companion object {
         fun analyze(image: Bitmap, guides: NinePatchGuides): BubbleArtwork {
@@ -85,7 +85,13 @@ internal class BubbleArtwork private constructor(
             // continue along the middle of all four edges; an isolated sticker does not.
             val edgeMidpoints = intArrayOf(w / 2, (h / 2) * w, (h / 2) * w + w - 1, (h - 1) * w + w / 2)
             val continuousFrame = padding == Rect() && edgeMidpoints.all { !body[it] && Color.alpha(pixels[it]) >= 128 }
-            return BubbleArtwork(body, fill, mask, crop, continuousFrame)
+            val visible = IntArray(pixels.size) { i ->
+                if ((body[i] || continuousFrame) && Color.alpha(pixels[i]) >= 128) Color.WHITE else Color.TRANSPARENT
+            }
+            val bodyMask = if (visible.any { it != Color.TRANSPARENT }) {
+                Bitmap.createBitmap(visible, w, h, Bitmap.Config.ARGB_8888).apply { density = image.density }
+            } else null
+            return BubbleArtwork(body, fill, mask, crop, continuousFrame, bodyMask)
         }
     }
 }
