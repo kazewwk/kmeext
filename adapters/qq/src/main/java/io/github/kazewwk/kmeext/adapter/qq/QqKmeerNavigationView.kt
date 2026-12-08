@@ -79,6 +79,7 @@ internal class QqKmeerNavigationView(
     private val flanItems = mutableListOf<View>()
     private var expanded = false
     val menuExpanded get() = expanded
+    val modalBackdrop get() = flanBackdrop?.takeIf { expanded && it.isShown && it.alpha == 1f }
     private var unread = emptyMap<QqTabDestination, Int>()
 
     init {

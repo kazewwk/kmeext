@@ -107,7 +107,7 @@ internal fun QqRenderFixture.visualScene(finalRoot: View, page: String, night: B
         protected = (visibleHost.tree().filter { it is QqRenderFixture.FixtureAvatarImageView }.toList() +
             text.filter { it.contentDescription == "unread" || it.text.toString().matches(Regex(".*\\d:\\d\\d")) }).toSet(),
         chrome = headers + listOfNotNull(footer, shortcuts), viewport = viewport, dark = night,
-        occluders = setOfNotNull(panel, footer, shortcuts),
+        occluders = setOfNotNull(panel, footer, shortcuts, navigation?.modalBackdrop.takeIf { page == "home-menu" }),
         iconGroups = iconGroups + controls.filter { it.icon is ImageView }
             .groupBy { it.icon?.parent }.values.map { entries -> IconGroup("QQ chrome", entries.map { it.icon as ImageView }) },
         textBackingComponents = (rows.map { it.fill } + contactRows.map { it.view } + bubbles.map { it.view } +

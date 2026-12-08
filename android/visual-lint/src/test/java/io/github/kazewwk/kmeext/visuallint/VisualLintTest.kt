@@ -171,6 +171,23 @@ class VisualLintTest {
             bubbles = listOf(Bubble(root, viewport, emptyList(), false)))).expect(Rule.V1, false)
     }
 
+    @Test fun v1MeasuresActiveTextWithTheModalOpenAndBackgroundTextAfterClosing() {
+        val root = root()
+        val background = label("Underlying", 0xffdddddd.toInt())
+        val panel = root(0xeeffffff.toInt())
+        val action = label("Modal action", 0xffdddddd.toInt())
+        root.place(background, 10, 10, 120, 40)
+        root.place(panel, 0, 0, 200, 200)
+        panel.place(action, 10, 90, 120, 40)
+        val scene = VisualScene(root, occluders = setOf(panel))
+        val open = inspect(scene).findings.single { it.rule == Rule.V1 }
+        assertEquals(action.path(), open.element)
+
+        panel.visibility = View.GONE
+        val closed = inspect(scene).findings.single { it.rule == Rule.V1 }
+        assertEquals(background.path(), closed.element)
+    }
+
     @Test fun v2MeasuresOperationIcon() {
         for ((color, bad) in listOf(Color.BLACK to false, Color.WHITE to true)) {
             val root = root()
