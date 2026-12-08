@@ -54,8 +54,6 @@ class WechatAdapter : HostAdapter, PageAvatarSource {
         val root = activity.window.decorView
         val title = views.title(root, page)
         val footer = if (page == "chat") views.footer(root) else null
-        val icons = title?.let { views.titleIcons(it, page) }.orEmpty() +
-            footer?.let(views::inputIcons).orEmpty()
         val list = views.pageList(root, page)
         val scrolling = list?.let(views::scrollingList)
         val conversation = if (page == "chat") host?.conversation(activity) else null
@@ -65,7 +63,7 @@ class WechatAdapter : HostAdapter, PageAvatarSource {
             else WechatScrollSource(view).also { scrollSources[view] = ScrollBinding(page, conversation, it) }
         }
         return PageBindings(
-            icons, listContainer = scrolling ?: list, headerContainer = title as? ViewGroup,
+            listContainer = scrolling ?: list, headerContainer = title as? ViewGroup,
             scroll = scroll,
             chatInput = footer?.let(views::edit),
             transparentViews = views.backdropContainers(root, page, list),

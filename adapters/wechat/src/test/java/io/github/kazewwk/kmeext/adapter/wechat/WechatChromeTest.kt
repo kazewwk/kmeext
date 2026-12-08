@@ -124,8 +124,7 @@ class WechatChromeTest {
         val canvas = Canvas(Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888))
         val normal = IconSpec.Image(AssetRef("normal.png"))
         val selected = IconSpec.Image(AssetRef("selected.png"))
-        val appearance = WechatTabIcon(IconSpec.States(StateValue(normal = normal, selected = selected)), null,
-            fallback = ColorDrawable(Color.MAGENTA)) { spec ->
+        val appearance = WechatTabIcon(IconSpec.States(StateValue(normal = normal, selected = selected)), null) { spec ->
             if (spec === selected) ColorDrawable(Color.BLUE) else null
         }
         var native = 0
@@ -135,5 +134,17 @@ class WechatChromeTest {
         assertSame(nativeDrawable, icon.drawable)
         appearance.draw(icon, canvas, selected = true, iconsEnabled = false, barEnabled = true, { emptyList() }) { native++ }
         assertEquals(2, native)
+    }
+
+    @Test fun completeIconSetsRequireEverySlotAndDecodableState() {
+        val tabs = WechatIconSets.tabs.associateWith { IconSpec.Image(AssetRef("$it.png")) }
+        assertTrue(WechatIconSets.artwork(tabs - "tab.me", WechatIconSets.tabs) { true }.isEmpty())
+        val title = mapOf("titleBar.search" to IconSpec.Image(AssetRef("search.png")))
+        assertTrue(WechatIconSets.artwork(title, WechatIconSets.launcherTitle) { true }.isEmpty())
+        assertEquals(tabs, WechatIconSets.artwork(tabs, WechatIconSets.tabs) { true })
+
+        val active = IconSpec.Image(AssetRef("active.png"))
+        val stateful = tabs + ("tab.me" to IconSpec.States(StateValue(tabs.getValue("tab.me"), selected = active)))
+        assertTrue(WechatIconSets.artwork(stateful, WechatIconSets.tabs) { it != active }.isEmpty())
     }
 }

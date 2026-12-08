@@ -18,6 +18,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import com.tencent.mm.ui.LauncherUI
@@ -384,6 +385,112 @@ class WechatScreenshotTest {
                 image.recycle()
                 actual.recycle()
                 reference.recycle()
+            }
+        }
+    }
+
+    @Config(shadows = [WechatWallpaperFdShadow::class])
+    @Test fun r8IconSetsAndVisuals() {
+        assumeTrue(phase() == "after-r8")
+        val miku = mikuDirectory()
+        val themes = listOf("miku" to bundle(miku.fileName.toString(), "miku-r8", miku),
+            "sakura" to bundle("kmeext.sub.sakura", "sakura-r8"))
+        val views = WechatViews { null }
+        for ((name, installed) in themes) for (dark in listOf(false, true)) {
+            for (page in listOf("main", "contacts", "chat")) scene(page, dark, geometryChat = true) { scene, window, decor ->
+                val title = requireNotNull(views.title(decor, page))
+                val titleIcons = views.titleIcons(title, page)
+                val footer = views.footer(decor).takeIf { page == "chat" }
+                val composer = footer?.let(views::inputIcons).orEmpty()
+                val original = (titleIcons + composer).associate { it.view to (it.view as ImageView).drawable }
+                window.publish(installed)
+                snapshot(decor, "$page-$name-${mode(dark)}", subdirectory = "r8")
+
+                val nativeCount = titleIcons.count { (it.view as ImageView).drawable === original[it.view] }
+                assertTrue("The title must render native or authored artwork as a set",
+                    nativeCount == 0 || nativeCount == titleIcons.size)
+                if (name == "miku") {
+                    assertEquals("Miku title buttons must use native artwork", titleIcons.size, nativeCount)
+                    composer.forEach { assertSame(original[it.view], (it.view as ImageView).drawable) }
+                }
+                if (page != "chat") {
+                    val tabs = views.tabItems(scene.tabs)
+                    val native = tabs.map { window.usesThemedIconTint(it.icon as com.tencent.mm.ui.TabIconView) }
+                    assertEquals("The four tabs must use the same artwork policy", 1, native.distinct().size)
+                    if (name == "miku") assertTrue("Miku must render four native tinted tabs", native.all { it })
+                    val frame = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+                    try {
+                        decor.draw(Canvas(frame))
+                        val contrast = WechatChromeRenderCheck.verify(scene, decor, frame)
+                        val selected = tabs.single { it.page == page }
+                        val ratio = contrast.getValue(selected.icon).minimum
+                        assertTrue("$name/$page/${mode(dark)} selected icon must reach 4.5:1, was $ratio", ratio >= 4.5)
+                    } finally {
+                        frame.recycle()
+                    }
+                }
+                if (dark && page in setOf("main", "contacts")) {
+                    val list = requireNotNull(views.pageList(decor, page)).let { views.scrollingList(it) ?: it }
+                    val row = requireNotNull(list.wallpaperTailRow())
+                    val selected = window.selected()
+                    val surface = wechatRowSurface(row, selected, selected, secondary = page != "main")
+                    val edge = windowTop(row) + row.height - ((surface.inset?.bottom ?: 0f) *
+                        decor.resources.displayMetrics.density).toInt()
+                    val view = requireNotNull(window.wallpaper() as? BackgroundLayerView)
+                    val host = decor.tree().single { it.background?.javaClass?.simpleName == "WechatListEnd" }
+                    verifyW7Wallpaper(name, page, decor, view, host, edge, windowTop(scene.tabs) - scene.dp(4), scene)
+                }
+            }
+        }
+        // Inspect the rest of the secondary pages and task panel using the unmodified native drawables.
+        val mikuBundle = themes.first().second
+        for (page in listOf("contacts", "discover", "profile")) scene(page, dark = false) { _, window, decor ->
+            val list = requireNotNull(views.pageList(decor, page))
+            val actions = (0 until list.childCount).flatMap { views.rowIcons(list.getChildAt(it), page) }
+                .associate { it.view as ImageView to (it.view as ImageView).drawable }
+            assertTrue("$page must contain native action icons", actions.isNotEmpty())
+            window.publish(mikuBundle)
+            snapshot(decor, "$page-miku-light", subdirectory = "r8/review")
+            actions.forEach { (view, original) -> assertSame("$page action artwork", original, view.drawable) }
+        }
+        for ((name, installed) in themes) scene("main", dark = false) { scene, window, decor ->
+            window.publish(installed)
+            frame(decor)
+            val panel = scene.PullDown()
+            val artwork = (panel.appIcons + panel.back).associateWith { it.drawable }
+            drag(scene, 760)
+            snapshot(decor, "pull-down-$name-light", subdirectory = "r8/review")
+            artwork.forEach { (icon, native) -> assertSame("$name task panel artwork", native, icon.drawable) }
+        }
+    }
+
+    @Config(shadows = [WechatWallpaperFdShadow::class])
+    @Test fun r8LightHomeAtlas() {
+        assumeTrue(phase() == "after-r8")
+        val miku = mikuDirectory()
+        val marisa = Path.of(checkNotNull(System.getenv("KMEEXT_W5_MARISA")))
+        val local = mapOf("miku" to miku, "marisa" to marisa)
+        val tiles = Files.createDirectories(project.resolve(".collab/plan/wx-w8/tiles"))
+        val views = WechatViews { null }
+        for (name in listOf("usagi", "hana", "amai", "ocha", "scarlet", "breeze", "rrine", "miku", "marisa")) {
+            val id = local[name]?.fileName?.toString() ?: "kmeer.compat.$name"
+            val installed = bundle(id, "$name-r8-atlas", local[name] ?: themes.resolve(id))
+            scene("main", dark = false) { scene, window, decor ->
+                val title = requireNotNull(views.title(decor, "main"))
+                val artwork = views.titleIcons(title, "main").map { it.view as ImageView }.associateWith { it.drawable }
+                assertEquals("Expected the two launcher title controls", 2, artwork.size)
+                window.publish(installed)
+                settleArtwork(decor)
+                val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+                try {
+                    decor.draw(Canvas(bitmap))
+                    WechatScreenshotPng.write(bitmap, tiles.resolve("$name.png"))
+                    assertTrue("All $name tab glyphs must come from WeChat", views.tabItems(scene.tabs)
+                        .all { window.usesThemedIconTint(it.icon as com.tencent.mm.ui.TabIconView) })
+                    artwork.forEach { (icon, native) -> assertSame("$name title artwork", native, icon.drawable) }
+                } finally {
+                    bitmap.recycle()
+                }
             }
         }
     }

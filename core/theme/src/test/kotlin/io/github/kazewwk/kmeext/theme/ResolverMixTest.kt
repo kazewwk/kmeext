@@ -76,7 +76,7 @@ class ResolverMixTest {
         assertContentEquals(byteArrayOf(4), resolved.asset(src.select(1000)!!)!!.read())
     }
 
-    @Test fun `WeChat Kmeer chrome shares equivalent author slots while WeChat overrides remain authoritative`() {
+    @Test fun `WeChat Kmeer shares composer paint and keeps host icons separate`() {
         val loaded = theme("kmeer.compat.test", style = """
             {"apps":{
               "qq":{"icons":{"titleBar.search":"assets/search.png","input.emoji":"assets/emoji-qq.png",
@@ -97,7 +97,8 @@ class ResolverMixTest {
             assertEquals(Background.Color(ThemeColor(0xffb4c5d6.toInt())), field.background)
             assertEquals(ThemeColor.BLACK, field.textColor?.normal)
             assertNull(wechat.json["components"]?.jsonObject?.get("inputField")?.jsonObject?.get("padding"))
-            assertEquals(qq["titleBar.search"], wx["titleBar.search"])
+            assertTrue("titleBar.search" in qq)
+            assertFalse("titleBar.search" in wx)
             assertEquals("kmeer.compat.test:assets/emoji-wx.png", assertIs<IconSpec.Image>(wx["input.emoji"]).src.select(1440))
             assertFalse("input.voice" in wx)
             assertFalse("drawer.wallet" in wx)

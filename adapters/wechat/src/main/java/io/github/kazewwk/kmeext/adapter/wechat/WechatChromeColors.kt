@@ -239,8 +239,8 @@ internal fun wechatTabColors(
 ): WechatTabColors {
     val gray = if (dark) 0xffa8a6b4.toInt() else 0xff6f6f78.toInt()
     // Reserve enough contrast for antialiased tab labels and for the stronger active role.
-    val secondary = tabInk(gray, inactive, 4.9, dark)
-    val accent = tabInk(primary, selected, maxOf(4.9, inactive.highestContrast(secondary) + .65), dark)
+    val secondary = tabInk(gray, inactive, 5.2, dark)
+    val accent = tabInk(primary, selected, maxOf(5.2, inactive.highestContrast(secondary) + .65), dark)
     return WechatTabColors(accent, secondary)
 }
 

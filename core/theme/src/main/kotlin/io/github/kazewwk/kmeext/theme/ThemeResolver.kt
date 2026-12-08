@@ -16,6 +16,7 @@ data class ThemeView(
     val model: ThemeModel,
     val rules: List<ThemeRule>,
     val issues: List<ThemeIssue>,
+    val wechatIconsAreHostLocal: Boolean = true,
 ) {
     /** The user override is active only when the theme enables per-conversation backgrounds. */
     fun conversation(key: String): SurfaceStyle {
@@ -197,7 +198,7 @@ class ThemeResolver(private val repository: ThemeRepository) {
         }
         val scopedReferences = assets.keys.toSet()
         val rewritten = rewrite(json, "theme.json:", chain, null, assets, issues, scopedReferences)
-        val sharedChrome = if (chain.any { it.id.startsWith("kmeer.compat.") }) rewritten.withKmeerWechatChrome() else rewritten
+        val sharedInput = if (chain.any { it.id.startsWith("kmeer.compat.") }) rewritten.withKmeerWechatInputField() else rewritten
         val rules = chain.asReversed().flatMap { item ->
             ThemeRules.read(item.rulesJson, "${item.ref}/rules.json", issues).map { input ->
                 ThemeRules.validateStructure(input, issues)
@@ -208,34 +209,17 @@ class ThemeResolver(private val repository: ThemeRepository) {
                 }
             }
         }
-        return Prepared((chain.asReversed() + sectionBases).map { it.ref }.distinct(), sharedChrome, rules, assets, issues.issues, origin)
+        return Prepared((chain.asReversed() + sectionBases).map { it.ref }.distinct(), sharedInput, rules, assets, issues.issues, origin)
     }
 
-    /** Both hosts use the author's artwork for commands with the same meaning. */
-    private fun JsonObject.withKmeerWechatChrome(): JsonObject {
+    /** Composer paint and hints can be shared without importing QQ's control artwork. */
+    private fun JsonObject.withKmeerWechatInputField(): JsonObject {
         val apps = this[JsonMerge.APPS]?.asObject ?: return this
         val qq = apps[HostTarget.QQ.key]?.asObject ?: return this
         val wechat = apps[HostTarget.WECHAT.key]?.asObject ?: return this
-        val slots = setOf(
-            "tab.message", "tab.contacts", "tab.discover",
-            "titleBar.search", "titleBar.add", "titleBar.back", "titleBar.menu",
-            "input.voice", "input.emoji", "input.more", "input.album", "input.camera", "input.redPacket", "input.send",
-            "contacts.newFriend", "contacts.groupNotice", "contacts.arrow", "settings.arrow", "panel.file",
-            "drawer.favorites", "drawer.settings", "drawer.groups", "drawer.scan",
-        )
-        val directIcons = wechat["icons"]
         val configuredComponents = wechat["components"]
         val wxComponents = configuredComponents?.asObject.orEmpty()
-        val tabIcons = wxComponents["tabBar"]?.asObject?.get("icons")?.asObject.orEmpty()
         val chrome = wechat.toMutableMap()
-        if ((directIcons == null || directIcons is JsonObject) &&
-            directIcons?.asObject?.get(JsonMerge.REPLACE)?.asBoolean != true
-        ) {
-            val authored = qq["icons"]?.asObject.orEmpty().filterKeys { key ->
-                key in slots && (key !in tabIcons && key.removePrefix("tab.") !in tabIcons)
-            }
-            if (authored.isNotEmpty()) chrome["icons"] = JsonObject(authored + directIcons?.asObject.orEmpty())
-        }
         val field = qq["components"]?.asObject?.get("inputField")?.asObject.orEmpty()
             .filterKeys { it in setOf("background", "textColor", "hintColor", "hintText") }
         val localField = wxComponents["inputField"]
