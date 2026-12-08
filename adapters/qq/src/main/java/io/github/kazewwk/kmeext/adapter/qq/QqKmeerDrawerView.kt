@@ -177,7 +177,7 @@ internal class QqKmeerDrawerView(
     }
 
     private fun flan() {
-        if (dark) captionBacking(heading)
+        captionBacking(heading)
         val profile = profile(62, 42, 25, 97, 100, "avatarFrame", "top_ico_headbg", showSignature = false,
             centerBelowStatus = true)
         profile.fill(skin.profileCard, "top_bg_card")
@@ -194,11 +194,9 @@ internal class QqKmeerDrawerView(
             if (preset == 0 && index in setOf(0, 2)) {
                 val title = label(if (index == 0) "Account" else "Auxfun", 24f,
                     if (dark) ink else qqReadableColor(ink, 0xff898587.toInt()))
-                val inset = if (dark) dp(6) else 0
-                if (dark) {
-                    title.setPadding(inset, 0, inset, 0)
-                    captionBacking(title)
-                }
+                val inset = dp(6)
+                title.setPadding(inset, 0, inset, 0)
+                captionBacking(title)
                 cards.addView(title, LinearLayout.LayoutParams(-2, -2).apply {
                     setMargins(dp(30) - inset, dp(20), 0, dp(10))
                 })
