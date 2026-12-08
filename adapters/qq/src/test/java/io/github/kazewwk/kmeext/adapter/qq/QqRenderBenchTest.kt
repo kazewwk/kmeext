@@ -1396,11 +1396,14 @@ class QqRenderBenchTest {
         val width = view.width
         val height = view.height
         if (width == 0 || height == 0) return emptyList()
-        val outline = android.graphics.Outline().also(background::getOutline)
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val oldBounds = Rect(background.bounds)
         try {
             background.setBounds(0, 0, width, height)
+            // DrawableWrappers and NinePatches can report different fallback outlines for the same mask.
+            val radius = if (view.clipToOutline) view.outlineProvider?.let { provider ->
+                android.graphics.Outline().also { provider.getOutline(view, it) }.radius
+            } ?: 0f else 0f
             background.draw(Canvas(bitmap))
             val row = IntArray(width)
             val edges = (0..32).map { it * (height - 1) / 32 }.toMutableSet()
@@ -1412,7 +1415,7 @@ class QqRenderBenchTest {
             val centerAlpha = Color.alpha(bitmap.getPixel(width / 2, height / 2))
             // Measure the solid silhouette at half opacity. The low-alpha shadow is not a corner.
             val threshold = maxOf(16, centerAlpha / 2)
-            return listOf(outline.radius, centerAlpha.toFloat()) + edges.sorted().flatMap { y ->
+            return listOf(radius, centerAlpha.toFloat()) + edges.sorted().flatMap { y ->
                     bitmap.getPixels(row, 0, width, 0, y, width, 1)
                     listOf(row.indexOfFirst { Color.alpha(it) > threshold }.toFloat(),
                         row.indexOfLast { Color.alpha(it) > threshold }.toFloat())
