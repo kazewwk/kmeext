@@ -81,6 +81,25 @@ class VisualLintTest {
         }
     }
 
+    @Test fun v1UsesTheBackgroundUnderTheStrokeOnPatternedSurfaces() {
+        val root = root(Color.BLACK)
+        val text = label("IIII").apply { textSize = 28f }
+        root.place(text, 16, 24, 140, 70)
+        val scene = VisualScene(root)
+        inspect(scene).expect(Rule.V1, true)
+        val glyph = textMask(text.hostText(text.layout), ViewGeometry(root))
+        val backdrop = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.BLACK)
+            for (y in glyph.bounds.top until glyph.bounds.bottom) for (x in glyph.bounds.left until glyph.bounds.right) {
+                if (glyph.alpha(x, y) > 0) setPixel(x, y, Color.WHITE)
+            }
+        }
+        root.background = android.graphics.drawable.BitmapDrawable(root.resources, backdrop)
+        inspect(scene).expect(Rule.V1, false)
+        text.setTextColor(Color.WHITE)
+        inspect(scene).expect(Rule.V1, true)
+    }
+
     @Test fun v1UsesThePaintedHaloAndReportsTheOutsideContrast() {
         val root = root(Color.BLACK)
         val text = label("██").apply { textSize = 28f }
@@ -137,6 +156,24 @@ class VisualLintTest {
             root.place(icon, 16, 16, 32, 32)
             inspect(VisualScene(root, controls = listOf(Control(icon, "return", icon)))).expect(Rule.V2, bad)
         }
+    }
+
+    @Test fun v2MeasuresChromaticEdgesOfAuthorArtwork() {
+        val ink = 0xffcf0000.toInt()
+        val backdrop = 0xff007700.toInt()
+        val root = root(backdrop)
+        val bits = Bitmap.createBitmap(46, 46, Bitmap.Config.ARGB_8888)
+        for (y in 8..37) for (x in 19..26) bits.setPixel(x, y, ink)
+        val art = android.graphics.drawable.BitmapDrawable(root.resources, bits)
+        val icon = android.widget.ImageView(context).apply { setImageDrawable(art) }
+        root.place(icon, 50, 40, 46, 46)
+        val scene = VisualScene(root, controls = listOf(Control(icon, "return", icon)))
+        assertTrue(ratio(ink, backdrop) < 3.0)
+        inspect(scene).expect(Rule.V2, true)
+        icon.setImageDrawable(io.github.kazewwk.kmeext.render.ArtworkDrawable(art))
+        inspect(scene).expect(Rule.V2, false)
+        root.setBackgroundColor(ink)
+        inspect(scene).expect(Rule.V2, true)
     }
 
     @Test fun v3UsesRealTypefaceAndRejectsMojibake() {
@@ -277,6 +314,27 @@ class VisualLintTest {
         }
     }
 
+    @Test fun v14AllowsABlankImageMarginAndRejectsAnOpaqueReplacement() {
+        val root = root()
+        val margin = 0xffe6f3fa.toInt()
+        val source = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(margin)
+            setPixels(IntArray(200 * 68) { if (it % 16 < 8) Color.BLUE else Color.LTGRAY },
+                0, 200, 0, 0, 200, 68)
+        }
+        val backdrop = android.widget.ImageView(context).apply {
+            setImageDrawable(android.graphics.drawable.BitmapDrawable(root.resources, source))
+        }
+        val area = Rect(0, 100, 200, 196)
+        root.place(backdrop, 0, 0, 200, 200)
+        val scene = VisualScene(root, wallpaper = WallpaperArea(area, backdrop = backdrop))
+        val authored = inspect(scene)
+        authored.expect(Rule.V14, false)
+        assertTrue(authored.measurements.single { it.rule == Rule.V14 }.measured.contains("100.00% of exposed samples"))
+        root.place(box(margin), 0, 100, 200, 100)
+        inspect(scene).expect(Rule.V14, true)
+    }
+
     @Test fun captionBackingAndDarkGrayFailWhileAllowedSurfacesPass() {
         val root = root(0xff1b1b1b.toInt())
         val caption = label("Caption", Color.WHITE)
@@ -330,6 +388,21 @@ class VisualLintTest {
         inspect(scene).expect(Rule.V5, true)
         overlayParent.visibility = View.INVISIBLE
         inspect(scene).expect(Rule.V5, false)
+    }
+
+    @Test fun v5DistinguishesUnpaintedDecorFromATouchBlocker() {
+        val root = root()
+        val control = box(Color.DKGRAY).apply { isClickable = true }
+        val overlay = box(Color.DKGRAY).apply { setTag(DECORATION_TAG, true) }
+        root.place(control, 10, 10, 50, 50)
+        root.place(overlay, 10, 10, 50, 50)
+        val scene = VisualScene(root, controls = listOf(Control(control, "return")))
+        inspect(scene).expect(Rule.V5, false)
+        overlay.setBackgroundColor(Color.BLACK)
+        inspect(scene).expect(Rule.V5, true)
+        overlay.setBackgroundColor(Color.TRANSPARENT)
+        overlay.isClickable = true
+        inspect(scene).expect(Rule.V5, true)
     }
 
     @Test fun v6CountsDecorationPaintOnUnreadBadge() {

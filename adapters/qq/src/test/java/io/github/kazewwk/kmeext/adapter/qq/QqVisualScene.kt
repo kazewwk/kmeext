@@ -1,5 +1,6 @@
 package io.github.kazewwk.kmeext.adapter.qq
 
+import android.graphics.drawable.BitmapDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -19,10 +20,17 @@ internal fun QqRenderFixture.visualScene(finalRoot: View, page: String, night: B
     val actions = listOf("返回", "聊天设置", "添加", "表情", "更多")
     val navigation = finalRoot.renderedTree().filterIsInstance<QqKmeerNavigationView>().firstOrNull { it.isShown }
     val replacementHeader = finalRoot.renderedTree().filterIsInstance<QqHomeHeaderView>().firstOrNull { it.isShown }
+    val assistantHeader = finalRoot.findViewWithTag<View>("kmeext-qzs-header")
+    val assistantBack = assistantHeader?.renderedTree()?.filterIsInstance<ImageView>()
+        ?.firstOrNull { it.contentDescription == "返回" }
+    fun artworkControl(action: View, role: String, includeIcon: Boolean = true): Control {
+        val icon = if (includeIcon) action.renderedTree().filterIsInstance<ImageView>().firstOrNull { it.isShown } else null
+        return Control(action, role, icon, authorArtwork = icon?.drawable is BitmapDrawable)
+    }
     val controls = buildList {
         if (navigation != null && themedDrawer == null) {
             navigation.renderedTree().filter { it.isShown && it.isClickable && !it.contentDescription.isNullOrBlank() }
-                .forEachIndexed { index, action -> add(Control(action, "kmeer-navigation-$index", action as? ImageView)) }
+                .forEachIndexed { index, action -> add(artworkControl(action, "kmeer-navigation-$index")) }
         }
         tabButtons.forEachIndexed { i, tab ->
             if (drawer == null && themedDrawer == null && navigation == null) {
@@ -32,15 +40,18 @@ internal fun QqRenderFixture.visualScene(finalRoot: View, page: String, night: B
         if (drawer == null) {
             for (image in root.tree().filterIsInstance<ImageView>()) {
                 val name = image.contentDescription?.toString()
-                if (name in actions) add(Control(image, checkNotNull(name), image))
+                if (name in actions && (name != "返回" || assistantBack == null)) {
+                    add(Control(image, checkNotNull(name), image))
+                }
             }
+            assistantBack?.let { add(artworkControl(it, "返回")) }
             if (replacementHeader == null) {
                 root.tree().firstOrNull { it.javaClass.simpleName == "QUISearchBar" }?.let { search ->
                     add(Control(search, "search", search.tree().filterIsInstance<TextView>().firstOrNull(), iconTextLength = 1))
                 }
             } else {
                 replacementHeader.renderedTree().filter { it.isClickable && it.isShown && !it.contentDescription.isNullOrBlank() }
-                    .forEachIndexed { i, entry -> add(Control(entry, "kmeer-title-$i")) }
+                    .forEachIndexed { i, entry -> add(artworkControl(entry, "kmeer-title-$i", entry.contentDescription != "头像")) }
             }
             editor?.let { add(Control(it, "editor")) }
             send?.let { add(Control(it, "send", it, it.background is QqGlyphDrawable)) }

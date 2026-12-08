@@ -29,6 +29,7 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
     private val order = g.drawingOrder()
     private val stacking = order.withIndex().associate { it.value to it.index }
     private val findings = mutableListOf<Finding>()
+    private val measurements = mutableListOf<Finding>()
     private val shadowContrast = mutableListOf<ShadowContrast>()
     private val textBoxes = mutableMapOf<View, Rect>()
     private val bubbleText = scene.bubbles.flatMapTo(mutableSetOf()) { it.content }
@@ -62,10 +63,10 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
         }
         images(placements)
         findings += artworkFindings(scene, g)
-        findings += wallpaperFindings(scene, pixels, g, placements)
+        findings += wallpaperFindings(scene, pixels, g, placements, measurements)
         findings += SceneSurfaceChecks.findings(scene, g, textRuns.values.filter { !visibleText(it.view).isEmpty() })
         return Frame(findings.toList(), identityGeometry(), controlGeometry(scene), pixels, density,
-            shadowContrast.toList(), componentShapes(scene, g))
+            shadowContrast.toList(), componentShapes(scene, g), measurements.toList())
     }
 
     private fun visibleText(view: View): Rect {
@@ -99,6 +100,7 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
     }
 
     private fun text() {
+        val backdrop by lazy { textBackdrop(scene.root, textRuns.values) }
         for ((view, run) in textRuns) {
             val box = visibleText(view)
             val layout = run.layout
@@ -130,19 +132,18 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
                     if (!lineBox.intersect(box)) continue
                     val lineText = content.subSequence(layout.getLineStart(line), layout.getLineEnd(line)).toString()
                     if (lineText.isEmojiOnly()) continue
+                    val glyph = mask.ink(lineBox)
+                    if (glyph.isEmpty) continue
+                    val outside = contrastOnBackdrop(pixels, backdrop, mask, lineBox)
                     if (masks.halo == null) {
-                        val contrast = localContrast(pixels, mask, lineBox)
-                        if (contrast != null && contrast < limit) {
-                            fail(Rule.V1, view, "line ${line + 1}: ${number(contrast)}:1 < $limit:1", mask.ink(lineBox))
+                        if (outside != null) {
+                            measurements += Finding(Rule.V1, view.path(), glyph,
+                                "line ${line + 1}: ${number(outside)}:1, minimum $limit:1")
+                            if (outside < limit) fail(Rule.V1, view, "line ${line + 1}: ${number(outside)}:1 < $limit:1", glyph)
                         }
                     } else {
-                        val glyph = mask.ink(lineBox)
-                        if (glyph.isEmpty) continue
                         val halo = localContrast(pixels, mask, lineBox, masks.reach, searchPastGap = false) { x, y ->
                             masks.halo.alpha(x, y) >= 4
-                        }
-                        val outside = localContrast(pixels, mask, lineBox, masks.reach) { x, y ->
-                            masks.halo.alpha(x, y) == 0
                         }
                         shadowContrast += ShadowContrast(view.path(), glyph, line + 1, halo, outside, limit)
                         val contrast = halo ?: outside
@@ -217,9 +218,18 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
                 icon is ImageView -> drawnImageMask(icon, g)
                 else -> null
             }
+            val drawable = if (control.iconUsesBackground) icon.background else (icon as? ImageView)?.drawable
+            val author = control.authorArtwork || drawable?.chain()?.any { it is io.github.kazewwk.kmeext.render.ArtworkDrawable } == true
+            val chromatic = author && mask?.hasChromaticStrokes() == true
             val contrast = mask?.let { localContrast(pixels, it, box, 12) }
-            if (contrast == null || contrast < 3.0) {
-                fail(Rule.V2, icon, if (contrast == null) "no measurable icon strokes" else "${number(contrast)}:1 < 3:1")
+            val chroma = if (chromatic) localContrast(pixels, mask, box, 12, ::chromaDistance) else null
+            val measured = buildString {
+                append(if (contrast == null) "no measurable icon strokes" else "${number(contrast)}:1 (minimum 3:1)")
+                if (chroma != null) append(", Δab ${number(chroma)} (minimum 30)")
+            }
+            measurements += Finding(Rule.V2, icon.path(), box, measured)
+            if ((contrast == null || contrast < 3.0) && (chroma == null || chroma < 30.0)) {
+                fail(Rule.V2, icon, measured)
             }
         }
     }
@@ -235,6 +245,7 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
 
     private fun controls(decoration: Map<View, Mask>) {
         val targets = scene.controls.map { it.view }.toSet()
+        val withoutDecor by lazy { withoutDecorations(decoration.keys) }
         for (control in scene.controls) {
             val view = control.view
             val baseline = nativeControls[control.role]
@@ -250,9 +261,12 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
             val y = full.centerY()
             val hit = order.asReversed().firstOrNull { candidate ->
                 g.visible(candidate).contains(x, y) &&
-                    (candidate in targets || candidate.isClickable && candidate.isEnabled ||
-                        (decoration[candidate]?.alpha(x, y) ?: 0) > 0)
+                    (candidate in targets || candidate.isEnabled && (candidate.isClickable || candidate.isLongClickable) ||
+                        (decoration[candidate]?.alpha(x, y) ?: 0) > 0 &&
+                        pixelsVisiblyDiffer(pixels[x, y], withoutDecor[x, y]))
             }
+            measurements += Finding(Rule.V5, view.path(), Rect(box),
+                "${control.role}: center ($x,$y) hit ${hit?.path() ?: "nothing"}")
             if (hit == null || !hit.isInside(view)) {
                 fail(Rule.V5, view, "${control.role}: center ($x,$y) hit ${hit?.path() ?: "nothing"}")
             }
@@ -265,6 +279,17 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
                 fail(Rule.V5, view, "${control.role}: touch ${box.width()}×${box.height()}px " +
                     "< native ${baseline.box.width()}×${baseline.box.height()}px")
             }
+        }
+    }
+
+    private fun withoutDecorations(decorations: Set<View>): Pixels {
+        val alphas = decorations.associateWith { it.alpha }
+        return try {
+            decorations.forEach { it.alpha = 0f }
+            val bitmap = screenshot(scene.root)
+            try { Pixels(bitmap) } finally { bitmap.recycle() }
+        } finally {
+            alphas.forEach { (view, alpha) -> view.alpha = alpha }
         }
     }
 

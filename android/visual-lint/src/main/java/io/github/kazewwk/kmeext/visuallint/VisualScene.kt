@@ -16,7 +16,10 @@ enum class Rule { V1, V2, V3, V4, V5, V6, V7, V8, V8b, V8c, V9, V10, V11, V12, V
 
 data class Finding(val rule: Rule, val element: String, val box: Rect, val measured: String)
 
-data class Control(val view: View, val role: String, val icon: View? = null, val iconUsesBackground: Boolean = false, val iconTextLength: Int = 0)
+data class Control(
+    val view: View, val role: String, val icon: View? = null, val iconUsesBackground: Boolean = false,
+    val iconTextLength: Int = 0, val authorArtwork: Boolean = false,
+)
 data class Column(val list: String, val role: String, val view: View, val right: Boolean = false)
 data class Bubble(
     val row: View, val view: View, val content: List<View>, val self: Boolean, val role: String = "text",
@@ -74,6 +77,7 @@ data class Frame(
     val density: Float,
     val shadowContrast: List<ShadowContrast> = emptyList(),
     val shapes: Map<String, ShapeEdges> = emptyMap(),
+    val measurements: List<Finding> = emptyList(),
 )
 
 data class ShapeEdges(val element: ElementBox, val rows: IntArray, val columns: IntArray)

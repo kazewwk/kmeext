@@ -37,10 +37,39 @@ internal fun lightness(color: Int): Double = luminance(color).let {
     if (it <= 216.0 / 24389) it * (24389.0 / 27) else 116 * Math.cbrt(it) - 16
 }
 
+internal fun chromaDistance(first: Int, second: Int): Double {
+    fun ab(color: Int): Pair<Double, Double> {
+        val r = linear[Color.red(color)]
+        val g = linear[Color.green(color)]
+        val b = linear[Color.blue(color)]
+        fun lab(value: Double) = if (value > 216.0 / 24389) Math.cbrt(value) else (24389.0 / 27 * value + 16) / 116
+        val y = lab(.2126729 * r + .7151522 * g + .0721750 * b)
+        return 500 * (lab((.4124564 * r + .3575761 * g + .1804375 * b) / .95047) - y) to
+            200 * (y - lab((.0193339 * r + .1191920 * g + .9503041 * b) / 1.08883))
+    }
+    val (a1, b1) = ab(first)
+    val (a2, b2) = ab(second)
+    return kotlin.math.hypot(a1 - a2, b1 - b2)
+}
+
 internal class Mask(val bounds: Rect, private val pixels: IntArray) {
-    fun alpha(x: Int, y: Int): Int = if (bounds.contains(x, y)) {
-        Color.alpha(pixels[(y - bounds.top) * bounds.width() + x - bounds.left])
-    } else 0
+    fun alpha(x: Int, y: Int): Int = Color.alpha(color(x, y))
+
+    private fun color(x: Int, y: Int): Int =
+        if (bounds.contains(x, y)) pixels[(y - bounds.top) * bounds.width() + x - bounds.left] else 0
+
+    fun hasChromaticStrokes(): Boolean {
+        val hsv = FloatArray(3)
+        var opaque = 0
+        var chromatic = 0
+        for (color in pixels) {
+            if (Color.alpha(color) < 224) continue
+            opaque++
+            Color.colorToHSV(color, hsv)
+            if (hsv[1] >= .18f && hsv[2] >= .12f) chromatic++
+        }
+        return chromatic >= maxOf(3, opaque / 20)
+    }
 
     fun ink(box: Rect = bounds, minAlpha: Int = 1): Rect {
         var left = box.right
@@ -180,6 +209,7 @@ internal fun drawnImageMask(view: android.widget.ImageView, g: ViewGeometry): Ma
 
 internal fun localContrast(
     pixels: Pixels, mask: Mask, area: Rect, radius: Int = 6,
+    difference: (Int, Int) -> Double = ::ratio,
     searchPastGap: Boolean = true, eligible: ((Int, Int) -> Boolean)? = null,
 ): Double? {
     val strengths = ArrayList<Double>()
@@ -201,7 +231,7 @@ internal fun localContrast(
                 if (bx !in 0 until pixels.width || by !in 0 until pixels.height) break
                 if (mask.alpha(bx, by) == 0) {
                     val accepted = eligible?.invoke(bx, by) != false
-                    if (accepted) nearby += ratio(pixels[x, y], pixels[bx, by])
+                    if (accepted) nearby += difference(pixels[x, y], pixels[bx, by])
                     if (accepted || !searchPastGap) break
                 }
             }
@@ -212,6 +242,50 @@ internal fun localContrast(
     strengths.sort()
     // Ignore isolated antialiasing/noise without allowing one bright pixel to pass an unreadable run.
     return strengths[strengths.size / 5]
+}
+
+internal fun contrastOnBackdrop(pixels: Pixels, backdrop: Pixels, mask: Mask, area: Rect): Double? {
+    val ink = mask.ink(area)
+    if (ink.isEmpty) return null
+    var peak = 0
+    for (y in ink.top until ink.bottom) for (x in ink.left until ink.right) peak = maxOf(peak, mask.alpha(x, y))
+    val core = (peak * .82f).toInt().coerceAtLeast(1)
+    val samples = ArrayList<Double>()
+    for (y in ink.top until ink.bottom) for (x in ink.left until ink.right) {
+        if (mask.alpha(x, y) >= core) samples += ratio(pixels[x, y], backdrop[x, y])
+    }
+    samples.sort()
+    return samples[samples.size / 5]
+}
+
+internal fun textBackdrop(root: View, runs: Collection<HostText>): Pixels {
+    val labels = runs.mapNotNull { it.view as? TextView }
+    val ink = labels.associateWith { it.textColors to it.hintTextColors }
+    val shadows = labels.associateWith { it.paint.shadowLayerColorLong }
+    return try {
+        for (label in labels) {
+            label.setTextColor(Color.TRANSPARENT)
+            label.setHintTextColor(Color.TRANSPARENT)
+            val paint = label.paint
+            if (paint.shadowLayerRadius > 0f) {
+                paint.setShadowLayer(paint.shadowLayerRadius, paint.shadowLayerDx, paint.shadowLayerDy, Color.TRANSPARENT)
+            }
+        }
+        runs.forEach { it.suppressInk?.invoke(true) }
+        val bitmap = screenshot(root)
+        try { Pixels(bitmap) } finally { bitmap.recycle() }
+    } finally {
+        runs.forEach { it.suppressInk?.invoke(false) }
+        for (label in labels) {
+            val (text, hint) = ink.getValue(label)
+            label.setTextColor(text)
+            label.setHintTextColor(hint)
+            val paint = label.paint
+            if (paint.shadowLayerRadius > 0f) {
+                paint.setShadowLayer(paint.shadowLayerRadius, paint.shadowLayerDx, paint.shadowLayerDy, shadows.getValue(label))
+            }
+        }
+    }
 }
 
 private val directions = listOf(-1 to 0, 1 to 0, 0 to -1, 0 to 1)

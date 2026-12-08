@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.DrawableWrapper
@@ -16,35 +17,55 @@ import kotlin.math.sqrt
 
 internal fun wallpaperFindings(
     scene: VisualScene, pixels: Pixels, geometry: ViewGeometry, placements: List<Placement>,
+    measurements: MutableList<Finding>,
 ): List<Finding> {
     val wallpaper = scene.wallpaper?.takeIf { it.expected } ?: return emptyList()
     val area = Rect(wallpaper.box)
     if (!area.intersect(pixels.box) || area.width() < 16 || area.height() < 16) return emptyList()
-    val uniform = uniformWallTiles(pixels, area)
-    if (uniform < .90) return emptyList()
+    val (spread, uniform) = uniformWallTiles(pixels, area)
+    val measured = "RGB σ ${number(spread)} (threshold 2.5), ${number(uniform * 100)}% of tiles σ < 1.5 (threshold 90%)"
+    if (spread >= 2.5 || uniform < .90) {
+        measurements += Finding(Rule.V14, scene.host.path(), area, measured)
+        return emptyList()
+    }
     val backdrop = wallpaper.backdrop
-    if (backdrop != null && placements.any { it.view.isInside(backdrop) }) {
-        val bounds = geometry.visible(backdrop)
-        if (!bounds.isEmpty) {
-            val bitmap = Bitmap.createBitmap(pixels.width, pixels.height, Bitmap.Config.ARGB_8888)
-            try {
-                backdrop.draw(Canvas(bitmap).apply { concat(geometry.matrix(backdrop)) })
-                val authoredLayer = Pixels(bitmap)
-                // An illustrated wallpaper can have an intentional blank margin. Verify
-                // that the exposed area itself is blank in the otherwise detailed artwork.
-                if (uniformWallTiles(authoredLayer, bounds) < .90 && uniformWallTiles(authoredLayer, area) >= .90) {
-                    return emptyList()
+    if (backdrop != null && !geometry.visible(backdrop).isEmpty) {
+        val artwork = placements.filter {
+            it.view.isInside(backdrop) && RectF.intersects(it.drawn, RectF(area))
+        }.map { it.view }.distinct()
+        if (artwork.isNotEmpty()) {
+            // Only grant the blank-margin exception when removing the loaded picture
+            // changes the exposed pixels. An opaque replacement can hide a loaded image.
+            val alphas = artwork.associateWith { it.alpha }
+            val contribution = try {
+                artwork.forEach { it.alpha = 0f }
+                val bitmap = screenshot(scene.root)
+                try {
+                    val withoutArt = Pixels(bitmap)
+                    val step = maxOf(2, minOf(area.width(), area.height()) / 48)
+                    var changed = 0
+                    var sampled = 0
+                    for (y in area.top until area.bottom step step) for (x in area.left until area.right step step) {
+                        sampled++
+                        if (pixelsVisiblyDiffer(pixels[x, y], withoutArt[x, y])) changed++
+                    }
+                    changed.toDouble() / sampled
+                } finally {
+                    bitmap.recycle()
                 }
             } finally {
-                bitmap.recycle()
+                alphas.forEach { (view, alpha) -> view.alpha = alpha }
             }
+            val proof = "$measured; image affects ${number(contribution * 100)}% of exposed samples (minimum 90%)"
+            measurements += Finding(Rule.V14, scene.host.path(), area, proof)
+            if (contribution >= .90) return emptyList()
+            return listOf(Finding(Rule.V14, scene.host.path(), area, proof))
         }
     }
-    return listOf(Finding(Rule.V14, scene.host.path(), area,
-        "${number(uniform * 100)}% of exposed wallpaper tiles have RGB σ < 1.5 despite image artwork"))
+    return listOf(Finding(Rule.V14, scene.host.path(), area, "$measured; no contributing image"))
 }
 
-private fun uniformWallTiles(pixels: Pixels, area: Rect): Double {
+private fun uniformWallTiles(pixels: Pixels, area: Rect): Pair<Double, Double> {
     // Inspect tiles within the exposed area. A row of text or a status glyph must not
     // make an otherwise uniform replacement pass the check.
     val step = maxOf(2, minOf(area.width(), area.height()) / 48)
@@ -80,11 +101,11 @@ private fun uniformWallTiles(pixels: Pixels, area: Rect): Double {
         totalCount += count
     }
     // A gentle gradient can have nearly uniform tiles while varying across the region.
-    return if (tiles == 0 || deviation(total, totalSquares, totalCount) >= 2.5) 0.0
-        else uniform.toDouble() / tiles
+    return if (tiles == 0) 0.0 to 0.0
+        else deviation(total, totalSquares, totalCount) to uniform.toDouble() / tiles
 }
 
-private fun Drawable.chain(): Sequence<Drawable> = generateSequence(this) {
+internal fun Drawable.chain(): Sequence<Drawable> = generateSequence(this) {
     when {
         it is DrawableWrapper -> it.drawable
         it.current !== it -> it.current

@@ -58,6 +58,12 @@ class VisualReport(
                 })))
         }
         json.put("rules", rules)
+        if (frame.measurements.isNotEmpty()) {
+            json.put("measurements", JSONArray(frame.measurements.map { sample ->
+                JSONObject().put("rule", sample.rule.name).put("path", sample.element).put("measured", sample.measured)
+                    .put("bbox", JSONArray(listOf(sample.box.left, sample.box.top, sample.box.right, sample.box.bottom)))
+            }))
+        }
         if (frame.shadowContrast.isNotEmpty()) {
             json.put("shadowContrast", JSONArray(frame.shadowContrast.map { sample ->
                 JSONObject().put("path", sample.path).put("line", sample.line)

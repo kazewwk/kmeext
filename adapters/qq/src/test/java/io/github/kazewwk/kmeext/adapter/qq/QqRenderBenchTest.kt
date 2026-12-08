@@ -34,9 +34,12 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.Button
 import io.github.kazewwk.kmeext.visuallint.Frame
+import io.github.kazewwk.kmeext.visuallint.Rule as VisualRule
+import io.github.kazewwk.kmeext.visuallint.VisualLint
 import io.github.kazewwk.kmeext.visuallint.VisualNinePatchShadow
 import io.github.kazewwk.kmeext.visuallint.VisualReport
 import io.github.kazewwk.kmeext.visuallint.referenceBubbleEdges
+import io.github.kazewwk.kmeext.visuallint.screenshot
 import io.github.kazewwk.kmeext.visuallint.withoutFrameworkAnimations
 import io.github.kazewwk.kmeext.visuallint.withPressureFont
 import android.widget.ImageView
@@ -3496,6 +3499,22 @@ class QqRenderBenchTest {
                 val title = checkNotNull(header.findViewWithTag<TextView>("kmeext-qzs-title"))
                 val left = checkNotNull(header.control("返回")) as ImageView
                 val right = checkNotNull(header.findViewWithTag<ImageView>("kmeext-qzs-fold"))
+                val decor = host.activity.window.decorView
+                val original = host.newFixture("assistant", false)
+                host.layout(original.root, content.width, content.height)
+                val nativeControls = VisualLint.controlGeometry(original.visualScene(original.root, "assistant"))
+                assertEquals(left, fixture.visualScene(decor, "assistant").controls.single { it.role == "返回" }.view)
+                fun backFindings() = screenshot(decor).let { bitmap ->
+                    try {
+                        VisualLint(fixture.visualScene(decor, "assistant"), bitmap, nativeControls).inspect()
+                            .findings.filter { it.rule == VisualRule.V5 && it.measured.startsWith("返回:") }
+                    } finally { bitmap.recycle() }
+                }
+                val visibleBack = backFindings()
+                assertTrue(visibleBack.toString(), visibleBack.isEmpty())
+                left.isEnabled = false
+                try { assertTrue(backFindings().any { "enabled=false" in it.measured }) }
+                finally { left.isEnabled = true }
                 val list = checkNotNull(fixture.list)
                 val status = content.qqStatusBarHeight()
                 val buttonTop = status + (fixture.dp(100) + status) / 2 - fixture.dp(30)
