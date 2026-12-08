@@ -335,20 +335,20 @@ class KmeerInteropTest {
         assertEquals(6, samples.size)
         for (sample in samples) temporary { directory ->
             val manager = KmeextManagerProvider.get(context)
-            val expected = signature(KmeerTheme.read(sample.toPath()))
+            val expected = signature(KmeerTheme.read(sample.toPath(), File(directory, "original").toPath()))
             val result = manager.themes.import(Uri.fromFile(sample))
             assertTrue(result.toString(), result is ImportResult.Success)
             val id = (result as ImportResult.Success).theme.id
             val packed = File(directory, "installed.kxtheme")
             manager.themes.export(id, Uri.fromFile(packed)).getOrThrow()
             val installed = LoadedTheme.load(packed.toPath())
-            val before = installed.source.use { signature(KmeerExportMapping.from(installed).theme) }
+            val before = installed.source.use { signature(KmeerExportMapping.from(installed, File(directory, "mapped").toPath()).theme) }
             val output = File(directory, "export.cmo.png")
             val checklist = output.outputStream().use { DefaultKmeerExporter(context, manager).export(id, it) }
             assertEquals(expected, before)
             assertEquals(expected.resources.keys, checklist.resourceIds)
             assertEquals(expected.settings.keys, checklist.settingIds)
-            assertEquals(expected, signature(KmeerTheme.read(output.toPath())))
+            assertEquals(expected, signature(KmeerTheme.read(output.toPath(), File(directory, "readback").toPath())))
             sdkReopensExport(output, File(directory, "reopened.realm"), expected)
             println("${sample.name}: ${checklist.resourceIds.size} resources, ${checklist.settingIds.size} settings")
         }

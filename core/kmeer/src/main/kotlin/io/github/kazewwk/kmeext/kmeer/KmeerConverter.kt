@@ -41,7 +41,9 @@ class KmeerConverter(private val pngReader: KmeerPngReader) {
     }
 
     fun convert(input: Path, output: Path, baseDir: Path? = null): ConversionReport =
-        convert(atStage(KmeerImportStage.CMO) { KmeerTheme.read(input) }, output, baseDir)
+        withKmeerStaging { staging ->
+            convert(atStage(KmeerImportStage.CMO) { KmeerTheme.read(input, staging) }, output, baseDir)
+        }
 
     /** Identifies a distribution ZIP by its entries while preserving native Kmeext archives. */
     fun isThemeArchive(input: Path): Boolean = try {
@@ -64,9 +66,11 @@ class KmeerConverter(private val pngReader: KmeerPngReader) {
                 bytes.copyOf(size)
             }
         }
-        if (PngStructure.matches(header)) return mapOf(input.fileName.toString() to convert(
-            atStage(KmeerImportStage.CMO) { KmeerTheme.read(input) }, output, null, baseRepository = bases,
-        ))
+        if (PngStructure.matches(header)) return withKmeerStaging { staging ->
+            mapOf(input.fileName.toString() to convert(
+                atStage(KmeerImportStage.CMO) { KmeerTheme.read(input, staging) }, output, null, baseRepository = bases,
+            ))
+        }
         if (header.size < 4 || header[0] != 'P'.code.toByte() || header[1] != 'K'.code.toByte()) {
             throw KmeerFormatException("Expected ZIP or CMO PNG", stage = KmeerImportStage.RECOGNITION)
         }
@@ -544,7 +548,7 @@ private class StyleConversion(
 
     private fun media(id: String, path: String, kind: MediaKind = MediaKind.IMAGE): KmeerAssets.Reference? {
         val loose = theme.looseMedia[id].takeUnless { id in theme.resources }
-        val input = theme.resources[id] ?: loose?.let { KmeerResource(mapOf(KmeerDensity.QHD to it.bytes)) } ?: return null
+        val input = theme.resources[id] ?: loose?.let { KmeerResource.fromAssets(mapOf(KmeerDensity.QHD to it.asset)) } ?: return null
         val converted = atStage(KmeerImportStage.MEDIA, loose?.ordinal, loose?.member) {
             val usable = if (path == "components.avatar.frame") {
                 KmeerResource.fromAssets(input.assets.filterValues { it.media() == Media.PNG && assets.isAvatarFrame(it.bytes()) })
@@ -654,7 +658,7 @@ private class StyleConversion(
     }
 
     private fun preferredAsset(id: String): KmeerAsset? =
-        theme.resources[id]?.preferredAsset(KmeerDensity.QHD) ?: theme.looseMedia[id]?.bytes?.let(::KmeerAsset)
+        theme.resources[id]?.preferredAsset(KmeerDensity.QHD) ?: theme.looseMedia[id]?.asset
 
     private fun imageSample(id: String): KmeerImageSample? {
         if (id !in imageSamples) {

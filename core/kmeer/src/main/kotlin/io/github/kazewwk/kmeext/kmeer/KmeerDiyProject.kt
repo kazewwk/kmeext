@@ -51,7 +51,7 @@ object KmeerDiyProject {
             override fun close() = Unit // The outer scope owns the file.
         }
         val zip = atStage(KmeerImportStage.DIRECTORY) {
-            ZipArchive.open(payload, ZipLimits(maxRatio = 2000, maxDirectoryBytes = MIB.toLong()),
+            ZipArchive.open(payload, ZipLimits(maxEntryBytes = MAX_INPUT.toLong(), maxRatio = 2000, maxDirectoryBytes = MIB.toLong()),
                 legacyNameCharset = Charset.forName("GB18030"))
         }
         zip.use {
@@ -60,6 +60,9 @@ object KmeerDiyProject {
             val totalLimit = MAX_INPUT.toLong() - end
             checkFormat(files.sumOf { it.declaredSize } <= totalLimit) { "DIY 工程解压总量超过 256 MiB" }
             for (entry in files) {
+                checkFormat(entry.declaredSize <= MAX_ASSET) {
+                    "DIY 素材 ${entry.name} 超过 Kmeext 64 MiB 单条目上限（Kmeer 构建器允许视频至 160 MiB）"
+                }
                 val extension = entry.name.substringAfterLast('.', "").lowercase()
                 if (extension == "ini") {
                     checkFormat(entry.declaredSize <= INI_BYTES) { "DIY 配置 ${entry.name} 超过 1 MiB" }

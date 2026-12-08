@@ -4,6 +4,8 @@ import io.github.kazewwk.kmeext.theme.LoadedTheme
 import io.github.kazewwk.kmeext.theme.ThemeResolver
 import io.github.kazewwk.kmeext.theme.source.MemoryThemeSource
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import kotlin.test.assertContentEquals
@@ -12,6 +14,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class KmeerExportMetadataTest {
+    @TempDir lateinit var temporary: Path
     @ParameterizedTest
     @CsvSource("usagi,rabbit", "hana,flower", "amai,sweet", "ocha,tea", "scarlet,flan", "breeze,ccon", "rrine,ling")
     fun exportsOnlyKmeerHostNamesForGlobalAndSections(alias: String, expected: String) {
@@ -71,6 +74,6 @@ class KmeerExportMetadataTest {
             put(KMEER_SOURCE_INFO, ini)
             parents?.let { put(ThemeResolver.SECTION_PARENTS, it.toByteArray()) }
         })
-        return source.use { KmeerExportMapping.from(LoadedTheme.load(it)) }
+        return source.use { KmeerExportMapping.from(LoadedTheme.load(it), temporary) }
     }
 }

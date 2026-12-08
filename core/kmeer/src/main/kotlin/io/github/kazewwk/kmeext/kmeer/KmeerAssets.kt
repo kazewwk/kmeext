@@ -88,7 +88,7 @@ internal class KmeerAssets(private val root: Path, private val pngReader: KmeerP
         val source = buildJsonObject {
             put("resources", buildJsonObject {
                 val media = theme.looseMedia.mapValues { (_, loose) ->
-                    KmeerResource(mapOf(KmeerDensity.QHD to loose.bytes))
+                    KmeerResource.fromAssets(mapOf(KmeerDensity.QHD to loose.asset))
                 } + theme.resources
                 for ((id, resource) in media) put(id, buildJsonObject {
                     for ((density, asset) in resource.assets) {

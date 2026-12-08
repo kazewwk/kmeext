@@ -8,6 +8,8 @@ import io.github.kazewwk.kmeext.kmeer.KmeerDiyProject
 import io.github.kazewwk.kmeext.kmeer.KmeerExportChecklist
 import io.github.kazewwk.kmeext.kmeer.KmeerExportMapping
 import io.github.kazewwk.kmeext.kmeer.KmeerExportOmission
+import io.github.kazewwk.kmeext.kmeer.KmeerFormatException
+import io.github.kazewwk.kmeext.kmeer.KmeerVideoParts
 import io.github.kazewwk.kmeext.kmeer.KmeerTheme
 import io.github.kazewwk.kmeext.manager.api.HostApp
 import io.github.kazewwk.kmeext.manager.api.KmeerExportCheck
@@ -58,11 +60,12 @@ class DefaultKmeerExporter(context: Context, private val manager: KmeextManager)
             val mapping = prepareCmo(load(scheme, directory))
             val omissions = mapping.checklist.omissions
             val hasContent = mapping.checklist.resourceIds.isNotEmpty() || mapping.checklist.settingIds.isNotEmpty()
-            val bytes = mapping.theme.resources.values.sumOf { resource -> resource.variants.values.sumOf { it.size.toLong() } }
+            val bytes = mapping.theme.resources.values.sumOf { it.sizes.values.sum() }
             listOf(
                 KmeerExportCheck("必要素材", if (hasContent) PASSED else WARNING,
                     if (hasContent) "${mapping.checklist.resourceIds.size} 项素材，${mapping.checklist.settingIds.size} 项设置" else "方案只有封面和主题信息"),
-                KmeerExportCheck("资源大小", if (bytes < 256L * 1024 * 1024) PASSED else FAILED),
+                KmeerExportCheck("资源大小", PASSED,
+                    "$bytes 字节，Kmeext 单条目上限 64 MiB（Kmeer 构建器视频可至 160 MiB）"),
                 hostModuleCheck(mapping),
                 KmeerExportCheck("混搭资格", if (scheme.layers.size > 1) WARNING else PASSED,
                     "多层方案将按 QQ 浅色预览合并".takeIf { scheme.layers.size > 1 }),
@@ -99,7 +102,7 @@ class DefaultKmeerExporter(context: Context, private val manager: KmeextManager)
         val archive = directory.resolve("theme.kxtheme")
         manager.themes.export(id, Uri.fromFile(archive.toFile())).getOrThrow()
         val theme = LoadedTheme.load(archive)
-        return theme.source.use { prepare(KmeerExportMapping.from(theme)) }
+        return theme.source.use { prepare(KmeerExportMapping.from(theme, directory.resolve("source-media"))) }
     }
 
     private suspend fun load(scheme: Scheme, directory: Path): KmeerExportMapping {
@@ -122,23 +125,15 @@ class DefaultKmeerExporter(context: Context, private val manager: KmeextManager)
             override val description = scheme.name
             override fun list() = emptyList<String>()
             override fun exists(path: String) = preview.assets.exists(path)
-            override fun size(path: String): Long? = null
+            override fun size(path: String): Long? = preview.assets.size(path)
             override fun open(path: String): InputStream = preview.assets.open(path) ?: error("找不到素材 $path")
-            override fun read(path: String): ByteArray = open(path).use {
-                val output = ByteArrayOutputStream()
-                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                while (true) {
-                    val count = it.read(buffer)
-                    if (count < 0) break
-                    require(output.size() + count <= 64 * 1024 * 1024) { "素材 $path 超过 64 MiB" }
-                    output.write(buffer, 0, count)
-                }
-                output.toByteArray()
-            }
+            override fun copyTo(path: String, output: OutputStream): Long = preview.assets.copyTo(path, output)
+            override fun read(path: String): ByteArray = error("方案素材必须按流读取")
+
         }
         val manifest = ThemeManifest(1, scheme.baseId, LocalizedText.of(scheme.name),
             requireNotNull(SemVer.parseOrNull("1.0.0")), null, ThemeKind.BASE, null, setOf(HostTarget.QQ))
-        val mapping = KmeerExportMapping.from(LoadedTheme(manifest, preview.theme, null, source))
+        val mapping = KmeerExportMapping.from(LoadedTheme(manifest, preview.theme, null, source), directory.resolve("source-media"))
         val extras = buildList {
             if (scheme.perConversation.isNotEmpty()) add(KmeerExportOmission("perConversation", "Kmeer 主题没有会话专属外观"))
             if (scheme.layers.isNotEmpty()) add(KmeerExportOmission("layers", "混搭已按 QQ 浅色外观合并"))
@@ -166,8 +161,14 @@ class DefaultKmeerExporter(context: Context, private val manager: KmeextManager)
         CmoContainer.write(requireNotNull(theme.preview), key, realm, output)
     }
 
-    private fun prepareCmo(mapping: KmeerExportMapping): KmeerExportMapping {
+    private fun prepareCmo(input: KmeerExportMapping): KmeerExportMapping {
+        val mapping = input.forCmoVideos()
         val theme = mapping.theme
+        val payload = theme.resources.values.sumOf { it.sizes.values.sum() }
+        if (payload > 256L * 1024 * 1024) throw KmeerFormatException("导出素材总量超过 256 MiB")
+        for ((id, resource) in theme.resources) {
+            if (id.endsWith("_anim_bg")) resource.sizes.values.forEach { KmeerVideoParts.lengths(it) }
+        }
         val preview = compatibleCmoPreview(requireNotNull(theme.preview))
         val originalCover = requireNotNull(theme.cover)
         val maxCover = KmeerRealmWriter.MAX_KMEER_COVER_BYTES
@@ -176,7 +177,7 @@ class DefaultKmeerExporter(context: Context, private val manager: KmeextManager)
             originalCover.contentEquals(theme.preview) && preview.size <= maxCover -> preview
             else -> originalCover.reencodePng("主题封面") { it.size <= maxCover }
         }
-        return mapping.copy(theme = theme.copy(preview = preview, cover = cover)).forCmoVideos()
+        return mapping.copy(theme = theme.copy(preview = preview, cover = cover))
     }
 
     private fun neutralPreview(): ByteArray = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888).apply {

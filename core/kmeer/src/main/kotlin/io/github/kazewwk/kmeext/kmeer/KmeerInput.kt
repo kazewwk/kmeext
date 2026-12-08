@@ -6,6 +6,8 @@ import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.io.path.ExperimentalPathApi
+import kotlin.io.path.deleteRecursively
 
 enum class KmeerImportStage(val summary: String) {
     RECOGNITION("无法识别主题文件"), DIRECTORY("无法读取 ZIP 目录"), CMO("无法读取 Kmeer CMO"),
@@ -83,3 +85,13 @@ internal fun ByteArray.kmeerText(): DecodedKmeerText {
 }
 
 internal const val DAMAGED_THEME_INFO = "主题信息.ini 含无效编码，已忽略无法解码的字符。"
+
+@OptIn(ExperimentalPathApi::class)
+internal inline fun <T> withKmeerStaging(block: (Path) -> T): T {
+    val staging = Files.createTempDirectory("kmeer-import-")
+    return try {
+        block(staging)
+    } finally {
+        staging.deleteRecursively()
+    }
+}

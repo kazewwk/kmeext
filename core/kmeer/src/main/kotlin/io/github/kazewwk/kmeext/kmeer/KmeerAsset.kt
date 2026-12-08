@@ -15,6 +15,8 @@ internal class KmeerAsset private constructor(private val data: ByteArray?, priv
 
     fun open(): InputStream = data?.inputStream() ?: Files.newInputStream(requireNotNull(file))
 
+    internal val filePath: Path? get() = file
+
     fun bytes(): ByteArray = data ?: Files.readAllBytes(requireNotNull(file))
 
     fun media(): Media? = Media.detect(data ?: open().use { input ->

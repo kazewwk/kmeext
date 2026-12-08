@@ -57,7 +57,7 @@ class KmeerDiyProjectTest {
         val installed = temporary.resolve("installed.kxtheme")
         KmeerConverter().convert(KmeerDiyProject.read(project, Files.createTempDirectory(temporary, "unpacked-")), installed)
         val pkg = LoadedTheme.load(installed)
-        val plan = pkg.source.use { KmeerExportMapping.from(pkg) }
+        val plan = pkg.source.use { KmeerExportMapping.from(pkg, temporary.resolve("stage")) }
         Files.newOutputStream(project).use { KmeerDiyProject.write(plan.theme, it) }
 
         val next = KmeerDiyProject.read(project, Files.createTempDirectory(temporary, "unpacked-"))
@@ -173,7 +173,7 @@ class KmeerDiyProjectTest {
         val png = samplePng()
         Files.write(Files.createDirectory(folder.resolve("assets")).resolve("chat.png"), png)
         val loaded = LoadedTheme.load(folder)
-        val mapped = loaded.source.use { KmeerExportMapping.from(loaded) }
+        val mapped = loaded.source.use { KmeerExportMapping.from(loaded, temporary.resolve("stage-native")) }
         assertEquals(setOf("bubble_my", "chat_main_bg_1"), mapped.checklist.resourceIds)
         assertContentEquals(png, mapped.theme.resources.getValue("bubble_my").variants.getValue(KmeerDensity.HD))
         assertEquals("#FF112233", mapped.theme.settings.getValue("bubble_text_color_my"))

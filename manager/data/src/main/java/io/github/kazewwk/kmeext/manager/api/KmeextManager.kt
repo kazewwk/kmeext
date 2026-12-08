@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.serialization.json.JsonObject
 import java.io.InputStream
+import java.io.OutputStream
 
 /**
  * Contract between the manager UI and the manager data layer.
@@ -284,6 +285,10 @@ data class ResolvedPreview(
 interface PreviewAssets {
     fun open(path: String): InputStream?
     fun exists(path: String): Boolean
+    fun size(path: String): Long? = null
+    fun copyTo(path: String, output: OutputStream): Long =
+        open(path)?.use { it.copyTo(output) } ?: error("找不到素材 $path")
+
     /** Source reference accepted by scheme overrides for a resolved preview asset. */
     fun editorReference(path: String): String? = null
 }

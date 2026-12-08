@@ -98,7 +98,7 @@ class KmeerThemeArchiveTest {
         val ini = "主题名称=青岚\n作者=林风".toByteArray(Charset.forName("GBK"))
         val cmo = Files.write(temporary.resolve("gbk.cmo.png"),
             withIconReference("图.png", KmeerStringCodec.encode(ini)))
-        val theme = KmeerTheme.read(cmo)
+        val theme = KmeerTheme.read(cmo, temporary)
         assertEquals("青岚", theme.info.name)
         assertEquals("林风", theme.info.author)
         assertTrue(theme.notices.isEmpty())
@@ -111,7 +111,7 @@ class KmeerThemeArchiveTest {
         val ini = "主题名称=青".toByteArray() + invalid + "岚\n作者=林".toByteArray() + invalid + "风".toByteArray()
         val cmo = Files.write(temporary.resolve("damaged.cmo.png"),
             withIconReference("图.png", KmeerStringCodec.encode(ini)))
-        val theme = KmeerTheme.read(cmo)
+        val theme = KmeerTheme.read(cmo, temporary)
         assertEquals("青岚", theme.info.name)
         assertEquals("林风", theme.info.author)
         assertEquals("图.png", theme.settings["home_top_ico_logo"])
@@ -122,7 +122,7 @@ class KmeerThemeArchiveTest {
     @Test
     fun skipsBrokenStyleInfoRecordAndKeepsOtherSettings() {
         val cmo = Files.write(temporary.resolve("broken-info.cmo.png"), withIconReference("图.png", "!"))
-        val theme = KmeerTheme.read(cmo)
+        val theme = KmeerTheme.read(cmo, temporary)
         assertEquals("图.png", theme.settings["home_top_ico_logo"])
         assertTrue(assertManifest(cmo, "Kmeer 主题", null).notices.any { "无法读取主题信息.ini" in it })
     }

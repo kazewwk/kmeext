@@ -13,6 +13,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
+import java.io.OutputStream
+import java.nio.file.Files
+import java.nio.file.Path
 
 data class KmeerExportOmission(val path: String, val reason: String)
 
@@ -43,14 +46,16 @@ data class KmeerExportMapping(
     }
 
     companion object {
-        fun from(theme: LoadedTheme): KmeerExportMapping = ThemeMapping(theme).build()
+        /** Staged asset files are owned by the caller's export workspace. */
+        fun from(theme: LoadedTheme, staging: Path): KmeerExportMapping = ThemeMapping(theme, staging).build()
     }
 }
 
-private class ThemeMapping(private val input: LoadedTheme) {
+private class ThemeMapping(private val input: LoadedTheme, private val staging: Path) {
     private val source = input.source
     private val manifest = input.manifest
-    private val cover = manifest.cover?.takeIf(source::exists)?.let(source::read)
+    private val staged = mutableMapOf<String, KmeerAsset>()
+    private var stagingBytes = 0L
     private val resources = linkedMapOf<String, KmeerResource>()
     private val settings = linkedMapOf<String, String>()
     private val omissions = linkedMapOf<String, String>()
@@ -95,7 +100,8 @@ private class ThemeMapping(private val input: LoadedTheme) {
             }
             reverseStyle(report)
         }
-        val preview = provenance?.get("preview").text()?.takeIf(source::exists)?.let(source::read)
+        val cover = manifest.cover?.takeIf(source::exists)?.let { stagedAsset(it, 16 * MIB).bytes() }
+        val preview = provenance?.get("preview").text()?.takeIf(source::exists)?.let { stagedAsset(it, 16 * MIB).bytes() }
             ?: cover?.takeIf { PngStructure.matches(it) }
         return KmeerExportMapping(
             KmeerTheme(4, info, resources, settings, cover, preview = preview, infoIni = infoIni),
@@ -103,6 +109,47 @@ private class ThemeMapping(private val input: LoadedTheme) {
                 omissions.map { (path, reason) -> KmeerExportOmission(path, reason) }),
             hostRepairs,
         )
+    }
+
+    private fun stagedAsset(ref: String, limit: Int = MAX_ASSET): KmeerAsset {
+        fun checkSize(size: Long) {
+            checkFormat(size in 0..limit.toLong()) {
+                if (limit == MAX_ASSET) "素材 $ref 超过 Kmeext 64 MiB 单条目上限（Kmeer 构建器允许视频至 160 MiB）"
+                else "预览或封面 $ref 超过 Kmeext 16 MiB 读取上限"
+            }
+        }
+        staged[ref]?.let { checkSize(it.size); return it }
+        source.size(ref)?.let {
+            checkSize(it)
+            checkFormat(it <= MAX_INPUT - stagingBytes) { "导出素材总量超过 256 MiB" }
+        }
+        Files.createDirectories(staging)
+        val path = Files.createTempFile(staging, "media-", ".tmp")
+        try {
+            Files.newOutputStream(path).use { file ->
+                source.copyTo(ref, object : OutputStream() {
+                    var size = 0L
+                    fun charge(length: Int) {
+                        size += length
+                        checkSize(size)
+                        checkFormat(length <= MAX_INPUT - stagingBytes) { "导出素材总量超过 256 MiB" }
+                        stagingBytes += length
+                    }
+                    override fun write(byte: Int) {
+                        charge(1)
+                        file.write(byte)
+                    }
+                    override fun write(buffer: ByteArray, offset: Int, length: Int) {
+                        charge(length)
+                        file.write(buffer, offset, length)
+                    }
+                })
+            }
+        } catch (failure: Throwable) {
+            Files.deleteIfExists(path)
+            throw failure
+        }
+        return KmeerAsset(path).also { staged[ref] = it }
     }
 
     private fun hostFor(id: String): String? = KmeerSlots.modules.entries.firstOrNull {
@@ -252,25 +299,25 @@ private class ThemeMapping(private val input: LoadedTheme) {
             for (density in KmeerDensity.entries) {
                 val ref = refs[density.field].text() ?: (primitive ?: refs["src"].text()).takeIf { density == KmeerDensity.QHD }
                 if (ref == null) continue
-                val bytes = if (source.exists(ref)) source.read(ref) else null
-                if (bytes == null) {
+                val asset = if (source.exists(ref)) stagedAsset(ref) else null
+                if (asset == null) {
                     omissions[path] = "找不到素材 $ref"
                     continue
                 }
-                val format = Media.detect(bytes)
+                val format = asset.media()
                 if ((kind != null && kind != format?.kind && !(kind == MediaKind.AUDIO && format == Media.MP4)) ||
-                    (bytes.size > MAX_REALM_VALUE && !id.endsWith("_anim_bg"))) {
+                    (asset.size > MAX_REALM_VALUE && !id.endsWith("_anim_bg"))) {
                     omissions[path] = "Kmeer 槽位不支持素材 $ref 的格式或大小"
                     continue
                 }
-                put(density, bytes)
+                put(density, asset)
                 if (primitive != null) consumed += path
                 else if (refs["src"] != null) consumed += "$path.src"
                 else consumed += "$path.${density.field}"
             }
         }
         if (variants.isEmpty()) return false
-        resources.putIfAbsent(id, KmeerResource(variants))
+        resources.putIfAbsent(id, KmeerResource.fromAssets(variants))
         if (refs["preferred"] != null) omissions["$path.preferred"] = "Kmeer 按设备选择资源分辨率"
         return true
     }

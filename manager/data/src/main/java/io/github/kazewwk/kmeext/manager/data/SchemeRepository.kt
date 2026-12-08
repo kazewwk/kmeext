@@ -42,6 +42,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.File
+import java.io.OutputStream
 import java.nio.file.Files
 
 internal class DefaultSchemeRepository(
@@ -305,6 +306,10 @@ internal class DefaultSchemeRepository(
         }.getOrNull()
 
         override fun exists(path: String) = entries[path]?.let { it.source.exists(it.path) } ?: false
+        override fun size(path: String): Long? = entries[path]?.let { it.source.size(it.path) }
+        override fun copyTo(path: String, output: OutputStream): Long =
+            entries[path]?.let { it.source.copyTo(it.path, output) } ?: error("找不到素材 $path")
+
         override fun editorReference(path: String): String? = entries[path]?.toString()
     }
 }

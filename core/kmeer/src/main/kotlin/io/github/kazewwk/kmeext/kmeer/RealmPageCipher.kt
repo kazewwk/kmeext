@@ -1,6 +1,7 @@
 package io.github.kazewwk.kmeext.kmeer
 
 import io.github.kazewwk.kmeext.theme.source.RandomAccessInput
+import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
@@ -27,18 +28,31 @@ object RealmPageCipher {
 
     fun decrypt(encrypted: ByteArray, key: ByteArray): ByteArray = decrypt(encrypted, key, 0)
 
-    internal fun decrypt(bytes: ByteArray, key: ByteArray, offset: Int): ByteArray =
-        decrypt(bytes.size - offset, key) { start, page ->
+    internal fun decrypt(bytes: ByteArray, key: ByteArray, offset: Int): ByteArray {
+        val count = pageCount(bytes.size - offset)
+        val plain = ByteArray(count * PAGE_SIZE)
+        decrypt(count, key, { start, page ->
             bytes.copyInto(page, startIndex = offset + start, endIndex = offset + start + PAGE_SIZE)
+        }) { index, page -> page.copyInto(plain, index * PAGE_SIZE) }
+        return plain
+    }
+
+    internal fun decrypt(file: RandomAccessInput, key: ByteArray, offset: Int, output: OutputStream) {
+        val count = pageCount((file.size - offset).toInt())
+        decrypt(count, key, { start, page -> file.readFully(offset.toLong() + start, page) }) { _, page ->
+            output.write(page)
         }
+    }
 
-    internal fun decrypt(file: RandomAccessInput, key: ByteArray, offset: Int): ByteArray =
-        decrypt((file.size - offset).toInt(), key) { start, page -> file.readFully(offset.toLong() + start, page) }
-
-    private fun decrypt(size: Int, key: ByteArray, readPage: (Int, ByteArray) -> Unit): ByteArray {
+    private fun decrypt(
+        pageCount: Int,
+        key: ByteArray,
+        readPage: (Int, ByteArray) -> Unit,
+        writePage: (Int, ByteArray) -> Unit,
+    ) {
         checkFormat(key.size == 64) { "Realm requires a 64-byte key" }
-        val pageCount = pageCount(size)
-        val plain = ByteArray(pageCount * PAGE_SIZE)
+        val plain = ByteArray(PAGE_SIZE)
+        val empty = ByteArray(PAGE_SIZE)
         val metadata = ByteArray(PAGE_SIZE)
         val source = ByteBuffer.wrap(metadata).order(ByteOrder.LITTLE_ENDIAN)
         val encrypted = ByteArray(PAGE_SIZE)
@@ -54,7 +68,11 @@ object RealmPageCipher {
             if (withinGroup == 0) readPage(group * GROUP_SIZE * PAGE_SIZE, metadata)
             val entry = withinGroup * 64
             val current = source.getInt(entry)
-            if (current == 0) continue // Realm's uninitialized page marker
+            if (current == 0) {
+                checkFormat(page != 0) { "Decrypted Realm lacks the T-DB header" }
+                writePage(page, empty)
+                continue
+            }
             readPage((page + group + 1) * PAGE_SIZE, encrypted)
             val digest = mac.doFinal(encrypted)
             val previous = source.getInt(entry + 32)
@@ -66,9 +84,11 @@ object RealmPageCipher {
             val plainAt = page * PAGE_SIZE
             iv.putInt(0, counter).putLong(4, plainAt.toLong())
             cipher.init(Cipher.DECRYPT_MODE, aesKey, IvParameterSpec(iv.array()))
-            cipher.doFinal(encrypted, 0, PAGE_SIZE, plain, plainAt)
+            cipher.doFinal(encrypted, 0, PAGE_SIZE, plain, 0)
+            if (page == 0) {
+                checkFormat(String(plain, 16, 4, Charsets.US_ASCII) == "T-DB") { "Decrypted Realm lacks the T-DB header" }
+            }
+            writePage(page, plain)
         }
-        checkFormat(String(plain, 16, 4, Charsets.US_ASCII) == "T-DB") { "Decrypted Realm lacks the T-DB header" }
-        return plain
     }
 }

@@ -162,9 +162,10 @@ class ContainerTest {
         val inMemory = CmoContainer.parse(sealed)
         assertContentEquals(page, inMemory.decryptRealm())
         val file = Files.write(temporary.resolve("streamed.cmo.png"), sealed)
-        val (preview, realm) = CmoContainer.readPayload(file)
+        val realm = temporary.resolve("plaintext.realm")
+        val preview = Files.newOutputStream(realm).use { CmoContainer.readPayload(file, it) }
         assertContentEquals(inMemory.preview, preview)
-        assertContentEquals(page, realm)
+        assertContentEquals(page, Files.readAllBytes(realm))
     }
 
     @Test

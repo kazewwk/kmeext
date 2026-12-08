@@ -71,7 +71,7 @@ class KmeerSamplesTest {
         val archive = sampleArchive(host)
         val report = convertedArchives.getValue(host).entries.single { "[$variant]" in it.key }.value
         val theme = KmeerThemeArchive.open(archive).use { zip ->
-            zip.read(zip.members.single { "[$variant]" in it })
+            zip.read(zip.members.single { "[$variant]" in it }, output.resolve("assets-$host-$variant"))
         }
         assertEquals(if (host == "flower") 29 else 0, theme.looseMedia.size)
         assertEquals(if (host == "flower") 13 else 0, theme.looseMedia.values.map { it.member }.toSet().size)
@@ -117,7 +117,7 @@ class KmeerSamplesTest {
             assertEquals(KmeerSlots.baseId(host), result.manifest?.extends?.id)
             LoadedTheme.load(target).source.use { source ->
                 val loadedTheme = LoadedTheme.load(source)
-                val export = KmeerExportMapping.from(loadedTheme)
+                val export = KmeerExportMapping.from(loadedTheme, output.resolve("export-$host-$variant"))
                 val original = theme.looseMedia.mapValues { (_, loose) ->
                     KmeerResource(mapOf(KmeerDensity.QHD to loose.bytes))
                 } + theme.resources

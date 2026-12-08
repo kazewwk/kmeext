@@ -53,18 +53,20 @@ class CmoContainer private constructor(
 
         fun read(path: Path): CmoContainer = parse(path.readKmeerInput())
 
-        /** Read on disk without keeping a second Realm-sized ciphertext array in the Java heap. */
-        internal fun readPayload(path: Path): Pair<ByteArray, ByteArray> = RandomAccessInput.of(path).use { file ->
+        /** Streams the authenticated Realm to a caller-owned temporary file. */
+        internal fun readPayload(path: Path, output: OutputStream): ByteArray = RandomAccessInput.of(path).use { file ->
             val size = file.size
             checkFormat(size <= MAX_INPUT) { "CMO exceeds 256 MiB" }
             val end = PngStructure.fileEnd(file)
             checkEnvelope(size.toInt(), end)
+            checkFormat(end <= 16 * MIB) { "CMO 预览超过 Kmeext 16 MiB 读取上限" }
             val header = file.read(end.toLong(), PREFIX.size + KEY_BYTES)
             checkPrefix(header, 0)
             val preview = file.read(0, end)
             checkFormat(PngStructure.read(preview).end == end) { "Invalid CMO preview boundary" }
             val key = header.copyOfRange(PREFIX.size, header.size)
-            preview to RealmPageCipher.decrypt(file, key, end + header.size)
+            RealmPageCipher.decrypt(file, key, end + header.size, output)
+            preview
         }
 
         /** Recognizes an envelope by its PNG signature, IEND boundary and trailing CMO structure. */

@@ -1,6 +1,10 @@
 package io.github.kazewwk.kmeext.kmeer
 
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
+import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Base64
 
@@ -129,15 +133,24 @@ data class KmeerTheme(
     }
 
     companion object {
-        fun read(path: Path): KmeerTheme {
-            val (preview, realm) = CmoContainer.readPayload(path)
-            return readRealm(MiniRealmReader(realm), preview)
+        /** The caller owns staging and keeps it alive through conversion of the returned resources. */
+        fun read(path: Path, staging: Path): KmeerTheme {
+            Files.createDirectories(staging)
+            val plaintext = Files.createTempFile(staging, "realm-", ".tmp")
+            try {
+                val preview = Files.newOutputStream(plaintext).use { CmoContainer.readPayload(path, it) }
+                return readRealm(MiniRealmReader.open(plaintext), preview, staging)
+            } finally {
+                Files.deleteIfExists(plaintext)
+            }
         }
 
         fun read(container: CmoContainer): KmeerTheme =
             readRealm(MiniRealmReader(container.decryptRealm()), container.preview)
 
-        fun readRealm(realm: MiniRealmReader, preview: ByteArray? = null): KmeerTheme {
+        fun readRealm(realm: MiniRealmReader, preview: ByteArray? = null): KmeerTheme = readRealm(realm, preview, null)
+
+        private fun readRealm(realm: MiniRealmReader, preview: ByteArray?, staging: Path?): KmeerTheme {
             val schema = realm.schemaVersion
             checkFormat(schema == 1L || schema == 4L) { "Unsupported Kmeer schema $schema" }
             val settings = linkedMapOf<String, String>()
@@ -155,6 +168,16 @@ data class KmeerTheme(
                         infoIni = KmeerStringCodec.decode(content)
                     } catch (_: KmeerFormatException) {
                         notices.add("无法读取主题信息.ini 中的一条记录，已保留可读的主题信息。")
+                    }
+                    continue
+                }
+                if (id == "style_cover" && staging != null) {
+                    val encoded = row.openString("content", ENCODED_LIMIT) ?: continue
+                    val limit = 16 * MIB
+                    val asset = storeAsset(encoded, encodedText = true, staging, ResourceBudget(), limit)
+                    cover = asset.bytes().also {
+                        Files.deleteIfExists(requireNotNull(asset.filePath))
+                        checkFormat(PngStructure.read(it).end == it.size) { "Trailing data in Kmeer cover" }
                     }
                     continue
                 }
@@ -177,7 +200,7 @@ data class KmeerTheme(
             val resources = readResources(imageTable, imageTable.rows().mapNotNull { row ->
                 if ("k2" in imageTable.columnNames && row.hasBinary("k2")) null
                 else row.string("id", 1024)?.let { it to row }
-            })
+            }, staging = staging)
             return KmeerTheme(schema, info, resources, settings, cover,
                 preview = preview ?: cover, infoIni = infoIni, notices = notices)
         }
@@ -204,6 +227,31 @@ object KmeerStringCodec {
         return decoded
     }
 
+    internal fun copyDecoded(input: InputStream, output: OutputStream, account: (Int) -> Unit) {
+        val buffered = input.buffered()
+        val shifted = object : InputStream() {
+            override fun read(): Int {
+                val value = buffered.read()
+                if (value < 0) return -1
+                checkFormat(value in 1..128) { "Expected shifted ASCII Base64 in Kmeer resource" }
+                return value - 1
+            }
+        }
+        val decoder = Base64.getDecoder().wrap(shifted)
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        while (true) {
+            val count = try {
+                decoder.read(buffer)
+            } catch (e: IOException) {
+                throw KmeerFormatException("Invalid shifted Base64 in Kmeer resource", e)
+            }
+            if (count < 0) break
+            account(count)
+            output.write(buffer, 0, count)
+        }
+        checkFormat(shifted.read() == -1) { "Trailing data in shifted Kmeer Base64" }
+    }
+
     fun encode(bytes: ByteArray): String {
         checkFormat(bytes.size <= MAX_ASSET) { "Kmeer asset exceeds 64 MiB" }
         val base64 = Base64.getEncoder().encode(bytes)
@@ -221,6 +269,35 @@ internal class ResourceBudget {
     }
 }
 
+private fun storeAsset(
+    input: MiniRealmReader.FieldInput,
+    encodedText: Boolean,
+    staging: Path?,
+    budget: ResourceBudget,
+    limit: Int = MAX_ASSET,
+): KmeerAsset = input.stream.use { stream ->
+    fun copy(output: OutputStream) {
+        if (encodedText) {
+            var bytes = 0L
+            KmeerStringCodec.copyDecoded(stream, output) { count ->
+                bytes += count
+                checkFormat(bytes <= limit) { "Kmeer 解码素材超过 ${limit / MIB} MiB 上限" }
+                budget.charge(count.toLong())
+            }
+        } else {
+            checkFormat(input.size <= limit) { "Kmeer 素材超过 ${limit / MIB} MiB 上限" }
+            budget.charge(input.size)
+            stream.copyTo(output)
+        }
+    }
+    if (staging == null) KmeerAsset(ByteArrayOutputStream().also(::copy).toByteArray())
+    else {
+        val target = Files.createTempFile(staging, "asset-", ".tmp")
+        Files.newOutputStream(target).use(::copy)
+        KmeerAsset(target)
+    }
+}
+
 private data class ImageFields(val resource: KmeerResource, val counts: Map<KmeerDensity, Int>)
 
 internal fun readResources(
@@ -228,6 +305,7 @@ internal fun readResources(
     rows: Sequence<Pair<String, MiniRealmReader.Row>>,
     budget: ResourceBudget = ResourceBudget(),
     originals: MutableMap<String, KmeerResource>? = null,
+    staging: Path? = null,
 ): Map<String, KmeerResource> {
     val index = linkedMapOf<String, MiniRealmReader.Row>()
     for ((id, row) in rows) {
@@ -237,29 +315,34 @@ internal fun readResources(
     val decoded = mutableMapOf<String, ImageFields>()
     fun image(id: String): ImageFields = decoded.getOrPut(id) {
         val row = index.getValue(id)
-        val variants = linkedMapOf<KmeerDensity, ByteArray>()
+        val variants = linkedMapOf<KmeerDensity, KmeerAsset>()
         val counts = linkedMapOf<KmeerDensity, Int>()
         for (density in KmeerDensity.entries) {
             val binary = "${density.field}Data"
-            val data = if (binary in table.columnNames) row.binary(binary)?.takeIf { it.isNotEmpty() } else null
-            val text = if (data == null && density.field in table.columnNames) row.string(density.field, ENCODED_LIMIT) else null
-            val count = text?.toIntOrNull()?.takeIf { id.endsWith("_anim_bg") }
+            val data = if (binary in table.columnNames) row.openBinary(binary) else null
+            if (data != null && data.size > 0) {
+                variants[density] = storeAsset(data, encodedText = false, staging, budget)
+                continue
+            }
+            data?.stream?.close()
+            if (density.field !in table.columnNames) continue
+            val text = row.openString(density.field, ENCODED_LIMIT) ?: continue
+            val count = if (id.endsWith("_anim_bg") && text.size <= 10) row.string(density.field, 10)?.toIntOrNull() else null
             if (count != null) {
+                text.stream.close()
                 checkFormat(count in 1..256) { "Invalid Kmeer segment count $count for $id" }
                 counts[density] = count
-            } else {
-                val bytes = data ?: text?.takeIf { it.isNotEmpty() }?.let(KmeerStringCodec::decode)
-                if (bytes != null) {
-                    budget.charge(bytes.size.toLong())
-                    variants[density] = bytes
-                }
-            }
+            } else if (text.size != 0L) {
+                variants[density] = storeAsset(text, encodedText = true, staging, budget)
+            } else text.stream.close()
         }
-        ImageFields(KmeerResource(variants), counts)
+        ImageFields(KmeerResource.fromAssets(variants), counts)
     }
 
     val used = hashSetOf<String>()
     val videos = linkedMapOf<String, KmeerResource>()
+    // Temporary parts and the final output are bounded independently on disk.
+    val outputBudget = staging?.let { ResourceBudget() }
     // Assemble one video before loading unrelated artwork. Imported themes only need the
     // final media; the compatibility library additionally retains the original segment rows.
     for (id in index.keys) {
@@ -272,31 +355,42 @@ internal fun readResources(
                 val name = "$id.$part"
                 segments.add(name)
                 val segment = decoded[name] ?: if (name in index) image(name) else null
-                segment?.resource?.preferred(density)
+                segment?.resource?.preferredAsset(density)
                     ?: throw KmeerFormatException("Missing Kmeer video segment $name for ${density.field}")
             }
-            val size = parts.sumOf { it.size.toLong() }
-            checkFormat(size <= MAX_ASSET) { "Assembled Kmeer video $id exceeds 64 MiB" }
-            budget.charge(size)
-            ByteArray(size.toInt()).also { joined ->
-                var offset = 0
-                for (part in parts) {
-                    part.copyInto(joined, offset)
-                    offset += part.size
+            val size = parts.sumOf { it.size }
+            checkFormat(size <= MAX_ASSET) { "视频 $id 超过 Kmeext 64 MiB 上限（Kmeer 构建器允许到 160 MiB）" }
+            (outputBudget ?: budget).charge(size)
+            fun join(output: OutputStream) {
+                for (part in parts) part.open().use { it.copyTo(output) }
+            }
+            if (staging == null) KmeerAsset(ByteArrayOutputStream(size.toInt()).also(::join).toByteArray())
+            else {
+                val video = Files.createTempFile(staging, "video-", ".tmp")
+                Files.newOutputStream(video).use(::join)
+                KmeerAsset(video)
+            }
+        }
+        if (originals == null) {
+            for (segment in segments) {
+                decoded.remove(segment)?.resource?.assets?.values?.forEach {
+                    it.filePath?.let(Files::deleteIfExists)
                 }
             }
         }
-        if (originals == null) segments.forEach(decoded::remove)
         used.addAll(segments)
-        videos[id] = KmeerResource(fields.resource.variants + assembled)
+        videos[id] = KmeerResource.fromAssets(fields.resource.assets + assembled)
     }
     return buildMap {
         for (id in index.keys) {
             if (originals == null && id in used) continue
             val resource = image(id).resource
-            if (resource.variants.isEmpty()) continue
+            if (resource.assets.isEmpty()) continue
             originals?.put(id, resource)
-            if (id !in used) put(id, resource)
+            if (id !in used) {
+                outputBudget?.charge(resource.assets.values.sumOf { it.size })
+                put(id, resource)
+            }
         }
         putAll(videos)
     }
