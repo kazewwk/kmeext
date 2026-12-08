@@ -1431,7 +1431,8 @@ class QqRenderBenchTest {
         try {
             drawable.setBounds(0, 0, 50, 50)
             drawable.draw(Canvas(bitmap))
-            if (module != "rrine" || drawable !is android.graphics.drawable.BitmapDrawable) {
+            val artwork = (drawable as? io.github.kazewwk.kmeext.render.ArtworkDrawable)?.drawable ?: drawable
+            if (module != "rrine" || artwork !is android.graphics.drawable.BitmapDrawable) {
                 assertEquals("$module authored plate", colors[0], bitmap.getPixel(25, 15))
                 assertEquals("$module authored ink", colors[1], bitmap.getPixel(25, 25))
             }
