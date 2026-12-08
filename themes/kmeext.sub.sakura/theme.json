@@ -105,7 +105,7 @@
           {
             "type": "image",
             "src": "assets/bg/bloom.png",
-            "scale": "inside",
+            "scale": "crop",
             "align": "center",
             "dark": {
               "dim": 0.52

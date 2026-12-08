@@ -1330,9 +1330,12 @@ private class WechatWallpaperAssets(
         }
         var first = height
         val pixels = IntArray(width)
+        // Ignore the narrow export gutter, which can carry a transparent edge even
+        // when the matte extends across the entire illustrated region.
+        val gutter = (width / 100).coerceAtLeast(1).coerceAtMost((width - 1) / 2)
         while (first > 0) {
             bitmap.getPixels(pixels, 0, width, 0, first - 1, width, 1)
-            if (pixels.any { !same(it) }) break
+            if ((gutter until width - gutter).any { !same(pixels[it]) }) break
             first--
         }
         // Require a substantial, uniform terminal region and a substantial illustrated area.
