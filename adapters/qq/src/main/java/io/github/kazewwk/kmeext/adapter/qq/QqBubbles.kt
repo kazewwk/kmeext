@@ -514,6 +514,8 @@ private fun WindowStylers.layoutKmeerText(
             if (!owner.isShown || owner.isLayoutRequested || labels.any { it.isLayoutRequested }) return true
             bubble.limitExtremeBubbleInsets(owner, labels)
             if (bubble.avoidKmeerSticker(owner, labels, paddingOwner)) return false
+            // Clearance changes in earlier rows can move this label on the next layout pass.
+            if (owner.parents().any(View::isLayoutRequested)) return true
             detach(this)
             styleText()
             return true
