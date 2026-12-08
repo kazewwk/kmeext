@@ -82,6 +82,20 @@ class VisualLintTest {
         }
     }
 
+    @Test fun v1RequiresHalfOfTheActualGlyphHeight() {
+        val root = root()
+        val viewport = FrameLayout(context)
+        val text = label("H", Color.LTGRAY).apply { textSize = 28f }
+        root.place(viewport, 0, 0, 160, 130)
+        viewport.place(text, 0, 8, 120, 110)
+        val scene = VisualScene(root, viewport = viewport)
+        val glyph = inspect(scene).findings.single { it.rule == Rule.V1 }.box
+        viewport.clipBounds = Rect(0, 0, 160, glyph.top + (glyph.height() + 1) / 2)
+        inspect(scene).expect(Rule.V1, true)
+        viewport.clipBounds = Rect(0, 0, 160, glyph.top + 3)
+        inspect(scene).expect(Rule.V1, false)
+    }
+
     @Test fun v1KeepsMonochromeInkInAnEmojiMixedLine() {
         val root = root()
         val text = label("Ink 🙂💛🌻😀🙂👋", Color.BLACK)
@@ -556,6 +570,51 @@ class VisualLintTest {
         charm.setBackgroundColor(Color.RED)
         val decorationFinding = inspect(scene).findings.single { it.rule == Rule.V6 }
         assertTrue(decorationFinding.measured.contains("overlap with"))
+    }
+
+    @Test fun v6AllowsAListEdgeFadeOnlyWithinOneScrollRow() {
+        var height = 35
+        val root = root()
+        val list = object : android.widget.ScrollView(context) {
+            override fun dispatchDraw(canvas: android.graphics.Canvas) {
+                super.dispatchDraw(canvas)
+                val fade = getTag(ListFadeGeometry.ENGINE_TAG) as? ListFadeGeometry ?: return
+                val viewportHeight = this.height
+                for (band in fade.bands(this)) {
+                    val paint = android.graphics.Paint().apply {
+                        shader = android.graphics.LinearGradient(0f, band.top.toFloat(), 0f,
+                            viewportHeight.toFloat(), Color.TRANSPARENT, Color.WHITE, android.graphics.Shader.TileMode.CLAMP)
+                    }
+                    canvas.drawRect(band, paint)
+                }
+            }
+        }
+        list.setTag(ListFadeGeometry.ENGINE_TAG, object : ListFadeGeometry {
+            override fun bands(view: View) = listOf(Rect(0, view.height - height, view.width, view.height))
+        })
+        root.place(list, 0, 0, 160, 120)
+        val stack = android.widget.LinearLayout(context).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        list.addView(stack, FrameLayout.LayoutParams(-1, -2))
+        val rows = List(4) {
+            FrameLayout(context).also { row -> stack.addView(row, android.widget.LinearLayout.LayoutParams(-1, 60)) }
+        }
+        val avatar = box(Color.BLUE)
+        rows[1].place(avatar, 0, 23, 38, 32)
+        val text = label("Edge", Color.LTGRAY)
+        rows[1].place(text, 45, 26, 75, 34)
+        val scene = VisualScene(root, viewport = list, protected = setOf(avatar))
+        inspect(scene).apply { expect(Rule.V1, false); expect(Rule.V6, false) }
+
+        height = 61
+        inspect(scene).expect(Rule.V6, true)
+        height = 35
+        val floating = box(0x77770000)
+        root.place(floating, 4, 92, 30, 24)
+        inspect(scene.copy(controls = listOf(Control(floating, "floating button")))).expect(Rule.V6, true)
+        root.removeView(floating)
+        val footer = box(0x55770000)
+        root.place(footer, 0, 105, 160, 40)
+        inspect(scene.copy(chrome = setOf(footer))).expect(Rule.V6, true)
     }
 
     @Test fun v7RejectsOneAvatarThreeDpLeft() {

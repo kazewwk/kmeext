@@ -227,7 +227,17 @@ internal fun textMasks(text: HostText, g: ViewGeometry, includeContrast: Boolean
     val dy = paint.shadowLayerDy
     val shadow = paint.shadowLayerColorLong
     val alpha = Color.alpha(paint.shadowLayerColor)
-    val bounds = g.visible(text.view)
+    val bounds = Rect(g.visible(text.view))
+    if (includeContrast && !bounds.isEmpty) {
+        val visible = Rect(bounds)
+        for (line in 0 until text.layout.lineCount) {
+            val lineBox = g.box(text.view, text.localLineBox(line))
+            if (Rect.intersects(lineBox, visible)) {
+                bounds.top = minOf(bounds.top, lineBox.top)
+                bounds.bottom = maxOf(bounds.bottom, lineBox.bottom)
+            }
+        }
+    }
     fun draw() = Mask.draw(bounds) { canvas ->
         canvas.concat(g.matrix(text.view))
         canvas.translate(text.left.toFloat(), text.top.toFloat())

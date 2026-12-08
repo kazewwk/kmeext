@@ -9,6 +9,7 @@ import android.graphics.Typeface
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.View
+import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.TextView
@@ -43,6 +44,51 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
     private val textRuns = (scene.host.walk().filterIsInstance<TextView>().mapNotNull { view ->
         view.displayLayout()?.let(view::hostText)
     }.toList() + scene.hostText()).associateBy { it.view }
+
+    private data class FadeBand(val box: Rect, val rows: List<View>) {
+        fun containsScrollingContent(view: View) = rows.any(view::isInside)
+    }
+
+    private data class ListFade(
+        val view: View, val tag: Int, val effect: ListFadeGeometry, val viewport: Rect,
+        val scrollable: Boolean, val bands: List<FadeBand>,
+    )
+
+    private val fixedFadeTargets = scene.chrome + scene.controls.map { it.view }
+    private val listFades = order.flatMap { view ->
+        listOf(ListFadeGeometry.ENGINE_TAG, ListFadeGeometry.QQ_TAG).mapNotNull { tag ->
+            val effect = view.getTag(tag) as? ListFadeGeometry ?: return@mapNotNull null
+            val visible = g.visible(view)
+            val viewport = Rect(visible)
+            scene.viewport?.let { if (!viewport.intersect(g.visible(it))) viewport.setEmpty() }
+            val scrollable = view is ViewGroup &&
+                (view.canScrollVertically(1) || view.canScrollVertically(-1) ||
+                    view is android.widget.AbsListView || view is android.widget.ScrollView)
+            val rows = if (scrollable) scrollingRows(view as ViewGroup) else emptyList()
+            val padded = g.box(view, Rect(view.paddingLeft, view.paddingTop,
+                view.width - view.paddingRight, view.height - view.paddingBottom))
+            val bands = effect.bands(view).mapNotNull { bounds ->
+                val box = g.box(view, bounds)
+                if (!box.intersect(visible)) return@mapNotNull null
+                val atEdge = box.top == viewport.top || box.bottom == viewport.bottom ||
+                    box.top == padded.top || box.bottom == padded.bottom
+                val overlapping = if (atEdge && viewport.contains(box)) {
+                    rows.filter { Rect.intersects(g.visible(it), box) }
+                } else emptyList()
+                FadeBand(box, overlapping.takeIf { it.all { row -> box.height() <= g.box(row).height() } }.orEmpty())
+            }
+            ListFade(view, tag, effect, viewport, scrollable, bands).takeIf { bands.isNotEmpty() }
+        }
+    }
+
+    private val fadeBands = listFades.flatMap { it.bands }
+
+    private fun scrollingRows(list: ViewGroup): List<View> {
+        val stack = list.getChildAt(0)
+        val parent = if (list.childCount == 1 && stack is android.widget.LinearLayout &&
+            stack.orientation == android.widget.LinearLayout.VERTICAL) stack else list
+        return (0 until parent.childCount).map(parent::getChildAt)
+    }
 
     private fun fail(rule: Rule, view: View, measured: String, location: Rect = g.visible(view)) {
         val box = if (!location.isEmpty) Rect(location) else g.box(view)
@@ -130,10 +176,21 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
                 android.graphics.Color.alpha(widget.currentTextColor) == 0
             if (!replacement) {
                 for (line in 0 until layout.lineCount) {
-                    val lineBox = g.box(view, run.localLineBox(line))
+                    val fullLine = g.box(view, run.localLineBox(line))
+                    val lineBox = Rect(fullLine)
                     if (!lineBox.intersect(box)) continue
+                    for (band in fadeBands) {
+                        if (fixedFadeTargets.any(view::isInside) || !band.containsScrollingContent(view) || !Rect.intersects(band.box, lineBox)) continue
+                        if (band.box.left > lineBox.left || band.box.right < lineBox.right) continue
+                        if (band.box.top <= lineBox.top) lineBox.top = maxOf(lineBox.top, band.box.bottom)
+                        else if (band.box.bottom >= lineBox.bottom) lineBox.bottom = minOf(lineBox.bottom, band.box.top)
+                    }
                     val glyph = masks.contrastInk.ink(lineBox)
                     if (glyph.isEmpty) continue
+                    if (lineBox.top != fullLine.top || lineBox.bottom != fullLine.bottom) {
+                        val fullGlyph = masks.contrastInk.ink(fullLine)
+                        if (glyph.height() * 2 < fullGlyph.height()) continue
+                    }
                     val outside = contrastOnBackdrop(pixels, backdrop, masks.contrastInk, lineBox)
                     if (masks.halo == null) {
                         if (outside != null) {
@@ -323,35 +380,38 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
             }
         }
         val fadeInk = mutableMapOf<View, Mask>()
-        val fadeTags = intArrayOf(ListFadeGeometry.ENGINE_TAG, ListFadeGeometry.QQ_TAG)
-        for (view in order) for (tag in fadeTags) {
-            val fade = view.getTag(tag) as? ListFadeGeometry ?: continue
-            val bands = fade.bands(view).mapNotNull { bounds ->
-                g.box(view, bounds).takeIf { it.intersect(g.visible(view)) }
+        for ((view, tag, fade, viewport, scrollable, bands) in listFades) {
+            val reference by lazy {
+                try {
+                    view.setTag(tag, null)
+                    val bitmap = screenshot(scene.root)
+                    try { Pixels(bitmap) } finally { bitmap.recycle() }
+                } finally {
+                    view.setTag(tag, fade)
+                }
             }
-            if (bands.isEmpty()) continue
-            val reference = try {
-                view.setTag(tag, null)
-                val bitmap = screenshot(scene.root)
-                try { Pixels(bitmap) } finally { bitmap.recycle() }
-            } finally {
-                view.setTag(tag, fade)
-            }
-            val viewport = scene.viewport?.let(g::visible) ?: g.visible(view)
-            for (band in bands) {
-                if (!viewport.contains(band) && (band.top until band.bottom).any { y ->
-                    (band.left until band.right).any { x -> !viewport.contains(x, y) && changed(reference, x, y) }
-                }) fail(Rule.V6, view, "list fade extends outside list content", band)
-                for (target in scene.chrome + protected) {
-                    val box = protectedBox(target)
-                    if (!box.intersect(band)) continue
-                    val ink = textRuns[target]?.let { fadeInk.getOrPut(target) { textMask(it, g) } }
-                    val count = (box.top until box.bottom).sumOf { y ->
-                        (box.left until box.right).count { x ->
-                            (ink == null || ink.alpha(x, y) >= 96) && changed(reference, x, y)
+            for ((band, rows) in bands) {
+                fun painted(where: Rect, eligible: (Int, Int) -> Boolean) = (where.top until where.bottom).any { y ->
+                    (where.left until where.right).any { x -> eligible(x, y) && changed(reference, x, y) }
+                }
+                if (!viewport.contains(band) && painted(band) { x, y -> !viewport.contains(x, y) }) {
+                    fail(Rule.V6, view, "list fade extends outside list content", band)
+                } else if (scrollable && rows.isEmpty() && painted(band) { _, _ -> true }) {
+                    fail(Rule.V6, view, "list fade is not confined to a single row at the list edge", band)
+                } else {
+                    val targets = fixedFadeTargets + protected
+                    for (target in targets) {
+                        if (rows.any(target::isInside) && fixedFadeTargets.none(target::isInside)) continue
+                        val box = protectedBox(target)
+                        if (!box.intersect(band)) continue
+                        val ink = textRuns[target]?.let { fadeInk.getOrPut(target) { textMask(it, g) } }
+                        val count = (box.top until box.bottom).sumOf { y ->
+                            (box.left until box.right).count { x ->
+                                (ink == null || ink.alpha(x, y) >= 96) && changed(reference, x, y)
+                            }
                         }
+                        if (count > 0) fail(Rule.V6, target, "list fade overlaps $count px²", box)
                     }
-                    if (count > 0) fail(Rule.V6, target, "list fade overlaps $count px²", box)
                 }
             }
         }
