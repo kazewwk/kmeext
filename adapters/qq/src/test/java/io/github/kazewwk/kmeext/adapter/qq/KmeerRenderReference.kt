@@ -140,6 +140,7 @@ internal class KmeerRenderReference(
                 }
             }
             "drawer" -> drawer()
+            "settings" -> settings()
             "contacts" -> contacts()
             else -> page.root.tree().filterIsInstance<ViewGroup>().forEach { group ->
                 if (group !== page.root && group !== page.tab) group.background = null
@@ -157,7 +158,7 @@ internal class KmeerRenderReference(
             "main", "contacts" -> "home"
             "chat" -> "chat"
             "drawer" -> "side"
-            "other" -> "other"
+            "other", "settings" -> "other"
             "splash" -> "splash"
             else -> null
         }
@@ -722,8 +723,7 @@ internal class KmeerRenderReference(
     }
 
     private fun drawer() {
-        val geometry = homeGeometry()
-        val module = geometry.module
+        val module = model.layout["drawer"]?.kmeerModule ?: homeGeometry().module
         val native = page.root.tree().firstOrNull { it.isType(QqPages.DRAWER) } ?: return
         val representativeAvatar = native.tree().filterIsInstance<ImageView>()
             .firstOrNull { it.contentDescription == "头像" }?.drawable
@@ -736,7 +736,7 @@ internal class KmeerRenderReference(
         val flower = module == "hana"
         val flan = module == "scarlet"
         val drawerMode = setting("side_layout_mode")?.toIntOrNull() ?: model.layout["drawer"]?.preset ?: 0
-        val insetProfile = flower && drawerMode == 0
+        val insetProfile = flower && drawerMode == 1
         val profile = card(if (insetProfile) "side_menu_bg_top" else "side_top_bg_card")
         if (insetProfile && (setting("side_menu_bg_top")?.let(::parseColor) != null || profile.background == null)) {
             profile.background = page.rounded(ink("side_menu_bg_top", 0xccfff1eb.toInt()), 30)
@@ -750,8 +750,8 @@ internal class KmeerRenderReference(
         } else panel
         val panelTop = if (flower) dp(6) else profileTop
         profilePanel.place(profile, h = profileHeight, start = inset, end = inset, top = panelTop)
-        val frameSize = dp(if (flower) 68 else if (flan) 62 else 42)
-        val avatarSize = dp(if (flower) 62 else 42)
+        val frameSize = dp(if (flower) 68 else if (flan) 62 else 80)
+        val avatarSize = dp(if (flower) 62 else if (flan) 42 else 60)
         val frame = FrameLayout(page.activity).apply {
             place(art(if (flower) "side_bottom_ico_headbg" else "side_top_ico_headbg"))
             place(ImageView(page.activity).apply { setImageDrawable(representativeAvatar) },
@@ -765,11 +765,12 @@ internal class KmeerRenderReference(
         profile.place(label("在线 · 周末在路上", 16f, ink("side_sign_text_color", 0x99444444.toInt())),
             h = dp(32), start = nameStart, top = dp(52), end = dp(16))
         val actionsTop = statusBar + if (flower) dp(25) else 0
-        panel.place(art("side_top_ico_clockun", label = "打卡"), dp(46), dp(46), top = actionsTop, end = dp(92),
+        val clockSize = dp(if (!flan) 46 else if (drawerMode == 1) 40 else 30)
+        panel.place(art("side_top_ico_clockun", label = "打卡"), clockSize, clockSize, top = actionsTop, end = dp(92),
             gravity = Gravity.TOP or Gravity.END)
         panel.place(art("side_top_ico_back", label = "返回"), dp(46), dp(46), top = actionsTop, end = dp(36),
             gravity = Gravity.TOP or Gravity.END)
-        if (insetProfile) panel.place(art("side_top_ico_lab", label = "实验室"), dp(46), dp(46), top = actionsTop,
+        if (flower && drawerMode == 0) panel.place(art("side_top_ico_lab", label = "实验室"), dp(46), dp(46), top = actionsTop,
             end = dp(148), gravity = Gravity.TOP or Gravity.END)
 
         val shortcuts = listOf("qun" to "发起群聊", "qb" to "我的钱包", "wj" to "文件管理", "sc" to "消息收藏")
@@ -810,6 +811,25 @@ internal class KmeerRenderReference(
                     LinearLayout.LayoutParams(-1, dp(72)))
             }
         }
+    }
+
+    private fun settings() {
+        val portrait = page.root.tree().filterIsInstance<ImageView>().firstOrNull {
+            it.contentDescription == "头像"
+        }?.drawable
+        page.root.removeAllViews()
+        page.root.setBackgroundColor(Color.WHITE)
+        val header = FrameLayout(page.activity)
+        page.root.place(header, h = dp(80), start = dp(15), end = dp(15), top = statusBar)
+        header.place(art("setting_top_ico_left", label = "返回"), dp(30), dp(30), start = dp(15), top = dp(12))
+        header.place(label("设置", 20f, 0xff666666.toInt()), h = dp(40), start = dp(47), end = dp(80), top = dp(7))
+        header.place(label("KMEER SETTING", 16f, 0xff666666.toInt()), h = dp(28), start = dp(17), end = dp(80), top = dp(47))
+        val plate = FrameLayout(page.activity).apply {
+            tag = "kmeer-settings-avatar"
+            place(art("setting_top_ico_headbg"))
+            place(ImageView(page.activity).apply { setImageDrawable(portrait) }, dp(50), dp(50), gravity = Gravity.CENTER)
+        }
+        header.place(plate, dp(70), dp(70), gravity = Gravity.CENTER_VERTICAL or Gravity.END)
     }
 
     private fun flanDrawerCards(actions: LinearLayout, drawerMode: Int) {

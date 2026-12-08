@@ -296,6 +296,10 @@ data class DrawerPanelStyle(
     val profileCardTop: Background? = null,
     val profileCardBottom: Background? = null,
     val menuDivider: Background? = null,
+    val menuCardBackground: Background? = null,
+    val lowerPanelBackground: Background? = null,
+    val footerLeftBackground: Background? = null,
+    val footerRightBackground: Background? = null,
     val actions: Map<String, VisualStyle> = emptyMap(),
 )
 

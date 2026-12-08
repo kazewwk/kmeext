@@ -151,11 +151,9 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
 
     fun drawerActions(styler: WindowStylers, root: ViewGroup, menu: ViewGroup?, theme: ThemeView) {
         val activity = root.context.activity() ?: return
-        val module = theme.model.layout["main"]?.kmeerModule ?: return
+        val module = theme.model.layout["drawer"]?.kmeerModule
+            ?: theme.model.layout["main"]?.kmeerModule ?: return
         val skin = theme.model.components.drawerPanel
-        val fallback = Background.Color(ThemeColor(qqChromeTint(theme)))
-        val radius = theme.model.tokens.radius["card"]?.takeIf { it > 0f } ?: 16f
-        val labels = root.tree().filterIsInstance<TextView>().filter { it.isShown && it.text.isNotBlank() }.toList()
         val roles = mapOf(
             "profile" to setOf("个人资料", "查看个人资料", "我的资料"),
             "account" to setOf("切换账号", "切换帐号", "账号切换", "账号管理"),
@@ -178,16 +176,6 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
         }
         for ((role, target) in native) {
             target ?: continue
-            val spec = skin?.actions?.get(role)
-            val fill = spec?.background ?: fallback
-            val base = runtime.qqTitleSurfaceColor(target, fill, theme.dark)
-            // An avatar or small image button keeps QQ's current hit target and image treatment.
-            if (target is ViewGroup || target is TextView) styler.background(target, fill, radius)
-            val text = spec?.textColor ?: skin?.menuTextColor
-            labels.filter { label -> label.parents().any { it === target } }.forEach {
-                if (role == "signature") styler.qqWallpaperCaption(it, text, theme)
-                else styler.qqReadableText(it, text, base)
-            }
             if (runtime.ctx.features.allows(io.github.kazewwk.kmeext.engine.Feature.ICONS)) {
                 val glyph = target.tree().filterIsInstance<ImageView>()
                     .firstOrNull { it.drawable != null && !it.isQqAvatarImage() }
@@ -222,8 +210,8 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
                 }
                 row.addView(entry, LinearLayout.LayoutParams(0, -2, 1f))
                 val spec = skin?.actions?.get(role)
-                val fill = spec?.background ?: fallback
-                styler.background(entry, fill, radius)
+                val fill = spec?.background
+                if (fill != null) styler.background(entry, fill)
                 styler.qqReadableText(entry, spec?.textColor ?: skin?.menuTextColor,
                     runtime.qqTitleSurfaceColor(entry, fill, theme.dark))
                 if (runtime.ctx.features.allows(io.github.kazewwk.kmeext.engine.Feature.ICONS)) {

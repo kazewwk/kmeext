@@ -472,18 +472,30 @@
             {
               "qhd": "assets/kmeer/side_bar_card_2.qhd.png",
               "preferred": "qhd"
-            },
-            {
-              "hd": "assets/kmeer/side_bottom_bg_up.hd.9.png",
-              "fhd": "assets/kmeer/side_bottom_bg_up.fhd.9.png",
-              "qhd": "assets/kmeer/side_bottom_bg_up.qhd.9.png",
-              "preferred": "auto"
             }
           ],
           "profileCard": {
             "hd": "assets/kmeer/side_bar_bg_top.hd.9.png",
             "fhd": "assets/kmeer/side_bar_bg_top.fhd.9.png",
             "qhd": "assets/kmeer/side_bar_bg_top.qhd.9.png",
+            "preferred": "auto"
+          },
+          "lowerPanelBackground": {
+            "hd": "assets/kmeer/side_bottom_bg_up.hd.9.png",
+            "fhd": "assets/kmeer/side_bottom_bg_up.fhd.9.png",
+            "qhd": "assets/kmeer/side_bottom_bg_up.qhd.9.png",
+            "preferred": "auto"
+          },
+          "footerLeftBackground": {
+            "hd": "assets/kmeer/side_bottom_bg_downleft.hd.9.png",
+            "fhd": "assets/kmeer/side_bottom_bg_downleft.fhd.9.png",
+            "qhd": "assets/kmeer/side_bottom_bg_downleft.qhd.9.png",
+            "preferred": "auto"
+          },
+          "footerRightBackground": {
+            "hd": "assets/kmeer/side_bottom_bg_downright.hd.9.png",
+            "fhd": "assets/kmeer/side_bottom_bg_downright.fhd.9.png",
+            "qhd": "assets/kmeer/side_bottom_bg_downright.qhd.9.png",
             "preferred": "auto"
           }
         },
@@ -829,7 +841,6 @@
           },
           "drawerPanel": {
             "menuBackgrounds": [
-              "@color/surface",
               "@color/surface",
               "@color/surface"
             ],

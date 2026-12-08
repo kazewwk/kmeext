@@ -248,16 +248,6 @@
       },
       "components": {
         "drawerPanel": {
-          "menuBackgrounds": [
-            null,
-            null,
-            {
-              "hd": "assets/kmeer/side_bottom_bg_up.hd.9.png",
-              "fhd": "assets/kmeer/side_bottom_bg_up.fhd.9.png",
-              "qhd": "assets/kmeer/side_bottom_bg_up.qhd.9.png",
-              "preferred": "auto"
-            }
-          ],
           "foregroundStart": {
             "qhd": "assets/kmeer/side_bar_fg_left.qhd.9.png",
             "preferred": "qhd"
@@ -266,6 +256,22 @@
             "hd": "assets/kmeer/side_bar_fg_right.hd.9.png",
             "fhd": "assets/kmeer/side_bar_fg_right.fhd.9.png",
             "qhd": "assets/kmeer/side_bar_fg_right.qhd.9.png",
+            "preferred": "auto"
+          },
+          "lowerPanelBackground": {
+            "hd": "assets/kmeer/side_bottom_bg_up.hd.9.png",
+            "fhd": "assets/kmeer/side_bottom_bg_up.fhd.9.png",
+            "qhd": "assets/kmeer/side_bottom_bg_up.qhd.9.png",
+            "preferred": "auto"
+          },
+          "footerLeftBackground": {
+            "hd": "assets/kmeer/side_bottom_bg_downleft.hd.9.png",
+            "fhd": "assets/kmeer/side_bottom_bg_downleft.fhd.9.png",
+            "preferred": "auto"
+          },
+          "footerRightBackground": {
+            "hd": "assets/kmeer/side_bottom_bg_downright.hd.9.png",
+            "fhd": "assets/kmeer/side_bottom_bg_downright.fhd.9.png",
             "preferred": "auto"
           }
         },
@@ -804,13 +810,6 @@
           }
         },
         "components": {
-          "drawerPanel": {
-            "menuBackgrounds": [
-              null,
-              null,
-              "@color/surface"
-            ]
-          },
           "listItem": {
             "card": {
               "background": "@color/surface"

@@ -201,6 +201,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
     }
 
     private val backplates = QqAvatarBackplates(runtime)
+    private val kmeerDrawer = QqKmeerDrawer(runtime)
     private val header = QqHomeHeader(runtime)
     private val shortcuts = QqHomeShortcuts(runtime, header)
 
@@ -586,8 +587,17 @@ internal class QqChrome(private val runtime: QqRuntime) {
         val parts = qqDrawerParts(menu, labels, header)
         val theme = runtime.theme(root.context) ?: return
         val skin = theme.model.components.drawerPanel
+        val layout = theme.model.layout["drawer"]
+        val module = layout?.kmeerModule ?: theme.model.layout["main"]?.kmeerModule
         style(root, Feature.AVATAR) { backplates.drawer(it, root, theme) }
         style(root) { styler ->
+            if (module != null) {
+                if (module !in setOf("hana", "scarlet")) parts.profile?.let { styler.components.drawerProfile(it, parts.nickname) }
+                if (skin != null) styler.drawerDetails(root, parts, skin, overlays)
+                surfaces.drawerActions(styler, root, menu, theme)
+                kmeerDrawer.style(styler, root, content, menu, parts, theme, module, layout?.preset ?: 0)
+                return@style
+            }
             parts.profile?.let { styler.components.drawerProfile(it, parts.nickname) }
             parts.groups.forEachIndexed { index, group ->
                 styler.components.drawerMenu(group, index)
@@ -606,14 +616,6 @@ internal class QqChrome(private val runtime: QqRuntime) {
                         setTintMode(PorterDuff.Mode.SRC_IN)
                     }
                 }
-            }
-            if (theme.model.layout["main"]?.kmeerModule != null) {
-                parts.nickname?.let { label -> styler.qqWallpaperCaption(label, skin?.nameTextColor, theme) }
-                root.tree().firstOrNull { it.isType(QqPages.DRAWER_STATUS) }?.tree()
-                    ?.filterIsInstance<TextView>()?.filter { it.text.isNotBlank() }?.forEach { label ->
-                        styler.qqWallpaperCaption(label, skin?.menuTextColor, theme)
-                    }
-                surfaces.drawerActions(styler, root, menu, theme)
             }
         }
     }
@@ -672,9 +674,15 @@ internal fun qqDrawerParts(menu: ViewGroup?, labels: List<TextView>, header: Vie
         ?: header?.tree()?.filterIsInstance<TextView>()?.filter { it in labels }?.maxByOrNull { it.textSize }
     val profile = header ?: nickname?.parent as? View
     // A Settings entry in the scrollable list is a menu item; the fixed entry is the footer.
-    val footer = labels.firstOrNull { label ->
-        label.label() in setOf("设置", "Settings") && label.parents().none { it === menu }
-    }?.parent as? View
+    val settings = labels.firstOrNull { label ->
+        label.qqDrawerRole() == "settings" && label.parents().none { it === menu }
+    }
+    val holder = settings?.parent as? View
+    val container = holder?.parent as? ViewGroup
+    val footer = container?.takeIf {
+        holder.hasOnClickListeners() && it.childCount == 2 &&
+            (0 until it.childCount).all { index -> it.getChildAt(index).hasOnClickListeners() }
+    } ?: holder
     val groups = if (menu == null) emptyList() else (0 until menu.childCount).map(menu::getChildAt).filter { group ->
         group !== profile && labels.any { label -> label !== nickname && label.parents().any { it === group } }
     }

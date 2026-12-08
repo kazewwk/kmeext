@@ -154,6 +154,27 @@ class KmeerConversionTest {
     }
 
     @Test
+    fun drawerCardPanelAndFootersHaveIndependentDestinations() {
+        val slots = mapOf(
+            "side_center_bg_menu" to "menuCardBackground",
+            "side_bottom_bg_up" to "lowerPanelBackground",
+            "side_bottom_bg_downleft" to "footerLeftBackground",
+            "side_bottom_bg_downright" to "footerRightBackground",
+        )
+        val theme = KmeerTheme(4, KmeerThemeInfo("侧栏", hostModule = "flower"),
+            slots.mapValues { image(samplePng(sourceNinePatch = true)) },
+            mapOf("side_layout_mode" to "1", "side_menu_bg_0" to "#ccfff1eb"))
+        val directory = temporary.resolve("drawer-surfaces")
+        KmeerConverter().convert(theme, directory)
+        val style = ThemeJson.parseObject(Files.readAllBytes(directory.resolve("theme.json")), "theme.json")
+        val qq = style.at("apps", "qq").jsonObject
+        assertEquals(JsonPrimitive(1), qq.at("layout", "drawer", "preset"))
+        val panel = qq.at("components", "drawerPanel").jsonObject
+        for (key in slots.values) assertNotNull(panel.at(key, "qhd"))
+        assertEquals(JsonArray(listOf(JsonPrimitive("#CCFFF1EB"))), panel.at("menuBackgrounds"))
+    }
+
+    @Test
     fun convertsFeaturesAndWritesAnAuditableReport() {
         val png = samplePng(sourceNinePatch = true)
         val simple = samplePng()

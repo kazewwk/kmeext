@@ -57,6 +57,7 @@ class QqAdapter : HostAdapter, PageAvatarSource {
     override fun surface(activity: Activity, page: String, theme: ThemeView, conversation: String?) =
         theme.qqDefaultTransparency(page, when (page) {
             "contacts" -> theme.qqContactsSurface()
+            "drawer" -> theme.qqKmeerDrawerSurface()
             "secondary" -> theme.qqSecondarySurface()
             "login" -> {
                 val login = theme.qqLoginSurface()

@@ -52,14 +52,15 @@ internal fun qqTrailingArrow(row: View, leading: View?): ImageView? {
 
 internal fun View.qqDrawerRole(): String? = when (label().lowercase(Locale.ROOT)) {
     "设置", "settings" -> "settings"
+    "切换账号", "切换帐号", "账号切换", "账号管理" -> "account"
     "扫一扫", "扫码", "scan" -> "scan"
     "打卡", "签到", "check in" -> "checkIn"
     "已打卡", "已签到", "checked in" -> "checkedIn"
     "帮助", "帮助与反馈", "help" -> "help"
     "我的钱包", "qq钱包", "钱包", "wallet" -> "wallet"
-    "我的群聊", "群聊", "groups" -> "groups"
-    "我的收藏", "收藏", "favorites" -> "favorites"
-    "我的文件", "文件", "files" -> "files"
+    "我的群聊", "群聊", "发起群聊", "创建群聊", "建群", "groups" -> "groups"
+    "我的收藏", "收藏", "消息收藏", "favorites" -> "favorites"
+    "我的文件", "文件", "文件管理", "files" -> "files"
     "展开", "展开菜单", "expand" -> "expand"
     "刷新", "refresh" -> "refresh"
     else -> null

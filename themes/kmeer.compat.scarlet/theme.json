@@ -195,37 +195,26 @@
             "layer": "back",
             "kmeerHomeCard": "page"
           }
-        ],
-        "drawer": [
-          {
-            "src": {
-              "hd": "assets/kmeer/side_top_bg_card.hd.9.png",
-              "fhd": "assets/kmeer/side_top_bg_card.fhd.9.png",
-              "qhd": "assets/kmeer/side_top_bg_card.qhd.9.png",
-              "preferred": "auto"
-            },
-            "anchor": "top",
-            "scale": "stretch",
-            "layer": "back",
-            "fadeOnScroll": false
-          }
         ]
       },
       "components": {
         "drawerPanel": {
-          "menuBackgrounds": [
-            null,
-            {
-              "hd": "assets/kmeer/side_center_bg_menu.hd.9.png",
-              "fhd": "assets/kmeer/side_center_bg_menu.fhd.9.png",
-              "qhd": "assets/kmeer/side_center_bg_menu.qhd.9.png",
-              "preferred": "auto"
-            }
-          ],
+          "profileCard": {
+            "hd": "assets/kmeer/side_top_bg_card.hd.9.png",
+            "fhd": "assets/kmeer/side_top_bg_card.fhd.9.png",
+            "qhd": "assets/kmeer/side_top_bg_card.qhd.9.png",
+            "preferred": "auto"
+          },
           "bottomBar": {
             "hd": "assets/kmeer/side_bottom_bg_menu.hd.9.png",
             "fhd": "assets/kmeer/side_bottom_bg_menu.fhd.9.png",
             "qhd": "assets/kmeer/side_bottom_bg_menu.qhd.9.png",
+            "preferred": "auto"
+          },
+          "menuCardBackground": {
+            "hd": "assets/kmeer/side_center_bg_menu.hd.9.png",
+            "fhd": "assets/kmeer/side_center_bg_menu.fhd.9.png",
+            "qhd": "assets/kmeer/side_center_bg_menu.qhd.9.png",
             "preferred": "auto"
           }
         },
@@ -729,10 +718,6 @@
         },
         "components": {
           "drawerPanel": {
-            "menuBackgrounds": [
-              null,
-              "@color/surface"
-            ],
             "bottomBar": "@color/chrome"
           },
           "listItem": {

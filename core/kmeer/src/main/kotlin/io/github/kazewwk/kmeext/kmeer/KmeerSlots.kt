@@ -81,7 +81,7 @@ internal object KmeerSlots {
         add(Kind.CUSTOM,
             "chat_main_bg_sp" to "surfaces.chat.special", "chat_main_bg_sp.mode" to "surfaces.chat.special",
             "chat_sp_bg_key" to "surfaces.chat.special", "home_layout_mode" to "layout.main.headerHeight",
-            "side_layout_mode" to "layout.drawer.headerHeight", "other_bar_font_color" to "surfaces.other.statusBar.icons",
+            "side_layout_mode" to "layout.drawer.preset", "other_bar_font_color" to "surfaces.other.statusBar.icons",
             "home_top_bg_card" to "decorations.main", "home_top_card_bg" to "decorations.main",
             "home_card_bg" to "decorations.main", "home_card_fg" to "decorations.main",
             "home_head_fg" to "decorations.main", "side_top_bg_card" to "decorations.drawer",
@@ -183,9 +183,12 @@ internal object KmeerSlots {
             add(Kind.COLOR, "home_item_menu${source}_textcolor" to "components.listItem.swipe.$action.textColor")
         }
         for (i in 0..2) add(Kind.CUSTOM, "side_menu_bg_$i" to "components.drawerPanel.menuBackgrounds.$i")
-        add(Kind.CUSTOM,
-            "side_center_bg_menu" to "components.drawerPanel.menuBackgrounds.1",
-            "side_bottom_bg_up" to "components.drawerPanel.menuBackgrounds.2")
+        add(Kind.FILL,
+            "side_center_bg_menu" to "components.drawerPanel.menuCardBackground",
+            "side_bottom_bg_up" to "components.drawerPanel.lowerPanelBackground",
+            "side_bottom_bg_downleft" to "components.drawerPanel.footerLeftBackground",
+            "side_bottom_bg_downright" to "components.drawerPanel.footerRightBackground",
+        )
         for (i in 1..3) add(Kind.CUSTOM,
             "side_card_bg_$i" to "components.drawerPanel.menuBackgrounds.${i - 1}",
             "side_bar_card_$i" to "components.drawerPanel.menuBackgrounds.${i - 1}")

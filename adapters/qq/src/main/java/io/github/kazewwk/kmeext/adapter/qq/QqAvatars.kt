@@ -65,7 +65,8 @@ internal class QqAvatarBackplates(private val runtime: QqRuntime) {
         if (footer !== portrait) {
             val (plate, size) = when (module) {
                 "scarlet" -> 62 to 42
-                "breeze" -> 77 to 70
+                "amai" -> 77 to 70
+                "ocha" -> 68 to 62
                 else -> 80 to 60
             }
             bind(styler, portrait, theme, "drawer.avatarFrame", plate, size)
@@ -78,7 +79,7 @@ internal class QqAvatarBackplates(private val runtime: QqRuntime) {
         val layout = view.layoutParams ?: return
         // Keep the original portrait drawable and listener. QQ can update the account photo in this ImageView.
         if (view.background is QqAvatarPlateDrawable || layout.width <= 0 || layout.height <= 0 ||
-            view.drawable == null || view.hasQqAvatarPendant()) return
+            view.hasQqAvatarPendant()) return
         val artwork = runtime.image(view, spec.src) ?: return
         styler.avatar.restore(view)
         val density = view.resources.displayMetrics.density
@@ -91,14 +92,19 @@ internal class QqAvatarBackplates(private val runtime: QqRuntime) {
         val slotHeight = maxOf(height, plate)
         val imageX = (slotWidth - portrait) / 2
         val imageY = (slotHeight - portrait) / 2
-        val padding = intArrayOf(view.paddingStart, view.paddingTop, view.paddingEnd, view.paddingBottom)
+        val relative = view.isPaddingRelative
+        val left = if (relative) view.paddingStart else view.paddingLeft
+        val right = if (relative) view.paddingEnd else view.paddingRight
+        val top = view.paddingTop
+        val bottom = view.paddingBottom
         val scale = view.scaleType
         val clipped = view.clipToOutline
         styler.onVisualRestore(view, "qq:avatar-backplate") {
             val image = it as ImageView
             image.scaleType = scale
             image.clipToOutline = clipped
-            image.setPaddingRelative(padding[0], padding[1], padding[2], padding[3])
+            if (relative) image.setPaddingRelative(left, top, right, bottom)
+            else image.setPadding(left, top, right, bottom)
             image.layoutParams?.let { params ->
                 if (params === layout && params.width == slotWidth && params.height == slotHeight) {
                     params.width = width

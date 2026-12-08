@@ -949,7 +949,10 @@ private class StyleConversion(
                 }
             }
         if (homeCards.isNotEmpty()) put("decorations.main", JsonArray(homeCards))
-        val sideArt = listOf("side_top_bg_card" to "back", "side_head_fg" to "front").mapNotNull { (key, layer) ->
+        val sideArt = listOf("side_top_bg_card" to "back", "side_head_fg" to "front")
+            .filterNot { (key, _) -> key == "side_top_bg_card" &&
+                drawer in setOf(KmeerDisplayDefaults.HANA, KmeerDisplayDefaults.SCARLET) }
+            .mapNotNull { (key, layer) ->
             val art = media(key, "decorations.drawer") ?: return@mapNotNull null
             buildJsonObject {
                 put("src", art.json)
@@ -1029,12 +1032,15 @@ private class StyleConversion(
 
     private fun convertDrawerMenu() {
         val path = "components.drawerPanel.menuBackgrounds"
+        if (defaults("drawer") == KmeerDisplayDefaults.SCARLET) {
+            val header = "components.drawerPanel.profileCard"
+            media("side_top_bg_card", header)?.let { put(header, it.json) }
+        }
         for (i in 0..2) {
             val colorId = "side_menu_bg_$i"
             val target = "$path.$i"
             val color = raw(colorId)?.let(KmeerValues::color)?.let(::JsonPrimitive)
-            val artIds = listOf(listOf(colorId), listOf("side_center_bg_menu", colorId),
-                listOf("side_bottom_bg_up", colorId))[i] + listOf("side_card_bg_${i + 1}", "side_bar_card_${i + 1}")
+            val artIds = listOf(colorId, "side_card_bg_${i + 1}", "side_bar_card_${i + 1}")
             val selected = artIds.firstNotNullOfOrNull { id -> media(id, target)?.let { id to it.json } }
             val image = selected?.second
             if (selected != null) for (extra in artIds.filter { it != selected.first }) {

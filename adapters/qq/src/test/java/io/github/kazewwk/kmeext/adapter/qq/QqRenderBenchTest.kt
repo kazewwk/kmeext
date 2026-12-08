@@ -55,6 +55,9 @@ import io.github.kazewwk.kmeext.theme.ResolvedTheme
 import io.github.kazewwk.kmeext.theme.ThemeResolver
 import io.github.kazewwk.kmeext.theme.model.ColorContrast
 import io.github.kazewwk.kmeext.theme.model.ThemeColor
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -790,6 +793,113 @@ class QqRenderBenchTest {
             verify("drawer", 68, 62)
             host.publish(resolver.resolve("kmeer.compat.scarlet"))
             verify("drawer", 62, 42)
+        }
+    }
+
+    @Test fun drawerMaterialsHonorThePresetAndKeepNativeCoordinates() = withThemes { loaded ->
+        val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
+        val hana = resolver.resolve("kmeer.compat.hana")
+        fun hanaPreset(preset: Int): ResolvedTheme {
+            val base = loaded.single { it.id == "kmeer.compat.hana" }
+            val apps = base.theme.getValue("apps").jsonObject
+            val qq = apps.getValue("qq").jsonObject
+            val layout = qq.getValue("layout").jsonObject
+            val drawer = JsonObject(layout.getValue("drawer").jsonObject + ("preset" to JsonPrimitive(preset)))
+            val themedQq = JsonObject(qq + ("layout" to JsonObject(layout + ("drawer" to drawer))))
+            val design = JsonObject(base.theme + ("apps" to JsonObject(apps + ("qq" to themedQq))))
+            val replacement = LoadedTheme(base.manifest, design, base.rulesJson, base.source)
+            return ThemeResolver(InMemoryThemeRepository(loaded.filterNot { it === base } + replacement)).resolve(base.id)
+        }
+        val flan = resolver.resolve("kmeer.compat.scarlet")
+        Host(temp.root, hana).use { host ->
+            fun themeDrawer(theme: ResolvedTheme, dark: Boolean): QqRenderFixture {
+                RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
+                host.publish(theme)
+                return host.show("drawer", dark).also { host.awaitArtwork(650) }
+            }
+            val nativeRoles = listOf("扫一扫", "群聊", "QQ钱包", "文件", "收藏", "设置")
+            val flower = themeDrawer(hanaPreset(0), false)
+            assertFalse(flower.root.findViewWithTag<View>("native-drawer-profile").background is android.graphics.drawable.InsetDrawable)
+            val inset = themeDrawer(hanaPreset(1), false)
+            assertTrue(inset.root.findViewWithTag<View>("native-drawer-profile").background is android.graphics.drawable.InsetDrawable)
+            val palette = listOf(0xccfff1eb.toInt(), 0xccedf2fa.toInt(), 0xccffebf1.toInt())
+            palette.forEachIndexed { i, expected ->
+                val background = inset.root.findViewWithTag<View>("native-drawer-group-$i").background
+                    as android.graphics.drawable.InsetDrawable
+                val fill = background.drawable as android.graphics.drawable.GradientDrawable
+                assertEquals(expected, fill.color!!.defaultColor)
+                assertEquals(inset.dp(30).toFloat(), fill.cornerRadius, 1f)
+            }
+            val lower = inset.root.findViewWithTag<View>("kmeext-drawer-lower-panel")
+            assertNotNull(lower.background)
+            assertEquals(lower.parent, inset.root.findViewWithTag<View>("native-drawer-footer").parent)
+            val footer = inset.root.findViewWithTag<ViewGroup>("native-drawer-footer")
+            repeat(2) { assertNotNull(footer.getChildAt(it).background) }
+            var lightCoordinates = emptyList<List<Int>>()
+            for (dark in listOf(false, true)) {
+                val fixture = themeDrawer(flan, dark)
+                val content = host.activity.findViewById<View>(android.R.id.content)
+                val coordinates = nativeRoles.map { name ->
+                    val label = fixture.root.tree().filterIsInstance<TextView>().single { it.text == name }
+                    val target = label.parents().first(View::hasOnClickListeners)
+                    assertTrue("$name theme artwork", target.background is android.graphics.drawable.InsetDrawable)
+                    val position = IntArray(2).also(target::getLocationInWindow)
+                    tap(content, target)
+                    assertEquals(name, fixture.lastClickedHostControl)
+                    position.toList() + listOf(target.width, target.height)
+                }
+                tap(content, checkNotNull(content.control("返回")))
+                assertEquals("返回", fixture.lastClickedHostControl)
+                if (dark) assertEquals(lightCoordinates, coordinates) else lightCoordinates = coordinates
+                host.assertNoHostErrors("Flan drawer dark=$dark")
+            }
+        }
+    }
+
+    @Test fun captureDrawerAndSettingsAvatarN7() {
+        assumeTrue("Run only the N7 captures", phase == "after" && suffix == "qqnav" &&
+            System.getProperty("kmeext.qq.shotCases") == "n7")
+        val originals = KmeerReferenceAssets(File(checkNotNull(System.getProperty("kmeext.qq.referenceDir"))))
+        val output = File(checkNotNull(System.getProperty("kmeext.qq.shotDirectory"))).apply { mkdirs() }
+        val audit = output.resolve("audit").apply { mkdirs() }
+        withThemes { loaded ->
+            val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
+            Host(temp.root, resolver.resolve("kmeer.compat.hana")).use { host ->
+                fun capture(module: String, screen: String, dark: Boolean) {
+                    RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
+                    val theme = resolver.resolve("kmeer.compat.$module")
+                    host.publish(theme)
+                    val fixture = host.show(screen, dark)
+                    host.awaitArtwork(650)
+                    val content = host.activity.findViewById<View>(android.R.id.content)
+                    val reference = host.newFixture(screen, dark)
+                    val source = checkNotNull(originals.source(module, "Kmeer $module", qhd = true))
+                    KmeerRenderReference(theme, theme.view(HostTarget.QQ, dark), reference, source).assemble(screen)
+                    host.layout(reference.root, content.width, content.height)
+                    val mode = if (dark) "dark" else "light"
+                    val key = "$screen-$module-$mode"
+                    val bottom = if (screen == "settings") fixture.dp(150) else content.height
+                    save(output.resolve("$key.png"), content, reference.root, bottom = bottom)
+                    val text = if (screen == "drawer") fixture.root.tree().first { it.isType(QqPages.DRAWER) }.tree()
+                        else fixture.root.tree()
+                    val auditFile = audit.resolve("$key.tsv")
+                    auditQqText(auditFile, content, 540, text.toList())
+                    val notReadable = auditFile.readLines().drop(1).filter { line ->
+                        val columns = line.split('\t')
+                        (columns[3].toDoubleOrNull() ?: 0.0) < 4.5 || columns[4] == "true" || columns[5] == "true"
+                    }
+                    assertTrue("$key: ${notReadable.joinToString()}", notReadable.isEmpty())
+                    if (screen == "settings") {
+                        tap(content, checkNotNull(content.control("返回")))
+                        assertEquals("返回", fixture.lastClickedHostControl)
+                    }
+                    host.assertNoHostErrors(key)
+                }
+                for (module in listOf("hana", "scarlet")) {
+                    for (dark in listOf(false, true)) capture(module, "drawer", dark)
+                }
+                capture("hana", "settings", false)
+            }
         }
     }
 
@@ -2050,13 +2160,13 @@ class QqRenderBenchTest {
         return (0 until childCount).firstNotNullOfOrNull { getChildAt(it).control(label, exclude) }
     }
 
-    private fun save(file: File, kmeext: View, reference: View?, top: Int = 0) {
+    private fun save(file: File, kmeext: View, reference: View?, top: Int = 0, bottom: Int = kmeext.height) {
         val columns = if (reference == null) 1 else 2
         val cleanContacts = suffix == "qqnav-n6b"
         val width = if (cleanContacts || suffix in setOf("r3", "dark", "qq4", "qqnav", "qqnav-n4b", "qqnav-n4c")) 1080 / columns
             else if (reference == null) 620 else 600
         val scale = width.toFloat() / kmeext.width
-        val height = ((kmeext.height - top) * scale).toInt()
+        val height = ((bottom - top) * scale).toInt()
         val captionHeight = if (cleanContacts) 0 else 32
         val bitmap = Bitmap.createBitmap(width * columns, height + captionHeight, Bitmap.Config.ARGB_8888)
         try {

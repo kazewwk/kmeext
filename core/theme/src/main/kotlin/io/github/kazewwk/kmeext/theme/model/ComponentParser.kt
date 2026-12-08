@@ -41,6 +41,10 @@ internal fun components(n: ModelNode) = Components(
             profileCardTop = this["profileCardTop"].background(),
             profileCardBottom = this["profileCardBottom"].background(),
             menuDivider = this["menuDivider"].background(),
+            menuCardBackground = this["menuCardBackground"].background(),
+            lowerPanelBackground = this["lowerPanelBackground"].background(),
+            footerLeftBackground = this["footerLeftBackground"].background(),
+            footerRightBackground = this["footerRightBackground"].background(),
             actions = this["actions"].mapValuesNotNull { it.obj(::visual) },
         )
     },

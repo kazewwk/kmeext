@@ -382,12 +382,15 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
 
     private fun drawer(parent: FrameLayout) {
         val drawer = QQSettingMeFloatingViewV3(activity).apply { setBackgroundColor(paper) }
-        parent.put(drawer, width = 334)
+        parent.put(drawer)
         val scrolling = ScrollView(activity).apply { setBackgroundColor(paper) }
-        drawer.put(scrolling)
-        val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        drawer.put(scrolling, bottom = 70)
+        val body = LinearLayout(activity).apply {
+            tag = "native-drawer-body"
+            orientation = LinearLayout.VERTICAL
+        }
         scrolling.addView(body, FrameLayout.LayoutParams(-1, -2))
-        val profile = FrameLayout(activity)
+        val profile = FrameLayout(activity).apply { tag = "native-drawer-profile" }
         body.addView(profile, LinearLayout.LayoutParams(-1, dp(226)))
         profile.put(avatar(0).apply {
             setOnClickListener { lastClickedHostControl = "头像" }
@@ -402,9 +405,16 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
         profile.put(text("编辑签名", 14f, muted).apply {
             setOnClickListener { lastClickedHostControl = "编辑签名" }
         }, width = 105, height = 36, start = 24, top = 180)
-        val sections = listOf(listOf("切换账号", "打卡", "扫一扫"), listOf("群聊", "QQ钱包", "文件", "收藏"))
-        for (section in sections) {
-            val group = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        profile.put(glyph("返回", 6, ink).apply {
+            setOnClickListener { lastClickedHostControl = "返回" }
+        }, width = 38, height = 32, end = 18, gravity = Gravity.TOP or Gravity.END)
+        val sections = listOf(listOf("切换账号", "打卡", "扫一扫"), listOf("个性装扮", "我的会员"),
+            listOf("群聊", "QQ钱包", "文件", "收藏"))
+        sections.forEachIndexed { index, section ->
+            val group = LinearLayout(activity).apply {
+                tag = "native-drawer-group-$index"
+                orientation = LinearLayout.VERTICAL
+            }
             body.addView(group, LinearLayout.LayoutParams(-1, -2))
             section.forEachIndexed { i, item ->
                 val action = FrameLayout(activity).apply { setOnClickListener { lastClickedHostControl = item } }
@@ -412,6 +422,13 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
                 action.put(text(item, 16f), height = 49, start = 66)
                 group.addView(action, LinearLayout.LayoutParams(-1, dp(49)))
             }
+        }
+        val footer = LinearLayout(activity).apply { tag = "native-drawer-footer" }
+        drawer.put(footer, height = 70, gravity = Gravity.BOTTOM)
+        listOf("设置", "帮助").forEach { item ->
+            val cell = FrameLayout(activity).apply { setOnClickListener { lastClickedHostControl = item } }
+            cell.put(text(item, 16f).apply { gravity = Gravity.CENTER })
+            footer.addView(cell, LinearLayout.LayoutParams(0, -1, 1f))
         }
     }
 
