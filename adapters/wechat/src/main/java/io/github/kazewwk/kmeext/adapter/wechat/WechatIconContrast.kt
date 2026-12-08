@@ -48,6 +48,17 @@ internal object WechatIconContrast {
 
     fun authoredTone(drawable: Drawable?) = colors(drawable)?.outer
 
+    fun hasAuthoredColor(drawable: Drawable): Boolean {
+        fun isChromatic(color: Int): Boolean {
+            val r = Color.red(color)
+            val g = Color.green(color)
+            val b = Color.blue(color)
+            return maxOf(r, g, b) - minOf(r, g, b) >= 18
+        }
+        val colors = colors(drawable) ?: return false
+        return isChromatic(colors.outer) || colors.inner?.let(::isChromatic) == true
+    }
+
     fun filter(drawable: Drawable, ink: Int): ColorFilter {
         val tones = colors(drawable)
         val mark = tones?.inner ?: return PorterDuffColorFilter(ink, PorterDuff.Mode.SRC_IN)
@@ -69,6 +80,7 @@ internal object WechatIconContrast {
     }
 
     fun WindowStylers.applyIcon(view: ImageView, ink: Int) {
+        if (view.drawable?.let(::hasAuthoredColor) == true) return
         if (colors(view.drawable)?.inner == null) {
             chromeForeground(view, ink)
         } else {

@@ -283,14 +283,14 @@ class BarStyler internal constructor(
         return glass.copy(material = glass.material.copy(tint = glass.material.tint.copy(normal = tint)))
     }
 
-    internal fun wechatTabSurfaceColor(): Int? {
+    fun wechatTabSurfaceTint(): Int? {
         val background = wechatBarBackground(theme.components.tabBar?.background, bottom = true)
         val color = when (background) {
             is Background.Color -> background.color
             is Background.MaterialFill -> background.material.tint.normal
             else -> null
         } ?: wechatBottomSurface?.color
-        return color?.argb?.or(0xff000000.toInt())
+        return color?.argb
     }
 
     private fun nativeBackground(view: View, background: Background?, radius: Float = 0f, soften: Boolean = false) {

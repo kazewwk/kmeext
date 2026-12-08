@@ -66,13 +66,14 @@ internal class WechatTabIcon(
             val left = icon.paddingLeft + (width - drawWidth) / 2
             val top = icon.paddingTop + (height - drawHeight) / 2
             image.setBounds(left, top, left + drawWidth, top + drawHeight)
+            val ink = contrast?.takeUnless { WechatIconContrast.hasAuthoredColor(image) }
             val previous = image.colorFilter
-            if (contrast != null) {
-                val filtered = appliedFilter?.takeIf { it.image === image && it.ink == contrast }
-                    ?: Filter(image, contrast, WechatIconContrast.filter(image, contrast)).also { appliedFilter = it }
+            if (ink != null) {
+                val filtered = appliedFilter?.takeIf { it.image === image && it.ink == ink }
+                    ?: Filter(image, ink, WechatIconContrast.filter(image, ink)).also { appliedFilter = it }
                 image.colorFilter = filtered.colorFilter
             }
-            try { image.draw(canvas) } finally { if (contrast != null) image.colorFilter = previous }
+            try { image.draw(canvas) } finally { if (ink != null) image.colorFilter = previous }
             return null
         }
         val tint = if (iconsEnabled) (iconSpec(state) as? IconSpec.Tint)?.color?.get(state) else null

@@ -564,7 +564,8 @@ internal class WechatHooks(
                 val surface: (() -> Unit)? = theme?.takeIf { stylers.hasScene }?.let { current ->
                     { paintedSurface = stylers.styleWechatRow(row, current, geometry ?: current) }
                 }
-                stylers.components.conversation(items.copy(time = null), muted = icons.any { it.key == "list.muted" && it.view.isShownWithin(row) },
+                val muted = icons.any { it.key == "list.muted" && it.view.isShownWithin(row) }
+                stylers.components.conversation(items.copy(time = null), muted = muted,
                     pinned = items.pinnedTag != null || icons.any { it.key == "list.pinned" && it.view.isShownWithin(row) },
                     nativeSurface = surface, protectPinnedInk = surface != null)
                 items.time?.let { time ->
@@ -579,9 +580,15 @@ internal class WechatHooks(
                     items.pinnedTag?.let { tag ->
                         val style = theme?.model?.components?.listItem?.tag
                         val color = (style?.background?.forState(VisualState.NORMAL) as? Background.Color)?.color?.argb
-                        val backing = if (color == null) tint else ColorUtils.compositeColors(color, tint)
                         val requested = style?.textColor?.normal?.argb ?: tag.currentTextColor
-                        stylers.chromeForeground(tag, inkOnTranslucentSurface(backing, requested, 6.0))
+                        if (geometry?.model?.usesKmeerWechatLayout() == true) {
+                            val backing = if (color == null) tint else ColorUtils.compositeColors(color, tint)
+                            stylers.chromeForeground(tag, inkOnTranslucentSurface(backing, requested, 6.0))
+                        } else {
+                            stylers.background(tag, Background.None)
+                            val ink = theme?.model?.color("primary")?.argb ?: requested
+                            stylers.chromeForeground(tag, inkOnTranslucentSurface(tint, ink, 6.0))
+                        }
                     }
                 }
                 if (surface != null) {
@@ -591,6 +598,12 @@ internal class WechatHooks(
                     if (theme.model.components.listItem?.subtitleColor == null) items.subtitle?.let { label ->
                         stylers.text(label, theme.model.tokens.colors["textSecondary"] ?: StateValue(ThemeColor(label.currentTextColor)))
                     }
+                }
+                if (paintedSurface != null && theme != null) items.badge?.let { badge ->
+                    val spec = theme.model.components.listItem?.badge ?: theme.model.components.badge
+                    val requested = spec?.mutedTextColor?.takeIf { muted } ?: spec?.textColor
+                        ?: StateValue(ThemeColor(badge.currentTextColor))
+                    stylers.kmeerText(badge, requested, minimumRatio = 5.3)
                 }
                 styleConversationLabels(row, stylers)
             }
@@ -732,8 +745,12 @@ internal class WechatHooks(
                 ?: model.color("accent") ?: palette?.text?.defaultColor?.let(::ThemeColor)
             val primary = (spec?.labelColor?.selected ?: tint?.selected ?: model.color("iconSelected")
                 ?: selectedInk ?: model.color("accent"))?.argb
-            val tabColors = if (palette != null && primary != null) {
-                wechatTabColors(primary, theme.dark, ChromeLuminance.translucent(palette.surface))
+            val tabSurface = stylers.bars.wechatTabSurfaceTint().takeIf { protect }
+            val tabColors = if (tabSurface != null && primary != null) {
+                // The feather ends above the tab content. Bound both inks by the
+                // actual bar tint over any wallpaper, including one still decoding.
+                wechatTabColors(primary, theme.dark, ChromeLuminance.translucent(tabSurface),
+                    inactiveInk = model.color("textSecondary")?.argb?.takeIf { theme.dark })
             } else null
             val inactiveLabel = items.firstNotNullOfOrNull { item -> item.label.takeIf { item.page != page } }
             val candidates = if (draw != null && complete && features.allows(Feature.ICONS) &&
@@ -770,8 +787,8 @@ internal class WechatHooks(
                     }
                     stylers.chromeForeground(label, priorityInk
                         ?: palette?.let { inkOnTranslucentSurface(it.surface, labelColor, 4.7) } ?: labelColor)
-                    if (protect) targets += WechatChromeTarget(label, primary?.takeIf { selected && priorityInk != null } ?: labelColor,
-                        4.5, { label.currentTextColor }, selectedTab = selected.takeIf { priorityInk != null }) {
+                    if (protect && priorityInk == null) targets += WechatChromeTarget(label, labelColor,
+                        4.5, { label.currentTextColor }) {
                         stylers.chromeForeground(label, it)
                     }
                 }
@@ -785,12 +802,11 @@ internal class WechatHooks(
                         } else stylers.chromeForeground(item.icon, color)
                     }
                     applyIcon(priorityInk ?: palette?.let { inkOnTranslucentSurface(it.surface, iconColor, 4.0) } ?: iconColor)
-                    if (protect) targets += WechatChromeTarget(item.icon,
-                        primary?.takeIf { selected && priorityInk != null } ?: iconColor, 3.8,
-                        selectedTab = selected.takeIf { priorityInk != null }, apply = ::applyIcon)
+                    if (protect && priorityInk == null) targets += WechatChromeTarget(item.icon,
+                        iconColor, 3.8, apply = ::applyIcon)
                 }
             }
-            if (protect) stylers.bindChromeColors(bar, theme.dark, targets, trustUniform = tabColors != null)
+            if (protect) stylers.bindChromeColors(bar, theme.dark, targets)
         }
         if (theme != null) {
             val mapping = WechatIconSets.mapping(theme).takeIf { features.allows(Feature.ICONS) }.orEmpty()

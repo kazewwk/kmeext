@@ -191,7 +191,7 @@ class WindowStylers internal constructor(
 
     fun wechatGestureBacking(bar: View) {
         val host = wechatBackdrop?.takeIf { hasScene } ?: return
-        val color = bars.wechatTabSurfaceColor() ?: return
+        val color = bars.wechatTabSurfaceTint()?.or(0xff000000.toInt()) ?: return
         val surface = WechatGestureSurface(bar.context, color)
         val root = bar.rootView
         val observer = root.viewTreeObserver
