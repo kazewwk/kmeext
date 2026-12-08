@@ -18,6 +18,7 @@ import android.widget.TextView
 import io.github.kazewwk.kmeext.engine.Feature
 import io.github.kazewwk.kmeext.engine.HookCallbacks
 import io.github.kazewwk.kmeext.engine.WindowStylers
+import io.github.kazewwk.kmeext.engine.dimImage
 import io.github.kazewwk.kmeext.render.StateDrawableFactory
 import io.github.kazewwk.kmeext.render.VisualStates
 import io.github.kazewwk.kmeext.theme.model.AssetRef
@@ -223,12 +224,16 @@ internal class QqChrome(private val runtime: QqRuntime) {
                 val chatLayout = chatTheme?.model?.layout
                 val chatModule = chatLayout?.get("chat")?.kmeerModule ?: chatLayout?.get("main")?.kmeerModule
                 val inputBar = signals.inputBar
+                val authoredInput = if (chatModule == null) null else ctx.themes.current?.light?.model?.components
+                val inputStyle = authoredInput?.inputBar ?: chatTheme?.model?.components?.inputBar
+                val dim = if (chatModule != null && chatTheme?.dark == true) .62f else 0f
                 if (inputBar != null) {
-                    val inputStyle = chatTheme?.model?.components?.inputBar
                     style(inputBar, Feature.BAR) {
-                        it.bars.input(inputBar, signals.edit, signals.send as? TextView, behindContent = true)
-                        if (chatModule != null && inputStyle?.background == null) {
-                            it.background(inputBar, Background.None)
+                        if (chatModule == null) {
+                            it.bars.input(inputBar, signals.edit, signals.send as? TextView, behindContent = true)
+                        } else {
+                            it.bars.restore(inputBar, signals.edit, signals.send)
+                            it.chatInputBackground(inputBar, inputStyle?.background ?: Background.None, dim)
                         }
                     }
                     val shortcuts = signals.inputIcons
@@ -236,7 +241,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
                         val nested = shortcuts.parents().any { it === inputBar }
                         val fill = inputStyle?.buttonsBackground ?: inputStyle?.background.takeUnless { nested }
                             ?: Background.None.takeIf { chatModule != null }
-                        if (fill != null) style(shortcuts, Feature.BAR) { it.background(shortcuts, fill, behindContent = true) }
+                        if (fill != null) style(shortcuts, Feature.BAR) { it.chatInputBackground(shortcuts, fill, dim) }
                     }
                 } else if ((signals.edit?.visibleOnScreen() == true || signals.chatList?.visibleOnScreen() == true) &&
                     ctx.features.allows(Feature.BAR) &&
@@ -255,13 +260,14 @@ internal class QqChrome(private val runtime: QqRuntime) {
                         val field = theme.model.components.inputField
                         val bar = theme.model.components.inputBar
                         val module = theme.model.layout["chat"]?.kmeerModule ?: theme.model.layout["main"]?.kmeerModule
-                        val background = field?.background ?: bar?.fieldBackground
                         if (module != null) {
-                            val fill = background ?: kmeerChatFieldDefault(module, theme.dark, theme.model.color("surface"))
+                            val fill = authoredInput?.inputField?.background ?: inputStyle?.fieldBackground
+                                ?: kmeerChatFieldDefault(module)
+                            val radius = inputStyle?.fieldRadius ?: 20f
                             if (module in setOf("hana", "amai")) {
-                                inputArtwork.field(styler, signals, fill, radius = 20f)
+                                inputArtwork.field(styler, signals, fill, radius, dim)
                             } else {
-                                styler.background(input, fill, bar?.fieldRadius ?: 20f, behindContent = true)
+                                styler.chatInputBackground(input, fill, dim, radius)
                             }
                         } else if (theme.dark && bar?.fieldBackground != null) {
                             // The example's dark field includes its own native-size fill.
@@ -388,9 +394,18 @@ internal class QqChrome(private val runtime: QqRuntime) {
         styler.backgroundDrawable(bar, drawable ?: ColorDrawable(Color.TRANSPARENT))
     }
 
-    private fun kmeerChatFieldDefault(module: String, dark: Boolean, surface: ThemeColor?): Background {
+    private fun WindowStylers.chatInputBackground(view: View, fill: Background, dim: Float, radius: Float = 0f) {
+        if (dim > 0f && fill != Background.None) {
+            drawable(view, fill, radius)?.let { artwork ->
+                artwork.dimImage(dim)
+                backgroundDrawable(view, artwork)
+            }
+        } else background(view, fill, radius, behindContent = true)
+    }
+
+    private fun kmeerChatFieldDefault(module: String): Background {
         // C1950 setRabbit/setFlower/setSweet, setCcon and setTea call m4108 with these fills.
-        val color = if (dark) surface ?: ThemeColor(0xff292630.toInt()) else ThemeColor(when (module) {
+        val color = ThemeColor(when (module) {
             "breeze" -> 0xfff4f4f4.toInt()
             "ocha" -> 0xefffffff.toInt()
             "scarlet", "rrine" -> 0xeff0f0f2.toInt()

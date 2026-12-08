@@ -20,6 +20,7 @@ import android.widget.TextView
 import io.github.kazewwk.kmeext.engine.Feature
 import io.github.kazewwk.kmeext.engine.HookCallbacks
 import io.github.kazewwk.kmeext.engine.WindowStylers
+import io.github.kazewwk.kmeext.engine.dimImage
 import io.github.kazewwk.kmeext.render.ArtworkDrawable
 import io.github.kazewwk.kmeext.render.StateDrawableFactory
 import io.github.kazewwk.kmeext.render.VisualStates
@@ -145,17 +146,12 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
         if (contentDescription.isNullOrBlank()) send.contentDescription = send.text
     }
 
-    fun field(styler: WindowStylers, signals: QqViewSignals, fill: Background, radius: Float = 0f) {
+    fun field(styler: WindowStylers, signals: QqViewSignals, fill: Background, radius: Float, dim: Float) {
         val row = signals.inputBar ?: return
         val editor = signals.edit ?: return
         val send = signals.send ?: return
         if (!editor.visibleOnScreen() || !send.visibleOnScreen()) return
-        val artwork = if (fill is Background.Color && radius > 0f) {
-            android.graphics.drawable.GradientDrawable().apply {
-                setColor(fill.color.argb)
-                cornerRadius = radius * row.resources.displayMetrics.density
-            }
-        } else styler.drawable(row, fill) ?: return
+        val artwork = styler.drawable(row, fill, radius)?.also { it.dimImage(dim) } ?: return
         val origin = IntArray(2)
         row.getLocationInWindow(origin)
         fun bounds(child: View): Rect {
