@@ -52,7 +52,7 @@ val qqInputFallbacks = tasks.register<PackQqInputFallbacks>("packQqInputFallback
         }
     }
     // Some source slots predate the theme schema or were unused in earlier installed bundles.
-    for (module in listOf("hana", "scarlet")) {
+    for (module in listOf("hana", "scarlet", "usagi")) {
         from(rootProject.layout.projectDirectory.dir("themes/kmeer.compat.$module/assets/kmeer")) {
             include("side_top_*.qhd.*", "side_bottom_*.qhd.*", "side_center_*.qhd.*")
             into("kmeext-qq-drawer/$module")

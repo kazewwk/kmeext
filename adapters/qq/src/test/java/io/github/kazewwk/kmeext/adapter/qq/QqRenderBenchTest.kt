@@ -931,10 +931,10 @@ class QqRenderBenchTest {
                 registerFlanActivities(host.activity)
                 val content = host.activity.findViewById<View>(android.R.id.content)
                 val geometry = linkedMapOf<String, Map<String, List<Int>>>()
-                for (module in listOf("hana", "scarlet").filter { selected.isEmpty() || it in selected }) {
+                for (module in listOf("hana", "scarlet", "usagi").filter { selected.isEmpty() || it in selected }) {
                     val theme = resolver.resolve("kmeer.compat.$module")
                     host.publish(theme)
-                    for (dark in listOf(false, true)) {
+                    for (dark in if (module in setOf("hana", "scarlet", "rrine")) listOf(false, true) else listOf(false)) {
                         RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
                         host.show("drawer", dark)
                         host.awaitArtwork(650)

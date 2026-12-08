@@ -20,7 +20,7 @@ import io.github.kazewwk.kmeext.theme.model.SurfaceStyle
 import io.github.kazewwk.kmeext.theme.model.ThemeColor
 import java.util.WeakHashMap
 
-internal val QQ_REPLACEMENT_DRAWERS = setOf("hana", "scarlet")
+internal val QQ_REPLACEMENT_DRAWERS = setOf("hana", "scarlet", "usagi")
 
 internal fun ThemeView.qqDrawerModule() = model.layout["drawer"]?.kmeerModule ?: model.layout["main"]?.kmeerModule
 
@@ -34,9 +34,12 @@ internal fun ThemeView.qqKmeerDrawerSurface(): SurfaceStyle {
     } else Background.Layers(listOf(underlay, wallpaper)))
 }
 
+private fun ViewGroup.isNativeDrawerContainer(native: ViewGroup): Boolean =
+    this is RelativeLayout && (idName() == "fzc" || native.isType(QqPages.DRAWER) && native.parent === this)
+
 internal fun ViewGroup.qqDrawerMount(): ViewGroup? {
     val candidate = parents().drop(1).filterIsInstance<ViewGroup>()
-        .firstOrNull { it.idName() == "fzc" }
+        .firstOrNull { it.isNativeDrawerContainer(this) }
         ?: parent as? ViewGroup
     return candidate?.takeIf { it is FrameLayout || it is RelativeLayout }
 }
@@ -56,13 +59,18 @@ internal class QqKmeerDrawer(private val runtime: QqRuntime) {
     private class NativeView(val view: View) {
         private val alpha = view.alpha
         private val accessibility = view.importantForAccessibility
+        private val focus = (view as? ViewGroup)?.descendantFocusability
 
         fun hide() {
+            if (view is ViewGroup) view.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
             view.alpha = 0f
             view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
 
         fun restore() {
+            if (view is ViewGroup && focus != null && view.descendantFocusability == ViewGroup.FOCUS_BLOCK_DESCENDANTS) {
+                view.descendantFocusability = focus
+            }
             if (view.alpha == 0f) view.alpha = alpha
             if (view.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS) {
                 view.importantForAccessibility = accessibility
@@ -98,11 +106,12 @@ internal class QqKmeerDrawer(private val runtime: QqRuntime) {
             val layout = if (host is RelativeLayout) RelativeLayout.LayoutParams(-1, -1)
                 else FrameLayout.LayoutParams(-1, -1)
             val branch = root.parents().first { it.parent === host }
-            val originals = if (host.idName() == "fzc") {
+            val originals = if (host.isNativeDrawerContainer(root)) {
                 (0 until host.childCount).map(host::getChildAt)
                     .filterNot { it is OverlayLayer || it is QqNavigationLayer }
             } else listOf(branch)
             val hidden = originals.map(::NativeView)
+            layer.translationZ = (originals.maxOfOrNull(View::getZ) ?: 0f) + 1f
             host.addView(layer, layout)
             check(layer.isAttachedToWindow)
             layer.requestFocus()
@@ -142,10 +151,6 @@ internal class QqKmeerDrawer(private val runtime: QqRuntime) {
     }
 }
 
-internal fun interface QqDrawerAction {
-    fun open(): Boolean
-}
-
 internal data class QqDrawerEntry(val name: String, val target: View)
 
 internal data class QqDrawerTargets(
@@ -157,7 +162,7 @@ internal data class QqDrawerTargets(
     val checked: View?,
     val native: Map<String, View>,
     val extras: List<QqDrawerEntry>,
-    private val routes: Map<String, String>,
+    private val routes: Set<String>,
     private val frame: View?,
 ) {
     fun open(role: String): Boolean = runCatching {
@@ -174,7 +179,7 @@ internal data class QqDrawerTargets(
                         frame.javaClass.getMethod("b").invoke(frame)
                         true
                     }
-                    role in routes -> activity.openDrawerRoute(routes.getValue(role))
+                    role in routes -> activity.openDrawerRoute(role)
                     else -> false
                 }
             }
@@ -201,7 +206,7 @@ internal data class QqDrawerTargets(
         private val required = setOf("profile", "checkIn", "scan", "groups", "wallet", "files", "favorites", "settings", "close")
 
         fun read(activity: Activity, root: ViewGroup, host: ViewGroup): QqDrawerTargets? {
-            val scope = host.takeIf { it.idName() == "fzc" } ?: root
+            val scope = host.takeIf { it.isNativeDrawerContainer(root) } ?: root
             val views = scope.tree().filter(View::isShown).toList()
             val status = views.firstOrNull { it.isType(QqPages.DRAWER_STATUS) }
             val header = status?.parent as? View
@@ -239,8 +244,8 @@ internal data class QqDrawerTargets(
                     "settings" -> activity.qqPublicFragment("setting.main.MainSettingFragment") != null
                     else -> activity.qqDrawerRoute(role) != null
                 }
-                role.takeIf { available }?.let { it to it }
-            }.toMap()
+                role.takeIf { available }
+            }.toSet()
             if (missing.any { it !in routes }) return null
             val used = native.values.toSet()
             val extras = views.mapNotNull { label ->

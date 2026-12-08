@@ -12,6 +12,7 @@ import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.KeyEvent
@@ -27,6 +28,7 @@ import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Background
 import io.github.kazewwk.kmeext.theme.model.DrawerPanelStyle
 import io.github.kazewwk.kmeext.theme.model.IconSpec
+import io.github.kazewwk.kmeext.theme.model.ParticleLayer
 import io.github.kazewwk.kmeext.theme.model.StateValue
 import io.github.kazewwk.kmeext.theme.model.VisualState
 
@@ -53,6 +55,7 @@ internal class QqKmeerDrawerView(
     private var clockChecked: Boolean? = null
     private var more: View? = null
     private var portrait: Drawable? = null
+    private var unregisterBack: (() -> Unit)? = null
 
     init {
         tag = "kmeext-drawer"
@@ -68,6 +71,7 @@ internal class QqKmeerDrawerView(
         when (module) {
             "hana" -> flower()
             "scarlet" -> flan()
+            "usagi" -> rabbit()
             else -> error("unsupported layout $module")
         }
         updateProfile()
@@ -148,7 +152,8 @@ internal class QqKmeerDrawerView(
     }
 
     private fun flan() {
-        val profile = profile(62, 42, 25, 97, 100, "avatarFrame", "top_ico_headbg", showSignature = false)
+        val profile = profile(62, 42, 25, 97, 100, "avatarFrame", "top_ico_headbg", showSignature = false,
+            centerBelowStatus = true)
         profile.fill(skin.profileCard, "top_bg_card")
         controls.addView(profile, LayoutParams(-1, statusBar + dp(80)))
         // C2006 measures the user row under the status bar and the two actions inside it.
@@ -178,6 +183,54 @@ internal class QqKmeerDrawerView(
         footer(listOf(SETTINGS, HELP), height = 66, start = 20, end = 20, bottom = 25, compact = true)
     }
 
+    private fun rabbit() {
+        val profile = profile(42, 42, 30, 92, 115, "avatarFrame", drawFrame = false, showSignature = false)
+        profile.fill(skin.profileCard ?: topCard(), "top_bg_card")
+        controls.place(profile, height = 100, start = 15, end = 15, topPx = statusBar + dp(15))
+        topButton(CHECK_IN, 30, statusBar + dp(50), 90)
+        topButton(SETTINGS.copy(slot = "top_ico_set"), 30, statusBar + dp(50), 45)
+        topButton(CLOSE, 30, statusBar + dp(50), 8)
+
+        val trio = LinearLayout(context).apply {
+            tag = "kmeext-drawer-group-0"
+            gravity = Gravity.CENTER_VERTICAL
+            fill(skin.lowerPanelBackground, "bottom_bg_up")
+            setPadding(dp(20), 0, dp(20), 0)
+        }
+        controls.place(trio, height = 120, start = 15, end = 15, bottom = 115, gravity = Gravity.BOTTOM)
+        listOf(WALLET.copy(caption = "钱包"), FILES.copy(caption = "文件"), FAVORITES.copy(caption = "收藏")).forEach { item ->
+            val cell = column().apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                addView(icon(item), LinearLayout.LayoutParams(dp(40), dp(40)))
+                addView(label(item.caption, 16f).apply { setPadding(0, dp(5), 0, 0) }, LinearLayout.LayoutParams(-2, -2))
+                action(item)
+            }
+            trio.addView(cell, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        val pair = LinearLayout(context).apply { tag = "kmeext-drawer-footer" }
+        controls.place(pair, height = 100, start = 15, end = 15, bottom = 15, gravity = Gravity.BOTTOM)
+        pair.addView(rabbitTile(MOD.copy(caption = "模块管理"), true), LinearLayout.LayoutParams(0, -1, 1f))
+        pair.addView(rabbitTile(SCAN.copy(caption = "扫一扫"), false), LinearLayout.LayoutParams(0, -1, 1f))
+        val extra = LinearLayout(context).apply {
+            addView(rabbitTile(MORE, false), LinearLayout.LayoutParams(0, -1, 1f))
+            addView(View(context), LinearLayout.LayoutParams(0, -1, 1f))
+        }
+        controls.place(extra, height = 100, start = 15, end = 15, bottom = 235, gravity = Gravity.BOTTOM)
+    }
+
+    private fun rabbitTile(item: Item, left: Boolean) = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        fill(if (left) skin.footerLeftBackground else skin.footerRightBackground,
+            if (left) "bottom_bg_downleft" else "bottom_bg_downright")
+        setPadding(dp(30), 0, 0, 0)
+        addView(icon(item), LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(10) })
+        val words = column()
+        words.addView(label(item.title, 16f))
+        words.addView(label(item.caption, 15f).apply { setPadding(0, dp(2), 0, dp(3)) })
+        addView(words, LinearLayout.LayoutParams(-2, -2))
+        action(item)
+    }
+
     private fun flanCard(item: Item) = LinearLayout(context).apply {
         gravity = Gravity.CENTER_VERTICAL
         fill(skin.menuCardBackground, "center_bg_menu", fallbackColor = 0xfff2e9eb.toInt(), radius = 24)
@@ -201,23 +254,14 @@ internal class QqKmeerDrawerView(
     }
 
     private fun profile(
-        frameSize: Int, avatarSize: Int, inset: Int, nameStart: Int, nameEnd: Int, frameRole: String, frameSlot: String,
-        showSignature: Boolean,
+        frameSize: Int, avatarSize: Int, inset: Int, nameStart: Int, nameEnd: Int, frameRole: String,
+        frameSlot: String? = null, showSignature: Boolean, drawFrame: Boolean = true, frameOverlay: String? = null,
+        centerBelowStatus: Boolean = false,
     ) = FrameLayout(context).apply {
         tag = "kmeext-drawer-profile"
-        val frame = FrameLayout(context)
-        frame.place(image(artwork(frameRole, frameSlot)))
-        val face = image().apply {
-            background = rounded(Color.TRANSPARENT, avatarSize)
-            clipToOutline = true
-            scaleType = ImageView.ScaleType.CENTER_CROP
-        }
-        faces.add(face)
-        frame.place(face, avatarSize, avatarSize, gravity = Gravity.CENTER)
-        place(frame, frameSize, frameSize, start = inset,
-            topPx = if (showSignature) 0 else statusBar / 2, gravity = Gravity.CENTER_VERTICAL or Gravity.START)
-        val profileAction = longClickAccount(frame.action(PROFILE))
-        profileAction.contentDescription = "头像"
+        val frame = avatarFrame(frameSize, avatarSize, frameRole, frameSlot, drawFrame, frameOverlay)
+        val offset = if (centerBelowStatus) statusBar / 2 else 0
+        place(frame, frameSize, frameSize, start = inset, topPx = offset, gravity = Gravity.CENTER_VERTICAL or Gravity.START)
         if (showSignature) {
             val copy = column()
             copy.addView(heading, LinearLayout.LayoutParams(-1, -2))
@@ -225,9 +269,28 @@ internal class QqKmeerDrawerView(
             place(copy, height = -2, start = nameStart, end = nameEnd, gravity = Gravity.CENTER_VERTICAL)
             if (targets.has("signature")) signature.action(SIGNATURE)
         } else place(heading, height = 44, start = nameStart, end = nameEnd,
-            topPx = statusBar / 2, gravity = Gravity.CENTER_VERTICAL or Gravity.START)
+            topPx = offset, gravity = Gravity.CENTER_VERTICAL or Gravity.START)
         longClickAccount(heading.action(PROFILE))
     }
+
+    private fun avatarFrame(
+        frameSize: Int, avatarSize: Int, role: String, slot: String?, drawFrame: Boolean = true, overlay: String? = null,
+    ) = FrameLayout(context).apply {
+        if (drawFrame) place(image(artwork(role, slot)))
+        val face = image().apply {
+            background = rounded(Color.TRANSPARENT, avatarSize)
+            clipToOutline = true
+            scaleType = ImageView.ScaleType.CENTER_CROP
+        }
+        faces.add(face)
+        place(face, avatarSize.coerceAtMost(frameSize), avatarSize.coerceAtMost(frameSize), gravity = Gravity.CENTER)
+        if (overlay != null) place(image(raw(overlay)))
+        longClickAccount(action(PROFILE))
+        contentDescription = "头像"
+    }
+
+    private fun topCard() = theme.model.decorationsFor("drawer").firstOrNull { it.layer != ParticleLayer.FRONT }
+        ?.let { Background.Image(it.src) }
 
     private fun longClickAccount(view: View): View = view.apply {
         if (targets.has("account")) setOnLongClickListener { invoke("account"); true }
@@ -275,7 +338,13 @@ internal class QqKmeerDrawerView(
         container.place(button, size, size, end = end, topPx = top, gravity = Gravity.TOP or Gravity.END)
     }
 
-    private fun overflowEntries(): List<QqDrawerEntry> = targets.extras
+    private data class Overflow(val caption: String, val open: () -> Boolean)
+
+    private fun overflowEntries(): List<Overflow> {
+        val unplaced = if (module == "usagi") listOf(CREATE, HELP) else emptyList()
+        val shortcuts = unplaced.map { item -> Overflow(item.caption) { targets.open(item.role) } }
+        return shortcuts + targets.extras.map { entry -> Overflow(entry.name, entry.target::openDrawerTarget) }
+    }
 
     private fun showMore() {
         if (more != null) return
@@ -298,13 +367,13 @@ internal class QqKmeerDrawerView(
             val title = label("更多", 20f).apply { setPadding(dp(16), 0, 0, 0) }
             addView(title, LinearLayout.LayoutParams(-1, dp(44)))
             entries.forEach { entry ->
-                val row = label(entry.name, 16f).apply {
-                    tag = "kmeext-drawer-extra:${entry.name}"
+                val row = label(entry.caption, 16f).apply {
+                    tag = "kmeext-drawer-extra:${entry.caption}"
                     setPadding(dp(16), 0, dp(16), 0)
                     isFocusable = true
                     setOnClickListener {
                         dismissMore()
-                        if (!runCatching { entry.target.openDrawerTarget() }.getOrDefault(false)) onFailure(entry.name)
+                        if (!runCatching(entry.open).getOrDefault(false)) onFailure(entry.caption)
                     }
                 }
                 addView(row, LinearLayout.LayoutParams(-1, dp(48)))
@@ -328,6 +397,22 @@ internal class QqKmeerDrawerView(
     fun closeFromBack(): Boolean {
         if (!dismissMore()) invoke("close")
         return true
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (Build.VERSION.SDK_INT >= 33) {
+            val dispatcher = findOnBackInvokedDispatcher() ?: return
+            val callback = android.window.OnBackInvokedCallback { closeFromBack() }
+            dispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback)
+            unregisterBack = { dispatcher.unregisterOnBackInvokedCallback(callback) }
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        unregisterBack?.invoke()
+        unregisterBack = null
+        super.onDetachedFromWindow()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
