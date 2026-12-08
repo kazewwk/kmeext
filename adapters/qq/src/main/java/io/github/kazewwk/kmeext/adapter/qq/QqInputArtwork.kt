@@ -9,9 +9,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LightingColorFilter
 import android.graphics.Paint
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffColorFilter
 import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
@@ -79,7 +78,8 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
                 for ((view, artwork) in replacements) {
                     val originalTint = view.imageTintList
                     if (module != null) view.imageTintList = null
-                    images.override(view, QqGlyphDrawable(artwork, glyphSize), image = true)
+                    val correction = if (module == null) null else iconContrast(view, artwork, styler)
+                    images.override(view, QqGlyphDrawable(artwork, glyphSize, correction = correction), image = true)
                     styler.onVisualRestore(view, "qq:inputIcon") {
                         images.restore(it)
                         if (module != null) (it as ImageView).imageTintList = originalTint
@@ -116,8 +116,8 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
         val contentDescription = send.contentDescription
         val density = send.resources.displayMetrics.density
         val padding = if (module == "hana") 0 else (density * 3).roundToInt()
-        val outline = if (module == null) null else outlineColor(send, artwork, styler, excludeBackground = true)
-        val graphic = QqGlyphDrawable(artwork, 0, padding, square = module == "hana", outline = outline)
+        val correction = if (module == null) null else iconContrast(send, artwork, styler, excludeBackground = true)
+        val graphic = QqGlyphDrawable(artwork, 0, padding, square = module == "hana", correction = correction)
         val nativeTint = send.backgroundTintList
         send.backgroundTintList = null
         styler.onVisualRestore(send, "qq:sendBackgroundTint") { it.backgroundTintList = nativeTint }
@@ -168,9 +168,9 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
         styler.background(editor, Background.None)
     }
 
-    private fun outlineColor(
+    private fun iconContrast(
         view: View, drawable: Drawable, styler: WindowStylers, excludeBackground: Boolean = false,
-    ): Int? {
+    ): LightingColorFilter? {
         val background = styler.paintedColor(view, excluding = view.takeIf { excludeBackground })
         val originalBounds = drawable.copyBounds()
         val originalState = drawable.state
@@ -183,22 +183,31 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
             drawable.bounds = originalBounds
             drawable.state = originalState
         }
-        var painted = 0
-        var readable = 0
-        var red = 0
-        var green = 0
-        var blue = 0
-        for (y in 0 until iconTile.height) for (x in 0 until iconTile.width) {
-            val ink = ThemeColor(iconTile.getPixel(x, y))
-            if (ink.alpha < 128) continue
-            painted++
-            red += ink.red
-            green += ink.green
-            blue += ink.blue
-            if (ColorContrast.ratio(ink, background) >= 3.0) readable++
+        val pixels = buildList {
+            for (y in 0 until iconTile.height) for (x in 0 until iconTile.width) {
+                val ink = ThemeColor(iconTile.getPixel(x, y))
+                if (ink.alpha >= 192) add(ink)
+            }
         }
-        if (painted == 0 || readable * 2 >= painted) return null
-        return qqReadableColor(Color.rgb(red / painted, green / painted, blue / painted), background.argb, minimum = 3.0)
+        if (pixels.isEmpty()) return null
+        val target = if (ColorContrast.ratio(ThemeColor.BLACK, background) >=
+            ColorContrast.ratio(ThemeColor.WHITE, background)) 0 else 255
+        fun readable(amount: Int, ratio: Double): Boolean = pixels.count { ink ->
+            fun adjust(channel: Int) = (channel * (255 - amount) + target * amount + 127) / 255
+            val color = ThemeColor.argb(ink.alpha, adjust(ink.red), adjust(ink.green), adjust(ink.blue))
+            ColorContrast.ratio(color, background) >= ratio
+        } * 5 >= pixels.size * 4
+        if (readable(0, 3.0)) return null
+        // Blend toward the closer readable endpoint without tinting away the authored hue.
+        var low = 0
+        var high = 255
+        while (high - low > 1) {
+            val middle = (low + high) / 2
+            if (readable(middle, 3.2)) high = middle else low = middle
+        }
+        val multiply = 255 - high
+        val add = if (target == 255) high else 0
+        return LightingColorFilter(Color.rgb(multiply, multiply, multiply), Color.rgb(add, add, add))
     }
 
     private fun builtIn(view: View, module: String, key: String): Drawable? {
@@ -252,11 +261,9 @@ internal fun nativeGlyphBounds(view: ImageView): Rect {
 
 /** Ignores the replacement file's intrinsic dimensions when QQ uses CENTER or CENTER_INSIDE. */
 internal class QqGlyphDrawable(private val artwork: Drawable, private val glyphSize: Int, private val inset: Int = 0,
-                               private val square: Boolean = false, outline: Int? = null) :
+                               private val square: Boolean = false, correction: LightingColorFilter? = null) :
     DrawableWrapper(artwork) {
-    private val outlinePaint = outline?.let { color ->
-        Paint(Paint.ANTI_ALIAS_FLAG).apply { colorFilter = PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN) }
-    }
+    private val contrastPaint = correction?.let { filter -> Paint().apply { colorFilter = filter } }
     override fun getIntrinsicWidth() = glyphSize.takeIf { it > 0 } ?: -1
     override fun getIntrinsicHeight() = intrinsicWidth
     override fun getMinimumWidth() = glyphSize
@@ -276,20 +283,13 @@ internal class QqGlyphDrawable(private val artwork: Drawable, private val glyphS
         val top = bounds.exactCenterY() - height * scale / 2
         artwork.setBounds(left.roundToInt(), top.roundToInt(),
             (left + width * scale).roundToInt(), (top + height * scale).roundToInt())
-        outlinePaint?.let { paint ->
+        val paint = contrastPaint
+        if (paint == null) super.draw(canvas) else {
             val saved = canvas.saveLayer(bounds.left.toFloat(), bounds.top.toFloat(),
                 bounds.right.toFloat(), bounds.bottom.toFloat(), paint)
-            val offset = (artwork.bounds.height() / 24f).coerceAtLeast(1f)
-            for (i in 0..3) {
-                val shifted = canvas.save()
-                canvas.translate(if (i < 2) (2 * i - 1) * offset else 0f,
-                    if (i >= 2) (2 * i - 5) * offset else 0f)
-                artwork.draw(canvas)
-                canvas.restoreToCount(shifted)
-            }
+            super.draw(canvas)
             canvas.restoreToCount(saved)
         }
-        super.draw(canvas)
     }
 }
 

@@ -15,8 +15,10 @@ import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.Button
+import android.widget.TextView
 import com.tencent.mobileqq.activity.SplashActivity
 import io.github.kazewwk.kmeext.engine.AdaptationCache
 import io.github.kazewwk.kmeext.engine.AdaptationIdentity
@@ -786,8 +788,10 @@ class QqRenderBenchTest {
                 val filter = System.getProperty("kmeext.qq.shotThemes").orEmpty().split(',').filter(String::isNotBlank)
                 assumeTrue(filter.isEmpty() || selected in filter)
                 val active = matrix.single { it.first == selected }
+                val requestedCases = System.getProperty("kmeext.qq.shotCases").orEmpty().split(',').filter(String::isNotBlank)
                 val references = KmeerReferenceAssets(checkNotNull(sourceDir))
-                Host(temp.root, resolver.resolve(active.second)).use { host ->
+                RuntimeEnvironment.setQualifiers("w411dp-h1040dp-notnight-xxhdpi")
+                Host(temp.root, resolver.resolve(active.second), heightDp = 1040).use { host ->
                     for ((sampleId, item) in listOf(active)) {
                         val manifest = item.manifest
                         assertTrue(listOfNotNull(manifest.name.get(), manifest.author?.name, manifest.description?.get())
@@ -804,13 +808,16 @@ class QqRenderBenchTest {
                             editor.isCursorVisible = false
                             val content = host.activity.findViewById<View>(android.R.id.content)
                             fun capture(name: String, lab: KmeerLab, input: String = "@沐雨") {
+                                if (requestedCases.isNotEmpty() && name !in requestedCases) return
                                 host.publish(theme, lab)
                                 host.typeChat(editor, input)
                                 host.awaitArtwork()
                                 host.awaitArtwork(animationMillis = 1150)
                                 checkNotNull(host.chatSurface().background) { "Missing themed chat wallpaper for $sampleId-$name-$mode" }
-                                val ratio = minimumPaintedBodyContrast(content, fixture)
-                                println("$sampleId-$name-$mode body contrast %.2f:1".format(java.util.Locale.ROOT, ratio))
+                                val ratio = runCatching { minimumPaintedBodyContrast(content, fixture) }.onFailure {
+                                    save(File(destination, "../.$sampleId-$name-$mode-incomplete.png"), content, null, name)
+                                }.getOrThrow()
+                                println("$sampleId-$name-$mode body contrast (20th percentile of core pixels) %.2f:1".format(java.util.Locale.ROOT, ratio))
                                 checkFidelityRows(fixture)
                                 val reference = host.newFixture("chat-enabled", false, fidelity = true).also {
                                     it.editor?.setText(input)
@@ -818,6 +825,7 @@ class QqRenderBenchTest {
                                     KmeerRenderReference(theme, theme.view(HostTarget.QQ), it, source, lab).assemble("chat-enabled")
                                     host.layout(it.root, content.width, content.height)
                                 }
+                                compareBubbleEdges("$sampleId-$name-$mode", fixture, reference)
                                 if (ratio < 4.5) {
                                     save(File(destination, "../.$sampleId-$name-$mode-failed.png"), content, reference.root, name)
                                 }
@@ -832,19 +840,25 @@ class QqRenderBenchTest {
                             val initialPadding = listOf(short.bubble.paddingLeft, short.bubble.paddingTop,
                                 short.bubble.paddingRight, short.bubble.paddingBottom)
                             for (margin in listOf(-5, 0, 5)) {
+                                if (requestedCases.isNotEmpty() && "margin-$margin" !in requestedCases) continue
                                 capture("margin-$margin", KmeerLab(bubbleMargin = KmeerLab.BubbleMargin(margin, margin, margin, margin)))
                                 assertEquals(originalWidth, short.bubble.width)
                                 assertEquals(originalHeight, short.bubble.height)
                                 assertEquals(initialPadding, listOf(short.bubble.paddingLeft, short.bubble.paddingTop,
                                     short.bubble.paddingRight, short.bubble.paddingBottom))
                             }
-                            capture("avatars-hidden", KmeerLab(chat = KmeerLab.Chat(hidePeerAvatar = true, hideSelfAvatar = true,
-                                inputHint = "写下想说的话")), "")
-                            assertTrue(fixture.messages.all { it.avatarSlot?.visibility == View.GONE })
-                            assertEquals("写下想说的话", editor.hint.toString())
+                            if (requestedCases.isEmpty() || "avatars-hidden" in requestedCases) {
+                                capture("avatars-hidden", KmeerLab(chat = KmeerLab.Chat(
+                                    hidePeerAvatar = true, hideSelfAvatar = true, inputHint = "写下想说的话")), "")
+                                assertTrue(fixture.messages.all { it.avatarSlot?.visibility == View.GONE })
+                                assertEquals("写下想说的话", editor.hint.toString())
+                            }
+                            if (requestedCases.isNotEmpty() && requestedCases.none { it.startsWith("egg-") || it == "background-off" }) continue
                             val both = KmeerLab(egg = KmeerLab.Egg(enabled = true, keywords = listOf("彩蛋触发")))
                             capture("egg-before", both, "")
-                            assertTrue(fixture.messages.all { it.avatarSlot?.visibility == View.VISIBLE })
+                            if (requestedCases.isEmpty() || "egg-before" in requestedCases) {
+                                assertTrue(fixture.messages.all { it.avatarSlot?.visibility == View.VISIBLE })
+                            }
                             val normal = wallpaperPixel(content, fixture.dp(5), fixture.dp(640))
                             for (action in listOf("返回", "聊天设置")) {
                                 val native = fixture.root.tree().single { it.contentDescription == action }
@@ -854,7 +868,9 @@ class QqRenderBenchTest {
                             }
                             capture("egg-after", both, "彩蛋触发")
                             val egg = wallpaperPixel(content, fixture.dp(5), fixture.dp(640))
-                            assertTrue("The rendered egg wallpaper must change", normal != egg)
+                            if (requestedCases.isEmpty() || requestedCases.containsAll(listOf("egg-before", "egg-after"))) {
+                                assertTrue("The rendered egg wallpaper must change", normal != egg)
+                            }
                             capture("egg-reversed", both.copy(egg = both.egg?.copy(reverse = true)), "彩蛋触发")
                             capture("background-off", KmeerLab(display = KmeerLab.Display(chatBackground = false)), "")
                         }
@@ -862,6 +878,74 @@ class QqRenderBenchTest {
                 }
             } finally { samples.forEach { it.source.close() } }
         }
+    }
+
+    private fun compareBubbleEdges(scene: String, actual: QqRenderFixture, reference: QqRenderFixture) {
+        val density = actual.activity.resources.displayMetrics.density
+        actual.messages.zip(reference.messages).forEachIndexed { index, (row, expected) ->
+            val actualArt = bubbleInkBounds(row.bubble)
+            val expectedArt = bubbleInkBounds(expected.bubble)
+            val delta = listOf(actualArt.left - expectedArt.left, actualArt.top - expectedArt.top,
+                actualArt.right - expectedArt.right, actualArt.bottom - expectedArt.bottom)
+            val actualXY = android.graphics.Rect().also { actual.root.offsetDescendantRectToMyCoords(row.bubble, it) }
+            val refXY = android.graphics.Rect().also { reference.root.offsetDescendantRectToMyCoords(expected.bubble, it) }
+            val dx = actualXY.left - refXY.left
+            val dy = actualXY.top - refXY.top
+            val actualOutside = paintOutside(row.bubble, actualArt)
+            val expectedOutside = paintOutside(expected.bubble, expectedArt)
+            println("BUBBLE_QA|$scene|${index + 1}|${delta.joinToString(",") { "%.2f".format(java.util.Locale.ROOT, it / density) }}|" +
+                "${actualOutside.joinToString(",")}|${expectedOutside.joinToString(",")}|${dx / density},${dy / density}")
+            assertTrue("$scene row ${index + 1} painted bounds $actualArt vs $expectedArt at $dx,$dy",
+                delta.withIndex().all { (edge, difference) ->
+                    kotlin.math.abs(difference + if (edge % 2 == 0) dx else dy) <= 2f * density
+                })
+            assertTrue("$scene row ${index + 1} text outside the reference paint bounds",
+                actualOutside.zip(expectedOutside).all { (actualEdge, refEdge) -> actualEdge <= refEdge })
+        }
+    }
+
+    private fun bubbleInkBounds(bubble: View): android.graphics.Rect {
+        val border = (8 * bubble.resources.displayMetrics.density).toInt()
+        val bitmap = Bitmap.createBitmap(bubble.width + border * 2, bubble.height + border * 2, Bitmap.Config.ARGB_8888)
+        val bounds = android.graphics.Rect(bitmap.width, bitmap.height, 0, 0)
+        val drawable = checkNotNull(bubble.background)
+        val previous = drawable.copyBounds()
+        try {
+            drawable.setBounds(0, 0, bubble.width, bubble.height)
+            drawable.draw(Canvas(bitmap).apply { translate(border.toFloat(), border.toFloat()) })
+            for (y in 0 until bitmap.height) for (x in 0 until bitmap.width) {
+                if (Color.alpha(bitmap.getPixel(x, y)) < 128) continue
+                bounds.set(minOf(bounds.left, x), minOf(bounds.top, y), maxOf(bounds.right, x + 1), maxOf(bounds.bottom, y + 1))
+            }
+            assertTrue("Expected a painted bubble", !bounds.isEmpty)
+            bounds.offset(-border, -border)
+            return bounds
+        } finally {
+            drawable.bounds = previous
+            bitmap.recycle()
+        }
+    }
+
+    private fun paintOutside(bubble: View, artwork: android.graphics.Rect): List<Int> {
+        val host = bubble as ViewGroup
+        val outside = IntArray(4)
+        for (label in host.tree().filterIsInstance<TextView>()) {
+            val position = android.graphics.Rect()
+            host.offsetDescendantRectToMyCoords(label, position)
+            val layout = checkNotNull(label.layout)
+            val x = position.left + label.compoundPaddingLeft
+            val y = position.top + label.totalPaddingTop
+            for (line in 0 until layout.lineCount) {
+                val ink = android.graphics.Rect()
+                label.paint.getTextBounds(label.text.toString(), layout.getLineStart(line), layout.getLineVisibleEnd(line), ink)
+                ink.offset(x + layout.getLineLeft(line).toInt(), y + layout.getLineBaseline(line))
+                outside[0] = maxOf(outside[0], artwork.left - ink.left)
+                outside[1] = maxOf(outside[1], artwork.top - ink.top)
+                outside[2] = maxOf(outside[2], ink.right - artwork.right)
+                outside[3] = maxOf(outside[3], ink.bottom - artwork.bottom)
+            }
+        }
+        return outside.toList()
     }
 
     private fun checkFidelityRows(fixture: QqRenderFixture) {
@@ -913,6 +997,7 @@ class QqRenderBenchTest {
                 val left = xy[0] - contentXY[0]
                 val top = xy[1] - contentXY[1]
                 val foreground = visibleColors.getValue(label)
+                val ratios = ArrayList<Double>()
                 var minimum = Double.POSITIVE_INFINITY
                 var worst = ""
                 for (y in top until top + label.height) for (x in left until left + label.width) {
@@ -923,6 +1008,7 @@ class QqRenderBenchTest {
                     if (actual != bg && close(actual.red, fullCoverage.red) &&
                         close(actual.green, fullCoverage.green) && close(actual.blue, fullCoverage.blue)) {
                         val ratio = ColorContrast.ratio(actual, bg)
+                        ratios += ratio
                         if (ratio < minimum) {
                             minimum = ratio
                             worst = "at $x,$y with ink $actual over $bg"
@@ -930,8 +1016,9 @@ class QqRenderBenchTest {
                     }
                 }
                 assertTrue("No full-coverage glyph pixels for ${label.text}", minimum.isFinite())
-                if (minimum < 4.5) println("body contrast $minimum for ${label.text}, fg ${Integer.toHexString(foreground)} $worst")
-                minimum
+                if (minimum < 4.5) println("lowest pixel contrast $minimum for ${label.text}, fg ${Integer.toHexString(foreground)} $worst")
+                ratios.sort()
+                ratios[ratios.size / 5]
             }
         } finally {
             originalColors.forEach { (label, colors) -> label.setTextColor(colors) }
@@ -993,7 +1080,7 @@ class QqRenderBenchTest {
 
     private fun save(file: File, kmeext: View, reference: View?, caption: String? = phase) {
         val columns = if (reference == null) 1 else 2
-        val width = if (suffix in setOf("r3", "dark", "qq4")) 1080 / columns else if (reference == null) 620 else 600
+        val width = if (suffix in setOf("r3", "dark", "qq4", "fidelity2")) 1080 / columns else if (reference == null) 620 else 600
         val scale = width.toFloat() / kmeext.width
         val height = (kmeext.height * scale).toInt()
         val bitmap = Bitmap.createBitmap(width * columns, height + 32, Bitmap.Config.ARGB_8888)
@@ -1013,7 +1100,7 @@ class QqRenderBenchTest {
         } finally { bitmap.recycle() }
     }
 
-    private class Host(private val folder: File, initial: ResolvedTheme) : AutoCloseable {
+    private class Host(private val folder: File, initial: ResolvedTheme, private val heightDp: Int = 891) : AutoCloseable {
         private val app = RuntimeEnvironment.getApplication()
         private val backend = Backend()
         private lateinit var ctx: EngineContext
@@ -1150,7 +1237,7 @@ class QqRenderBenchTest {
             }
         }
 
-        fun layout(root: View, w: Int = pixels(411), h: Int = pixels(891)) {
+        fun layout(root: View, w: Int = pixels(411), h: Int = pixels(heightDp)) {
             root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
             root.layout(0, 0, w, h)

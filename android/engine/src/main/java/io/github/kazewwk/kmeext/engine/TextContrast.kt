@@ -2,6 +2,8 @@ package io.github.kazewwk.kmeext.engine
 
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.ColorDrawable
@@ -54,6 +56,87 @@ internal class TextContrast(
         return transformed.colorList(original)
     }
 
+    fun texturedColors(
+        view: TextView, requested: StateValue<ThemeColor>, original: ColorStateList?, hint: Boolean, onBubble: Boolean,
+        pendingGlass: (View) -> Drawable?, shadow: (ThemeColor?) -> Unit,
+    ): ColorStateList? {
+        val range = textPixelRange(view, hint, pendingGlass)
+            ?: return colors(view, requested, original, hint, pendingGlass = pendingGlass)
+        val darkest = ThemeColor(range.darkest)
+        val brightest = ThemeColor(range.brightest)
+        val limit = minimum(view)
+        val preferred = requested.normal ?: ThemeColor(original?.defaultColor ?: view.currentTextColor)
+        val coverage = if (onBubble) .88 else .82
+        val matching = kmeerInkForRange(preferred, darkest, brightest, limit, coverage)
+        val normal = when {
+            matching != null -> matching
+            onBubble -> if (range.meanLuminance >= .179) ThemeColor.BLACK else ThemeColor.WHITE
+            else -> {
+                val low = ThemeColor(range.low)
+                val high = ThemeColor(range.high)
+                kmeerInkForRange(preferred, low, high, limit, coverage) ?: if (
+                    ColorContrast.ratio(ThemeColor.BLACK, low) >= ColorContrast.ratio(ThemeColor.WHITE, high)
+                ) ThemeColor.BLACK else ThemeColor.WHITE
+            }
+        }
+        shadow(normal.takeIf { matching == null })
+        fun guard(color: ThemeColor?) = color?.let { kmeerInkForRange(it, darkest, brightest, limit, coverage) ?: normal }
+        return StateValue(normal, guard(requested.pressed), guard(requested.selected), guard(requested.disabled),
+            guard(requested.focused), guard(requested.windowFocused), guard(requested.enabledFocused)).colorList(original)
+    }
+
+    private fun textPixelRange(
+        view: TextView, hint: Boolean, pendingGlass: (View) -> Drawable?,
+    ): BackgroundColorSample.PaintedRange? {
+        if (view.width <= 0 || view.height <= 0) return null
+        val point = IntArray(2).also(view::getLocationInWindow)
+        val area = textArea(view, hint).apply { offset(point[0].toFloat(), point[1].toFloat()) }
+        val painted = paintedBackdrop()?.takeIf { it.isShown && it.width > 0 && it.height > 0 } ?: return null
+        val chain = generateSequence<View>(view) { it.parent as? View }.toList().asReversed()
+        val underlayParent = painted.parent as? View
+        val layout = view.layout?.takeIf { !view.text.isNullOrEmpty() }
+        val drawInk: ((Canvas) -> Unit)? = layout?.let { lines ->
+            { canvas ->
+                val saved = canvas.save()
+                val ink = lines.paint.color
+                try {
+                    lines.paint.color = Color.WHITE
+                    canvas.translate((point[0] + view.compoundPaddingLeft - view.scrollX).toFloat(),
+                        (point[1] + view.totalPaddingTop - view.scrollY).toFloat())
+                    lines.draw(canvas)
+                } finally {
+                    lines.paint.color = ink
+                    canvas.restoreToCount(saved)
+                }
+            }
+        }
+        fun drawAt(canvas: Canvas, host: View, draw: (Canvas) -> Unit) {
+            val location = IntArray(2).also(host::getLocationInWindow)
+            val saved = canvas.save()
+            canvas.translate(location[0].toFloat(), location[1].toFloat())
+            canvas.clipRect(0, 0, host.width, host.height)
+            draw(canvas)
+            canvas.restoreToCount(saved)
+        }
+        return sample.paintedRange(area, { canvas ->
+            canvas.drawColor(fallback(view).argb)
+            if (underlayParent !in chain) drawAt(canvas, painted, painted::draw)
+            for (host in chain) {
+                val fill = pendingGlass(host) ?: host.background
+                if (fill != null && host.width > 0 && host.height > 0) {
+                    val previous = fill.copyBounds()
+                    fill.setBounds(0, 0, host.width, host.height)
+                    try {
+                        drawAt(canvas, host, fill::draw)
+                    } finally {
+                        fill.bounds = previous
+                    }
+                }
+                if (host === underlayParent) drawAt(canvas, painted, painted::draw)
+            }
+        }, drawInk)
+    }
+
     fun color(view: View, requested: Int, original: Int, pendingGlass: (View) -> Drawable? = { null }): Int =
         protect(ThemeColor(requested), background(view, false, pendingGlass = pendingGlass), minimum(view))?.argb ?: original
 
@@ -104,12 +187,16 @@ internal class TextContrast(
                 underlay(layer, painted != null)?.let { gathered = ColorContrast.composite(gathered, it) }
             }
         }
+        return ColorContrast.composite(gathered, fallback(view))
+    }
+
+    private fun fallback(view: View): ThemeColor {
         val attr = TypedValue()
         val dark = view.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         val fallback = if (view.context.theme.resolveAttribute(android.R.attr.colorBackground, attr, true) &&
             attr.type in TypedValue.TYPE_FIRST_COLOR_INT..TypedValue.TYPE_LAST_COLOR_INT && attr.data ushr 24 == 255
         ) ThemeColor(attr.data) else if (dark) ThemeColor(0xff121212.toInt()) else ThemeColor.WHITE
-        return ColorContrast.composite(gathered, ColorContrast.composite(themeSurface ?: fallback, fallback))
+        return ColorContrast.composite(themeSurface ?: fallback, fallback)
     }
 
     private fun solid(view: View, source: Drawable): ThemeColor? {
@@ -179,4 +266,36 @@ internal class TextContrast(
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Combination, Unit>) = size > 512
         }
     }
+}
+
+
+private fun kmeerInkForRange(
+    ink: ThemeColor, darkest: ThemeColor, brightest: ThemeColor, minimum: Double, coverage: Double,
+): ThemeColor? {
+    fun passes(candidate: ThemeColor, limit: Double): Boolean {
+        val coreInk = ThemeColor.argb((candidate.alpha * coverage).toInt(), candidate.red, candidate.green, candidate.blue)
+        val luminance = ColorContrast.luminance(coreInk)
+        return (luminance < ColorContrast.luminance(darkest) && ColorContrast.ratio(coreInk, darkest) >= limit) ||
+            (luminance > ColorContrast.luminance(brightest) && ColorContrast.ratio(coreInk, brightest) >= limit)
+    }
+    if (passes(ink, minimum)) return ink
+    // Keep alpha where possible. Fully opaque ink of the same hue is the next step for faint hints.
+    val opaque = ThemeColor(ink.argb or 0xff000000.toInt())
+    val tolerance = minimum + if (coverage >= .88) .15 else .30
+    fun nearest(candidate: ThemeColor): ThemeColor? {
+        val lightness = (minOf(candidate.red, candidate.green, candidate.blue) +
+            maxOf(candidate.red, candidate.green, candidate.blue)) / 510.0
+        fun toward(endpoint: Double): Pair<Double, ThemeColor>? {
+            if (!passes(ColorContrast.lightness(candidate, endpoint), tolerance)) return null
+            var failing = lightness
+            var passing = endpoint
+            repeat(14) {
+                val middle = (failing + passing) / 2
+                if (passes(ColorContrast.lightness(candidate, middle), tolerance)) passing = middle else failing = middle
+            }
+            return kotlin.math.abs(lightness - passing) to ColorContrast.lightness(candidate, passing)
+        }
+        return listOfNotNull(toward(0.0), toward(1.0)).minByOrNull { it.first }?.second
+    }
+    return nearest(ink) ?: if (ink.alpha < 255) nearest(opaque) else null
 }

@@ -5,6 +5,7 @@ import android.app.Dialog
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.LightingColorFilter
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.os.SystemClock
@@ -211,7 +212,18 @@ internal class QqChrome(private val runtime: QqRuntime) {
                             val artwork = if (bitmap != null && bitmap.hasVisiblePixels()) styler.drawable(bar, outer) else null
                             styler.backgroundDrawable(bar, artwork ?: ColorDrawable(Color.TRANSPARENT))
                         }
-                    } else title(bar)
+                    } else {
+                        title(bar)
+                        if (module != null && runtime.theme(activity)?.dark == true) {
+                            val fill = ctx.themes.current?.light?.model?.components?.titleBar?.background as? Background.Image
+                            if (fill != null) style(bar, Feature.BAR) { styler ->
+                                styler.drawable(bar, fill)?.let { artwork ->
+                                    artwork.colorFilter = LightingColorFilter(0xff606060.toInt(), 0)
+                                    styler.backgroundDrawable(bar, artwork)
+                                }
+                            }
+                        }
+                    }
                     val label = bar.tree().filterIsInstance<TextView>()
                         .filter { it.isShown && it.text.isNotBlank() && it.javaClass.simpleName == "CommonTextView" }
                         .maxByOrNull { it.textSize }
@@ -221,7 +233,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
                         val title = theme.model.components.titleBar
                         val color = theme.model.components.chatTitle?.textColor
                             ?: if (module != null) StateValue(ThemeColor(0xff666666.toInt())) else title?.textColor
-                        if (module != null && color != null) styler.text(label, color)
+                        if (module != null && color != null) styler.kmeerText(label, color)
                         else styler.qqReadableText(label, color, runtime.qqTitleSurfaceColor(bar, title?.background, theme.dark))
                     }
                     style(bar, Feature.ICONS) { styler ->
@@ -266,9 +278,15 @@ internal class QqChrome(private val runtime: QqRuntime) {
                         val kmeerLight = module != null && !theme.dark
                         val nativeText = if (kmeerLight) 0xff444444.toInt() else input.currentTextColor
                         val nativeHint = if (kmeerLight) 0x88444444.toInt() else input.currentHintTextColor
-                        styler.text(input, field?.textColor ?: bar?.textColor ?: StateValue(ThemeColor(nativeText)))
-                        styler.hint(input, field?.hintColor ?: bar?.hintColor ?: StateValue(ThemeColor(nativeHint)),
-                            minimumRatio = 4.5)
+                        val text = field?.textColor ?: bar?.textColor ?: StateValue(ThemeColor(nativeText))
+                        val hint = field?.hintColor ?: bar?.hintColor ?: StateValue(ThemeColor(nativeHint))
+                        if (module != null) {
+                            styler.kmeerText(input, text)
+                            styler.kmeerText(input, hint, hint = true)
+                        } else {
+                            styler.text(input, text)
+                            styler.hint(input, hint, minimumRatio = 4.5)
+                        }
                     }
                 }
                 ctx.style(activity, Feature.ICONS) {

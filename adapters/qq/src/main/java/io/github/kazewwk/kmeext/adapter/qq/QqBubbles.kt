@@ -147,7 +147,10 @@ internal class QqBubbles(private val runtime: QqRuntime) {
                 val target = theme.qqMentionColor(original) ?: return@recolorMention original
                 var readable = target
                 if (activity != null) ctx.style(activity, Feature.COMPONENTS) {
-                    readable = it.bubble.readableColor(input, target, original)
+                    val model = theme.model
+                    readable = if ((model.layout["chat"]?.kmeerModule ?: model.layout["main"]?.kmeerModule) != null) {
+                        qqReadableColor(target, it.paintedColor(input).argb, minimum = 5.2)
+                    } else it.bubble.readableColor(input, target, original)
                 }
                 readable
             }
@@ -228,7 +231,7 @@ internal class QqBubbles(private val runtime: QqRuntime) {
             val theme = ctx.theme(activity) ?: return@style
             val skin = theme.model.components.chatTitle
             if (theme.model.layout["chat"]?.kmeerModule != null || theme.model.layout["main"]?.kmeerModule != null) {
-                nickname?.let { styler.text(it, skin?.nickname ?: kmeerNickname) }
+                nickname?.let { styler.kmeerText(it, skin?.nickname ?: kmeerNickname) }
             } else styler.components.chatTitle(null, nickname, extra)
         }
         ctx.style(activity, Feature.AVATAR) { styler ->
@@ -287,8 +290,12 @@ internal class QqBubbles(private val runtime: QqRuntime) {
                 stylers.bubble.restore(owner, nativeOwner, text, reply)
                 if (!stylers.bubble.applyKmeer(owner, self, paintMargins)) return@style
                 stylers.symmetricQqPadding(nativeOwner, self)
-                if (text != null && "text" in targets) stylers.bubble.readableKmeerText(owner, text, spec.textColor)
-                if (reply != null && "reply" in targets) stylers.bubble.readableKmeerText(owner, reply, spec.textColor)
+                if (text != null && "text" in targets) {
+                    stylers.kmeerText(text, spec.textColor ?: StateValue(ThemeColor(text.currentTextColor)), onBubble = true)
+                }
+                if (reply != null && "reply" in targets) {
+                    stylers.kmeerText(reply, spec.textColor ?: StateValue(ThemeColor(reply.currentTextColor)), onBubble = true)
+                }
                 if (text != null && "link" in targets) {
                     stylers.linkSpans(text, spec.linkColor?.normal?.argb ?: 0xfff57882.toInt())
                 }
@@ -330,7 +337,10 @@ internal class QqBubbles(private val runtime: QqRuntime) {
         val label = view.tree().filterIsInstance<TextView>().firstOrNull() ?: return
         ctx.style(activity, Feature.COMPONENTS) { styler ->
             val style = theme.model.components.chatTitle
-            styler.text(label, style?.nickname ?: kmeerNickname)
+            val color = style?.nickname ?: kmeerNickname
+            if ((theme.model.layout["chat"]?.kmeerModule ?: theme.model.layout["main"]?.kmeerModule) != null) {
+                styler.kmeerText(label, color)
+            } else styler.text(label, color)
             styler.linkSpans(label, style?.linkColor?.normal?.argb ?: 0xfff57882.toInt())
             val params = view.layoutParams as? ViewGroup.MarginLayoutParams ?: return@style
             if (systemMargins[view] === params) return@style

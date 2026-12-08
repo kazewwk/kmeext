@@ -262,9 +262,9 @@ internal class KmeerRenderReference(
         page.chatRoot?.tree()?.filterIsInstance<ViewGroup>()?.filter {
             it === page.chatRoot || it.javaClass.name == "androidx.recyclerview.widget.RecyclerView"
         }?.forEach { it.background = null }
+        val module = model.layout["chat"]?.kmeerModule ?: model.layout["main"]?.kmeerModule
         (page.title?.parent as? View)?.background = rawDrawable("chat_titlebar_bg")
-            ?: drawable(model.components.titleBar?.background)
-        page.title?.setTextColor(0xff666666.toInt())
+        page.title?.setTextColor(original?.setting("chat_title_text_color")?.let(::parseColor) ?: 0xff666666.toInt())
         val input = model.components.inputBar
         page.composer?.background = drawable(input?.background)
         val editor = page.editor
@@ -299,7 +299,6 @@ internal class KmeerRenderReference(
                 send.setTextColor(android.graphics.Color.TRANSPARENT)
             }
         }
-        val module = model.layout["chat"]?.kmeerModule ?: model.layout["main"]?.kmeerModule
         val pair = original?.let { it.hasSampleBubble("bubble") && it.hasSampleBubble("bubble_my") } == true
         val scale = when (page.activity.resources.displayMetrics.widthPixels) {
             in 720..800 -> .5f
@@ -342,7 +341,23 @@ internal class KmeerRenderReference(
             row.text.setTextColor(spec?.textColor?.normal?.argb ?: fallback)
         }
         page.chatViewport?.let { list ->
-            list.setPadding(list.paddingLeft, list.paddingTop + page.dp(20),
+            val scale = (lab.topScale ?: KmeerLab.DEFAULT_TOP_SCALE) / 100f
+            val status = if (android.os.Build.VERSION.SDK_INT >= 30) {
+                page.activity.window.decorView.rootWindowInsets
+                    ?.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.statusBars())?.top ?: 0
+            } else 0
+            val configured = original?.setting("chat_top_height")?.toIntOrNull()
+            val target = when (module) {
+                "hana" -> page.dp(70 + ((configured ?: 160) * scale).toInt()) + status
+                "amai" -> page.dp(((configured ?: 190) * scale).toInt()) + status
+                "breeze" -> page.dp(61 + ((configured ?: 0) * scale).toInt()) + status
+                "rrine" -> page.dp(((configured ?: 140) * scale).toInt()) + status
+                else -> 0
+            }
+            val contentY = IntArray(2).also(page.activity.findViewById<View>(android.R.id.content)::getLocationInWindow)[1]
+            val decorY = IntArray(2).also(page.activity.window.decorView::getLocationInWindow)[1]
+            val gap = (target - page.dp(60) - (contentY - decorY)).coerceAtLeast(0)
+            list.setPadding(list.paddingLeft, list.paddingTop + page.dp(20) + gap,
                 list.paddingRight, list.paddingBottom + page.dp(10))
             list.clipToPadding = false
             (list as? androidx.recyclerview.widget.RecyclerView)?.let { viewport ->

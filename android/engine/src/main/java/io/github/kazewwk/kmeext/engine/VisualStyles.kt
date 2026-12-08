@@ -111,7 +111,11 @@ internal class VisualStyles(
         }
     }
 
-    fun kmeerTextShadow(view: TextView, ink: ThemeColor) {
+    fun kmeerTextShadow(view: TextView, ink: ThemeColor?) {
+        if (ink == null) {
+            changes[view]?.remove("kmeerShadow")?.invoke(view)
+            return
+        }
         val radius = view.shadowRadius
         val dx = view.shadowDx
         val dy = view.shadowDy
@@ -120,6 +124,14 @@ internal class VisualStyles(
         val density = view.resources.displayMetrics.density
         val inverse = if (ColorContrast.luminance(ink) < .179) 0x66ffffff else 0x66000000
         view.setShadowLayer(2f * density, 0f, density, inverse)
+    }
+
+    fun kmeerText(view: TextView, color: StateValue<ThemeColor>, hint: Boolean, onBubble: Boolean = false) {
+        val original = if (hint) view.hintTextColors else view.textColors
+        applyText(view, color, original, if (hint) "hintColor" else "textColor", textured = true, onBubble = onBubble) { host, next ->
+            val label = host as TextView
+            if (hint) label.setHintTextColor(next) else if (next != null) label.setTextColor(next)
+        }
     }
 
     fun customText(view: View, color: StateValue<ThemeColor>?, original: ColorStateList, setter: (View, ColorStateList) -> Unit) {
@@ -151,22 +163,47 @@ internal class VisualStyles(
 
     private fun applyText(
         view: View, color: StateValue<ThemeColor>?, original: ColorStateList?, key: String,
-        tintedBackground: Int? = null, minimumRatio: Double? = null, setter: (View, ColorStateList?) -> Unit,
+        tintedBackground: Int? = null, minimumRatio: Double? = null, textured: Boolean = false,
+        onBubble: Boolean = false, setter: (View, ColorStateList?) -> Unit,
     ) {
         color ?: return
         val changesForView = changes.getOrPut(view, ::linkedMapOf)
         changesForView.remove("$key.layout")?.invoke(view)
         val tint = tintedBackground?.let(::ColorDrawable)
-        fun resolve(host: View) = contrast.colors(host, color, original, key == "hintColor", minimumRatio) {
-            if (it === host && tint != null) tint else pendingGlass[it]
-        } ?: original
+        val hint = key == "hintColor"
+        fun resolve(host: View): ColorStateList? {
+            if (textured && host is TextView) {
+                return contrast.texturedColors(host, color, original, hint, onBubble, pendingGlass::get) { ink ->
+                    if (host !is android.widget.EditText || hint == host.text.isNullOrEmpty()) kmeerTextShadow(host, ink)
+                } ?: original
+            }
+            return contrast.colors(host, color, original, hint, minimumRatio) {
+                if (it === host && tint != null) tint else pendingGlass[it]
+            } ?: original
+        }
         remember(view, key) { setter(it, original) }
         setter(view, resolve(view))
         wallpaper()?.let { scene ->
             textUpdates.getOrPut(view, ::linkedMapOf)[key] = { host -> setter(host, resolve(host)) }
             if (pictureListener == null) pictureListener = scene.onPictureReady(::refreshTextContrast)
         }
-        if (!view.isLaidOut) {
+        if (textured && view.isAttachedToWindow && view.isLayoutRequested) {
+            val observer = view.viewTreeObserver
+            val listener = object : android.view.ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    if (observer.isAlive) observer.removeOnPreDrawListener(this)
+                    view.viewTreeObserver.removeOnPreDrawListener(this)
+                    changes[view]?.remove("$key.layout")
+                    setter(view, resolve(view))
+                    return true
+                }
+            }
+            observer.addOnPreDrawListener(listener)
+            remember(view, "$key.layout") {
+                if (observer.isAlive) observer.removeOnPreDrawListener(listener)
+                it.viewTreeObserver.removeOnPreDrawListener(listener)
+            }
+        } else if (!view.isLaidOut) {
             val listener = object : View.OnLayoutChangeListener {
                 override fun onLayoutChange(host: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
                     if (r <= l || b <= t) return

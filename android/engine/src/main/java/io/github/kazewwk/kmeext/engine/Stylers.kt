@@ -7,7 +7,6 @@ import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
-import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.DrawableWrapper
@@ -19,7 +18,6 @@ import android.view.WindowInsets
 import android.widget.ImageView
 import android.widget.TextView
 import io.github.kazewwk.kmeext.render.AvatarStyler as RenderAvatarStyler
-import io.github.kazewwk.kmeext.render.BackgroundColorSample
 import io.github.kazewwk.kmeext.render.BackgroundLayerView
 import io.github.kazewwk.kmeext.render.CornerRadii
 import io.github.kazewwk.kmeext.render.GlassDrawable
@@ -57,71 +55,6 @@ class BubbleStyler internal constructor(private val styles: VisualStyles, privat
         val spec = styles.mapper.bubble(skin, budget) ?: return false
         return styles.bubble(view, spec.copy(kmeerMargin = styles.mapper.insets(margins), pressed = null),
             imageDim = skin.imageDim, preserveHostPadding = true)
-    }
-
-    private val kmeerSamples = BackgroundColorSample()
-
-    fun readableKmeerText(bubbleView: View, text: TextView, color: StateValue<ThemeColor>?) {
-        val requested = color ?: StateValue(ThemeColor(text.currentTextColor))
-        val patch = bubbleView.background ?: return
-        val bounds = patch.copyBounds().takeUnless { it.isEmpty } ?: Rect(0, 0, bubbleView.width, bubbleView.height)
-        val layout = text.layout
-        if (bounds.isEmpty || layout == null) {
-            this.text(text, requested)
-            return
-        }
-        val bubbleXY = IntArray(2).also(bubbleView::getLocationInWindow)
-        val textXY = IntArray(2).also(text::getLocationInWindow)
-        val x = (textXY[0] - bubbleXY[0] + text.compoundPaddingLeft).toFloat()
-        val y = (textXY[1] - bubbleXY[1] + text.totalPaddingTop).toFloat()
-        val lines = 0 until layout.lineCount
-        if (lines.isEmpty()) return
-        val area = RectF(x + lines.minOf(layout::getLineLeft), y,
-            x + lines.maxOf(layout::getLineRight), y + layout.height)
-        val backdrop = styles.paintedColor(text, excluding = bubbleView)
-        val range = kmeerSamples.drawableRange(patch, bounds, area, backdrop.argb) { canvas ->
-            val saved = canvas.save()
-            val ink = layout.paint.color
-            try {
-                layout.paint.color = android.graphics.Color.WHITE
-                canvas.translate(x, y)
-                layout.draw(canvas)
-            } finally {
-                layout.paint.color = ink
-                canvas.restoreToCount(saved)
-            }
-        }
-        if (range == null) {
-            this.text(text, requested)
-            return
-        }
-        val darkest = ThemeColor(range.first)
-        val brightest = ThemeColor(range.second)
-        fun readable(value: ThemeColor?): ThemeColor? = value?.let { foreground ->
-            fun passes(candidate: ThemeColor): Boolean =
-                (ColorContrast.luminance(candidate) < ColorContrast.luminance(darkest) &&
-                    ColorContrast.ratio(candidate, darkest) >= 4.5) ||
-                    (ColorContrast.luminance(candidate) > ColorContrast.luminance(brightest) &&
-                        ColorContrast.ratio(candidate, brightest) >= 4.5)
-            if (passes(foreground)) return@let foreground
-            sequenceOf(ColorContrast.adjust(foreground, darkest, 4.5),
-                ColorContrast.adjust(foreground, brightest, 4.5), ThemeColor.BLACK, ThemeColor.WHITE)
-                .filterNotNull().firstOrNull(::passes)
-        }
-        val preferred = requested.normal ?: ThemeColor(text.currentTextColor)
-        val matched = readable(preferred)
-        if (matched == null) {
-            // The artwork spans both light and dark behind these glyphs.
-            val surface = styles.paintedColor(text)
-            val normal = ColorContrast.adjust(preferred, surface, 4.5)
-                ?: ColorContrast.adjust(ThemeColor(preferred.argb or 0xff000000.toInt()), surface, 4.5) ?: preferred
-            styles.kmeerTextShadow(text, normal)
-            this.text(text, requested.copy(normal = normal))
-        } else {
-            this.text(text, StateValue(matched, readable(requested.pressed), readable(requested.selected),
-                readable(requested.disabled), readable(requested.focused), readable(requested.windowFocused),
-                readable(requested.enabledFocused)))
-        }
     }
 
     private val hostLayout by lazy {

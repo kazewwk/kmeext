@@ -12,11 +12,13 @@ import io.github.kazewwk.kmeext.render.RenderAssets
 import io.github.kazewwk.kmeext.render.asset.DirectoryAssetSource
 import io.github.kazewwk.kmeext.theme.model.StateValue
 import io.github.kazewwk.kmeext.theme.model.ThemeColor
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -107,6 +109,49 @@ class TextContrastRenderTest {
         val sample = TextContrast({ null }) { painted }
         val ink = sample.color(label, Color.BLACK, Color.BLACK)
         assertTrue(contrast(ink, Color.BLACK) >= 4.5)
+    }
+
+    @Test fun qqChatTextCorrectsHueAndReleasesItsTextureShadow() {
+        Robolectric.buildActivity(android.app.Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            var textured = false
+            val underlay = object : View(activity) {
+                private val split = android.graphics.Paint()
+                override fun onDraw(canvas: Canvas) {
+                    canvas.drawColor(Color.WHITE)
+                    if (textured) canvas.drawRect(0f, 0f, 85f, height.toFloat(), split)
+                }
+            }
+            val parent = FrameLayout(activity)
+            activity.setContentView(parent)
+            val native = Color.rgb(12, 80, 140)
+            val label = TextView(activity).apply {
+                textSize = 16f
+                text = "Kmeer chat"
+                setTextColor(native)
+            }
+            parent.addView(underlay, FrameLayout.LayoutParams(-1, -1))
+            parent.addView(label, FrameLayout.LayoutParams(-1, -1))
+            parent.measure(View.MeasureSpec.makeMeasureSpec(420, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(120, View.MeasureSpec.EXACTLY))
+            parent.layout(0, 0, 420, 120)
+            val styles = VisualStyles(RenderAssets(activity, DirectoryAssetSource(temp.root)), SpecMapper(), { null }) { throw it }
+            styles.paintedBackdrop = { underlay }
+            val requested = StateValue(ThemeColor(0xfff57882.toInt()))
+            styles.kmeerText(label, requested, hint = false)
+            assertTrue(contrast(label.currentTextColor, Color.WHITE) >= 4.5)
+            assertTrue(Color.red(label.currentTextColor) > Color.blue(label.currentTextColor))
+            assertEquals(0f, label.shadowRadius)
+            textured = true
+            styles.kmeerText(label, requested, hint = false)
+            val density = label.resources.displayMetrics.density
+            assertEquals(2f * density, label.shadowRadius)
+            assertEquals(density, label.shadowDy)
+            assertEquals(0x66, Color.alpha(label.shadowColor))
+            styles.restore(label)
+            assertEquals(0f, label.shadowRadius)
+            assertEquals(native, label.currentTextColor)
+        }
     }
 
     private fun sample(name: String, fg: String, bg: String, label: String, size: Float, heightDp: Int) {

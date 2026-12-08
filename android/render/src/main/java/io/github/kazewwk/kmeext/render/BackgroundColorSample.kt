@@ -39,11 +39,11 @@ class BackgroundColorSample {
     private val inkPixels = IntArray(128 * 64)
     private val skinPixels = IntArray(128 * 64)
 
-    /** Bounds luminance under the actual glyphs, including translucent artwork over wallpaper. */
-    fun drawableRange(
-        drawable: Drawable, bounds: Rect, region: RectF, backdrop: Int, drawInk: (Canvas) -> Unit,
-    ): Pair<Int, Int>? {
-        if (region.isEmpty || bounds.isEmpty) return null
+    /** Bounds luminance under the actual glyphs after compositing the painted surfaces. */
+    data class PaintedRange(val darkest: Int, val brightest: Int, val low: Int, val high: Int, val meanLuminance: Double)
+
+    fun paintedRange(region: RectF, drawBackdrop: (Canvas) -> Unit, drawInk: ((Canvas) -> Unit)?): PaintedRange? {
+        if (region.isEmpty) return null
         fun capture(target: Bitmap, output: IntArray, draw: (Canvas) -> Unit) {
             target.eraseColor(Color.TRANSPARENT)
             val targetCanvas = Canvas(target)
@@ -52,40 +52,44 @@ class BackgroundColorSample {
             draw(targetCanvas)
             target.getPixels(output, 0, target.width, 0, 0, target.width, target.height)
         }
-        val original = drawable.copyBounds()
-        try {
-            if (original.isEmpty) drawable.bounds = bounds
-            capture(inkTile, inkPixels, drawInk)
-            capture(skinTile, skinPixels, drawable::draw)
-            fun composite(color: Int, background: Int): Int {
-                val alpha = Color.alpha(color)
-                fun channel(value: Int, behind: Int) = (value * alpha + behind * (255 - alpha) + 127) / 255
-                return Color.rgb(channel(Color.red(color), Color.red(background)),
-                    channel(Color.green(color), Color.green(background)), channel(Color.blue(color), Color.blue(background)))
+        if (drawInk != null) capture(inkTile, inkPixels, drawInk)
+        capture(skinTile, skinPixels, drawBackdrop)
+        var darkest = Color.WHITE
+        var darkLuminance = 1f
+        var brightest = Color.BLACK
+        var lightLuminance = 0f
+        var count = 0
+        var luminanceSum = 0.0
+        val histogram = IntArray(256)
+        val samples = IntArray(256)
+        for (i in skinPixels.indices) {
+            if (drawInk != null && Color.alpha(inkPixels[i]) < 208) continue
+            val pixel = skinPixels[i]
+            val luminance = Color.luminance(pixel)
+            count++
+            luminanceSum += luminance
+            val bucket = (luminance * 255).toInt().coerceIn(0, 255)
+            histogram[bucket]++
+            samples[bucket] = pixel
+            if (luminance < darkLuminance) {
+                darkLuminance = luminance
+                darkest = pixel
             }
-            var darkest = Color.WHITE
-            var darkLuminance = 1f
-            var brightest = Color.BLACK
-            var lightLuminance = 0f
-            var found = false
-            for (i in inkPixels.indices) {
-                if (Color.alpha(inkPixels[i]) < 96) continue
-                found = true
-                val pixel = composite(skinPixels[i], backdrop)
-                val luminance = Color.luminance(pixel)
-                if (luminance < darkLuminance) {
-                    darkLuminance = luminance
-                    darkest = pixel
-                }
-                if (luminance > lightLuminance) {
-                    lightLuminance = luminance
-                    brightest = pixel
-                }
+            if (luminance > lightLuminance) {
+                lightLuminance = luminance
+                brightest = pixel
             }
-            return if (found) darkest to brightest else null
-        } finally {
-            if (original.isEmpty) drawable.bounds = original
         }
+        if (count == 0) return null
+        fun percentile(index: Int): Int {
+            var total = 0
+            for (i in histogram.indices) {
+                total += histogram[i]
+                if (total > index) return samples[i]
+            }
+            return brightest
+        }
+        return PaintedRange(darkest, brightest, percentile(count * 15 / 100), percentile(count * 85 / 100), luminanceSum / count)
     }
 
     fun view(view: View, region: RectF): Int? =
