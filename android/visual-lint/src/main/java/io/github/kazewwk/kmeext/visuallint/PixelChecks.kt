@@ -89,6 +89,20 @@ internal class Mask(val bounds: Rect, private val pixels: IntArray) {
         return filtered?.let { Mask(bounds, it) } ?: this
     }
 
+    fun withoutOpaqueCover(covers: List<Mask>): Mask {
+        var filtered: IntArray? = null
+        for (cover in covers) {
+            val area = Rect(bounds)
+            if (!area.intersect(cover.bounds)) continue
+            for (y in area.top until area.bottom) for (x in area.left until area.right) {
+                if (cover.alpha(x, y) != 255 || alpha(x, y) == 0) continue
+                val result = filtered ?: pixels.copyOf().also { filtered = it }
+                result[(y - bounds.top) * bounds.width() + x - bounds.left] = 0
+            }
+        }
+        return filtered?.let { Mask(bounds, it) } ?: this
+    }
+
     fun hasChromaticStrokes(): Boolean {
         val hsv = FloatArray(3)
         var opaque = 0
@@ -227,7 +241,17 @@ internal fun textMasks(text: HostText, g: ViewGeometry, includeContrast: Boolean
     val dy = paint.shadowLayerDy
     val shadow = paint.shadowLayerColorLong
     val alpha = Color.alpha(paint.shadowLayerColor)
-    val bounds = g.visible(text.view)
+    val bounds = Rect(g.visible(text.view))
+    if (includeContrast && !bounds.isEmpty) {
+        val visible = Rect(bounds)
+        for (line in 0 until text.layout.lineCount) {
+            val lineBox = g.box(text.view, text.localLineBox(line))
+            if (Rect.intersects(lineBox, visible)) {
+                bounds.top = minOf(bounds.top, lineBox.top)
+                bounds.bottom = maxOf(bounds.bottom, lineBox.bottom)
+            }
+        }
+    }
     fun draw() = Mask.draw(bounds) { canvas ->
         canvas.concat(g.matrix(text.view))
         canvas.translate(text.left.toFloat(), text.top.toFloat())

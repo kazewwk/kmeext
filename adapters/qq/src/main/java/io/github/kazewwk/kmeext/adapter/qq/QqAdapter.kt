@@ -169,10 +169,15 @@ internal class QqRuntime(private val adapter: QqAdapter) {
     private val colorHooks = QqColors.Hooks(this)
     private var loadAssets: QqAssets? = null
 
+    private data class HomeTextPosition(
+        val list: View, val y: Int, val height: Int, val scroll: Int, val first: View?, val firstY: Float?,
+    )
+
     private class Watch(
         val decor: View,
         val listener: ViewTreeObserver.OnGlobalLayoutListener,
         val preDraw: ViewTreeObserver.OnPreDrawListener,
+        val refreshHomeText: Runnable,
     ) {
         var signals: QqViewSignals? = null
         var theme: ThemeView? = null
@@ -185,6 +190,8 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         var pending = false
         var forced = false
         var twoLevelOpen = false
+        var refreshHeaderOffset = 0
+        var homeTextPosition: HomeTextPosition? = null
         var twoLevelCoversList = false
     }
 
@@ -391,6 +398,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         antiRevoke.refresh()
         val decor = activity.window.decorView
         val listener = ViewTreeObserver.OnGlobalLayoutListener { schedule(activity) }
+        val refreshHomeText = Runnable { ctx.style(activity, Feature.COMPONENTS) { it.refreshTextContrast() } }
         val preDraw = ViewTreeObserver.OnPreDrawListener {
             // Glass installation finishes asynchronously after its first capture.
             watches[activity]?.let { watch ->
@@ -406,22 +414,39 @@ internal class QqRuntime(private val adapter: QqAdapter) {
                             schedule(activity)
                         }
                     } else watch.imeVisible = false
+                    updateHomeTextPosition(watch, signals)
                     if (watch.twoLevelOpen != signals.twoLevelOpen ||
-                        watch.twoLevelCoversList != signals.twoLevelCoversList) schedule(activity)
+                        watch.twoLevelCoversList != signals.twoLevelCoversList ||
+                        watch.refreshHeaderOffset != signals.refreshHeaderOffset) schedule(activity)
                 }
             }
             true
         }
-        watches[activity] = Watch(decor, listener, preDraw)
+        watches[activity] = Watch(decor, listener, preDraw, refreshHomeText)
         decor.viewTreeObserver.addOnGlobalLayoutListener(listener)
         decor.viewTreeObserver.addOnPreDrawListener(preDraw)
         schedule(activity)
+    }
+
+    private fun updateHomeTextPosition(watch: Watch, signals: QqViewSignals) {
+        // The open panel leaves conversations on the wallpaper, so a new scroll position changes their backdrop.
+        val list = signals.homeList?.takeIf { watch.layoutPage == "main" && signals.twoLevelOpen &&
+            watch.theme?.model?.layout?.get("main")?.kmeerModule != null }
+        val position = list?.let {
+            val first = it.getChildAt(0)
+            HomeTextPosition(it, it.qqWindowY(), it.height, it.scrollY, first, first?.y)
+        }
+        if (position == watch.homeTextPosition) return
+        watch.homeTextPosition = position
+        watch.decor.removeCallbacks(watch.refreshHomeText)
+        if (position != null) watch.decor.postDelayed(watch.refreshHomeText, 100)
     }
 
     private fun detach(activity: Activity) {
         val watch = watches.remove(activity) ?: return
         watch.decor.viewTreeObserver.removeOnGlobalLayoutListener(watch.listener)
         watch.decor.viewTreeObserver.removeOnPreDrawListener(watch.preDraw)
+        watch.decor.removeCallbacks(watch.refreshHomeText)
         rows.restoreCustom(activity)
         bootstrap.restoreSplash(activity)
         bootstrap.restoreNavigation(activity)
@@ -438,6 +463,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         val twoLevelChanged = watch.twoLevelOpen != twoLevelOpen || watch.twoLevelCoversList != twoLevelCoversList
         watch.twoLevelOpen = twoLevelOpen
         watch.twoLevelCoversList = twoLevelCoversList
+        watch.refreshHeaderOffset = signals.refreshHeaderOffset
         val fragments = visibleFragments(activity)
         val fragment = fragments.firstOrNull()
         val fragmentName = fragment?.javaClass?.name
@@ -464,7 +490,8 @@ internal class QqRuntime(private val adapter: QqAdapter) {
             signals.activeSplash, signals.homeList.takeIf { tracked.key == "main" }, signals.contactsPager,
             signals.notificationContainer?.takeIf(View::visibleOnScreen), signals.inputBar, signals.send, signals.inputIcons,
             signals.loginButton, signals.loginLogo, signals.twoLevel) +
-            signals.refreshHeaders.flatMap { it.tree().toList() } + signals.twoLevel?.tree()?.toList().orEmpty() +
+            signals.refreshHeaders.filter(View::isShown).flatMap { it.tree().toList() } +
+            signals.twoLevel?.tree()?.toList().orEmpty() +
             binding.transparentViews + signals.inputIcons?.tree()?.filterIsInstance<android.widget.ImageView>().orEmpty()
         val sendIconMode = (signals.send as? android.widget.TextView)?.hasQqSendIcon() == true
         val changed = watch.forced || twoLevelChanged || watch.anchor != anchor || watch.icons != binding.icons ||

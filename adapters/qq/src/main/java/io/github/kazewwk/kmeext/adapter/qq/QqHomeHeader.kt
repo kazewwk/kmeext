@@ -128,6 +128,7 @@ internal class QqHomeHeader(private val runtime: QqRuntime) {
                 it.hidden.firstOrNull { state -> state.view === search }?.hide()
                 if (list != null) runtime.homeSearchChanged(list, search)
             }
+            it.layer.translationY = signals.refreshHeaderOffset.toFloat()
             it.layer.ensureLogoContrast(activity)
             syncUnread(activity)
             return
@@ -152,6 +153,7 @@ internal class QqHomeHeader(private val runtime: QqRuntime) {
 
             // Lay out the proxy first. The QQ controls keep their measured anchor for native menus.
             mounting = layer
+            layer.translationY = signals.refreshHeaderOffset.toFloat()
             host.addView(layer, FrameLayout.LayoutParams(-1, height))
             layer.measure(View.MeasureSpec.makeMeasureSpec(plan.width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))

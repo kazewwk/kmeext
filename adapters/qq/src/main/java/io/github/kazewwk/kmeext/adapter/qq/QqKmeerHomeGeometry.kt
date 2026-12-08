@@ -38,6 +38,8 @@ internal class QqKmeerHomeGeometry(
         "amai" -> dp(80) + topMargin + offset()
         else -> offset()
     }
+    val wideTopCardBottom = (dp(120) + spacer + (width / 2.5f).toInt()).takeIf { module == "scarlet" && wideFlan }
+
     val bottomReserve = dp(94) + when (module) {
         "hana" -> bottomMargin
         "usagi" -> dp(90)

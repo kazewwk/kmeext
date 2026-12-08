@@ -185,6 +185,18 @@ internal class QqConversationRowGeometry {
         true
     }
 
+    fun moveTrailingBadge(badge: View, clockEnd: Int): Int {
+        val params = badge.layoutParams as? ViewGroup.MarginLayoutParams ?: return clockEnd
+        change(badge) {
+            val end = maxOf(params.marginEnd, clockEnd)
+            if (params.marginEnd == end) return@change false
+            params.marginEnd = end
+            true
+        }
+        val badgeWidth = params.width.takeIf { it > 0 } ?: badge.measuredWidth
+        return params.marginEnd + badgeWidth
+    }
+
     private fun remember(view: View): Layout? {
         val params = view.layoutParams ?: return null
         return originals[view]?.takeIf { it.params === params }

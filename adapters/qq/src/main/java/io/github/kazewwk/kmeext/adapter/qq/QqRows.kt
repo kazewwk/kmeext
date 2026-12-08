@@ -60,11 +60,12 @@ internal class QqRows(private val runtime: QqRuntime) {
     private val installed = WeakHashMap<View, Boolean>()
     private val native = QqRowColors()
     private val geometry = QqConversationRowGeometry()
-    private val authorClocks = QqHomeClocks(runtime, geometry)
+    private val authorClocks = QqHomeClocks(geometry)
     private val summaryChips = WeakHashMap<View, TextView>()
     private val nativeSizes = WeakHashMap<View, Float>()
     private val titleDefault = StateValue(ThemeColor(0xff444444.toInt()))
     private val secondaryDefault = StateValue(ThemeColor(0xff888888.toInt()))
+    private val timeDefault = StateValue(ThemeColor(0xff999999.toInt()))
     private val drawingTime = ThreadLocal<View?>()
     private val timeBacks = WeakHashMap<View, Drawable>()
     private val timeDividers = WeakHashMap<View, Drawable>()
@@ -230,6 +231,7 @@ internal class QqRows(private val runtime: QqRuntime) {
                 it.contentDescription?.toString().equals("unread", ignoreCase = true))
         }
         val badge = badgeView as? TextView
+        val mutedText = texts.firstOrNull { it.contentDescription?.toString().equals("muted", ignoreCase = true) }
         val avatars = children.filterIsInstance<ImageView>().filter {
             it.isQqAvatarImage() || it.javaClass.simpleName.contains("Avatar") ||
                 it.parents().any { p -> p.javaClass.simpleName.endsWith("RecentAvatarViewWrapper") }
@@ -330,9 +332,8 @@ internal class QqRows(private val runtime: QqRuntime) {
                     }
                 }
             }
-            val timeInk = if (theme.dark && model.layout["main"]?.kmeerModule != null)
-                model.tokens.colors["textPrimary"] ?: item?.timeColor
-            else item?.timeColor
+            val timeInk = if (kmeer) rowInk(theme, item?.timeColor, "textTertiary", timeDefault)
+                else item?.timeColor
             if (time != null && !themedTimeBackground) {
                 styler.components.restore(time)
                 if (ling) styler.background(time, Background.None)
@@ -345,17 +346,21 @@ internal class QqRows(private val runtime: QqRuntime) {
                 styler.qqReadableText(tag, item?.tag?.textColor, tagSurface)
             }
             if (readableSurface != null) {
-                val secondary = secondaryInk(theme.dark, readableSurface).takeIf { kmeer }
-                fun label(view: TextView?, ink: StateValue<ThemeColor>?) {
+                fun label(view: TextView?, ink: StateValue<ThemeColor>?, minimum: Double) {
                     if (view == null) return
                     if (kmeer) {
-                        styler.kmeerText(view, ink ?: StateValue(ThemeColor(view.currentTextColor)), minimumRatio = 4.7)
+                        styler.kmeerText(view, checkNotNull(ink), minimumRatio = minimum)
                     } else styler.qqReadableText(view, ink, readableSurface)
                 }
-                label(title, item?.titleColor ?: titleDefault.takeIf { kmeer })
-                label(content, item?.contentColor ?: secondary)
-                label(highlight, item?.extraColor ?: secondary)
-                label(time?.takeUnless { themedTimeBackground || flan }, timeInk ?: secondary)
+                val titleInk = if (kmeer) rowInk(theme, item?.titleColor, "textPrimary", titleDefault) else item?.titleColor
+                val previewInk = if (kmeer) rowInk(theme, item?.contentColor, "textSecondary", secondaryDefault)
+                    else item?.contentColor
+                label(title, titleInk, 5.6)
+                label(content, previewInk, 5.1)
+                label(highlight, if (kmeer) rowInk(theme, item?.extraColor ?: previewInk, "textSecondary", secondaryDefault)
+                    else item?.extraColor, 5.1)
+                label(time?.takeUnless { flan || !kmeer && themedTimeBackground }, timeInk, 4.7)
+                if (kmeer) label(mutedText, previewInk, 5.1)
             }
             if (ling && rowTitle != null) {
                 val key = if (isPinned) "list.pinned" else "list.unpinned"
@@ -380,8 +385,7 @@ internal class QqRows(private val runtime: QqRuntime) {
                     val leading = if (mark != null) time.dp(24) else 0
                     styler.backgroundDrawable(time, InsetDrawable(background, leading, 0, 0, 0))
                     geometry.timeCapsule(time, leading)
-                    styler.qqReadableText(time, item?.timeColor ?: titleDefault,
-                        runtime.qqTitleSurfaceColor(time, fill, theme.dark))
+                    styler.kmeerText(time, checkNotNull(timeInk), minimumRatio = 4.7)
                     slots.bind(styler, time, "flan-time-mark", mark) { label, art ->
                         val side = label.dp(20)
                         val y = (label.height - side) / 2
@@ -398,12 +402,11 @@ internal class QqRows(private val runtime: QqRuntime) {
                 val chip = attachSummaryChip(row, card, summaryView, badgeView, item?.tag?.text?.get() ?: defaultLabel)
                 if (chip != null) {
                     val fill = item?.tag?.background ?: Background.Color(ThemeColor(0xffffc3b2.toInt()))
-                    val surface = runtime.qqTitleSurfaceColor(chip, fill, theme.dark)
                     styler.background(chip, fill, if (item?.tag?.background == null) 9f else 16f)
                     // Nine-patch content insets never change the caption's usable width.
                     chip.setPadding(chip.dp(9), 0, chip.dp(9), 0)
                     styler.kmeerText(chip, item?.tag?.textColor
-                        ?: StateValue(ThemeColor(qqReadableColor(Color.WHITE, surface, 4.7))), minimumRatio = 4.7)
+                        ?: StateValue(ThemeColor.WHITE), minimumRatio = 6.5)
                 }
             } else summaryChips.remove(row)?.let { (it.parent as? ViewGroup)?.removeView(it) }
             if (kmeer && badge != null) {
@@ -411,7 +414,7 @@ internal class QqRows(private val runtime: QqRuntime) {
                     badgeIsQuiet(badge), kmeer = true)
                 if (badgeSurface != null && badgeText != null) {
                     styler.background(badge, Background.Color(ThemeColor(badgeSurface)), 9f)
-                    styler.kmeerText(badge, StateValue(ThemeColor(badgeText)), minimumRatio = 4.7)
+                    styler.kmeerText(badge, StateValue(ThemeColor(badgeText)), minimumRatio = 5.2)
                 }
             }
             if (time != null && themedTimeBackground) slots.bind(styler, time, "time-divider", styler.drawable(time, item?.timeDivider), QqSlotEdge.TEXT_START)
@@ -447,7 +450,7 @@ internal class QqRows(private val runtime: QqRuntime) {
                 val summaryWidget = content ?: children.firstOrNull { it.isType(QqFinders.SINGLE_LINE) && it.inQqSummary() }
                 ctx.style(activity, Feature.COMPONENTS) {
                     authorClocks.apply(it, row, card, homeModule, time, rowTitle, summaryWidget,
-                        item, readableSurface ?: qqSurfaceColor(null, theme.dark))
+                        badge ?: mutedText, item, rowInk(theme, item?.timeColor, "textTertiary", timeDefault))
                 }
             }
         }
@@ -502,16 +505,11 @@ internal class QqRows(private val runtime: QqRuntime) {
         return chip
     }
 
-    private fun secondaryInk(dark: Boolean, surface: Int?): StateValue<ThemeColor> {
-        if (surface == null) return secondaryDefault
-        val default = checkNotNull(secondaryDefault.normal).argb
-        val shade = when {
-            qqReadableColor(default, surface) == default -> default
-            dark -> 0xffc9c4d2.toInt()
-            else -> 0xff626262.toInt()
-        }
-        return StateValue(ThemeColor(shade))
-    }
+    private fun rowInk(theme: ThemeView, authored: StateValue<ThemeColor>?, token: String,
+                       lightDefault: StateValue<ThemeColor>): StateValue<ThemeColor> =
+        if (theme.dark) theme.model.tokens.colors[token] ?: authored
+            ?: StateValue(ThemeColor(qqDefaultForeground(true)))
+        else authored ?: lightDefault
 
     private fun applySingleSize(view: View, module: String?) {
         val defaultPx = (QqReflect.call(view, "getTextSize") as? Number)?.toFloat()
@@ -632,40 +630,60 @@ internal class QqRows(private val runtime: QqRuntime) {
             else -> spec.titleColor
         }
         val current = QqReflect.call(view, "getTextColor") as? ColorStateList ?: return
-        val rowSurface = rowOf(view)?.let(rowSurfaces::get)
-        val fallback = if (theme.model.layout["main"]?.kmeerModule == null) null
-            else if (summary) secondaryInk(theme.dark, rowSurface) else titleDefault
-        val value = color ?: fallback
-        val states = if (rowSurface == null) value else qqReadableStates(value, current.defaultColor, rowSurface)
-        native.override(view, -1, current, states?.stateColors(current.defaultColor))
+        val kmeer = theme.model.layout["main"]?.kmeerModule != null
+        val rowSurface = rowOf(view)?.let(rowSurfaces::get)?.let { if (kmeer) composedRowColor(view, it) else it }
+        val value = if (!kmeer) color else if (summary) rowInk(theme, color, "textSecondary", secondaryDefault)
+            else rowInk(theme, color, "textPrimary", titleDefault)
+        val original = native.original(view, -1, current)
+        val states = if (rowSurface == null) value else qqReadableStates(value, original.defaultColor, rowSurface,
+            if (summary) 5.1 else 5.6)
+        native.override(view, -1, current, states?.stateColors(original.defaultColor))
     }
 
     private fun applyTime(view: View, index: Int) {
         val theme = runtime.theme(view.context) ?: return
         val spec = theme.model.components.listItem ?: return
         val current = QqReflect.call(view, "getExtendTextColor", index) as? ColorStateList ?: return
-        val flan = theme.model.layout["main"]?.kmeerModule == "scarlet" && !view.inQqSummary()
+        val module = theme.model.layout["main"]?.kmeerModule
+        val flan = module == "scarlet" && !view.inQqSummary()
         val base = if (flan) runtime.qqTitleSurfaceColor(view, flanTimeBackground(theme), theme.dark)
-            else rowOf(view)?.let(rowSurfaces::get)
-        val ink = if (flan) spec.timeColor ?: titleDefault
-        else if (theme.dark && base != null && theme.model.layout["main"]?.kmeerModule != null &&
-            !theme.model.hasQqTimeBackground())
-            theme.model.tokens.colors["textPrimary"] ?: spec.timeColor
+            else rowOf(view)?.let(rowSurfaces::get)?.let { if (module != null) composedRowColor(view, it) else it }
+        val value = if (module != null)
+            rowInk(theme, spec.timeColor, "textTertiary", if (flan) titleDefault else timeDefault)
         else spec.timeColor
-        val value = ink ?: secondaryInk(theme.dark, base).takeIf { theme.model.layout["main"]?.kmeerModule != null }
-        val states = if (base == null) value else qqReadableStates(value, current.defaultColor, base)
-        native.override(view, index, current, states?.stateColors(current.defaultColor))
+        val original = native.original(view, index, current)
+        val states = if (base == null) value else qqReadableStates(value, original.defaultColor, base, 4.7)
+        native.override(view, index, current, states?.stateColors(original.defaultColor))
+    }
+
+    private fun composedRowColor(view: View, beforeLayout: Int): Int {
+        val activity = view.context.activity() ?: return beforeLayout
+        var surface = beforeLayout
+        if (view.isLaidOut && view.isShown && !view.isLayoutRequested) {
+            ctx.style(activity, Feature.COMPONENTS) { surface = it.paintedColor(view).argb }
+        }
+        return surface
     }
 
     private fun applyTextSummary(view: View) {
         val text = view as? TextView ?: return
         if (!text.inQqSummary()) return
-        val spec = runtime.theme(view.context)?.model?.components?.listItem ?: return
-        val value = if (extra(text)) spec.extraColor ?: spec.contentColor else spec.contentColor
-        val current = text.textColors
-        val base = rowOf(view)?.let(rowSurfaces::get)
-        val states = if (base == null) value else qqReadableStates(value, current.defaultColor, base)
-        native.override(view, -1, current, states?.stateColors(current.defaultColor))
+        val theme = runtime.theme(view.context) ?: return
+        val spec = theme.model.components.listItem ?: return
+        val authored = if (extra(text)) spec.extraColor ?: spec.contentColor else spec.contentColor
+        val kmeer = theme.model.layout["main"]?.kmeerModule != null
+        if (kmeer) {
+            val activity = view.context.activity() ?: return
+            ctx.style(activity, Feature.COMPONENTS) {
+                it.kmeerText(text, rowInk(theme, authored, "textSecondary", secondaryDefault), minimumRatio = 5.1)
+            }
+        } else {
+            val current = text.textColors
+            val original = native.original(view, -1, current)
+            val base = rowOf(view)?.let(rowSurfaces::get)
+            val states = if (base == null) authored else qqReadableStates(authored, original.defaultColor, base)
+            native.override(view, -1, current, states?.stateColors(original.defaultColor))
+        }
     }
 
     private fun extra(view: View, title: String? = null): Boolean {
@@ -880,6 +898,9 @@ internal class QqRowColors {
     private data class Color(val original: ColorStateList, val replacement: ColorStateList)
     private val records = WeakHashMap<View, MutableMap<Int, Color>>()
 
+    fun original(view: View, slot: Int, current: ColorStateList): ColorStateList =
+        records[view]?.get(slot)?.takeIf { it.replacement == current }?.original ?: current
+
     fun override(view: View, slot: Int, current: ColorStateList, replacement: ColorStateList?) {
         val slots = records[view]
         val previous = slots?.get(slot)
@@ -889,8 +910,7 @@ internal class QqRowColors {
             if (slots?.isEmpty() == true) records.remove(view)
             return
         }
-        val original = if (previous != null && current == previous.replacement) previous.original else current
-        records.getOrPut(view, ::mutableMapOf)[slot] = Color(original, replacement)
+        records.getOrPut(view, ::mutableMapOf)[slot] = Color(original(view, slot, current), replacement)
         if (current != replacement) set(view, slot, replacement)
     }
 

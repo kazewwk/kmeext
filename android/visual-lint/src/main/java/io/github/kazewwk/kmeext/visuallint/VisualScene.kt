@@ -9,6 +9,7 @@ import android.text.Layout
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import io.github.kazewwk.kmeext.render.ListFadeGeometry
 import kotlin.math.ceil
 import kotlin.math.floor
 
@@ -120,6 +121,7 @@ internal fun View.path(): String = generateSequence(this) { it.parent as? View }
     }
 
 internal class ViewGeometry(private val root: View) {
+    private val listFadeTags = intArrayOf(ListFadeGeometry.ENGINE_TAG, ListFadeGeometry.QQ_TAG)
     private val transforms = mutableMapOf<View, Matrix>()
     private val visible = mutableMapOf<View, Rect>()
 
@@ -149,7 +151,14 @@ internal class ViewGeometry(private val root: View) {
                 result.setEmpty()
                 break
             }
-            ancestor.clipBounds?.let { intersect(box(ancestor, it)) }
+            ancestor.clipBounds?.let { bounds ->
+                bounds.offset(-ancestor.scrollX, -ancestor.scrollY)
+                intersect(box(ancestor, bounds))
+            }
+            for (tag in listFadeTags) {
+                val fade = ancestor.getTag(tag) as? ListFadeGeometry
+                fade?.viewportClip?.let { intersect(box(ancestor, it)) }
+            }
             if (ancestor is ViewGroup && ancestor !== view) {
                 if (ancestor.clipChildren) intersect(box(ancestor))
                 if (ancestor.clipToPadding && (ancestor.paddingLeft + ancestor.paddingTop +
