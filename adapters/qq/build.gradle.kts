@@ -29,6 +29,7 @@ dependencies {
     compileOnly(libs.libxposed.api)
     add(qqSampleConverter.name, project(":core:kmeer"))
     add(qqSampleConverter.name, libs.imageio.webp)
+    testImplementation(project(":android:visual-lint"))
     testImplementation(libs.junit4)
     testImplementation(libs.robolectric)
 }
@@ -60,6 +61,7 @@ androidComponents.onVariants { variant ->
 }
 
 val qqSamples = providers.environmentVariable("KMEEXT_KMEER_SAMPLES").orNull
+    ?: providers.environmentVariable("VELUM_KMEER_SAMPLES").orNull
 val qqSampleOutput = layout.buildDirectory.dir("qq-kmeer-samples")
 val qqThemes = rootProject.layout.projectDirectory.dir("themes")
 val prepareQqSamples = if (qqSamples == null) emptyList() else listOf(

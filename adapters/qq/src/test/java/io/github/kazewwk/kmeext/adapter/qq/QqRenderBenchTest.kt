@@ -12,6 +12,12 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
+import io.github.kazewwk.kmeext.visuallint.Frame
+import io.github.kazewwk.kmeext.visuallint.VisualNinePatchShadow
+import io.github.kazewwk.kmeext.visuallint.VisualReport
+import io.github.kazewwk.kmeext.visuallint.referenceBubbleEdges
+import io.github.kazewwk.kmeext.visuallint.withoutFrameworkAnimations
+import io.github.kazewwk.kmeext.visuallint.withPressureFont
 import com.tencent.mobileqq.activity.SplashActivity
 import io.github.kazewwk.kmeext.engine.AdaptationCache
 import io.github.kazewwk.kmeext.engine.AdaptationIdentity
@@ -62,7 +68,7 @@ import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = QqLiveChatTest.QqApplication::class, qualifiers = "w411dp-h891dp-xxhdpi",
-    shadows = [QqBenchFileDescriptor::class])
+    shadows = [QqBenchFileDescriptor::class, VisualNinePatchShadow::class])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class QqRenderBenchTest {
     @get:Rule val temp = TemporaryFolder()
@@ -73,15 +79,21 @@ class QqRenderBenchTest {
     private val suffix = System.getProperty("kmeext.qq.shotSuffix").orEmpty()
     private val bases = listOf("amai", "breeze", "hana", "ocha", "rrine", "scarlet", "usagi")
     private val homeScreens = listOf("home", "contacts", "discover", "channel")
-    private val allScreens = homeScreens + listOf("home-half", "home-open", "chat-disabled", "chat-enabled", "drawer")
+    private val allScreens = homeScreens + listOf("home-refresh", "home-half", "home-open", "chat-disabled", "chat-enabled", "drawer")
 
-    private data class ShotTheme(val label: String, val name: String, val theme: ResolvedTheme)
+    private data class ShotTheme(val label: String, val name: String, val theme: ResolvedTheme, val stress: ResolvedTheme)
+
+    private fun resolvedShot(label: String, theme: LoadedTheme, all: List<LoadedTheme>, resolver: ThemeResolver): ShotTheme {
+        val fontTheme = theme.withPressureFont()
+        val stressed = ThemeResolver(InMemoryThemeRepository(all.filterNot { it.id == theme.id } + fontTheme)).resolve(fontTheme)
+        return ShotTheme(label, theme.manifest.name.get(), resolver.resolve(theme), stressed)
+    }
 
     @Test fun captureBuiltInsAndKmeextExamples() {
         assumeTrue("Run with -PqqShotPhase=before or after", phase != null)
         withThemes { loaded ->
             val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
-            capture(loaded.map { ShotTheme(it.id.substringAfterLast('.'), it.manifest.name.get(), resolver.resolve(it)) })
+            capture(loaded.map { resolvedShot(it.id.substringAfterLast('.'), it, loaded, resolver) })
         }
     }
 
@@ -102,8 +114,8 @@ class QqRenderBenchTest {
                         val variant = Regex("动态([123])").find(original)?.groupValues?.get(1)
                         if (variant == null) "marisa-static" else if (suffix in setOf("r2", "r3", "dark")) "marisa-dynamic$variant" else "marisa-motion$variant"
                     }
-                    ShotTheme(label, original, resolver.resolve(theme))
-                })
+                    resolvedShot(label, theme, loaded + candidates, resolver)
+                }, local = true)
             } finally { candidates.forEach { it.source.close() } }
         }
     }
@@ -396,7 +408,12 @@ class QqRenderBenchTest {
         try { block(loaded) } finally { loaded.forEach { it.source.close() } }
     }
 
-    private fun capture(themes: List<ShotTheme>) {
+    private fun capture(themes: List<ShotTheme>, local: Boolean = false) =
+        withoutFrameworkAnimations(RuntimeEnvironment.getApplication()) {
+            captureStill(themes, local)
+        }
+
+    private fun captureStill(themes: List<ShotTheme>, local: Boolean) {
         val filters = System.getProperty("kmeext.qq.shotThemes").orEmpty().split(',').filter { it.isNotBlank() }
         val pageFilters = System.getProperty("kmeext.qq.shotPages").orEmpty().split(',').filter { it.isNotBlank() }
         val cases = System.getProperty("kmeext.qq.shotCases").orEmpty().split(',').filter { it.isNotBlank() }
@@ -406,15 +423,17 @@ class QqRenderBenchTest {
         val referenceAssets = System.getProperty("kmeext.qq.referenceDir")?.let { KmeerReferenceAssets(File(it)) }
         val output = File(checkNotNull(System.getProperty("kmeext.qq.shotDirectory")))
         check(output.isDirectory || output.mkdirs())
-        Host(temp.root, selected.first().theme).use { host ->
+        val report = VisualReport(checkNotNull(this.themes.parentFile), local)
+        Host(temp.root, selected.first().theme, stillFrames = true).use { host ->
             for ((index, shot) in selected.withIndex()) {
                 val (label, name, theme) = shot
                 if (index > 0) host.publish(theme)
                 val module = theme.sources.firstOrNull { it.id.startsWith("kmeer.compat.") }?.id?.substringAfterLast('.')
                 val source = module?.let { referenceAssets?.source(it, name, qhd = true) }
-                for (dark in listOf(false, true)) {
-                    RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
-                    for (screen in pages) {
+                for (screen in pages) {
+                    val light = mutableMapOf<String, Frame>()
+                    for (dark in listOf(false, true)) {
+                        RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
                         val mode = if (dark) "dark" else "light"
                         val key = "$screen-$label-$mode"
                         if (cases.isNotEmpty() && key !in cases) continue
@@ -435,10 +454,16 @@ class QqRenderBenchTest {
                             "qq-chat-${label.removeSuffix("-static")}-$mode.png"
                         } else "$key-$phase$postfix.png"
                         save(output.resolve(filename), content, reference?.root)
+                        val referenceEdges = reference?.let {
+                            referenceBubbleEdges(it.visualScene(it.root, screen).bubbles, it.root)
+                        }.orEmpty()
+                        host.lintMatrix(fixture, content, screen, label, dark, light, report, theme,
+                            shot.stress, themes.firstOrNull { it.label != label }?.theme, referenceEdges)
                     }
                 }
             }
         }
+        report.updateSummary()
     }
 
     private fun save(file: File, kmeext: View, reference: View?) {
@@ -463,12 +488,13 @@ class QqRenderBenchTest {
         } finally { bitmap.recycle() }
     }
 
-    private class Host(private val folder: File, initial: ResolvedTheme) : AutoCloseable {
+    internal class Host(private val folder: File, initial: ResolvedTheme, private val stillFrames: Boolean = false) : AutoCloseable {
         private val app = RuntimeEnvironment.getApplication()
         private val backend = Backend()
         private lateinit var ctx: EngineContext
         private val qq = QqAdapter()
         private var version = 0L
+        private val bundles = mutableMapOf<ResolvedTheme, EngineSettings>()
         private val controller = Robolectric.buildActivity(SplashActivity::class.java)
         val activity: SplashActivity
 
@@ -498,27 +524,38 @@ class QqRenderBenchTest {
         }
 
         fun publish(theme: ResolvedTheme) {
-            val previous = backend.settings.bundle
             backend.settings = prepare(theme)
             ctx.themes.loadInitial(backend.settings)
-            if (previous != null) folder.resolve(previous).delete()
         }
 
-        private fun prepare(theme: ResolvedTheme): EngineSettings {
+        private fun prepare(theme: ResolvedTheme): EngineSettings = bundles.getOrPut(theme) {
             version++
             val file = folder.resolve("bench-$version.kxbundle")
             BundleWriter.write(theme, file.toPath(), app = HostTarget.QQ, bundleVersion = version)
-            return EngineSettings(file.name, bundleVersion = version, render = RenderSettings(quality = RenderQuality.MEDIUM))
+            EngineSettings(file.name, bundleVersion = version, render = RenderSettings(quality = RenderQuality.MEDIUM, stillFrames = stillFrames))
         }
 
-        fun newFixture(screen: String, dark: Boolean) = QqRenderFixture(activity, dark).apply {
+        fun newFixture(screen: String, dark: Boolean, stress: Boolean = false) = QqRenderFixture(activity, dark, stress).apply {
             if (screen.startsWith("chat")) chat(screen == "chat-enabled") else home(screen)
         }
 
-        fun show(screen: String, dark: Boolean): QqRenderFixture {
-            val fixture = newFixture(screen, dark)
+        fun show(screen: String, dark: Boolean, stress: Boolean = false): QqRenderFixture {
+            val fixture = newFixture(screen, dark, stress)
             activity.setContentView(fixture.root)
             settle()
+            rebind(fixture)
+            settle()
+            return fixture
+        }
+
+        fun mode(dark: Boolean) {
+            RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
+            ctx.decorate(activity)
+            awaitArtwork()
+            check(ctx.theme(activity)?.dark == dark)
+        }
+
+        fun rebind(fixture: QqRenderFixture) {
             fixture.rows.forEach { row ->
                 backend.hooks.getValue(ROW_FILL).after!!.invoke(HookCall(null, arrayOf(Conversation(row.pinned), row.fill)), null)
             }
@@ -526,8 +563,6 @@ class QqRenderBenchTest {
                 val hook = backend.hooks.getValue(BIND)
                 hook.after!!.invoke(HookCall(Binder(message.row, message.self), emptyArray()), null)
             }
-            settle()
-            return fixture
         }
 
         fun awaitArtwork() {

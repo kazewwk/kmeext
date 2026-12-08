@@ -204,9 +204,9 @@ class ZipBundleTest {
     @Test fun `bundle round trip deduplicates, preserves dimensions and exposes byte offsets`() {
         val png = Files.readAllBytes(Path.of(System.getProperty("kmeext.root"), "themes/kmeext.base.glass/assets/deco/light.png"))
         val loaded = theme(style = """
-            {"icons":{"tab.message":{"hd":"assets/one.png","qhd":"assets/two.png"}},
+            {"icons":{"tab.message":{"hd":"assets/one.png","qhd":"assets/kmeer/two.png"}},
              "surfaces":{"main":{"background":"assets/one.png"}}}
-        """, assets = mapOf("assets/one.png" to png, "assets/two.png" to png, "assets/unused.png" to byteArrayOf(2)))
+        """, assets = mapOf("assets/one.png" to png, "assets/kmeer/two.png" to png, "assets/unused.png" to byteArrayOf(2)))
         val resolved = ThemeResolver(InMemoryThemeRepository()).resolve(loaded)
         val out = temp.resolve("test.kxbundle")
         BundleWriter.write(resolved, out, HostTarget.QQ, Instant.EPOCH, bundleVersion = 42)
@@ -219,6 +219,7 @@ class ZipBundleTest {
             assertEquals(256, asset.entry.width)
             assertEquals(64, asset.entry.height)
             assertEquals("image/png", asset.entry.mediaType)
+            assertTrue(asset.entry.kmeerArtwork)
             assertEquals(png.size.toLong(), asset.length)
             RandomAccessFile(out.toFile(), "r").use { file ->
                 file.seek(asset.offset)

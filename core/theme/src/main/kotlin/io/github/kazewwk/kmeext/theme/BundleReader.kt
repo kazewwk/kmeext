@@ -142,7 +142,8 @@ class BundleReader private constructor(private val zip: ZipArchive) : Closeable 
                 return value.asLong?.takeIf { it in 1..Int.MAX_VALUE.toLong() }?.toInt()
                     ?: throw ThemeFormatException("素材尺寸必须为正整数", "$location.$key")
             }
-            val data = AssetIndexEntry(name, size, hash, type, dimension("width"), dimension("height"))
+            val data = AssetIndexEntry(name, size, hash, type, dimension("width"), dimension("height"),
+                kmeerArtwork = info["kmeerArtwork"]?.asBoolean == true)
             output[name] = BundleAsset(data, file.dataOffset, size)
         }
         val expected = output.keys + setOf("resolved.json", "rules.json", "index.json")

@@ -25,6 +25,9 @@ interface AssetSource {
     fun openFd(path: String): AssetFd?
 
     fun exists(path: String): Boolean
+
+    /** Source provenance survives content-addressing when an asset is written to a bundle. */
+    fun isKmeerArtwork(path: String): Boolean = path.startsWith("assets/kmeer/")
 }
 
 /**

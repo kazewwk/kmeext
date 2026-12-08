@@ -22,6 +22,9 @@ android {
             it.systemProperty("kmeext.root", rootProject.projectDir.absolutePath)
             it.inputs.property("wechatShotPhase", providers.environmentVariable("KMEEXT_WECHAT_SHOT_PHASE").orElse(""))
             it.inputs.property("kmeerSamples", providers.environmentVariable("KMEEXT_KMEER_SAMPLES").orElse(""))
+            it.inputs.property("velumKmeerSamples", providers.environmentVariable("VELUM_KMEER_SAMPLES").orElse(""))
+            it.inputs.property("visualLintThemes", providers.environmentVariable("KMEEXT_VISUAL_LINT_THEMES").orElse(""))
+            it.inputs.property("visualLintPages", providers.environmentVariable("KMEEXT_VISUAL_LINT_PAGES").orElse(""))
             it.inputs.property("wechatMikuTheme", providers.environmentVariable("KMEEXT_WECHAT_MIKU_THEME").orElse(""))
             if (providers.gradleProperty("skipScreenshotTests").isPresent) {
                 it.exclude("**/*ScreenshotTest*.class")
@@ -37,7 +40,20 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     compileOnly(libs.libxposed.api)
     testImplementation(project(":core:kmeer"))
+    testImplementation(project(":android:visual-lint"))
     testImplementation(libs.junit4)
     testImplementation(libs.robolectric)
     testRuntimeOnly(libs.imageio.webp)
+}
+
+// Run the shared Kmeer sample preparation outside the Android sandbox.
+val visualSamples = providers.environmentVariable("KMEEXT_KMEER_SAMPLES")
+    .orElse(providers.environmentVariable("VELUM_KMEER_SAMPLES"))
+if (visualSamples.isPresent && providers.environmentVariable("KMEEXT_WECHAT_SHOT_PHASE").isPresent) {
+    val converted = rootProject.project(":adapters:qq").layout.buildDirectory.dir("qq-kmeer-samples")
+    tasks.withType<Test>().configureEach {
+        dependsOn(":adapters:qq:prepareQqKmeerHanaSample", ":adapters:qq:prepareQqKmeerScarletSample")
+        inputs.dir(converted)
+        systemProperty("kmeext.wechat.samplesConverted", converted.get().asFile.absolutePath)
+    }
 }

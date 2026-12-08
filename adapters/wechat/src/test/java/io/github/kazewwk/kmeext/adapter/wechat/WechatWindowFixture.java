@@ -2,6 +2,8 @@ package io.github.kazewwk.kmeext.adapter.wechat;
 
 import android.app.Activity;
 import android.graphics.Canvas;
+import android.graphics.Typeface;
+import android.widget.TextView;
 import com.tencent.mm.ui.FrostedContentView;
 import com.tencent.mm.ui.TabIconView;
 import com.tencent.mm.ui.conversation.ConversationListView;
@@ -27,7 +29,10 @@ import io.github.kazewwk.kmeext.engine.SafeHook;
 import io.github.kazewwk.kmeext.engine.StatusReporter;
 import io.github.kazewwk.kmeext.engine.ThemeRuntime;
 import io.github.kazewwk.kmeext.engine.WindowDecorator;
+import io.github.kazewwk.kmeext.render.RenderQuality;
 import io.github.kazewwk.kmeext.render.RenderSettings;
+import io.github.kazewwk.kmeext.render.RenderAssets;
+import io.github.kazewwk.kmeext.render.bitmap.BitmapCache;
 import io.github.kazewwk.kmeext.theme.HostTarget;
 import io.github.kazewwk.kmeext.theme.ThemeView;
 import java.io.File;
@@ -59,6 +64,10 @@ final class WechatWindowFixture implements AutoCloseable {
     private final Method frostedDraw = method(FrostedContentView.class, "dispatchDraw");
 
     WechatWindowFixture(Activity activity, File directory) {
+        this(activity, directory, false);
+    }
+
+    WechatWindowFixture(Activity activity, File directory, boolean stillFrames) {
         this.activity = activity;
         this.directory = directory;
         WechatAdapter adapter = new WechatAdapter();
@@ -67,7 +76,7 @@ final class WechatWindowFixture implements AutoCloseable {
         var gate = new FeatureGate(TestBundleSettings.settings(null));
         var fonts = new FontController(activity);
         var safe = new SafeHook(backend, gate, 3, key -> Unit.INSTANCE);
-        governor = new HostRenderGovernor(activity, new RenderSettings());
+        governor = new HostRenderGovernor(activity, new RenderSettings(RenderQuality.HIGH, 60, true, stillFrames));
         var media = new MediaScheduler(() -> 0L, new MediaScheduler.AudioFocus() {
             @Override public boolean getCallActive() { return false; }
             @Override public boolean request() { return false; }
@@ -120,6 +129,27 @@ final class WechatWindowFixture implements AutoCloseable {
         publishedBundle = bundle;
         runtime.loadInitial(backend.getConfig().settings());
         if (runtime.getCurrent() == null) throw new AssertionError(messages.toString());
+    }
+
+    void refresh() { window.update(runtime.getCurrent(), pages.page(activity), true); }
+
+    Typeface pressureTypeface() {
+        // The window fixture has no Engine lifecycle and the WeChat adapter has no scoped font targets.
+        // Load the installed pressure font through the same controller before feeding it to the host widgets.
+        var controller = new FontController(activity);
+        var assets = new RenderAssets(activity, runtime.getCurrent().getAssets(), BitmapCache.Companion.shared(activity));
+        controller.update(selected().getModel().getTokens().getFont(), assets);
+        var label = new TextView(activity);
+        var original = label.getTypeface();
+        controller.apply(label, "chat");
+        var face = label.getTypeface();
+        if (face == null || face == original) throw new AssertionError("Pressure theme font was not loaded");
+        return face;
+    }
+
+    void rebind(android.view.View row, boolean self) {
+        backend.after(member(ChatRows.class, "recycle", Holder.class), new ChatRows(), new Object[]{new Holder(row)});
+        bind(row, self);
     }
 
     ThemeView selected() { return window.themeView$engine(); }

@@ -33,6 +33,7 @@ data class RenderSettings(
     val quality: RenderQuality = RenderQuality.HIGH,
     val fpsCap: Int = 60,
     val pauseOnPowerSave: Boolean = true,
+    val stillFrames: Boolean = false,
 )
 
 data class RenderConditions(
@@ -47,7 +48,7 @@ data class RenderConditions(
     val safeMode: Boolean = false,
 )
 
-data class RenderBudget(
+data class RenderBudget @JvmOverloads constructor(
     val quality: RenderQuality,
     val glassTier: GlassTier,
     val fps: Int,
@@ -55,6 +56,7 @@ data class RenderBudget(
     val animated: Boolean,
     val particles: Boolean,
     val parallax: Boolean,
+    val stillFrames: Boolean = false,
 )
 
 fun decideRenderBudget(conditions: RenderConditions, settings: RenderSettings): RenderBudget {
@@ -74,7 +76,8 @@ fun decideRenderBudget(conditions: RenderConditions, settings: RenderSettings): 
         RenderQuality.MINIMAL -> 0
     }
     val refresh = if (conditions.refreshHz.isFinite() && conditions.refreshHz > 0) conditions.refreshHz.roundToInt() else 60
-    val fps = minOf(fpsLimit, settings.fpsCap.coerceAtLeast(1), refresh.coerceAtLeast(1))
+    val fps = if (settings.stillFrames) 0
+        else minOf(fpsLimit, settings.fpsCap.coerceAtLeast(1), refresh.coerceAtLeast(1))
     val moving = fps > 0 && !(conditions.powerSave && settings.pauseOnPowerSave)
     return RenderBudget(
         quality, GlassTier.select(conditions.api, quality, conditions.powerSave, conditions.safeMode), fps,
@@ -82,6 +85,7 @@ fun decideRenderBudget(conditions: RenderConditions, settings: RenderSettings): 
         animated = moving && !conditions.lowRam,
         particles = moving && !conditions.lowRam,
         parallax = moving && quality >= RenderQuality.MEDIUM,
+        stillFrames = settings.stillFrames,
     )
 }
 

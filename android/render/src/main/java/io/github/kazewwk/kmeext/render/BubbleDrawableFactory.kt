@@ -9,6 +9,7 @@ import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.DrawableWrapper
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.NinePatchDrawable
 import android.view.View
 import io.github.kazewwk.kmeext.render.asset.AssetRef
 import io.github.kazewwk.kmeext.render.asset.AssetTier
@@ -29,6 +30,9 @@ data class BubbleSpec(
     val paddingDp: Insets? = null,
     val pressed: BubbleFill? = null,
 )
+
+/** An installed NinePatch whose artwork comes from an authored Kmeer asset. */
+class KmeerAuthorBubblePatch(patch: NinePatchDrawable) : DrawableWrapper(patch)
 
 class BubbleDrawableFactory(private val assets: RenderAssets) {
     data class Result(val drawable: Drawable, val padding: Rect, private val glass: List<GlassDrawable>) : AutoCloseable {
@@ -62,7 +66,9 @@ class BubbleDrawableFactory(private val assets: RenderAssets) {
                 uncompiled = fill.uncompiled ?: path.endsWith(".9.png", ignoreCase = true),
                 insets = fill.insetsPx,
                 autoNinePatch = fill.autoNinePatch,
-            )
+            )?.let { patch ->
+                if (assets.source.isKmeerArtwork(path)) KmeerAuthorBubblePatch(patch) else patch
+            }
         }
     }
 

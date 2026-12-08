@@ -1,6 +1,8 @@
 package io.github.kazewwk.kmeext.adapter.qq
 
 import android.app.Activity
+import android.text.TextUtils
+import io.github.kazewwk.kmeext.visuallint.PressureContent
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
@@ -33,6 +35,7 @@ import com.tencent.mobileqq.widget.QQSettingMeFloatingViewV3
 import com.tencent.mobileqq.widget.QQTabLayout
 import com.tencent.mobileqq.widget.search.QUISearchBar
 import com.tencent.qqnt.aio.shortcutbar.PanelIconLinearLayout
+import com.tencent.qqnt.aio.widget.AIOMsgTextView
 import com.tencent.qqnt.chats.view.ClipSkinnableRecycleView
 import com.tencent.qqnt.chats.view.QQChatListTwoLevelHeader
 import com.tencent.qqnt.widget.SwipeMenuLayout
@@ -45,7 +48,7 @@ import kotlin.math.roundToInt
  * a71 supplies the chat title labels, 8v the input row and the 60×36dp send button. The composer
  * and shortcut strip are siblings (also visible in ez). Content, cards and glyphs are synthetic.
  */
-internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
+internal class QqRenderFixture(val activity: Activity, val dark: Boolean, val stress: Boolean = false) {
     val paper = tint("#FFFFFF", "#202126")
     val secondary = tint("#F0F0F2", "#17181C")
     val ink = tint("#202124", "#F1F2F5")
@@ -64,6 +67,7 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
     var composer: ViewGroup? = null
     var editor: AIOEditText? = null
     var send: AIOInputSendBtn? = null
+    var chatViewport: ViewGroup? = null
     var chatRoot: ViewGroup? = null
 
     data class HomeRow(val row: ViewGroup, val fill: View, val avatar: ImageView, val name: TextView,
@@ -127,7 +131,7 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
         page.put(body, top = 60)
         val stack = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         body.put(stack)
-        val search = QUISearchBar(activity)
+        val search = QUISearchBar(activity).apply { setOnClickListener {} }
         search.put(text("⌕  搜索", 14f, muted).apply {
             gravity = Gravity.CENTER
             background = rounded(secondary, 11)
@@ -146,13 +150,29 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
             }
             row.put(fill)
             val avatar = avatar(index)
-            val label = text(name, 16f)
+            val label = text(if (stress && index < 2) listOf(PressureContent.nickname, PressureContent.shortName)[index] else name, 16f)
+            if (stress) label.apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
             fill.put(avatar, 46, 46, start = 16, top = 13)
             fill.put(label, height = 25, start = 74, end = 90, top = 12)
-            fill.put(text(listOf("周末的计划发给你了", "明天见！", "照片已整理")[index % 3], 13f, muted),
+            fill.put(text(if (stress && index == 2) PressureContent.mention else
+                listOf("周末的计划发给你了", "明天见！", "照片已整理")[index % 3], 13f, muted),
                 height = 24, start = 74, end = 48, top = 37)
             fill.put(text("09:${42 - index}", 11f, muted), 53, 22, gravity = Gravity.END, top = 12)
             if (index < 2) fill.put(text("置顶", 10f, accent), 32, 19, gravity = Gravity.END, top = 37, end = 12)
+            if (stress && index in setOf(2, 3, 5)) {
+                val mutedRow = index == 3
+                val status = when (index) {
+                    2 -> PressureContent.unread
+                    3 -> PressureContent.muted
+                    else -> "8"
+                }
+                val statusLabel = text(status, 11f, if (mutedRow) ink else Color.WHITE).apply {
+                    gravity = Gravity.CENTER
+                    contentDescription = if (mutedRow) "muted" else "unread"
+                    if (!mutedRow) background = rounded(0xffb9233b.toInt(), 9)
+                }
+                fill.put(statusLabel, if (mutedRow) 52 else 32, 20, gravity = Gravity.END, top = 36, end = 12)
+            }
             if (index == 4) fill.put(text("会员", 10f, tint("#855116", "#F8CA81")), 32, 19, gravity = Gravity.END, top = 37, end = 12)
             val divider = View(activity).apply { setBackgroundColor(tint("#ECEEF1", "#3F4149")) }
             fill.put(divider, height = 1, gravity = Gravity.BOTTOM, start = 74)
@@ -163,6 +183,7 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
         val header = QQChatListTwoLevelHeader(activity)
         panel = header
         val panelHeight = when (screen) {
+            "home-refresh" -> 110
             "home-half" -> 314
             "home-open" -> 752
             else -> 0
@@ -172,7 +193,7 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
         header.put(backdrop)
         val panelContent = FrameLayout(activity).apply { setBackgroundColor(paper) }
         backdrop.put(panelContent)
-        panelContent.put(text("小程序", 22f), height = 48, start = 20, top = 30)
+        panelContent.put(text(if (screen == "home-refresh") "正在刷新…" else "小程序", 22f), height = 48, start = 20, top = 30)
         panelContent.put(text("最近使用", 14f, muted), height = 32, start = 20, top = 94)
         val apps = LinearLayout(activity)
         panelContent.put(apps, height = 94, start = 20, end = 20, top = 131)
@@ -183,6 +204,9 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
             apps.addView(item, LinearLayout.LayoutParams(0, -1, 1f))
         }
         panelContent.put(text("下滑查看全部", 13f, muted).apply { gravity = Gravity.CENTER }, height = 40, top = 239)
+        if (screen == "home-refresh") {
+            for (i in 1 until panelContent.childCount) panelContent.getChildAt(i).visibility = View.GONE
+        }
         page.put(header, height = panelHeight)
         if (panelHeight > 0) {
             body.translationY = dp(panelHeight - 50).toFloat()
@@ -197,12 +221,14 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
         header.put(text("新朋友      群通知", 16f), height = 50, top = 60, start = 18)
         val pager = ContactsViewPager(activity).apply { setBackgroundColor(paper) }
         val recycler = RecyclerView(activity)
+        list = recycler
         pager.put(recycler)
         header.put(pager, top = 118)
         recycler.put(text("好友      群聊      分组", 16f), height = 56, start = 18)
         repeat(7) { index ->
             recycler.put(avatar(index), 42, 42, top = 64 + 62 * index, start = 18)
-            recycler.put(text(listOf("春山", "松果", "柏舟", "雾岛", "白露", "银杏", "飞鸟")[index], 16f),
+            recycler.put(text(if (stress && index == 0) PressureContent.nickname else
+                listOf("春山", "松果", "柏舟", "雾岛", "白露", "银杏", "飞鸟")[index], 16f),
                 height = 62, top = 54 + 62 * index, start = 76)
         }
     }
@@ -259,14 +285,27 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
             setPadding(0, 0, 0, dp(100))
             clipToPadding = false
         }
+        chatViewport = messagesViewport
         body.put(messagesViewport)
         val canvas = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(14), 0, 0)
         }
-        messagesViewport.put(canvas, height = -2)
+        // A native RecyclerView measures each pressure row independently of viewport height.
+        messagesViewport.put(canvas, height = if (stress) 1800 else -2)
         canvas.addView(text("今天 09:36", 12f, muted).apply { gravity = Gravity.CENTER },
             LinearLayout.LayoutParams(-1, dp(44)))
+        if (stress) {
+            canvas.addView(text(PressureContent.system, 12f, muted).apply { gravity = Gravity.CENTER },
+                LinearLayout.LayoutParams(-1, dp(28)))
+            message(canvas, PressureContent.emoji, 168, true, role = "emoji")
+            message(canvas, "引用回复", 228, false, role = "quote", detail = PressureContent.quote)
+            message(canvas, PressureContent.file, 235, true, role = "file")
+            message(canvas, "图片", 170, false, role = "image")
+            message(canvas, "▮ ▰ ▮ ▰ ▯   8″", 154, false, voice = true)
+            message(canvas, PressureContent.mention, 187, false, role = "mention")
+            message(canvas, PressureContent.longMessage, 263, true, role = "long")
+        }
         message(canvas, "周末的路线定好了吗？", 208, false)
         message(canvas, "下午如果下雨，​我们就去展馆。", 246, false)
         message(canvas, "好，我把车票发给你。", 197, true)
@@ -276,7 +315,8 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
 
         val header = AIOTitleRelativeLayout(activity).apply { setBackgroundColor(paper) }
         inner.put(header, height = 60)
-        val name = CommonTextView(activity).apply { setTextColor(ink); text = "沐雨"; textSize = 18f; gravity = Gravity.CENTER }
+        val name = CommonTextView(activity).apply { setTextColor(ink); text = if (stress) PressureContent.nickname else "沐雨"; textSize = 18f; gravity = Gravity.CENTER
+            if (stress) { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(50), 0, dp(50), 0) } }
         title = name
         header.put(name, height = 54)
         header.put(glyph("返回", 6, ink), 23, 23, start = 16, top = 17)
@@ -319,7 +359,8 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
     }
 
     private fun message(parent: LinearLayout, body: String, width: Int, self: Boolean,
-                        voice: Boolean = false, member: Boolean = false) {
+                        voice: Boolean = false, member: Boolean = false, role: String = if (voice) "voice" else "text",
+                        detail: String? = if (role == "file") "PDF · 128 KB" else null) {
         val row = FrameLayout(activity).apply { minimumHeight = dp(64) }
         parent.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(3) })
         row.put(avatar(if (self) 3 else 1), 36, 36, top = 8,
@@ -341,8 +382,22 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
             gravity = Gravity.CENTER_VERTICAL
             setTextColor(ink)
         }
-        bubble.put(label, height = -2, gravity = Gravity.CENTER_VERTICAL)
+        if (detail == null) {
+            bubble.put(label, height = -2, gravity = Gravity.CENTER_VERTICAL)
+        } else {
+            val card = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(label, LinearLayout.LayoutParams(-1, -2))
+                addView(text(detail, 12f, muted), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+            }
+            bubble.put(card, height = -2)
+        }
         if (voice) label.contentDescription = "语音 8 秒"
+        if (role != "text") label.contentDescription = role
+        if (role == "image") {
+            label.visibility = View.GONE
+            bubble.put(avatar(4), height = 84)
+        }
         if (member) {
             label.setPadding(dp(9), 0, dp(9), 0)
             val skin = VipBubbleSkinView(activity).apply {
@@ -375,6 +430,7 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
     private fun glyph(label: String, index: Int, color: Int) = ImageView(activity).apply {
         setImageDrawable(FixtureGlyph(index, color, false))
         contentDescription = label
+        if (label in setOf("返回", "聊天设置", "添加", "表情", "更多")) setOnClickListener {}
     }
 
     fun rounded(color: Int, radius: Int, stroke: Int? = null) = GradientDrawable().apply {
@@ -398,7 +454,6 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
     class FixtureAvatarImageView(activity: Activity) : ImageView(activity)
     class BubbleLayoutCompatPress(activity: Activity) : FrameLayout(activity)
     class VipBubbleSkinView(activity: Activity) : View(activity)
-    class AIOMsgTextView(activity: Activity) : TextView(activity)
     class AIONickTextView(activity: Activity) : TextView(activity)
 
     private class FixtureGlyph(private val index: Int, private val color: Int, private val avatar: Boolean) : Drawable() {

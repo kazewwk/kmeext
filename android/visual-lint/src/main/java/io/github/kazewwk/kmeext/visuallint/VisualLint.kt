@@ -1,0 +1,537 @@
+package io.github.kazewwk.kmeext.visuallint
+
+import android.graphics.Bitmap
+import android.graphics.Paint
+import android.graphics.Matrix
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.text.TextUtils
+import android.util.TypedValue
+import android.view.View
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.TextView
+import java.util.Locale
+import kotlin.math.abs
+
+// The Visual QA list plus reproducible charset round trips, e.g. "测试" UTF-8 as GBK
+// produces 娴嬭瘯, and "你好" GBK as UTF-8 produces ���. See docs/VISUAL_QA.md and
+// https://lab.cs.tsinghua.edu.cn/rust/slides/03-stdlib.pdf (中文乱码 table).
+internal val MOJIBAKE = setOf("锟斤拷", "烫烫", "Ã", "â€", "ï¼", "娴嬭瘯", "涓枃", "浣犲ソ", "���", "�й�")
+
+class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val nativeControls: Map<String, NativeControl> = emptyMap()) {
+    private val pixels = Pixels(screenshot)
+    private val g = ViewGeometry(scene.root)
+    private val density = scene.root.resources.displayMetrics.density
+    private val order = g.drawingOrder()
+    private val stacking = order.withIndex().associate { it.value to it.index }
+    private val findings = mutableListOf<Finding>()
+    private val shadowContrast = mutableListOf<ShadowContrast>()
+    private val textBoxes = mutableMapOf<View, Rect>()
+    private val glyphLines = mutableMapOf<View, List<Rect>>()
+    private val authoredGlyphMasks = mutableMapOf<View, Mask>()
+    private val authorText = scene.bubbles.filter { it.view.background?.authorPatch() != null }
+        .flatMap { it.content }.toSet()
+    private val textRuns = (scene.host.walk().filterIsInstance<TextView>().mapNotNull { view ->
+        view.displayLayout()?.let(view::hostText)
+    }.toList() + scene.hostText()).associateBy { it.view }
+
+    private fun fail(rule: Rule, view: View, measured: String, location: Rect = g.visible(view)) {
+        val box = if (!location.isEmpty) Rect(location) else g.box(view)
+        findings += Finding(rule, view.path(), box, measured)
+    }
+
+    fun inspect(): Frame {
+        val placements = rendererPlacements(order, g)
+        text()
+        icons()
+        val decoration = decorations()
+        controls(decoration)
+        overlap(decoration)
+        columns()
+        bubbles()
+        seams(placements)
+        if (scene.dark) lightRegions(pixels, imageCoverage(scene, order, g, pixels, placements)).forEach { (box, fraction) ->
+            fail(Rule.V10, scene.host, "L* > 85, area ${number(fraction * 100)}% ≥ 2%", box)
+        }
+        images(placements)
+        return Frame(findings.toList(), identityGeometry(), controlGeometry(scene), pixels, density, shadowContrast.toList())
+    }
+
+    private fun visibleText(view: View): Rect {
+        val box = Rect(g.visible(view))
+        val viewport = scene.viewport ?: return box
+        if (box.isEmpty || !view.isInside(viewport)) return box
+        val viewportBox = g.visible(viewport)
+        if (!box.intersect(viewportBox)) return Rect()
+        // The chat fixtures lay their native bars over the scrolling surface.
+        // Clip the connected bands at the viewport edges, including stacked input/shortcut bars.
+        if (scene.bubbles.isEmpty()) return box
+        val position = stacking[view] ?: return box
+        val bars = scene.chrome.filter { (stacking[it] ?: -1) > position }.map(g::visible)
+            .filter { !it.isEmpty && it.left <= viewportBox.left && it.right >= viewportBox.right }
+            .sortedBy { it.top }
+        var top = viewportBox.top
+        var bottom = viewportBox.bottom
+        for (bar in bars) if (bar.top <= top && bar.bottom > top) top = bar.bottom
+        for (bar in bars.asReversed()) if (bar.top < bottom && bar.bottom >= bottom) bottom = bar.top
+        box.top = maxOf(box.top, top)
+        box.bottom = minOf(box.bottom, bottom)
+        return box
+    }
+
+    private fun text() {
+        for ((view, run) in textRuns) {
+            val box = visibleText(view)
+            val layout = run.layout
+            val widget = view as? TextView
+            val content = layout.text
+            if (box.isEmpty || content.isBlank()) continue
+            val masks = textMasks(run, g)
+            val mask = masks.glyph
+            val ink = mask.ink(box)
+            if (!ink.isEmpty) textBoxes[view] = ink
+            if (view in authorText) {
+                authoredGlyphMasks[view] = mask
+                glyphLines[view] = (0 until layout.lineCount).mapNotNull { line ->
+                    val lineBox = g.box(view, run.localLineBox(line))
+                    if (lineBox.intersect(box)) mask.ink(lineBox).takeUnless(Rect::isEmpty) else null
+                }
+            }
+            val sp = TypedValue.deriveDimension(TypedValue.COMPLEX_UNIT_SP, layout.paint.textSize, view.resources.displayMetrics)
+            val large = sp >= 18f - .01f || sp >= 14f - .01f &&
+                (layout.paint.typeface?.isBold == true || layout.paint.isFakeBoldText)
+            val limit = if (large) 3.0 else 4.5
+            val replacement = scene.controls.any { it.view == view && it.iconUsesBackground }
+            if (!replacement) {
+                for (line in 0 until layout.lineCount) {
+                    val lineBox = g.box(view, run.localLineBox(line))
+                    if (!lineBox.intersect(box)) continue
+                    if (masks.halo == null) {
+                        val contrast = localContrast(pixels, mask, lineBox)
+                        if (contrast != null && contrast < limit) {
+                            fail(Rule.V1, view, "line ${line + 1}: ${number(contrast)}:1 < $limit:1", mask.ink(lineBox))
+                        }
+                    } else {
+                        val glyph = mask.ink(lineBox)
+                        if (glyph.isEmpty) continue
+                        val halo = localContrast(pixels, mask, lineBox, masks.reach, searchPastGap = false) { x, y ->
+                            masks.halo.alpha(x, y) >= 4
+                        }
+                        val outside = localContrast(pixels, mask, lineBox, masks.reach) { x, y ->
+                            masks.halo.alpha(x, y) == 0
+                        }
+                        shadowContrast += ShadowContrast(view.path(), glyph, line + 1, halo, outside, limit)
+                        val contrast = halo ?: outside
+                        if (contrast != null && contrast < limit) {
+                            val sample = if (halo != null) "halo" else "outside (halo unavailable)"
+                            val note = outside?.let { ", outside shadow ${number(it)}:1" }.orEmpty()
+                            fail(Rule.V1, view, "line ${line + 1}: $sample ${number(contrast)}:1 < $limit:1$note", glyph)
+                        }
+                    }
+                }
+            }
+            val original = widget?.text?.takeUnless { it.isEmpty() } ?: widget?.hint ?: content
+            glyphs(view, layout.paint, widget?.transformationMethod?.getTransformation(original, view) ?: original)
+            val available = view.height - (widget?.compoundPaddingTop ?: view.paddingTop) -
+                (widget?.compoundPaddingBottom ?: view.paddingBottom)
+            val ellipsized = (0 until layout.lineCount).any { layout.getEllipsisCount(it) > 0 }
+            val last = layout.lineCount - 1
+            val end = if (last >= 0) layout.getLineEnd(last) else 0
+            val missingLine = end < content.length || content.endsWith('\n') &&
+                (last < 0 || layout.getLineStart(last) != content.length)
+            // Line width includes the trailing separator consumed at a soft wrap.
+            val widest = (0 until layout.lineCount).maxOfOrNull(layout::getLineMax) ?: 0f
+            val availableWidth = view.width - (widget?.compoundPaddingLeft ?: view.paddingLeft) -
+                (widget?.compoundPaddingRight ?: view.paddingRight)
+            if (ellipsized && widget !in scene.ellipsisAllowed) {
+                fail(Rule.V4, view, "ellipsis outside native nickname/preview/title")
+            } else if ((!ellipsized && (layout.height > available || missingLine ||
+                    view !is EditText && widest > availableWidth + 1f)) ||
+                ellipsized && layout.height > available) {
+                fail(Rule.V4, view, "needs ${number(widest.toDouble())}×${layout.height}px, available " +
+                    "${availableWidth}×${available}px, ${layout.lineCount} lines, laid out $end/${content.length} UTF-16 units")
+            }
+        }
+    }
+
+    private fun glyphs(view: View, effectivePaint: Paint, text: CharSequence) {
+        val problems = linkedSetOf<String>()
+        val string = text.toString()
+        for (segment in MOJIBAKE) if (segment in string) problems += "mojibake ${segment}"
+        val paint = Paint(effectivePaint).apply { typeface = effectivePaint.typeface ?: Typeface.DEFAULT }
+        string.codePoints().forEach { cp ->
+            val code = "U+" + cp.toString(16).uppercase(Locale.ROOT).padStart(4, '0')
+            // Explicit line breaks and shaping/variation controls do not have standalone glyphs.
+            if (cp in layoutControls || cp in 0xfe00..0xfe0f || cp in 0xe0100..0xe01ef) return@forEach
+            if (cp == 0xfffd || Character.isISOControl(cp) || Character.getType(cp) == Character.FORMAT.toInt()) {
+                problems += "unexpected $code"
+            } else if (!paint.hasGlyph(String(Character.toChars(cp)))) {
+                problems += "missing $code"
+            }
+        }
+        if (problems.isNotEmpty()) fail(Rule.V3, view, problems.joinToString())
+    }
+
+    private fun icons() {
+        for (control in scene.controls) {
+            val icon = control.icon ?: continue
+            val box = Rect(g.visible(icon))
+            if (box.isEmpty) continue
+            val layout = if (!control.iconUsesBackground && icon is TextView) icon.displayLayout() else null
+            val mask = when {
+                control.iconUsesBackground -> icon.background?.let { drawableMask(icon, it, g) }
+                layout != null && icon is TextView -> {
+                    if (control.iconTextLength > 0) {
+                        val end = layout.getPrimaryHorizontal(control.iconTextLength.coerceAtMost(layout.text.length)).toInt()
+                        val line = icon.hostText(layout).localLineBox(0)
+                        line.right = icon.compoundPaddingLeft + end
+                        box.intersect(g.box(icon, line))
+                    }
+                    textMask(icon.hostText(layout), g)
+                }
+                icon is ImageView -> drawnImageMask(icon, g)
+                else -> null
+            }
+            val contrast = mask?.let { localContrast(pixels, it, box, 12) }
+            if (contrast == null || contrast < 3.0) {
+                fail(Rule.V2, icon, if (contrast == null) "no measurable icon strokes" else "${number(contrast)}:1 < 3:1")
+            }
+        }
+    }
+
+    private fun decorations(): Map<View, Mask> = order.filter {
+        it.getTag(DECORATION_TAG) == true && !g.visible(it).isEmpty
+    }.associateWith { view ->
+        Mask.draw(g.visible(view)) { canvas ->
+            canvas.concat(g.matrix(view))
+            view.draw(canvas)
+        }
+    }
+
+    private fun controls(decoration: Map<View, Mask>) {
+        val targets = scene.controls.map { it.view }.toSet()
+        for (control in scene.controls) {
+            val view = control.view
+            val baseline = nativeControls[control.role]
+            // A source control outside a native modal/viewport has no touch target in this scene.
+            if (baseline?.box?.isEmpty == true) continue
+            val full = g.box(view)
+            val box = g.visible(view)
+            if (box.isEmpty || !box.contains(full.centerX(), full.centerY())) {
+                fail(Rule.V5, view, "${control.role}: hidden or center clipped")
+                continue
+            }
+            val x = full.centerX()
+            val y = full.centerY()
+            val hit = order.asReversed().firstOrNull { candidate ->
+                g.visible(candidate).contains(x, y) &&
+                    (candidate in targets || candidate.isClickable && candidate.isEnabled ||
+                        (decoration[candidate]?.alpha(x, y) ?: 0) > 0)
+            }
+            if (hit == null || !hit.isInside(view)) {
+                fail(Rule.V5, view, "${control.role}: center ($x,$y) hit ${hit?.path() ?: "nothing"}")
+            }
+            if (baseline == null) continue
+            if (baseline.enabled && !view.isEnabled || baseline.clickable && !view.isClickable) {
+                fail(Rule.V5, view, "${control.role}: enabled=${view.isEnabled}, clickable=${view.isClickable} " +
+                    "(native enabled=${baseline.enabled}, clickable=${baseline.clickable})")
+            }
+            if (box.width() < baseline.box.width() || box.height() < baseline.box.height()) {
+                fail(Rule.V5, view, "${control.role}: touch ${box.width()}×${box.height()}px " +
+                    "< native ${baseline.box.width()}×${baseline.box.height()}px")
+            }
+        }
+    }
+
+    private fun overlap(decorations: Map<View, Mask>) {
+        fun protectedBox(view: View): Rect {
+            return when {
+                view.contentDescription == "unread" -> Rect(g.visible(view))
+                view in textRuns -> textBoxes[view]?.let(::Rect) ?: Rect()
+                else -> Rect(g.visible(view))
+            }
+        }
+        val protected = scene.protected + scene.bubbles.flatMap { it.content } + scene.controls
+            .map { it.view }.filterIsInstance<EditText>()
+        val fades = order.filter { it.getTag(LIST_FADE_TAG) != null }.associateWith { it.getTag(LIST_FADE_TAG) }
+        if (decorations.isEmpty() && fades.isEmpty()) return
+        val alphas = decorations.keys.associateWith { it.alpha }
+        val suppressed = try {
+            alphas.keys.forEach { it.alpha = 0f }
+            fades.keys.forEach { it.setTag(LIST_FADE_TAG, null) }
+            val bitmap = screenshot(scene.root)
+            try { Pixels(bitmap) } finally { bitmap.recycle() }
+        } finally {
+            alphas.forEach { (view, alpha) -> view.alpha = alpha }
+            fades.forEach { (view, fade) -> view.setTag(LIST_FADE_TAG, fade) }
+        }
+        fun changed(x: Int, y: Int) = pixels[x, y] != suppressed[x, y]
+        for ((decoration, mask) in decorations) {
+            for (target in protected) {
+                if (stacking.getValue(decoration) <= (stacking[target] ?: continue)) continue
+                val box = protectedBox(target)
+                if (!box.intersect(mask.bounds)) continue
+                val ink = mask.ink(box)
+                if (ink.isEmpty) continue
+                val count = (ink.top until ink.bottom).sumOf { y ->
+                    (ink.left until ink.right).count { x -> mask.alpha(x, y) > 0 && changed(x, y) }
+                }
+                if (count > 0) fail(Rule.V6, target, "$count px² overlap with ${decoration.path()}", ink)
+            }
+        }
+        for ((view, fade) in fades) {
+            if (fade == null) continue
+            val length = fade.javaClass.getMethod("getLength").apply { isAccessible = true }.invoke(fade) as Float
+            val unit = fade.javaClass.getMethod("getUnit").apply { isAccessible = true }.invoke(fade)?.toString()
+            val top = view.paddingTop
+            val end = minOf(view.height - view.paddingBottom, top + kotlin.math.ceil(length * if (unit == "PX") 1f else density).toInt())
+            val region = g.box(view, Rect(view.paddingLeft, top, view.width - view.paddingRight, end))
+            if (!region.intersect(g.visible(view))) continue
+            val viewport = scene.viewport?.let(g::visible) ?: g.visible(view)
+            if (!viewport.contains(region) && (region.top until region.bottom).any { y ->
+                (region.left until region.right).any { x -> !viewport.contains(x, y) && changed(x, y) }
+            }) fail(Rule.V6, view, "list fade extends outside list content", region)
+            for (target in scene.chrome + protected) {
+                val box = protectedBox(target)
+                if (!box.intersect(region)) continue
+                val count = (box.top until box.bottom).sumOf { y -> (box.left until box.right).count { x -> changed(x, y) } }
+                if (count > 0) fail(Rule.V6, target, "list fade overlaps $count px²", box)
+            }
+        }
+    }
+
+    private fun columns() {
+        for ((_, members) in scene.columns.filter { !g.visible(it.view).isEmpty }.groupBy { it.list to it.role }) {
+            fun edge(column: Column) = g.box(column.view).let { if (column.right) it.right else it.left }
+            val positions = members.map(::edge).sorted()
+            val median = positions[positions.size / 2]
+            for (element in members) {
+                val delta = abs(edge(element) - median) / density
+                val spread = (positions.last() - positions.first()) / density
+                if (delta > 1f || spread > 1f && positions.first() == edge(element) && delta > 0f) {
+                    fail(Rule.V7, element.view, "${element.list}/${element.role}: ${number(delta.toDouble())}dp from column, " +
+                        "edge spread ${number(spread.toDouble())}dp")
+                }
+            }
+        }
+    }
+
+    private fun bubbles() {
+        val margins = mutableListOf<Pair<Bubble, Double>>()
+        for (bubble in scene.bubbles) {
+            val view = bubble.view
+            if (g.visible(view).isEmpty) continue
+            val drawable = view.background
+            val full = g.box(view)
+            val author = drawable?.authorPatch()
+            val art = if (author != null) paintedBackground(view, g, drawable) else null
+            val region = art?.ink()?.takeUnless(Rect::isEmpty) ?: visibleBackground(view)?.let { g.box(view, it) } ?: full
+            val row = g.box(bubble.row)
+            if (author != null) {
+                val lines = bubble.content.flatMap { glyphLines[it].orEmpty() }
+                if (lines.isNotEmpty()) stickerPatch(author)?.let { sticker ->
+                    val (box, count) = stickerOverlap(view, sticker, g, lines)
+                    if (count != 0) fail(Rule.V8b, view, "${bubble.role}: fixed-corner sticker overlaps glyph bounds by $count px²", box)
+                }
+                val expected = bubble.reference
+                if (expected != null) {
+                    val actual = Rect(region).apply { offset(-row.left, -row.top) }
+                    val delta = maxOf(abs(actual.left - expected.left), abs(actual.right - expected.right),
+                        abs(actual.top - expected.top), abs(actual.bottom - expected.bottom)) / density
+                    if (delta > 2) fail(Rule.V8, view, "${bubble.role} reference edge Δ ${number(delta.toDouble())}dp " +
+                        "(actual ${actual.toShortString()}, reference ${expected.toShortString()})")
+                } else {
+                    for (content in bubble.content) {
+                        val glyphs = authoredGlyphMasks[content] ?: continue
+                        val outside = Rect()
+                        for (line in glyphLines[content].orEmpty()) {
+                            for (y in line.top until line.bottom) for (x in line.left until line.right) {
+                                if (glyphs.alpha(x, y) >= 128 && art?.alpha(x, y) == 0) outside.union(x, y, x + 1, y + 1)
+                            }
+                        }
+                        if (!outside.isEmpty) fail(Rule.V8, content,
+                            "glyphs outside visible ${bubble.role} artwork ${region.toShortString()}", outside)
+                    }
+                    val margin = if (bubble.self) row.right - region.right else region.left - row.left
+                    margins += bubble to margin / density.toDouble()
+                }
+                continue
+            }
+            val patch = drawable?.let { patchContent(it, view.width, view.height) }
+            val allowed = if (patch != null) region else Rect(full).apply {
+                inset(view.paddingLeft, view.paddingTop, view.paddingRight, view.paddingBottom)
+                if (!intersect(region)) setEmpty()
+            }
+            val margin = if (bubble.self) row.right - region.right else region.left - row.left
+            margins += bubble to margin / density.toDouble()
+            val contentBox = Rect()
+            for (content in bubble.content) {
+                val run = textRuns[content]
+                val box = if (run == null) g.box(content) else Rect().apply {
+                    for (line in 0 until run.layout.lineCount) union(g.box(content, run.localLineBox(line)))
+                }
+                if (box.isEmpty) continue
+                if (!allowed.contains(box)) fail(Rule.V4, content, "content ${box.toShortString()} outside " +
+                    "${bubble.role} content ${allowed.toShortString()}", box)
+                contentBox.union(box)
+            }
+            if (contentBox.isEmpty) continue
+            val horizontal = abs((contentBox.left - region.left) - (region.right - contentBox.right)) / density
+            val vertical = abs((contentBox.top - region.top) - (region.bottom - contentBox.bottom)) / density
+            if (horizontal > 2 || vertical > 2) fail(Rule.V8, view, "${bubble.role} inset Δ x=${number(horizontal.toDouble())}dp, " +
+                "y=${number(vertical.toDouble())}dp, allowed 2dp")
+        }
+        val allOpposite = margins.filter { !it.first.self }
+        for ((bubble, value) in margins.filter { it.first.self }) {
+            val opposite = allOpposite.filter { it.first.role == bubble.role }.ifEmpty { allOpposite }
+            if (opposite.isEmpty()) continue
+            val values = opposite.map { it.second }.sorted()
+            val reference = values[values.size / 2]
+            val delta = abs(value - reference)
+            if (delta > 2) fail(Rule.V8, bubble.view, "${bubble.role} mirrored outer margin Δ ${number(delta)}dp " +
+                "(self ${number(value)}dp / peer ${number(reference)}dp)")
+        }
+    }
+
+    private fun seams(placements: List<Placement>) {
+        for ((upper, lower, divider) in scene.seams) {
+            val above = g.visible(upper)
+            val below = g.visible(lower)
+            if (above.isEmpty || below.isEmpty) continue
+            if (abs(above.bottom - below.top) > 2) continue
+            val at = below.top
+            if (!divider) {
+                val sharpest = (at - 2..at + 2).map { it to fullWidthStep(pixels, it) }.maxBy { it.second }
+                if (sharpest.second >= 12) fail(Rule.V9, lower, "full-width ΔL* ${number(sharpest.second)} at y=${sharpest.first}",
+                    Rect(0, sharpest.first - 1, pixels.width, sharpest.first + 1))
+            }
+            val first = placements.filter { it.view.isInside(upper) }
+            val second = placements.filter { it.view.isInside(lower) }
+            for (a in first) for (b in second) {
+                if (a.source != b.source) continue
+                val jump = maxOf(abs(a.drawn.left - b.drawn.left), abs(a.drawn.top - b.drawn.top),
+                    abs(a.drawn.width() - b.drawn.width()), abs(a.drawn.height() - b.drawn.height()))
+                if (jump > .5f) fail(Rule.V9, lower, "shared wallpaper placement discontinuity ${number(jump.toDouble())}px",
+                    Rect(0, at - 1, pixels.width, at + 1))
+            }
+        }
+    }
+
+    private fun images(placements: List<Placement>) {
+        for (placement in placements) {
+            if (placement.failsQuality()) {
+                val ratioNote = placement.resolutionExemption?.let { " (exempt: $it)" }.orEmpty()
+                fail(Rule.V11, placement.view, "source/display ${number(placement.resolution)}$ratioNote, " +
+                    "aspect error ${number(placement.distortion * 100)}%; source ${placement.width}×${placement.height}px, " +
+                    "placement ${placement.drawn.toShortString()}")
+            }
+        }
+        val patchResults = mutableMapOf<Bitmap, Boolean>()
+        for (view in order.filter { !g.visible(it).isEmpty }) {
+            val drawables = listOfNotNull(view.background, (view as? ImageView)?.drawable)
+            val patches = drawables.flatMap { it.patches().toList() }
+            if (patches.any { patch ->
+                    val bitmap = patch.sourceBitmap() ?: return@any false
+                    patchResults.getOrPut(bitmap, patch::stretchCrossesArtwork)
+                }) {
+                fail(Rule.V11, view, "9-patch stretch band crosses source artwork")
+            }
+            val distortion = drawables.flatMap { drawable ->
+                val transform = if (view is ImageView && drawable === view.drawable) {
+                    Matrix(g.matrix(view)).apply { preConcat(view.imageMatrix) }
+                } else g.matrix(view)
+                drawable.patches().mapNotNull { it.fixedAspectError(transform) }.toList()
+            }.maxOrNull()
+            if (distortion != null && distortion > .01) {
+                fail(Rule.V11, view, "9-patch fixed-region aspect error ${number(distortion * 100)}% > 1%")
+            }
+        }
+    }
+
+    private fun identityGeometry(): Map<String, ElementBox> = buildMap {
+        val identified = mutableSetOf<View>()
+        fun element(key: String, view: View) {
+            if (!identified.add(view)) return
+            val box = g.visible(view)
+            if (!box.isEmpty) put(key, ElementBox(view.path(), Rect(box)))
+        }
+        val counts = mutableMapOf<Int, Int>()
+        for (view in scene.host.walk().filter { it.id != View.NO_ID }) {
+            val index = counts.getOrDefault(view.id, 0)
+            counts[view.id] = index + 1
+            element("id=0x${view.id.toUInt().toString(16)}[$index]", view)
+        }
+        for ((index, column) in scene.columns.withIndex()) element("${column.list}/${column.role}[$index]", column.view)
+        for ((index, bubble) in scene.bubbles.withIndex()) element("bubble[$index]", bubble.view)
+        for (control in scene.controls) element("control/${control.role}", control.view)
+        for (view in scene.chrome + textBoxes.keys) element(view.path(), view)
+    }
+
+    companion object {
+        private val layoutControls = setOf(9, 10, 13, 0x200b, 0x200c, 0x200d, 0x200e, 0x200f)
+
+        fun rejectedTap(root: View, control: View, message: String): Finding =
+            Finding(Rule.V5, control.path(), ViewGeometry(root).box(control), message)
+
+        fun controlGeometry(scene: VisualScene): Map<String, NativeControl> {
+            val geometry = ViewGeometry(scene.root)
+            return scene.controls.associate { control ->
+                val box = geometry.visible(control.view)
+                val full = geometry.box(control.view)
+                val bounds = if (box.contains(full.centerX(), full.centerY())) Rect(box) else Rect()
+                control.role to NativeControl(bounds, control.view.isEnabled, control.view.isClickable)
+            }
+        }
+
+        fun compareModes(light: Frame, dark: Frame): List<Finding> = buildList {
+            for (key in light.geometry.keys + dark.geometry.keys) {
+                val first = light.geometry[key]
+                val second = dark.geometry[key]
+                if (first == null || second == null) {
+                    val present = checkNotNull(first ?: second)
+                    add(Finding(Rule.V10, present.path, present.box, "missing in ${if (first == null) "light" else "dark"} mode"))
+                    continue
+                }
+                val before = first.box
+                val after = second.box
+                val dp = maxOf(abs(before.left - after.left), abs(before.top - after.top),
+                    abs(before.right - after.right), abs(before.bottom - after.bottom)) / dark.density
+                if (dp > 1f) add(Finding(Rule.V10, second.path, after, "${number(dp.toDouble())}dp bounds difference " +
+                    "(light ${before.toShortString()}, dark ${after.toShortString()})"))
+            }
+        }
+
+        fun compareReuse(expected: Frame, actual: Frame, transition: String, changedContent: List<Rect> = emptyList()): List<Finding> {
+            val before = expected.findings.groupingBy { it.rule to it.element }.eachCount()
+            val after = actual.findings.groupingBy { it.rule to it.element }.eachCount()
+            val outcome = (before.keys + after.keys).filter { before[it] != after[it] }
+            val bounds = Rect()
+            var count = 0
+            val pixels = actual.pixels
+            val other = expected.pixels
+            if (pixels.width != other.width || pixels.height != other.height) {
+                return listOf(Finding(Rule.V12, transition, pixels.box, "frame size changed"))
+            }
+            for (i in pixels.data.indices) {
+                if (pixels.data[i] == other.data[i]) continue
+                val x = i % pixels.width
+                val y = i / pixels.width
+                if (changedContent.any { it.contains(x, y) }) continue
+                count++
+                bounds.union(x, y, x + 1, y + 1)
+            }
+            return buildList {
+                for ((rule, element) in outcome) {
+                    val issue = (actual.findings + expected.findings).first { it.rule == rule && it.element == element }
+                    add(Finding(Rule.V12, element, issue.box, "$transition: $rule changed " +
+                        "(${before[rule to element] ?: 0} → ${after[rule to element] ?: 0} findings)"))
+                }
+                if (count != 0) add(Finding(Rule.V12, transition, bounds, "$count pixels changed outside changed content"))
+            }
+        }
+    }
+}
+
+internal fun number(value: Double): String = String.format(Locale.ROOT, "%.2f", value)
