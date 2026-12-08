@@ -140,12 +140,13 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
         }.distinct()
         cards.forEach { styler.background(it, if (kmeer) Background.None else fill, if (kmeer) 0f else radius) }
         val wallpaper = runtime.qqTitleSurfaceColor(panel, theme.model.surface("main").background, theme.dark)
-        val captions = setOf("最近使用", "下滑查看全部", "下滑查看更多", "Recently Used")
+        val pullHints = setOf("下滑查看全部", "下滑查看更多")
+        val captions = pullHints + setOf("最近使用", "Recently Used")
         labels.forEach { label ->
             val card = label.parents().any { it in cards }
-            if (kmeer) styler.qqReadableText(label, ink, wallpaper)
-            else if (label.label() in captions) styler.qqWallpaperCaption(label, ink, theme)
-            else styler.qqReadableText(label, ink, if (card) cardBase else wallpaper)
+            val caption = label.label()
+            if (caption in pullHints || !kmeer && caption in captions) styler.qqWallpaperCaption(label, ink, theme)
+            else styler.qqReadableText(label, ink, if (!kmeer && card) cardBase else wallpaper)
         }
     }
 

@@ -265,7 +265,11 @@ internal class QqRuntime(private val adapter: QqAdapter) {
             headerContainer = binding.headerContainer.takeUnless { kmeerHome || drawerMount != null },
             backgroundContainer = drawerMount ?: binding.backgroundContainer,
             transparentViews = if (drawerMount != null) emptyList() else surfaces,
-            showDecoration = if (drawerMount != null) ({ false }) else binding.showDecoration,
+            showDecoration = when {
+                drawerMount != null -> { _ -> false }
+                kmeerHome -> { _ -> !signal.twoLevelOpen }
+                else -> binding.showDecoration
+            },
             positionDecoration = if (kmeerHome && theme != null) {
                 { parent, decoration -> positionHomeDecoration(activity, theme, parent, decoration) }
             } else null,
@@ -362,6 +366,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
     private fun update(activity: Activity, watch: Watch) {
         val signals = QqViewSignals(activity)
         watch.signals = signals
+        val twoLevelChanged = watch.twoLevelOpen != signals.twoLevelOpen
         watch.twoLevelOpen = signals.twoLevelOpen
         val fragments = visibleFragments(activity)
         val fragment = fragments.firstOrNull()
@@ -392,7 +397,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
             signals.refreshHeaders.flatMap { it.tree().toList() } + signals.twoLevel?.tree()?.toList().orEmpty() +
             binding.transparentViews + signals.inputIcons?.tree()?.filterIsInstance<android.widget.ImageView>().orEmpty()
         val sendIconMode = (signals.send as? android.widget.TextView)?.hasQqSendIcon() == true
-        val changed = watch.forced || watch.anchor != anchor || watch.icons != binding.icons ||
+        val changed = watch.forced || twoLevelChanged || watch.anchor != anchor || watch.icons != binding.icons ||
             watch.sendIconMode != sendIconMode || watch.theme !== ctx.theme(activity)
         watch.sendIconMode = sendIconMode
         watch.forced = false

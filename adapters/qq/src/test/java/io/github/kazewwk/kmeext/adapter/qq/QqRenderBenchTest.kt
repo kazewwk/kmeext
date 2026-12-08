@@ -769,6 +769,10 @@ class QqRenderBenchTest {
         Host(temp.root, theme).use { host ->
             val fixture = host.show("home-n8", false)
             val part = checkNotNull(fixture.miniApps)
+            val refreshText = fixture.root.tree().filterIsInstance<TextView>().single { it.text == "松开刷新" }
+            assertEquals(fixture.muted, refreshText.currentTextColor)
+            assertFalse(part.twoLevelEnabled)
+            host.requestMiniApps(part, true)
             assertFalse(part.twoLevelEnabled)
             pullMiniApps(fixture)
             assertEquals(1, part.refreshes)
@@ -777,6 +781,9 @@ class QqRenderBenchTest {
             host.publish(theme, KmeerLab(display = KmeerLab.Display(pullDownMiniApps = true)))
             host.awaitArtwork()
             assertTrue(part.twoLevelEnabled)
+            host.requestMiniApps(part, false)
+            assertFalse(part.twoLevelEnabled)
+            host.requestMiniApps(part, true)
             pullMiniApps(fixture)
             host.awaitArtwork()
             val panel = checkNotNull(fixture.panel)
@@ -1105,6 +1112,93 @@ class QqRenderBenchTest {
         val repository = InMemoryThemeRepository(loaded.filterNot { it === source } +
             LoadedTheme(source.manifest, edited, source.rulesJson, source.source))
         return ThemeResolver(repository).resolve(id)
+    }
+
+    @Test fun captureMiniAppsChannelAndQzsStatusN8() {
+        assumeTrue("Run only the N8 captures", phase == "after" && suffix == "qqnav" &&
+            System.getProperty("kmeext.qq.shotCases") == "n8")
+        val originals = KmeerReferenceAssets(File(checkNotNull(System.getProperty("kmeext.qq.referenceDir"))))
+        val output = File(checkNotNull(System.getProperty("kmeext.qq.shotDirectory"))).apply { mkdirs() }
+        val audit = output.resolve("audit").apply { mkdirs() }
+        val failures = mutableListOf<String>()
+        val prepared = File(checkNotNull(System.getProperty("kmeext.qq.samplesConverted"))).resolve("scarlet")
+        val samples = checkNotNull(prepared.listFiles(File::isDirectory)).map { LoadedTheme.load(it.toPath()) }
+        try {
+            withThemes { loaded ->
+                val resolver = ThemeResolver(InMemoryThemeRepository(loaded + samples))
+                val hana = resolver.resolve("kmeer.compat.hana")
+                RuntimeEnvironment.setQualifiers("+notnight")
+                Host(temp.root, hana).use { host ->
+                    fun capture(
+                        key: String, actual: QqRenderFixture, reference: QqRenderFixture,
+                        bottom: Int? = null, bars: Pair<CapturedStatusBar, CapturedStatusBar>? = null,
+                    ) {
+                        val content = host.activity.findViewById<View>(android.R.id.content)
+                        host.layout(reference.root, content.width, content.height)
+                        save(output.resolve("$key.png"), content, reference.root,
+                            bottom = bottom ?: content.height, statusBars = bars)
+                        val audited = audit.resolve("$key.tsv")
+                        val views = if (key == "miniapps-on") checkNotNull(actual.panel).tree() else actual.root.tree()
+                        val origin = content.qqWindowY()
+                        val frameBottom = bottom ?: content.height
+                        val textInFrame = views.filter {
+                            val top = it.qqWindowY() - origin
+                            top >= 0 && top + it.height <= frameBottom
+                        }.toList()
+                        auditQqText(audited, content, 540, textInFrame)
+                        val invalid = audited.readLines().drop(1).filter { line ->
+                            val fields = line.split('\t')
+                            val minimum = if (fields[1].toDouble() >= 18) 3.0 else 4.5
+                            (fields[3].toDoubleOrNull() ?: 0.0) < minimum || fields[4] == "true" || fields[5] == "true"
+                        }
+                        failures += invalid.map { "$key: $it" }
+                        host.assertNoHostErrors(key)
+                    }
+
+                    for (enabled in listOf(false, true)) {
+                        host.publish(hana, KmeerLab(display = KmeerLab.Display(pullDownMiniApps = enabled)))
+                        val fixture = host.show("home-n8", false)
+                        pullMiniApps(fixture)
+                        host.awaitArtwork(650)
+                        assertEquals(if (enabled) View.VISIBLE else View.INVISIBLE, fixture.panel?.visibility)
+                        val reference = host.newFixture(if (enabled) "home-open" else "home", false)
+                        val maker = KmeerRenderReference(hana, hana.view(HostTarget.QQ), reference,
+                            originals.source("hana", null, qhd = true))
+                        if (enabled) maker.assembleOpenMiniApps() else maker.assemble("home")
+                        capture(if (enabled) "miniapps-on" else "miniapps-off", fixture, reference,
+                            fixture.dp(if (enabled) 690 else 669))
+                    }
+
+                    val sample = samples.single { "静态" in it.manifest.name.get() }
+                    val scarlet = resolver.resolve(sample.id)
+                    host.publish(scarlet)
+                    val fixture = host.show("assistant", false)
+                    host.awaitArtwork(650)
+                    val reference = host.newFixture("assistant", false)
+                    val source = originals.source("scarlet", sample.manifest.name.get(), qhd = true)
+                    assertEquals("1", source.setting("other_bar_font_color"))
+                    KmeerRenderReference(scarlet, scarlet.view(HostTarget.QQ), reference, source).assemble("assistant")
+                    val window = host.activity.window
+                    val nativeDarkIcons = window.decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR != 0
+                    assertFalse(nativeDarkIcons)
+                    val color = window.statusBarColor
+                    assertTrue(ColorContrast.ratio(ThemeColor(Color.WHITE), ThemeColor(color)) >= 4.5)
+                    capture("assistant-statusbar", fixture, reference, bottom = fixture.dp(356), bars =
+                        CapturedStatusBar(color, if (nativeDarkIcons) Color.BLACK else Color.WHITE)
+                            to CapturedStatusBar(color, Color.WHITE))
+
+                    val ling = resolver.resolve("kmeer.compat.rrine")
+                    host.publish(ling)
+                    val channel = host.show("channel", false)
+                    host.awaitArtwork(650)
+                    val native = host.newFixture("channel", false)
+                    KmeerRenderReference(ling, ling.view(HostTarget.QQ), native, originals.source("rrine", null, true))
+                        .assemble("channel")
+                    capture("channel-native", channel, native)
+                }
+            }
+        } finally { samples.forEach { it.source.close() } }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
 
     @Test fun captureLabOverrides() = captureLab(false)
@@ -2331,7 +2425,12 @@ class QqRenderBenchTest {
         return (0 until childCount).firstNotNullOfOrNull { getChildAt(it).control(label, exclude) }
     }
 
-    private fun save(file: File, kmeext: View, reference: View?, top: Int = 0, bottom: Int = kmeext.height) {
+    private data class CapturedStatusBar(val background: Int, val ink: Int)
+
+    private fun save(
+        file: File, kmeext: View, reference: View?, top: Int = 0, bottom: Int = kmeext.height,
+        statusBars: Pair<CapturedStatusBar, CapturedStatusBar>? = null,
+    ) {
         val columns = if (reference == null) 1 else 2
         val cleanContacts = suffix == "qqnav-n6b"
         val width = if (cleanContacts || suffix in setOf("r3", "dark", "qq4", "qqnav", "qqnav-n4b", "qqnav-n4c", "qqnav-n7b")) 1080 / columns
@@ -2339,7 +2438,8 @@ class QqRenderBenchTest {
         val scale = width.toFloat() / kmeext.width
         val height = ((bottom - top) * scale).toInt()
         val captionHeight = if (cleanContacts) 0 else 32
-        val bitmap = Bitmap.createBitmap(width * columns, height + captionHeight, Bitmap.Config.ARGB_8888)
+        val statusHeight = if (statusBars == null) 0 else 32
+        val bitmap = Bitmap.createBitmap(width * columns, height + captionHeight + statusHeight, Bitmap.Config.ARGB_8888)
         try {
             val canvas = Canvas(bitmap)
             canvas.drawColor(0xFF292D37.toInt())
@@ -2347,8 +2447,10 @@ class QqRenderBenchTest {
             for ((index, content) in listOfNotNull(kmeext, reference).withIndex()) {
                 if (captionHeight > 0) canvas.drawText(if (index == 0) "Kmeext · $phase" else "Kmeer · reference",
                     (width * index + 12).toFloat(), 22f, paint)
+                if (statusBars != null) drawCapturedStatusBar(canvas, width, index, captionHeight,
+                    if (index == 0) statusBars.first else statusBars.second)
                 canvas.save()
-                canvas.translate((width * index).toFloat(), captionHeight.toFloat())
+                canvas.translate((width * index).toFloat(), (captionHeight + statusHeight).toFloat())
                 canvas.clipRect(0f, 0f, width.toFloat(), height.toFloat())
                 canvas.scale(scale, scale)
                 canvas.translate(0f, -top.toFloat())
@@ -2358,6 +2460,29 @@ class QqRenderBenchTest {
             if (cleanContacts) saveContactsPng(file, bitmap)
             else file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         } finally { bitmap.recycle() }
+    }
+
+    // Robolectric renders the app content. The status strip visualizes the tested Window state.
+    private fun drawCapturedStatusBar(canvas: Canvas, width: Int, index: Int, top: Int, bar: CapturedStatusBar) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        canvas.save()
+        canvas.translate((width * index).toFloat(), top.toFloat())
+        paint.color = bar.background
+        canvas.drawRect(0f, 0f, width.toFloat(), 32f, paint)
+        paint.color = bar.ink
+        paint.textSize = 15f
+        canvas.drawText("09:41", 16f, 21f, paint)
+        repeat(4) { i ->
+            val x = width - 57f + i * 4f
+            canvas.drawRoundRect(x, 20f - i * 3.5f, x + 2.8f, 22f, 1f, 1f, paint)
+        }
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1.2f
+        canvas.drawRoundRect(width - 34f, 11f, width - 14f, 22f, 2f, 2f, paint)
+        paint.style = Paint.Style.FILL
+        canvas.drawRoundRect(width - 31f, 14f, width - 17f, 19f, 1f, 1f, paint)
+        canvas.drawRect(width - 12f, 14f, width - 10f, 19f, paint)
+        canvas.restore()
     }
 
     private fun saveContactsPng(file: File, bitmap: Bitmap) {
@@ -2510,6 +2635,13 @@ class QqRenderBenchTest {
             }
             settle()
             return fixture
+        }
+
+        fun requestMiniApps(part: MiniAppRefreshPart, enabled: Boolean) {
+            val method = MiniAppRefreshPart::class.java.getMethod("switchTwoLevel", Boolean::class.javaPrimitiveType)
+            val call = HookCall(part, arrayOf(enabled))
+            backend.hooks.getValue(method).before!!.invoke(call)
+            part.switchTwoLevel(call.args[0] as Boolean)
         }
 
         fun bindConversation(row: QqRenderFixture.HomeRow) {

@@ -181,6 +181,20 @@ internal class KmeerRenderReference(
         }
     }
 
+    /** Open-state reconstruction of the paint changes in MiniAppRefreshPart.Ya (overlay row 38). */
+    fun assembleOpenMiniApps() {
+        val panel = checkNotNull(page.panel)
+        panel.parents().forEach { it.background = null }
+        page.root.setBackgroundColor(Color.WHITE)
+        panel.tree().filterIsInstance<ViewGroup>().forEach { it.background = null }
+        page.list?.parents()?.firstOrNull { it.isType(QqPages.HONG_BAO_REFRESH) }?.background = null
+        page.list?.background = null
+        val background = model.surface("main").background
+        (rawWall("home_main_bg_1", background) ?: wall(background))?.let {
+            page.root.addView(it, 0, FrameLayout.LayoutParams(-1, -1))
+        }
+    }
+
     private fun home(scrolled: Boolean) {
         val geometry = homeGeometry()
         val module = geometry.module
