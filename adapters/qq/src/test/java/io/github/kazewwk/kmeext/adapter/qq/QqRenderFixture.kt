@@ -18,6 +18,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
+import com.tencent.biz.qui.quipagetabbar.QUIPageTabBar
 import com.tencent.aio.part.fitwindow.vb.FitSystemWindowVB
 import com.tencent.aio.widget.bounce.AIORefreshLayout
 import com.tencent.mobileqq.activity.aio.drawer.DrawerOnlineStatusView
@@ -256,17 +257,14 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
         private set
     private var friendList: View? = null
     private var groupList: View? = null
-    var contactTabs: ViewGroup? = null
+    var contactTabs: QUIPageTabBar? = null
         private set
 
     fun showContactGroups(groups: Boolean) {
         contactGroups = groups
         friendList?.visibility = if (groups) View.GONE else View.VISIBLE
         groupList?.visibility = if (groups) View.VISIBLE else View.GONE
-        contactTabs?.let {
-            it.getChildAt(0).isSelected = !groups
-            it.getChildAt(1).isSelected = groups
-        }
+        contactTabs?.currentPosition = if (groups) 1 else 0
     }
 
     private fun contacts(page: FrameLayout) {
@@ -292,7 +290,7 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
         }
         val tabContainer = FrameLayout(activity).apply { setBackgroundColor(secondary) }
         column.addView(tabContainer, LinearLayout.LayoutParams(-1, -2))
-        val tabs = com.tencent.biz.qui.quipagetabbar.QUIPageTabBar(activity)
+        val tabs = QUIPageTabBar(activity)
         contactTabs = tabs
         tabContainer.put(tabs, height = 56)
         listOf("分组", "群聊").forEachIndexed { index, label ->
@@ -304,7 +302,10 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
                     lastClickedHostControl = label
                 }
             }
-            tabs.addView(tab, LinearLayout.LayoutParams(0, -1, 1f))
+            tabs.tabRow.addView(tab, LinearLayout.LayoutParams(-2, -1).apply {
+                marginStart = dp(16)
+                marginEnd = dp(16)
+            })
         }
 
         val pager = ContactsViewPager(activity).apply { setBackgroundColor(paper) }

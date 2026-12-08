@@ -11,16 +11,21 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.ImageView
+import android.widget.TextView
 import com.tencent.mobileqq.activity.MultiForwardActivity
 import com.tencent.mobileqq.activity.QPublicFragmentActivity
 import com.tencent.mobileqq.activity.SplashActivity
@@ -68,11 +73,15 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowChoreographer
+import java.awt.image.BufferedImage
 import java.io.File
 import java.lang.reflect.Executable
 import java.lang.reflect.Method
 import java.time.Duration
 import java.util.concurrent.TimeUnit
+import javax.imageio.IIOImage
+import javax.imageio.ImageIO
+import javax.imageio.ImageWriteParam
 import kotlin.math.roundToInt
 
 @RunWith(RobolectricTestRunner::class)
@@ -1611,9 +1620,9 @@ class QqRenderBenchTest {
                 val pager = checkNotNull(signals.contactsPager)
                 assertEquals(fixture.dp(50), pager.paddingBottom)
                 val tabs = checkNotNull(fixture.contactTabs)
-                assertEquals(fixture.dp(48), tabs.height)
-                val barFill = tabs.background
-                assertTrue(barFill == null || barFill is android.graphics.drawable.ColorDrawable && Color.alpha(barFill.color) == 0)
+                assertEquals(fixture.dp(32), tabs.height)
+                assertTrue(tabs.willNotDraw())
+                assertTrue(tabs.tabRow.width < tabs.width / 2)
                 tap(content, checkNotNull(content.control("添加好友")))
                 assertEquals("添加好友", fixture.lastClickedHostControl)
                 val friend = fixture.contactRows.first { it.kind == QqContactRowKind.FRIEND }
@@ -1643,21 +1652,30 @@ class QqRenderBenchTest {
                 tap(content, card)
                 assertEquals("新朋友", fixture.lastClickedHostControl)
                 val notifications = checkNotNull(content.findViewWithTag<View>("kmeext-contact-entry-groups"))
+                val capsulePosition = IntArray(2).also(tabs.tabRow::getLocationInWindow)
+                val cardPosition = IntArray(2).also(card::getLocationInWindow)
+                val cardPaintInset = (rowSilhouette(card).getOrNull(2) ?: 0).coerceAtLeast(0)
+                assertEquals("$module visible card edge", cardPosition[0] + cardPaintInset, capsulePosition[0])
+                assertEquals(fixture.dp(15), capsulePosition[1] - notifications.qqWindowY() - notifications.height)
+                assertEquals(fixture.dp(8), pager.qqWindowY() - capsulePosition[1] - tabs.height)
+                assertContactsSwitchSelection(fixture, 0)
                 tap(content, notifications)
                 assertEquals("群通知", fixture.lastClickedHostControl)
-                tap(content, tabs.getChildAt(1))
+                tap(content, tabs.tabRow.getChildAt(1))
                 host.awaitArtwork()
                 assertTrue(fixture.contactGroups && group.view.isShown)
                 assertEquals("群聊", fixture.lastClickedHostControl)
+                assertContactsSwitchSelection(fixture, 1)
                 assertEquals(fixture.dp(80), group.view.height)
                 assertEquals(fixture.dp(32), (group.avatar?.layoutParams as android.view.ViewGroup.MarginLayoutParams).leftMargin)
                 assertEquals(android.view.Gravity.CENTER, inactive.name.gravity)
                 tap(content, group.view)
                 assertEquals(group.name.text.toString(), fixture.lastClickedHostControl)
-                tap(content, tabs.getChildAt(0))
+                tap(content, tabs.tabRow.getChildAt(0))
                 host.awaitArtwork()
                 assertTrue(!fixture.contactGroups && friend.view.isShown)
                 assertEquals("分组", fixture.lastClickedHostControl)
+                assertContactsSwitchSelection(fixture, 0)
                 host.assertNoHostErrors("$module contacts")
             }
         }
@@ -1681,7 +1699,7 @@ class QqRenderBenchTest {
                     val content = host.activity.findViewById<View>(android.R.id.content)
                     val groups = module == "ocha"
                     if (groups) {
-                        tap(content, checkNotNull(fixture.contactTabs).getChildAt(1))
+                        tap(content, checkNotNull(fixture.contactTabs).tabRow.getChildAt(1))
                         host.awaitArtwork()
                         assertTrue(fixture.contactGroups)
                         val row = fixture.contactRows.first { it.kind == QqContactRowKind.GROUP }
@@ -1721,6 +1739,143 @@ class QqRenderBenchTest {
                     host.assertNoHostErrors(key)
                 }
             }
+        }
+    }
+
+    @Test fun contactsSwitchRestoresHostStyleWhenNativeTabsChangeN6b() = withThemes { loaded ->
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.ocha")
+        Host(temp.root, theme).use { host ->
+            val fixture = host.show("contacts", false)
+            val content = host.activity.findViewById<View>(android.R.id.content)
+            val bar = checkNotNull(fixture.contactTabs)
+            val row = bar.tabRow
+            assertContactsSwitchSelection(fixture, 0)
+            fixture.showContactGroups(true)
+            host.awaitArtwork()
+            assertContactsSwitchSelection(fixture, 1)
+
+            val extra = TextView(bar.context).apply {
+                text = "好友"
+                setOnClickListener { fixture.lastClickedHostControl = text.toString() }
+            }
+            row.addView(extra, android.widget.LinearLayout.LayoutParams(fixture.dp(52), -1))
+            host.awaitArtwork()
+            assertEquals(fixture.dp(56), bar.height)
+            assertFalse(bar.willNotDraw())
+            assertNull(row.background)
+            val friends = row.getChildAt(0) as TextView
+            val groups = row.getChildAt(1) as TextView
+            assertNull(groups.background)
+            assertSame(Typeface.DEFAULT_BOLD, groups.typeface)
+            assertEquals(0xff17243e.toInt(), groups.currentTextColor)
+            assertEquals(fixture.dp(16), (friends.layoutParams as ViewGroup.MarginLayoutParams).marginStart)
+            tap(content, extra)
+            assertEquals("好友", fixture.lastClickedHostControl)
+            tap(content, friends)
+            assertFalse(fixture.contactGroups)
+
+            row.removeView(extra)
+            host.awaitArtwork()
+            assertContactsSwitchSelection(fixture, 0)
+            bar.currentPosition = -1
+            host.awaitArtwork()
+            assertEquals(fixture.dp(56), bar.height)
+            assertFalse(bar.willNotDraw())
+            assertNull(row.background)
+            host.assertNoHostErrors("contacts switch fallback")
+        }
+    }
+
+    @Test fun contactsSwitchOnConvertedHanaN6b() {
+        val prepared = System.getProperty("kmeext.qq.samplesConverted")?.let(::File)?.resolve("hana")
+        assumeTrue("Set KMEEXT_KMEER_SAMPLES to exercise the converted Hana switch", prepared != null)
+        withThemes { loaded ->
+            val samples = checkNotNull(prepared).listFiles(File::isDirectory).orEmpty().map { LoadedTheme.load(it.toPath()) }
+            try {
+                val resolver = ThemeResolver(InMemoryThemeRepository(loaded + samples))
+                val sample = samples.single { "无漂浮" in it.manifest.name.get() }
+                Host(temp.root, resolver.resolve(sample)).use { host ->
+                    val fixture = host.show("contacts", false)
+                    val content = host.activity.findViewById<View>(android.R.id.content)
+                    val row = checkNotNull(fixture.contactTabs).tabRow
+                    for (position in listOf(1, 0)) {
+                        tap(content, row.getChildAt(position))
+                        host.awaitArtwork()
+                        assertEquals(position == 1, fixture.contactGroups)
+                        assertContactsSwitchSelection(fixture, position)
+                    }
+                    host.assertNoHostErrors("converted Hana contacts switch")
+                }
+            } finally { samples.forEach { it.source.close() } }
+        }
+    }
+
+    @Test fun captureContactsSwitchN6b() {
+        assumeTrue("Run the N6b QQ contacts captures", phase == "after" && suffix == "qqnav-n6b")
+        val originals = KmeerReferenceAssets(File(checkNotNull(System.getProperty("kmeext.qq.referenceDir"))))
+        val output = File(checkNotNull(System.getProperty("kmeext.qq.shotDirectory"))).apply { mkdirs() }
+        withThemes { loaded ->
+            val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
+            Host(temp.root, resolver.resolve("kmeer.compat.ocha")).use { host ->
+                for ((module, dark) in listOf("ocha" to false, "hana" to false, "rrine" to false, "ocha" to true)) {
+                    RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
+                    val theme = resolver.resolve("kmeer.compat.$module")
+                    host.publish(theme)
+                    val fixture = host.show("contacts", dark)
+                    host.awaitArtwork(650)
+                    val content = host.activity.findViewById<View>(android.R.id.content)
+                    val row = checkNotNull(fixture.contactTabs).tabRow
+                    val pager = checkNotNull(QqViewSignals(host.activity).contactsPager)
+                    val mode = if (dark) "dark" else "light"
+                    val expectedSurface = if (dark) theme.view(HostTarget.QQ, true).model.color("surface")?.argb
+                        else 0xb8ffffff.toInt()
+                    assertEquals(expectedSurface, (row.background as GradientDrawable).color?.defaultColor)
+                    for ((index, state) in listOf("groups", "group-chats").withIndex()) {
+                        tap(content, row.getChildAt(index))
+                        host.awaitArtwork()
+                        assertEquals(index == 1, fixture.contactGroups)
+                        assertContactsSwitchSelection(fixture, index)
+                        val reference = host.newFixture("contacts", dark)
+                        reference.showContactGroups(index == 1)
+                        val source = originals.source(module, "Kmeer $module", qhd = true)
+                        KmeerRenderReference(theme, theme.view(HostTarget.QQ, dark), reference, source).assemble("contacts")
+                        host.layout(reference.root, content.width, content.height)
+                        val viewport = checkNotNull(reference.root.findViewWithTag<View>("kmeer-contacts-viewport"))
+                        val viewportBounds = Rect(0, 0, viewport.width, viewport.height)
+                        reference.root.offsetDescendantRectToMyCoords(viewport, viewportBounds)
+                        val listShift = pager.qqWindowY() - content.qqWindowY() - viewportBounds.top
+                        assertTrue("$module $mode $state: list starts ${listShift / content.resources.displayMetrics.density}dp later",
+                            listShift <= fixture.dp(40))
+                        val key = "contacts-$module-$mode-$state"
+                        val audit = temp.root.resolve("$key.tsv")
+                        auditQqText(audit, content, 1080, listOf(row.getChildAt(0), row.getChildAt(1)))
+                        val labels = audit.readLines().drop(1).map { it.split('\t') }
+                        assertEquals(2, labels.size)
+                        for (label in labels) {
+                            val contrast = label[3]
+                            assertTrue("$key ${label[0]}: $contrast:1", label[2].toInt() > 0 && contrast.toDouble() >= 4.5)
+                            assertEquals(listOf("false", "false"), label.takeLast(2))
+                        }
+                        save(output.resolve("$key.png"), content, null)
+                        host.assertNoHostErrors(key)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun assertContactsSwitchSelection(fixture: QqRenderFixture, selected: Int) {
+        val row = checkNotNull(fixture.contactTabs).tabRow
+        assertEquals(selected, checkNotNull(fixture.contactTabs).currentPosition)
+        for (index in 0 until row.childCount) {
+            val label = row.getChildAt(index) as TextView
+            assertEquals(fixture.dp(16), label.paddingStart)
+            assertEquals(fixture.dp(16), label.paddingEnd)
+            val textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 14f, label.resources.displayMetrics)
+            assertEquals(textSize, label.textSize, .01f)
+            assertEquals(index == selected, label.background is InsetDrawable)
+            val family = if (index == selected) Typeface.create("sans-serif-medium", Typeface.NORMAL) else Typeface.DEFAULT
+            assertEquals(family, label.typeface)
         }
     }
 
@@ -1897,27 +2052,54 @@ class QqRenderBenchTest {
 
     private fun save(file: File, kmeext: View, reference: View?, top: Int = 0) {
         val columns = if (reference == null) 1 else 2
-        val width = if (suffix in setOf("r3", "dark", "qq4", "qqnav", "qqnav-n4b", "qqnav-n4c")) 1080 / columns
+        val cleanContacts = suffix == "qqnav-n6b"
+        val width = if (cleanContacts || suffix in setOf("r3", "dark", "qq4", "qqnav", "qqnav-n4b", "qqnav-n4c")) 1080 / columns
             else if (reference == null) 620 else 600
         val scale = width.toFloat() / kmeext.width
         val height = ((kmeext.height - top) * scale).toInt()
-        val bitmap = Bitmap.createBitmap(width * columns, height + 32, Bitmap.Config.ARGB_8888)
+        val captionHeight = if (cleanContacts) 0 else 32
+        val bitmap = Bitmap.createBitmap(width * columns, height + captionHeight, Bitmap.Config.ARGB_8888)
         try {
             val canvas = Canvas(bitmap)
             canvas.drawColor(0xFF292D37.toInt())
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 16f }
             for ((index, content) in listOfNotNull(kmeext, reference).withIndex()) {
-                canvas.drawText(if (index == 0) "Kmeext · $phase" else "Kmeer · reference", (width * index + 12).toFloat(), 22f, paint)
+                if (captionHeight > 0) canvas.drawText(if (index == 0) "Kmeext · $phase" else "Kmeer · reference",
+                    (width * index + 12).toFloat(), 22f, paint)
                 canvas.save()
-                canvas.translate((width * index).toFloat(), 32f)
+                canvas.translate((width * index).toFloat(), captionHeight.toFloat())
                 canvas.clipRect(0f, 0f, width.toFloat(), height.toFloat())
                 canvas.scale(scale, scale)
                 canvas.translate(0f, -top.toFloat())
                 content.draw(canvas)
                 canvas.restore()
             }
-            file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            if (cleanContacts) saveContactsPng(file, bitmap)
+            else file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         } finally { bitmap.recycle() }
+    }
+
+    private fun saveContactsPng(file: File, bitmap: Bitmap) {
+        val w = bitmap.width
+        val h = bitmap.height
+        val pixels = IntArray(w * h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+        val image = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB).apply { setRGB(0, 0, w, h, pixels, 0, w) }
+        val writer = ImageIO.getImageWritersByFormatName("png").next()
+        try {
+            file.outputStream().use { output ->
+                ImageIO.createImageOutputStream(output).use { stream ->
+                    writer.output = stream
+                    val options = writer.defaultWriteParam.apply {
+                        compressionMode = ImageWriteParam.MODE_EXPLICIT
+                        compressionType = compressionTypes.single()
+                        compressionQuality = 0f // JDK PNG writer maps this to Deflate level 9.
+                    }
+                    writer.write(null, IIOImage(image, null, null), options)
+                }
+            }
+        } finally { writer.dispose() }
+        check(file.length() < 2 * 1024 * 1024) { "$file exceeds 2 MiB" }
     }
 
     private class Host(private val folder: File, initial: ResolvedTheme) : AutoCloseable {

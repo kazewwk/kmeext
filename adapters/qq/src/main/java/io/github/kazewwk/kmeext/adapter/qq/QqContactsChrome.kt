@@ -9,10 +9,10 @@ import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.drawable.Drawable
-import android.graphics.drawable.ColorDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -40,15 +40,7 @@ internal class QqContactsChrome(private val runtime: QqRuntime) {
     )
 
     private val bindings = WeakHashMap<Activity, Binding>()
-    private class SwitchPart(view: View) {
-        val params = view.layoutParams
-        val originalHeight = params?.height
-        val originalBackground = view.background
-        val clear = ColorDrawable(Color.TRANSPARENT)
-    }
-
-    private val switches = WeakHashMap<Activity, Map<View, SwitchPart>>()
-    private val switchColors = QqRowColors()
+    private val contactSwitch = QqContactsSwitch()
     private data class ActionPart(val view: View, val original: Drawable?, val plate: Drawable, val pigment: Int)
     private val actionParts = WeakHashMap<Activity, ActionPart>()
 
@@ -65,9 +57,14 @@ internal class QqContactsChrome(private val runtime: QqRuntime) {
             if (action != null) styleDarkTeaAction(activity, action, theme, styler)
             else restoreAction(activity)
         } else restoreAction(activity)
-        val bar = header.tree().firstOrNull { it.isType("com.tencent.biz.qui.quipagetabbar.QUIPageTabBar") }
-        if (bar != null) styleSwitch(activity, bar, theme)
+        styleCards(activity, signals, theme, styler)
+        val bar = header.tree().filterIsInstance<HorizontalScrollView>()
+            .firstOrNull { it.isType("com.tencent.biz.qui.quipagetabbar.QUIPageTabBar") }
+        val card = bindings[activity]?.cards?.getChildAt(0)
+        contactSwitch.apply(activity, bar, theme, card)
+    }
 
+    private fun styleCards(activity: Activity, signals: QqViewSignals, theme: ThemeView, styler: WindowStylers) {
         val native = (signals.contactTopCard as? ViewGroup)
             ?: (signals.contactsPager?.parent as? ViewGroup)?.let { holder ->
                 (0 until holder.childCount).map(holder::getChildAt).takeWhile { it !== signals.contactsPager }
@@ -146,8 +143,7 @@ internal class QqContactsChrome(private val runtime: QqRuntime) {
 
     fun restore(activity: Activity) {
         restoreCards(activity)
-        switches.remove(activity)?.forEach(::restoreSwitchPart)
-        switchColors.restore(activity)
+        contactSwitch.restore(activity)
         restoreAction(activity)
     }
 
@@ -169,36 +165,6 @@ internal class QqContactsChrome(private val runtime: QqRuntime) {
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         val image = theme.model.icons[key]?.forState(VisualState.NORMAL) as? IconSpec.Image
         setImageDrawable(image?.src?.let { runtime.image(this, it) })
-    }
-
-    private fun styleSwitch(activity: Activity, bar: View, theme: ThemeView) {
-        // Kmeer's list prunes tab entries and hides x99. QQ's full native switch
-        // remains available here because some QQ builds do not offer a swipe switch.
-        val container = (bar.parent as? View)?.takeIf { it.idName() == "x99" || it is android.widget.FrameLayout && it.childCount == 1 }
-        val parts = listOfNotNull(bar, container).distinct()
-        val known = switches[activity].orEmpty()
-        for ((view, previous) in known) {
-            if (view !in parts || view.layoutParams !== previous.params) restoreSwitchPart(view, previous)
-        }
-        switches[activity] = parts.associateWith { view ->
-            val part = known[view]?.takeIf { view.layoutParams === it.params } ?: SwitchPart(view)
-            if (view.background !== part.clear) view.background = part.clear
-            val params = part.params
-            val height = view.dp(48)
-            if (params != null && params.height != height && (view === bar || params.height >= 0)) {
-                params.height = height
-                view.layoutParams = params
-            }
-            part
-        }
-        val surface = qqSurfaceColor(null, theme.dark)
-        val active = ThemeColor(if (theme.dark) 0xffffe4eb.toInt() else 0xff2c0b17.toInt())
-        val normal = if (theme.dark) Color.WHITE else 0xff101014.toInt()
-        val ink = qqReadableStates(StateValue(ThemeColor(normal), selected = active), normal, surface)
-            .stateColors(normal)
-        bar.tree().filterIsInstance<TextView>().forEach { label ->
-            switchColors.override(label, -1, label.textColors, ink)
-        }
     }
 
     private fun styleDarkTeaAction(activity: Activity, action: View, theme: ThemeView, styler: WindowStylers) {
@@ -232,17 +198,6 @@ internal class QqContactsChrome(private val runtime: QqRuntime) {
         @Deprecated("Translucent title action surface")
         override fun getOpacity() = PixelFormat.TRANSLUCENT
     }
-
-    private fun restoreSwitchPart(view: View, part: SwitchPart) {
-        if (view.background === part.clear) view.background = part.originalBackground
-        val params = part.params
-        if (params != null && view.layoutParams === params && params.height == view.dp(48) && part.originalHeight != null) {
-            params.height = part.originalHeight
-            view.layoutParams = params
-        }
-    }
-
-
 }
 
 private fun View.contactLabel(): String =
