@@ -47,12 +47,17 @@ data class NativeControl(val box: Rect, val enabled: Boolean, val clickable: Boo
 
 data class ElementBox(val path: String, val box: Rect)
 
+data class ShadowContrast(
+    val path: String, val box: Rect, val line: Int, val halo: Double?, val outside: Double?, val threshold: Double,
+)
+
 data class Frame(
     val findings: List<Finding>,
     val geometry: Map<String, ElementBox>,
     val controls: Map<String, NativeControl>,
     val pixels: Pixels,
     val density: Float,
+    val shadowContrast: List<ShadowContrast> = emptyList(),
 )
 
 class Pixels(val width: Int, val height: Int, val data: IntArray) {

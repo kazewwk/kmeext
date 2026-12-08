@@ -81,6 +81,33 @@ class VisualLintTest {
         }
     }
 
+    @Test fun v1UsesThePaintedHaloAndReportsTheOutsideContrast() {
+        val root = root(Color.BLACK)
+        val text = label("██").apply { textSize = 28f }
+        root.place(text, 8, 12, 150, 54)
+        inspect(VisualScene(root)).expect(Rule.V1, true)
+        text.setShadowLayer(2f, 0f, 1f, 0x66ffffff)
+        val weak = inspect(VisualScene(root))
+        weak.expect(Rule.V1, true)
+        assertEquals(1.0, checkNotNull(weak.shadowContrast.single().outside), .01)
+        root.setBackgroundColor(0xff555555.toInt())
+        val frame = inspect(VisualScene(root))
+        val sample = frame.shadowContrast.single()
+        assertTrue("expected readable painted halo: $sample", checkNotNull(sample.halo) >= sample.threshold)
+        assertTrue("expected weaker outside contrast: $sample", checkNotNull(sample.outside) < sample.threshold)
+        frame.expect(Rule.V1, false)
+        assertEquals(2f, text.shadowRadius)
+
+        val output = temp.newFolder()
+        val report = VisualReport(output)
+        val key = SceneKey("test", "halo", "fixture", false, "first")
+        report.write(key, frame)
+        val json = org.json.JSONObject(output.resolve(".collab/visual-lint/test/${key.name}.json").readText())
+        val recorded = json.getJSONArray("shadowContrast").getJSONObject(0)
+        assertEquals(checkNotNull(sample.halo), recorded.getDouble("halo"), 0.0)
+        assertEquals(checkNotNull(sample.outside), recorded.getDouble("outside"), 0.0)
+    }
+
     @Test fun v1IgnoresTextUnderTheNativeComposer() {
         val root = root()
         val viewport = root(Color.WHITE)

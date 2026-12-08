@@ -27,6 +27,7 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
     private val order = g.drawingOrder()
     private val stacking = order.withIndex().associate { it.value to it.index }
     private val findings = mutableListOf<Finding>()
+    private val shadowContrast = mutableListOf<ShadowContrast>()
     private val textBoxes = mutableMapOf<View, Rect>()
     private val glyphLines = mutableMapOf<View, List<Rect>>()
     private val authoredGlyphMasks = mutableMapOf<View, Mask>()
@@ -55,7 +56,7 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
             fail(Rule.V10, scene.host, "L* > 85, area ${number(fraction * 100)}% ≥ 2%", box)
         }
         images(placements)
-        return Frame(findings.toList(), identityGeometry(), controlGeometry(scene), pixels, density)
+        return Frame(findings.toList(), identityGeometry(), controlGeometry(scene), pixels, density, shadowContrast.toList())
     }
 
     private fun visibleText(view: View): Rect {
@@ -87,7 +88,8 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
             val widget = view as? TextView
             val content = layout.text
             if (box.isEmpty || content.isBlank()) continue
-            val mask = textMask(run, g)
+            val masks = textMasks(run, g)
+            val mask = masks.glyph
             val ink = mask.ink(box)
             if (!ink.isEmpty) textBoxes[view] = ink
             if (view in authorText) {
@@ -106,9 +108,27 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
                 for (line in 0 until layout.lineCount) {
                     val lineBox = g.box(view, run.localLineBox(line))
                     if (!lineBox.intersect(box)) continue
-                    val contrast = localContrast(pixels, mask, lineBox)
-                    if (contrast != null && contrast < limit) {
-                        fail(Rule.V1, view, "line ${line + 1}: ${number(contrast)}:1 < $limit:1", mask.ink(lineBox))
+                    if (masks.halo == null) {
+                        val contrast = localContrast(pixels, mask, lineBox)
+                        if (contrast != null && contrast < limit) {
+                            fail(Rule.V1, view, "line ${line + 1}: ${number(contrast)}:1 < $limit:1", mask.ink(lineBox))
+                        }
+                    } else {
+                        val glyph = mask.ink(lineBox)
+                        if (glyph.isEmpty) continue
+                        val halo = localContrast(pixels, mask, lineBox, masks.reach, searchPastGap = false) { x, y ->
+                            masks.halo.alpha(x, y) >= 4
+                        }
+                        val outside = localContrast(pixels, mask, lineBox, masks.reach) { x, y ->
+                            masks.halo.alpha(x, y) == 0
+                        }
+                        shadowContrast += ShadowContrast(view.path(), glyph, line + 1, halo, outside, limit)
+                        val contrast = halo ?: outside
+                        if (contrast != null && contrast < limit) {
+                            val sample = if (halo != null) "halo" else "outside (halo unavailable)"
+                            val note = outside?.let { ", outside shadow ${number(it)}:1" }.orEmpty()
+                            fail(Rule.V1, view, "line ${line + 1}: $sample ${number(contrast)}:1 < $limit:1$note", glyph)
+                        }
                     }
                 }
             }
@@ -306,7 +326,7 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
             val drawable = view.background
             val full = g.box(view)
             val author = drawable?.authorPatch()
-            val art = if (author != null && drawable != null) paintedBackground(view, g, drawable) else null
+            val art = if (author != null) paintedBackground(view, g, drawable) else null
             val region = art?.ink()?.takeUnless(Rect::isEmpty) ?: visibleBackground(view)?.let { g.box(view, it) } ?: full
             val row = g.box(bubble.row)
             if (author != null) {

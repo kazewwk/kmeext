@@ -47,6 +47,14 @@ class VisualReport(project: File, private val localSample: Boolean = false) {
                 })))
         }
         json.put("rules", rules)
+        if (frame.shadowContrast.isNotEmpty()) {
+            json.put("shadowContrast", JSONArray(frame.shadowContrast.map { sample ->
+                JSONObject().put("path", sample.path).put("line", sample.line)
+                    .put("bbox", JSONArray(listOf(sample.box.left, sample.box.top, sample.box.right, sample.box.bottom)))
+                    .put("halo", sample.halo ?: JSONObject.NULL).put("outside", sample.outside ?: JSONObject.NULL)
+                    .put("threshold", sample.threshold)
+            }))
+        }
         atomic(stem.resolveSibling("${stem.name}.json"), json.toString(2).toByteArray())
         if (System.getProperty("kmeext.visualLint", "report") == "enforce" && findings.isNotEmpty()) updateSummary()
         if (System.getProperty("kmeext.visualLint", "report") == "enforce" && findings.isNotEmpty()) {

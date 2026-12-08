@@ -9,6 +9,7 @@ import android.text.Layout
 import android.view.View
 import android.widget.TextView
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.pow
 
 private val linear = DoubleArray(256) {
@@ -90,19 +91,37 @@ private fun Layout.textTop(view: TextView): Int {
     }
 }
 
-internal fun textMask(text: HostText, g: ViewGeometry): Mask {
+internal data class TextMasks(val glyph: Mask, val halo: Mask?, val reach: Int)
+
+internal fun textMask(text: HostText, g: ViewGeometry): Mask = textMasks(text, g, includeHalo = false).glyph
+
+internal fun textMasks(text: HostText, g: ViewGeometry, includeHalo: Boolean = true): TextMasks {
     val paint = text.layout.paint
     val original = paint.color
-    return Mask.draw(g.visible(text.view)) { canvas ->
+    val radius = paint.shadowLayerRadius
+    val dx = paint.shadowLayerDx
+    val dy = paint.shadowLayerDy
+    val shadow = paint.shadowLayerColorLong
+    val alpha = Color.alpha(paint.shadowLayerColor)
+    val bounds = g.visible(text.view)
+    fun draw() = Mask.draw(bounds) { canvas ->
         canvas.concat(g.matrix(text.view))
         canvas.translate(text.left.toFloat(), text.top.toFloat())
-        try {
-            // White supplies alpha/coverage only. No synthetic color enters the contrast calculation.
-            paint.color = Color.WHITE
-            text.layout.draw(canvas)
-        } finally {
-            paint.color = original
-        }
+        text.layout.draw(canvas)
+    }
+    try {
+        // White supplies alpha/coverage only. Both contrast samples come from the real screenshot.
+        paint.color = Color.WHITE
+        paint.clearShadowLayer()
+        val glyph = draw()
+        if (!includeHalo || radius <= 0f || alpha == 0) return TextMasks(glyph, null, 6)
+        paint.setShadowLayer(radius, dx, dy, Color.argb(alpha, 255, 255, 255))
+        val halo = draw()
+        val reach = ceil(radius * 3 + maxOf(abs(dx), abs(dy))).toInt() + 6
+        return TextMasks(glyph, halo, reach)
+    } finally {
+        paint.color = original
+        if (radius > 0f) paint.setShadowLayer(radius, dx, dy, shadow)
     }
 }
 
@@ -127,7 +146,10 @@ internal fun drawnImageMask(view: android.widget.ImageView, g: ViewGeometry): Ma
     }
 }
 
-internal fun localContrast(pixels: Pixels, mask: Mask, area: Rect, radius: Int = 6): Double? {
+internal fun localContrast(
+    pixels: Pixels, mask: Mask, area: Rect, radius: Int = 6,
+    searchPastGap: Boolean = true, eligible: ((Int, Int) -> Boolean)? = null,
+): Double? {
     val strengths = ArrayList<Double>()
     val ink = mask.ink(area)
     if (ink.isEmpty) return null
@@ -146,8 +168,9 @@ internal fun localContrast(pixels: Pixels, mask: Mask, area: Rect, radius: Int =
                 val by = y + dy * step
                 if (bx !in 0 until pixels.width || by !in 0 until pixels.height) break
                 if (mask.alpha(bx, by) == 0) {
-                    nearby += ratio(pixels[x, y], pixels[bx, by])
-                    break
+                    val accepted = eligible?.invoke(bx, by) != false
+                    if (accepted) nearby += ratio(pixels[x, y], pixels[bx, by])
+                    if (accepted || !searchPastGap) break
                 }
             }
         }
