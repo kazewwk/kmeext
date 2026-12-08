@@ -8,11 +8,10 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
 import android.graphics.LightingColorFilter
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
@@ -32,7 +31,9 @@ import io.github.kazewwk.kmeext.adapter.qq.QqTabDestination.SPACE
 import io.github.kazewwk.kmeext.render.NinePatchFactory
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Background
+import io.github.kazewwk.kmeext.theme.model.ColorContrast
 import io.github.kazewwk.kmeext.theme.model.IconSpec
+import io.github.kazewwk.kmeext.theme.model.ThemeColor
 import io.github.kazewwk.kmeext.theme.model.VisualState
 import kotlin.math.roundToInt
 
@@ -53,6 +54,7 @@ internal class QqKmeerNavigationView(
     private val paper = if (dark) qqSurfaceColor(null, true) else Color.WHITE
     private val accent = (theme.model.color("iconSelected") ?: theme.model.color("accent")
         ?: theme.model.color("primary"))?.argb ?: 0xff943650.toInt()
+    private val primary = ThemeColor((theme.model.color("primary")?.argb ?: accent) or Color.BLACK)
     private val iris = qqReadableColor(accent, paper)
     private val messageBadges = mutableListOf<TextView>()
     private val flying = mutableListOf<View>()
@@ -102,7 +104,7 @@ internal class QqKmeerNavigationView(
         val neededWidth = side + size * (if (ling) 2 else 1) + dp(62)
         if (fullWidth < neededWidth || fullHeight < bottom + size * 4 + dp(12)) return false
         val opener = asset("tab.expand") ?: return false
-        launcher = icon(if (module == "hana") contrastInk(opener, selected = true, darkPlate = dark) else opener).apply {
+        launcher = icon(opener).apply {
             contentDescription = "展开快捷导航"
             isFocusable = true
             setOnClickListener { setExpanded(!expanded) }
@@ -119,7 +121,7 @@ internal class QqKmeerNavigationView(
             entry(button(switch), side + size, size)
             if (canSearch) {
                 val art = asset("tab.search") ?: asset("titleBar.search") ?: NavigationGlyph("search", iris, density)
-                val search = icon(toned(art, selected = false)).apply {
+                val search = icon(art).apply {
                     contentDescription = "搜索"
                     isFocusable = true
                     setOnClickListener {
@@ -147,7 +149,7 @@ internal class QqKmeerNavigationView(
         val size = dp(80)
         val bottom = dp(30)
         val opener = asset("tab.expandFlan") ?: asset("tab.expand") ?: return false
-        launcher = icon(contrastInk(opener, selected = true, darkPlate = dark)).apply {
+        launcher = icon(opener).apply {
             contentDescription = "展开快捷导航"
             isFocusable = true
             setOnClickListener { setExpanded(!expanded) }
@@ -254,7 +256,7 @@ internal class QqKmeerNavigationView(
             background = railSurface
             setPadding(padding, 0, padding, 0)
         }
-        for (destination in stock) {
+        for ((index, destination) in stock.withIndex()) {
             val cell = FrameLayout(context)
             bar.addView(cell, LinearLayout.LayoutParams(0, -1, 1f))
             val control = button(destination).apply {
@@ -265,6 +267,22 @@ internal class QqKmeerNavigationView(
                 }
             }
             cell.addView(control, LayoutParams(size, size, Gravity.CENTER))
+            if (control.isSelected) {
+                val art = (control.getChildAt(0) as ImageView).drawable
+                val dotSize = dp(6)
+                val requestedTop = (height - size) / 2 + artworkBottom(art, size) + dp(6)
+                val dotTop = minOf(requestedTop, height - dotSize)
+                control.translationY = (dotTop - requestedTop).toFloat()
+                val x = padding + ((width - 2 * padding) * (index + .5f) / stock.size).toInt()
+                val surface = railSurface.colorAt(width, height, x, dotTop + dotSize / 2)
+                val color = checkNotNull(ColorContrast.adjust(primary, surface, 3.0))
+                cell.addView(View(context).apply {
+                    tag = "qq-navigation-selected-dot"
+                    background = rounded(color.argb, 3)
+                }, LayoutParams(dotSize, dotSize, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+                    topMargin = dotTop
+                })
+            }
         }
         atBottom(bar, width, height, side, bottom)
         return true
@@ -385,9 +403,9 @@ internal class QqKmeerNavigationView(
 
     private fun button(destination: QqTabDestination, supplemental: Boolean = false): FrameLayout {
         val selected = page == destination.page
-        val drawable = artKeys(destination).firstNotNullOfOrNull { asset(it, selected) }
+        val drawable = artKeys(destination).firstNotNullOfOrNull(::asset)
             ?: NavigationGlyph(destination.page, qqReadableColor(if (selected) accent else inkColor(), paper), density)
-        val art = icon(toned(drawable, selected)).apply {
+        val art = icon(drawable).apply {
             if (supplemental) {
                 background = rounded(paper, 25)
                 scaleType = ImageView.ScaleType.CENTER
@@ -431,11 +449,8 @@ internal class QqKmeerNavigationView(
 
     private fun available(keys: List<String>) = keys.any { asset(it) != null }
 
-    private fun asset(key: String, selected: Boolean = false): Drawable? {
-        val state = if (selected) VisualState.SELECTED else VisualState.NORMAL
-        val spec = theme.model.icons[key]
-        val file = (spec?.forState(state) as? IconSpec.Image)?.src
-            ?: (spec?.forState(VisualState.NORMAL) as? IconSpec.Image)?.src ?: return null
+    private fun asset(key: String): Drawable? {
+        val file = (theme.model.icons[key]?.forState(VisualState.NORMAL) as? IconSpec.Image)?.src ?: return null
         return runtime.image(this, file)
     }
 
@@ -449,85 +464,47 @@ internal class QqKmeerNavigationView(
         return NinePatchFactory.create(bitmap, autoNinePatch = true) ?: BitmapDrawable(resources, bitmap)
     }
 
-    private fun toned(drawable: Drawable, selected: Boolean): Drawable {
-        if (!dark) return contrastInk(drawable, selected)
-        if (drawable !is BitmapDrawable) return drawable
-        val matrix = ColorMatrix().apply {
-            setSaturation(if (selected) 1f else .72f)
-            val gain = if (selected) 1.13f else 1.01f
-            postConcat(ColorMatrix().apply { setScale(gain, gain, gain, 1f) })
-        }
-        drawable.colorFilter = ColorMatrixColorFilter(matrix)
-        return drawable
-    }
-
-    /** Preserve transparent edges and pale button plates while adjusting the colored artwork. */
-    private fun contrastInk(drawable: Drawable, selected: Boolean, darkPlate: Boolean = false): Drawable {
-        if (drawable !is BitmapDrawable) return drawable
-        val original = drawable.bitmap
-        val scale = minOf(1f, maxOf(320, dp(100)).toFloat() / maxOf(original.width, original.height))
-        val width = (original.width * scale).roundToInt().coerceAtLeast(1)
-        val height = (original.height * scale).roundToInt().coerceAtLeast(1)
-        val image = Bitmap.createScaledBitmap(original, width, height, true)
-        val pixels = IntArray(width * height)
-        image.getPixels(pixels, 0, width, 0, 0, width, height)
-        if (image !== original) image.recycle()
-        if (darkPlate) applyDarkPlate(pixels)
-        else if (!applyLightInk(pixels, selected)) return drawable
-        val painted = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
-        painted.density = original.density
-        return BitmapDrawable(resources, painted)
-    }
-
-    private fun applyDarkPlate(pixels: IntArray) {
-        val surface = theme.model.color("surface")?.argb ?: paper
-        for (i in pixels.indices) {
-            val color = pixels[i]
-            val weight = (1f - (chroma(color) - 8) / 16f).coerceIn(0f, 1f)
-            if (Color.alpha(color) == 0 || weight == 0f) continue
-            fun channel(value: Int, base: Int): Int {
-                val elevated = (base + (255 - base) * .12f) / 255f
-                return (value * (1f - weight + elevated * weight)).roundToInt()
+    // The Kmeer bitmaps include transparent margins. Measure the gap from the visible art.
+    private fun artworkBottom(drawable: Drawable, size: Int): Int {
+        val image = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val width = drawable.intrinsicWidth.coerceAtLeast(1)
+        val height = drawable.intrinsicHeight.coerceAtLeast(1)
+        val scale = size.toFloat() / maxOf(width, height)
+        val left = ((size - width * scale) / 2).roundToInt()
+        val top = ((size - height * scale) / 2).roundToInt()
+        return try {
+            drawable.paintAt(Canvas(image), Rect(left, top, size - left, size - top))
+            val row = IntArray(size)
+            for (y in size - 1 downTo 0) {
+                image.getPixels(row, 0, size, 0, y, size, 1)
+                if (row.any { Color.alpha(it) >= 128 }) return y + 1
             }
-            pixels[i] = Color.argb(Color.alpha(color), channel(Color.red(color), Color.red(surface)),
-                channel(Color.green(color), Color.green(surface)), channel(Color.blue(color), Color.blue(surface)))
+            size
+        } finally {
+            image.recycle()
         }
     }
 
-    private fun applyLightInk(pixels: IntArray, selected: Boolean): Boolean {
-        val sample = pixels.asSequence().filterIndexed { index, _ -> index % 31 == 0 }
-            .filter { Color.alpha(it) >= 220 && chroma(it) >= 24 }
-            .sortedBy { Color.luminance(it) }.toList()
-        if (sample.isEmpty()) return false
-        val pigment = sample[sample.size / 4]
-        val target = if (selected) .235f else .22f
-        val saturation = if (selected) 1f else .72f
-        var gain = 1f
-        while (gain > .55f && Color.luminance(shadePigment(pigment, gain, saturation)) > target) {
-            gain -= .025f
+    private fun Drawable.colorAt(width: Int, height: Int, x: Int, y: Int): ThemeColor {
+        val sample = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        return try {
+            sample.eraseColor(paper)
+            val canvas = Canvas(sample).apply { translate(-x.toFloat(), -y.toFloat()) }
+            paintAt(canvas, Rect(0, 0, width, height))
+            ThemeColor(sample.getPixel(0, 0))
+        } finally {
+            sample.recycle()
         }
-        if (gain == 1f && selected) return false
-        for (i in pixels.indices) {
-            val pixel = pixels[i]
-            val weight = ((chroma(pixel) - 8) / 16f).coerceIn(0f, 1f)
-            if (Color.alpha(pixel) != 0 && weight > 0f) {
-                pixels[i] = shadePigment(pixel, 1f - (1f - gain) * weight, 1f - (1f - saturation) * weight)
-            }
-        }
-        return true
     }
 
-    private fun chroma(color: Int): Int {
-        val red = Color.red(color)
-        val green = Color.green(color)
-        val blue = Color.blue(color)
-        return maxOf(red, green, blue) - minOf(red, green, blue)
-    }
-
-    private fun shadePigment(color: Int, gain: Float, saturation: Float): Int {
-        val gray = .213f * Color.red(color) + .715f * Color.green(color) + .072f * Color.blue(color)
-        fun channel(value: Int): Int = ((gray + (value - gray) * saturation) * gain).roundToInt()
-        return Color.argb(Color.alpha(color), channel(Color.red(color)), channel(Color.green(color)), channel(Color.blue(color)))
+    private fun Drawable.paintAt(canvas: Canvas, area: Rect) {
+        val previousBounds = copyBounds()
+        bounds = area
+        try {
+            draw(canvas)
+        } finally {
+            bounds = previousBounds
+        }
     }
 
     private fun icon(drawable: Drawable) = ImageView(context).apply {
