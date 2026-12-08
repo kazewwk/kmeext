@@ -1,5 +1,6 @@
 package io.github.kazewwk.kmeext.kmeer
 
+import java.io.InputStream
 import java.nio.file.Path
 import java.util.Base64
 
@@ -92,6 +93,10 @@ class KmeerResource private constructor(
     constructor(variants: Map<KmeerDensity, ByteArray>) : this(variants, variants.mapValues { KmeerAsset(it.value) })
 
     val variants: Map<KmeerDensity, ByteArray> get() = memory ?: assets.mapValues { it.value.bytes() }
+
+    val sizes: Map<KmeerDensity, Long> get() = assets.mapValues { it.value.size }
+
+    fun open(density: KmeerDensity): InputStream? = assets[density]?.open()
 
     fun preferred(density: KmeerDensity): ByteArray? = preferredAsset(density)?.bytes()
 

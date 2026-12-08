@@ -5,6 +5,7 @@ import android.content.Context
 import io.github.kazewwk.kmeext.kmeer.KmeerDensity
 import io.github.kazewwk.kmeext.kmeer.KmeerStringCodec
 import io.github.kazewwk.kmeext.kmeer.KmeerTheme
+import io.github.kazewwk.kmeext.kmeer.KmeerVideoParts
 import io.realm.DynamicRealm
 import io.realm.DynamicRealmObject
 import io.realm.Realm
@@ -14,11 +15,11 @@ import io.realm.internal.OsObjectSchemaInfo
 import io.realm.internal.OsRealmConfig
 import io.realm.internal.OsSchemaInfo
 import io.realm.internal.OsSharedRealm
+import java.io.DataInputStream
 import java.nio.file.Path
 
 internal object KmeerRealmWriter {
     private const val SCHEMA = 4L
-    private const val VIDEO_PART_BYTES = 5_200_000
     const val MAX_KMEER_COVER_BYTES = 12_388_888
 
     fun configuration(path: Path, key: ByteArray): RealmConfiguration =
@@ -62,26 +63,22 @@ internal object KmeerRealmWriter {
                 for ((id, resource) in theme.resources) {
                     val row = database.createObject("AobaImage").apply { setString("id", id) }
                     val segments = mutableMapOf<Int, DynamicRealmObject>()
-                    for ((density, bytes) in resource.variants) {
-                        if (id.endsWith("_anim_bg")) {
-                            val count = (bytes.size + VIDEO_PART_BYTES - 1) / VIDEO_PART_BYTES
-                            require(count > 0) { "Empty Kmeer video: $id" }
-                            val lastPart = bytes.size % VIDEO_PART_BYTES
-                            // The Kmeer reader ignores raw binary values of at most 20 bytes.
-                            // Keep the final slice large enough for its native reader.
-                            val shift = if (count > 1 && lastPart in 1..20) 21 - lastPart else 0
-                            row.setString(density.field, count.toString())
-                            var start = 0
-                            repeat(count) { n ->
-                                val part = segments.getOrPut(n) {
-                                    database.createObject("AobaImage").apply { setString("id", "$id.$n") }
+                    for ((density, size) in resource.sizes) {
+                        DataInputStream(requireNotNull(resource.open(density))).use { input ->
+                            if (id.endsWith("_anim_bg")) {
+                                val lengths = KmeerVideoParts.lengths(size)
+                                row.setString(density.field, lengths.size.toString())
+                                lengths.forEachIndexed { n, length ->
+                                    val part = segments.getOrPut(n) {
+                                        database.createObject("AobaImage").apply { setString("id", "$id.$n") }
+                                    }
+                                    part.writeMedia(density, ByteArray(length).also(input::readFully))
                                 }
-                                val end = minOf(bytes.size, (n + 1) * VIDEO_PART_BYTES -
-                                    if (n == count - 2) shift else 0)
-                                part.writeMedia(density, bytes.copyOfRange(start, end))
-                                start = end
+                            } else {
+                                require(size <= 0xFFFFF8) { "Kmeer 素材 $id 超过 Realm 单字段上限" }
+                                row.writeMedia(density, ByteArray(size.toInt()).also(input::readFully))
                             }
-                        } else row.writeMedia(density, bytes)
+                        }
                     }
                 }
             }

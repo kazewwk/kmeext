@@ -176,7 +176,7 @@ class DefaultKmeerExporter(context: Context, private val manager: KmeextManager)
             originalCover.contentEquals(theme.preview) && preview.size <= maxCover -> preview
             else -> originalCover.reencodePng("主题封面") { it.size <= maxCover }
         }
-        return mapping.copy(theme = theme.copy(preview = preview, cover = cover))
+        return mapping.copy(theme = theme.copy(preview = preview, cover = cover)).forCmoVideos()
     }
 
     private fun neutralPreview(): ByteArray = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888).apply {

@@ -27,6 +27,21 @@ data class KmeerExportMapping(
     val checklist: KmeerExportChecklist,
     val hostRepairs: List<String> = emptyList(),
 ) {
+    fun forCmoVideos(): KmeerExportMapping {
+        val downgraded = mutableListOf<KmeerExportOmission>()
+        val resources = theme.resources.mapValues { (id, resource) ->
+            val counts = resource.assets.values.map { KmeerVideoParts.count(it.size) }.toSet()
+            if (!id.endsWith("_anim_bg") || counts.size <= 1) resource else {
+                // m3920 selects a count by device tier. m3915 can then independently force QHD.
+                val tier = KmeerDensity.entries.last { it in resource.assets }
+                downgraded += KmeerExportOmission(id, "各档视频分片数量不同，已统一使用 ${tier.name} 视频")
+                KmeerResource.fromAssets(mapOf(KmeerDensity.QHD to resource.assets.getValue(tier)))
+            }
+        }
+        return copy(theme = theme.copy(resources = resources),
+            checklist = checklist.copy(omissions = checklist.omissions + downgraded))
+    }
+
     companion object {
         fun from(theme: LoadedTheme): KmeerExportMapping = ThemeMapping(theme).build()
     }
