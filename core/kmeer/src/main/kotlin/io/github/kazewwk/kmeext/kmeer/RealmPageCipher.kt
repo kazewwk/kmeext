@@ -29,7 +29,7 @@ object RealmPageCipher {
     fun decrypt(encrypted: ByteArray, key: ByteArray): ByteArray = decrypt(encrypted, key, 0)
 
     internal fun decrypt(
-        file: RandomAccessInput, key: ByteArray, offset: Int, output: OutputStream, checkpoint: () -> Unit,
+        file: RandomAccessInput, key: ByteArray, offset: Int, output: OutputStream, checkpoint: () -> Unit = {},
     ) {
         val reader = pages(file, key, offset.toLong(), checkpoint)
         val page = ByteArray(PAGE_SIZE)

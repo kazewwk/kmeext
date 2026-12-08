@@ -9,6 +9,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import io.github.kazewwk.kmeext.manager.api.HostApp
 import io.github.kazewwk.kmeext.manager.api.PreviewAssets
@@ -59,7 +60,7 @@ class ManagerUiTest {
         }
         val toggle = compose.onNodeWithText("下拉进入小程序")
         toggle.assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Off))
-        toggle.performClick()
+        toggle.performScrollTo().performClick()
         toggle.assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
         compose.runOnIdle { assertEquals(true, manager.kmeerLab.settings.value.display?.pullDownMiniApps) }
     }
