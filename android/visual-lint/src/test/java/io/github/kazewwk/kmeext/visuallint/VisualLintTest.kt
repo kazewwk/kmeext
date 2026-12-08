@@ -125,6 +125,23 @@ class VisualLintTest {
         inspect(VisualScene(root, ellipsisAllowed = setOf(title))).expect(Rule.V4, false)
     }
 
+    @Test fun v4AllowsWhitespaceConsumedByAWordWrap() {
+        val root = root()
+        val content = PressureContent.longMessage
+        val width = 720
+        val paint = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textSize = 48f }
+        val layout = android.text.StaticLayout.Builder.obtain(content, 0, content.length, paint, width)
+            .setIncludePad(false).build()
+        val text = object : View(context) {
+            override fun onDraw(canvas: android.graphics.Canvas) = layout.draw(canvas)
+        }
+        root.place(text, 0, 0, width, layout.height)
+        val frame = inspect(VisualScene(root, hostText = { listOf(HostText(text, layout, 0, 0)) }))
+        val widest = (0 until layout.lineCount).maxOf(layout::getLineWidth)
+        assertTrue("$width px available, full line width $widest", widest > width + 1)
+        frame.expect(Rule.V4, false)
+    }
+
     @Test fun v5RequiresNativeCenterHitAndTouchSize() {
         val root = root()
         val control = box(Color.DKGRAY).apply { isClickable = true }

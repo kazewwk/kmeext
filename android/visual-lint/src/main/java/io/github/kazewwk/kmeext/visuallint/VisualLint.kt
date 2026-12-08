@@ -109,7 +109,8 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
             val end = if (last >= 0) layout.getLineEnd(last) else 0
             val missingLine = end < content.length || content.endsWith('\n') &&
                 (last < 0 || layout.getLineStart(last) != content.length)
-            val widest = (0 until layout.lineCount).maxOfOrNull(layout::getLineWidth) ?: 0f
+            // Line width includes the trailing separator consumed at a soft wrap.
+            val widest = (0 until layout.lineCount).maxOfOrNull(layout::getLineMax) ?: 0f
             val availableWidth = view.width - (widget?.compoundPaddingLeft ?: view.paddingLeft) -
                 (widget?.compoundPaddingRight ?: view.paddingRight)
             if (ellipsized && widget !in scene.ellipsisAllowed) {
