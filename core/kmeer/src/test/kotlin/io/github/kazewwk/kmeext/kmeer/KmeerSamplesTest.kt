@@ -7,6 +7,7 @@ import io.github.kazewwk.kmeext.theme.ThemeJson
 import io.github.kazewwk.kmeext.theme.HostTarget
 import io.github.kazewwk.kmeext.theme.ThemeResolver
 import io.github.kazewwk.kmeext.theme.model.Background
+import io.github.kazewwk.kmeext.theme.model.IconSpec
 import io.github.kazewwk.kmeext.theme.model.LayerEnter
 import io.github.kazewwk.kmeext.theme.model.ScrollAnchor
 import io.github.kazewwk.kmeext.theme.model.SurfaceStyle
@@ -101,6 +102,9 @@ class KmeerSamplesTest {
                 for (app in HostTarget.entries) {
                     val light = resolved.view(app)
                     val darkView = resolved.view(app, true)
+                    if (app == HostTarget.QQ && host == "flower") {
+                        assertTrue(light.model.icons["drawer.lab"] is IconSpec.Image, "$variant Lab artwork")
+                    }
                     val lightChat = light.model.surface("chat")
                     val darkChat = darkView.model.surface("chat")
                     assertEquals(lightChat.background, darkChat.background)

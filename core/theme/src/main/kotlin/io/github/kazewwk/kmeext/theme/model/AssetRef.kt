@@ -95,6 +95,7 @@ object IconKeys {
         "input.send", "input.panel",
         "drawer.settings", "drawer.help", "drawer.groups", "drawer.wallet", "drawer.files", "drawer.favorites",
         "drawer.scan", "drawer.checkIn", "drawer.checkedIn", "drawer.avatarFrame", "drawer.footerAvatarFrame", "drawer.back",
+        "drawer.lab", "drawer.mod", "drawer.modTop", "drawer.section",
         "contacts.newFriend", "contacts.groupNotice", "contacts.arrow",
         "settings.arrow", "settings.avatarFrame", "secondary.left", "secondary.right", "dialog.close",
         "list.unpinned", "list.expand", "list.collapse", "list.expandBottom", "list.unreadDotActive",
