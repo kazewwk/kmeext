@@ -494,14 +494,6 @@
           "qhd": "assets/kmeer/home_tab_ico_kj.qhd.png",
           "preferred": "qhd"
         },
-        "list.unreadDot": {
-          "qhd": "assets/kmeer/home_msgbox_ico.qhd.png",
-          "preferred": "qhd"
-        },
-        "list.unreadDotActive": {
-          "qhd": "assets/kmeer/home_msgbox_ico_unmsg.qhd.png",
-          "preferred": "qhd"
-        },
         "titleBar.back": {
           "qhd": "assets/kmeer/chat_titlebar_ico_back.qhd.png",
           "preferred": "qhd"
@@ -666,6 +658,18 @@
         },
         "dialog.close": {
           "qhd": "assets/kmeer/dialog_close.qhd.png",
+          "preferred": "qhd"
+        },
+        "titleBar.user": {
+          "qhd": "assets/kmeer/home_top_ico_user.qhd.png",
+          "preferred": "qhd"
+        },
+        "homeHeader.messageBox": {
+          "qhd": "assets/kmeer/home_msgbox_ico.qhd.png",
+          "preferred": "qhd"
+        },
+        "homeHeader.messageBoxUnread": {
+          "qhd": "assets/kmeer/home_msgbox_ico_unmsg.qhd.png",
           "preferred": "qhd"
         }
       },

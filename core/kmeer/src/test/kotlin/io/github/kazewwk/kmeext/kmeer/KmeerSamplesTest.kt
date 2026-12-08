@@ -160,7 +160,7 @@ class KmeerSamplesTest {
             assertEquals(JsonPrimitive(true), special["caseSensitive"])
             assertEquals(JsonPrimitive(0), special["duration"])
             assertEquals(ConversionStatus.BASE, report.entries.single { it.id == "dialog_bg" }.status)
-            assertEquals(ConversionStatus.IGNORED, report.entries.single { it.id == "home_top_ico_user" }.status)
+            assertEquals(ConversionStatus.MAPPED, report.entries.single { it.id == "home_top_ico_user" }.status)
             assertTrue(report.entries.count {
                 it.source == "setting" && it.status == ConversionStatus.MAPPED && it.reason.startsWith("Imported loose ZIP")
             } >= 29)

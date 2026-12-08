@@ -471,14 +471,6 @@
           "qhd": "assets/kmeer/home_tab_ico_kj.qhd.png",
           "preferred": "qhd"
         },
-        "list.unreadDot": {
-          "qhd": "assets/kmeer/home_msgbox_ico.qhd.png",
-          "preferred": "qhd"
-        },
-        "list.unreadDotActive": {
-          "qhd": "assets/kmeer/home_msgbox_ico_unmsg.qhd.png",
-          "preferred": "qhd"
-        },
         "titleBar.back": {
           "qhd": "assets/kmeer/chat_titlebar_ico_back.qhd.png",
           "preferred": "qhd"
@@ -665,12 +657,24 @@
           "qhd": "assets/kmeer/dialog_close.qhd.png",
           "preferred": "qhd"
         },
-        "titleBar.add": {
-          "qhd": "assets/kmeer/home_menubtn_ico.qhd.png",
-          "preferred": "qhd"
-        },
         "drawer.settings": {
           "qhd": "assets/kmeer/side_top_ico_set.qhd.png",
+          "preferred": "qhd"
+        },
+        "homeHeader.messageBox": {
+          "qhd": "assets/kmeer/home_msgbox_ico.qhd.png",
+          "preferred": "qhd"
+        },
+        "homeHeader.messageBoxUnread": {
+          "qhd": "assets/kmeer/home_msgbox_ico_unmsg.qhd.png",
+          "preferred": "qhd"
+        },
+        "homeHeader.avatarFrame": {
+          "qhd": "assets/kmeer/home_head_ico_frame.qhd.png",
+          "preferred": "qhd"
+        },
+        "homeHeader.fold": {
+          "qhd": "assets/kmeer/home_menubtn_ico.qhd.png",
           "preferred": "qhd"
         }
       },

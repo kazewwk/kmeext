@@ -473,14 +473,6 @@
           "qhd": "assets/kmeer/home_tab_ico_kj.qhd.png",
           "preferred": "qhd"
         },
-        "list.unreadDot": {
-          "qhd": "assets/kmeer/home_msgbox_ico.qhd.png",
-          "preferred": "qhd"
-        },
-        "list.unreadDotActive": {
-          "qhd": "assets/kmeer/home_msgbox_ico_unmsg.qhd.png",
-          "preferred": "qhd"
-        },
         "list.pinned": {
           "qhd": "assets/kmeer/home_item_ico_top.qhd.png",
           "preferred": "qhd"
@@ -645,6 +637,24 @@
         },
         "drawer.refresh": {
           "qhd": "assets/kmeer/side_top_re_ico.qhd.png",
+          "preferred": "qhd"
+        },
+        "homeHeader.messageBox": {
+          "qhd": "assets/kmeer/home_msgbox_ico.qhd.png",
+          "preferred": "qhd"
+        },
+        "homeHeader.messageBoxUnread": {
+          "qhd": "assets/kmeer/home_msgbox_ico_unmsg.qhd.png",
+          "preferred": "qhd"
+        },
+        "homeHeader.avatarFrame": {
+          "qhd": "assets/kmeer/home_head_ico_frame.qhd.png",
+          "preferred": "qhd"
+        },
+        "homeHeader.controlsCard": {
+          "hd": "assets/kmeer/home_tab_bg_ccon.hd.9.png",
+          "fhd": "assets/kmeer/home_tab_bg_ccon.fhd.9.png",
+          "qhd": "assets/kmeer/home_tab_bg_ccon.qhd.9.png",
           "preferred": "qhd"
         }
       },

@@ -147,6 +147,9 @@ class KmeerConversionTest {
             "ring_1" to image("RIFF".toByteArray() + ByteArray(4) + "WAVE".toByteArray()),
             "home_search_bg_left" to image(simple),
             "home_item_bg_top" to image(simple),
+            "home_msgbox_ico" to image(simple),
+            "home_msgbox_ico_unmsg" to image(simple),
+            "home_top_ico_user" to image(simple),
             "home_item_bg_untop" to image(simple),
             "home_card_bg" to image(png),
             "bubble" to image(png),
@@ -211,6 +214,12 @@ class KmeerConversionTest {
         assertEquals(JsonPrimitive(120), style.at("layout", "main", "listBottomFade"))
         assertEquals(JsonPrimitive(245), style.at("layout", "main", "collapsedListHeight"))
         assertEquals(JsonPrimitive(false), style.at("layout", "chat", "selfAvatarVisible"))
+        assertNotNull(style.at("icons", "titleBar.user"))
+        assertNotNull(style.at("icons", "homeHeader.messageBox"))
+        assertNotNull(style.at("icons", "homeHeader.messageBoxUnread"))
+        assertNull(style.at("icons").jsonObject["list.unreadDot"])
+        assertNull(style.at("icons").jsonObject["list.unreadDotActive"])
+        assertNull((style.at("components").jsonObject["avatar"] as? JsonObject)?.get("frame"))
         assertNotNull(style.at("components", "searchBar", "left"))
         assertNotNull(style.at("components", "listItem", "card", "background"))
         assertNull(style.at("components", "listItem").jsonObject["pinnedBackground"])

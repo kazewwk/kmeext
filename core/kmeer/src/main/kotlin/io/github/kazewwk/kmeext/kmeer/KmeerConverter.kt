@@ -396,6 +396,8 @@ private class StyleConversion(
         convertDrawerMenu()
         convertAudioAndBurst()
 
+        convertHomeHeaderArt()
+
         val order = (listOf("home_item_bg_untop", "home_card_bg", "home_item_bg_top", "home_msgbox_bg") +
             KmeerSlots.avatarFrameIds + KmeerSlots.rules.keys + theme.resources.keys + theme.settings.keys).distinct()
         for (id in order) {
@@ -527,6 +529,20 @@ private class StyleConversion(
         val text = raw("home_item_title_textcolor")?.let(KmeerValues::color)
         accent?.let { put("tokens.color.accent", JsonPrimitive(it)) }
         text?.let { put("tokens.color.textPrimary", JsonPrimitive(it)) }
+    }
+
+    private fun convertHomeHeaderArt() {
+        for ((name, key) in listOf(
+            "home_head_ico_frame" to "avatarFrame", "home_head_fg" to "avatarForeground",
+            "home_top_card_bg" to "profileCard", "home_msgbox_bg" to "messageBoxCard",
+            "home_topmenu_bg_ccon" to "controlsCard",
+        )) {
+            val path = "icons.homeHeader.$key"
+            media(name, path)?.let { put(listOf("icons", "homeHeader.$key"), it.json) }
+        }
+        raw("home_topmenu_bg_ccon")?.let(KmeerValues::color)?.let {
+            put("tokens.color.qqHomeControls", JsonPrimitive(it))
+        }
     }
 
     private fun direct(id: String, rule: KmeerSlots.Rule) {
@@ -933,20 +949,7 @@ private class StyleConversion(
                     put("kmeerHomeCard", role)
                 }
             }
-        val otherHomeArt = listOf("home_top_card_bg" to "back", "home_head_fg" to "front")
-            .mapNotNull { (key, layer) ->
-                val art = media(key, "decorations.main") ?: return@mapNotNull null
-                buildJsonObject {
-                    put("src", art.json)
-                    put("anchor", "top")
-                    put("scale", "stretch")
-                    put("layer", layer)
-                    put("fadeOnScroll", true)
-                }
-            }
-        if (homeCards.isNotEmpty() || otherHomeArt.isNotEmpty()) {
-            put("decorations.main", JsonArray(homeCards + otherHomeArt))
-        }
+        if (homeCards.isNotEmpty()) put("decorations.main", JsonArray(homeCards))
         val sideArt = listOf("side_top_bg_card" to "back", "side_head_fg" to "front").mapNotNull { (key, layer) ->
             val art = media(key, "decorations.drawer") ?: return@mapNotNull null
             buildJsonObject {

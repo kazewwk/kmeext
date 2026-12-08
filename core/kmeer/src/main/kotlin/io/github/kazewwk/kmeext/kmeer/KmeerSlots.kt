@@ -64,7 +64,7 @@ internal object KmeerSlots {
         "side_bottom_ico_qbr", "side_bottom_ico_qunr", "side_bottom_ico_scr", "side_bottom_ico_wjr", "side_bottom_ico_helpr",
     )
 
-    val avatarFrameIds = listOf("home_head_ico_frame", "home_top_ico_user", "side_top_ico_headbg",
+    val avatarFrameIds = listOf("home_head_ico_frame", "side_top_ico_headbg",
         "side_bottom_ico_headbg", "setting_top_ico_headbg")
 
     val rules = buildMap {
@@ -198,10 +198,16 @@ internal object KmeerSlots {
             "side_bar_card_$i" to "components.drawerPanel.menuBackgrounds.${i - 1}")
         for (i in 1..4) add(Kind.FILL, "dialog_button_$i" to "components.dialog.buttons.${i - 1}")
 
-        icons("home_top_ico_", "titleBar", "logo" to "logo", "search" to "search")
+        icons("home_top_ico_", "titleBar", "logo" to "logo", "search" to "search", "user" to "user")
+        icons("home_", "homeHeader", "msgbox_ico" to "messageBox", "msgbox_ico_unmsg" to "messageBoxUnread",
+            "menubtn_ico" to "fold")
+        add(Kind.COLOR, "home_search_textcolor" to "tokens.color.qqHomeSearch",
+            "home_time_greet_text_color" to "tokens.color.qqHomeGreeting",
+            "home_name_text_color" to "tokens.color.qqHomeName")
+        add(Kind.TEXT, "home_search_text" to "layout.main.kmeerSearchText")
         icons("home_tab_ico_", "tab", "xx" to "message", "lxr" to "contacts", "kj" to "discover")
         icons("home_popmenu_ico_", "popup", "scan" to "scan")
-        icons("home_", "list", "msgbox_ico" to "unreadDot", "msgbox_ico_unmsg" to "unreadDotActive", "item_ico_top" to "pinned",
+        icons("home_", "list", "item_ico_top" to "pinned",
             "item_ico_untop" to "unpinned", "top_ico_listopen" to "expand", "top_ico_listclose" to "collapse",
             "bottom_ico_listopen" to "expandBottom")
         icons("chat_titlebar_ico_", "titleBar", "back" to "back", "backun" to "backUnread", "menu" to "menu")
@@ -225,7 +231,7 @@ internal object KmeerSlots {
             "lab" to "lab", "qrcode" to "qrCode")
         for (id in avatarFrameIds) add(Kind.IMAGE, id to "components.avatar.frame")
         add(Kind.ICON, "dialog_close" to "dialog.close",
-            "home_menubtn_ico" to "titleBar.add", "home_tab_ico_search" to "titleBar.search",
+            "home_tab_ico_search" to "titleBar.search",
             "side_top_ico_set" to "drawer.settings", "side_top_ico_scan" to "drawer.scan",
             "side_top_re_ico" to "drawer.refresh", "side_slide_control_ico" to "drawer.expand")
 
