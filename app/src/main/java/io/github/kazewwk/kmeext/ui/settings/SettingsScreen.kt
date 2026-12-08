@@ -92,7 +92,7 @@ private val FeatureLabels = mapOf(
 )
 
 @Composable
-fun SettingsScreen(onOpenLogs: () -> Unit) {
+fun SettingsScreen(onOpenLogs: () -> Unit, onOpenLab: () -> Unit = {}) {
     val manager = LocalManager.current
     val snackbar = LocalSnackbar.current
     val scope = rememberCoroutineScope()
@@ -159,6 +159,12 @@ fun SettingsScreen(onOpenLogs: () -> Unit) {
                         { v -> scope.launch { manager.settings.update { it.copy(features = it.features + (f to v)) } } },
                     )
                 }
+            }
+        }
+        item {
+            ControlGroup(modifier = Modifier.widthIn(max = 640.dp)) {
+                ListRow("Kmeer 实验室", onClick = onOpenLab, contentPadding = PaddingValues(vertical = Space.xs),
+                    trailing = { Icon(Icons.Rounded.ChevronRight, null, tint = Kmeext.colors.textTertiary) })
             }
         }
         item {

@@ -48,7 +48,11 @@ data class KmeerLab(
     data class Egg(val enabled: Boolean? = null, val reverse: Boolean? = null, val keywords: List<String>? = null)
 
     @Serializable
-    data class Display(val chatBackground: Boolean? = null, val cameraEntry: Boolean? = null)
+    data class Display(
+        val chatBackground: Boolean? = null,
+        val cameraEntry: Boolean? = null,
+        val pullDownMiniApps: Boolean? = null,
+    )
 
     @Serializable
     data class Rotation(val enabled: Boolean? = null, val intervalHours: Int? = null, val scope: Scope? = null) {
@@ -107,7 +111,11 @@ data class KmeerLab(
             chat?.longPressSendVoice ?: fallback.chat?.longPressSendVoice, chat?.inputHint ?: fallback.chat?.inputHint),
         egg = Egg(egg?.enabled ?: fallback.egg?.enabled, egg?.reverse ?: fallback.egg?.reverse,
             egg?.keywords ?: fallback.egg?.keywords),
-        display = Display(display?.chatBackground ?: fallback.display?.chatBackground, display?.cameraEntry ?: fallback.display?.cameraEntry),
+        display = Display(
+            display?.chatBackground ?: fallback.display?.chatBackground,
+            display?.cameraEntry ?: fallback.display?.cameraEntry,
+            display?.pullDownMiniApps ?: fallback.display?.pullDownMiniApps,
+        ),
         rotation = Rotation(rotation?.enabled ?: fallback.rotation?.enabled, rotation?.intervalHours ?: fallback.rotation?.intervalHours,
             rotation?.scope ?: fallback.rotation?.scope),
         experimental = Experimental(experimental?.antiRevoke ?: fallback.experimental?.antiRevoke),
@@ -130,7 +138,7 @@ data class KmeerLab(
             fold = Fold(cutSize = 5, initialFold = true, secondaryFold = true),
             chat = Chat(hidePeerAvatar = false, hideSelfAvatar = false, longPressSendVoice = true),
             egg = Egg(enabled = true, reverse = false, keywords = DEFAULT_EGG_KEYWORDS),
-            display = Display(chatBackground = true, cameraEntry = true),
+            display = Display(chatBackground = true, cameraEntry = true, pullDownMiniApps = false),
             // Kmeer defaults to a sub-hour delay and rotates among all installed themes.
             rotation = Rotation(enabled = false, intervalHours = 0, scope = Rotation.Scope.ALL),
             experimental = Experimental(antiRevoke = false),

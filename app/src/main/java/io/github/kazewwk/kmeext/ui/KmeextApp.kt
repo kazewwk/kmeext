@@ -69,6 +69,7 @@ import io.github.kazewwk.kmeext.manager.api.KmeextManager
 import io.github.kazewwk.kmeext.ui.home.HomeScreen
 import io.github.kazewwk.kmeext.ui.library.LibraryScreen
 import io.github.kazewwk.kmeext.ui.library.ThemeDetailScreen
+import io.github.kazewwk.kmeext.ui.settings.KmeerLabDisplayScreen
 import io.github.kazewwk.kmeext.ui.settings.LogsScreen
 import io.github.kazewwk.kmeext.ui.settings.SettingsScreen
 import io.github.kazewwk.kmeext.ui.studio.StudioScreen
@@ -96,6 +97,7 @@ enum class TopDestination(
 object Routes {
     const val THEME_DETAIL = "theme/{id}"
     const val LOGS = "logs"
+    const val LAB = "lab"
     const val OPEN_KMEER_IMPORT = "openKmeerImport"
     fun themeDetail(id: String) = "theme/$id"
 }
@@ -144,8 +146,12 @@ fun KmeextApp(
                 }
                 composable(TopDestination.Studio.route) { StudioScreen() }
                 composable(TopDestination.Settings.route) {
-                    SettingsScreen(onOpenLogs = { navController.navigate(Routes.LOGS) })
+                    SettingsScreen(
+                        onOpenLogs = { navController.navigate(Routes.LOGS) },
+                        onOpenLab = { navController.navigate(Routes.LAB) },
+                    )
                 }
+                composable(Routes.LAB) { KmeerLabDisplayScreen { navController.popBackStack() } }
                 composable(Routes.THEME_DETAIL) { entry ->
                     ThemeDetailScreen(
                         themeId = entry.arguments?.getString("id").orEmpty(),

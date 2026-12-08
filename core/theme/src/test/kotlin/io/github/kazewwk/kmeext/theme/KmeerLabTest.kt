@@ -21,7 +21,7 @@ class KmeerLabTest {
         assertEquals(KmeerLab.Fold(5, true, true), defaults.fold)
         assertEquals(KmeerLab.Chat(false, false, true, null), defaults.chat)
         assertEquals(KmeerLab.Egg(true, false, KmeerLab.DEFAULT_EGG_KEYWORDS), defaults.egg)
-        assertEquals(KmeerLab.Display(true, true), defaults.display)
+        assertEquals(KmeerLab.Display(true, true, false), defaults.display)
         assertEquals(KmeerLab.Rotation(false, 0, KmeerLab.Rotation.Scope.ALL), defaults.rotation)
         assertEquals(KmeerLab.Experimental(false), defaults.experimental)
 
@@ -73,7 +73,7 @@ class KmeerLabTest {
             fold = KmeerLab.Fold(4, false, true),
             chat = KmeerLab.Chat(true, false, false, ""),
             egg = KmeerLab.Egg(true, true, listOf("assets/egg.png", "彩蛋")),
-            display = KmeerLab.Display(false, true),
+            display = KmeerLab.Display(false, true, pullDownMiniApps = true),
             rotation = KmeerLab.Rotation(true, 48, KmeerLab.Rotation.Scope.MODULE),
             experimental = KmeerLab.Experimental(true),
         )

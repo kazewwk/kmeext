@@ -139,6 +139,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
     private var registered = false
     private val watches = WeakHashMap<Activity, Watch>()
     private val bootstrap = QqChrome(this)
+    private val miniApps = QqMiniApps(this)
     private val rows = QqRows(this)
     private val kmeerLayout = QqKmeerLayout(this)
     private val bubbles = QqBubbles(this)
@@ -170,6 +171,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         bubbles.install()
         kmeerLayout.install()
         bootstrap.install()
+        miniApps.install()
         if (!registered) {
             val callbacks = object : Application.ActivityLifecycleCallbacks {
                 override fun onActivityCreated(activity: Activity, state: Bundle?) {}
@@ -385,6 +387,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         if (tracked == previous && changed) ctx.decorate(activity)
         watch.theme = ctx.theme(activity)
         val activeTheme = watch.theme.takeUnless { tracked.excluded }
+        miniApps.sync(activity, tracked.key, signals.twoLevelOpen)
         kmeerLayout.apply(activity, tracked.key, signals, activeTheme)
         bootstrap.homeNavigation(activity, tracked.key, signals)
         if (changed || tracked != previous) {

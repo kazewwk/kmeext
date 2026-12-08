@@ -110,8 +110,9 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
         val fill = Background.Color(ThemeColor(qqChromeTint(theme)))
         val cardBase = qqSurfaceColor(fill, theme.dark)
         val radius = theme.model.tokens.radius["card"]?.takeIf { it > 0f } ?: 16f
+        val kmeer = theme.model.layout["main"]?.kmeerModule != null
         val accent = theme.model.color("accent")?.argb ?: qqDefaultForeground(theme.dark)
-        for (header in signals.refreshHeaders) {
+        for (header in signals.refreshHeaders.takeUnless { kmeer }.orEmpty()) {
             val wallpaper = runtime.qqTitleSurfaceColor(header, theme.model.surface("main").background, theme.dark)
             for (view in header.tree()) when {
                 view is TextView && view.text.isNotBlank() -> styler.qqWallpaperCaption(view, ink, theme)
@@ -137,14 +138,13 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
                     labels.count { it.parents().any { parent -> parent === candidate } } == 1
             }
         }.distinct()
-        cards.forEach { styler.background(it, fill, radius) }
+        cards.forEach { styler.background(it, if (kmeer) Background.None else fill, if (kmeer) 0f else radius) }
         val wallpaper = runtime.qqTitleSurfaceColor(panel, theme.model.surface("main").background, theme.dark)
         val captions = setOf("最近使用", "下滑查看全部", "下滑查看更多", "Recently Used")
-        val photoDark = theme.dark && theme.model.layout["main"]?.kmeerModule != null
         labels.forEach { label ->
             val card = label.parents().any { it in cards }
-            val titleOnDarkPhoto = photoDark && label.label() in setOf("小程序", "Mini Apps")
-            if (label.label() in captions || titleOnDarkPhoto) styler.qqWallpaperCaption(label, ink, theme)
+            if (kmeer) styler.qqReadableText(label, ink, wallpaper)
+            else if (label.label() in captions) styler.qqWallpaperCaption(label, ink, theme)
             else styler.qqReadableText(label, ink, if (card) cardBase else wallpaper)
         }
     }

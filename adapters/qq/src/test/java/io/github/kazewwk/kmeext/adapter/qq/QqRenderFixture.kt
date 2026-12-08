@@ -22,6 +22,7 @@ import com.tencent.biz.qui.quipagetabbar.QUIPageTabBar
 import com.tencent.aio.part.fitwindow.vb.FitSystemWindowVB
 import com.tencent.aio.widget.bounce.AIORefreshLayout
 import com.tencent.mobileqq.activity.aio.drawer.DrawerOnlineStatusView
+import com.tencent.mobileqq.activity.home.chats.biz.MiniAppRefreshPart
 import com.tencent.mobileqq.activity.contacts.base.HeaderScrollView
 import com.tencent.mobileqq.activity.contacts.base.tabs.ContactsViewPager
 import com.tencent.mobileqq.activity.home.view.TitleAreaHeadLayout
@@ -71,6 +72,9 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
     val messages = mutableListOf<MessageRow>()
     var list: ViewGroup? = null
     var panel: FrameLayout? = null
+    var miniApps: MiniAppRefreshPart? = null
+    var miniAppsRefresh: HongBaoSmartRefreshLayout? = null
+    var closeMiniApps: (() -> Unit)? = null
     var title: TextView? = null
     var shortcuts: PanelIconLinearLayout? = null
     var composer: ViewGroup? = null
@@ -206,8 +210,11 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
             rows += HomeRow(row, fill, avatar, label, index < 2, divider)
         }
 
-        if (screen == "home-pull") {
-            val pulling = ConversationPullRefreshHeaderView(activity).apply { setBackgroundColor(paper) }
+        if (screen in setOf("home-pull", "home-n8")) {
+            val pulling = ConversationPullRefreshHeaderView(activity).apply {
+                setBackgroundColor(paper)
+                if (screen == "home-n8") visibility = View.INVISIBLE
+            }
             refresh.put(pulling, height = 74)
             pulling.put(glyph("刷新", 3, muted), 24, 24, top = 6, gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL)
             pulling.put(text("松开刷新", 13f, muted).apply { gravity = Gravity.CENTER }, height = 36, top = 33)
@@ -247,6 +254,18 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
         if (panelHeight > 0) {
             body.translationY = dp(panelHeight - 50).toFloat()
             area.translationY = dp(panelHeight - 50).toFloat()
+        }
+        if (screen == "home-n8") {
+            miniAppsRefresh = refresh
+            fun showPanel(open: Boolean) {
+                val offset = if (open) dp(702).toFloat() else 0f
+                header.layoutParams = header.layoutParams.apply { height = if (open) dp(752) else 0 }
+                header.visibility = if (open) View.VISIBLE else View.INVISIBLE
+                body.translationY = offset
+                area.translationY = offset
+            }
+            closeMiniApps = { showPanel(false) }
+            miniApps = MiniAppRefreshPart(activity, ::showPanel).also { refresh.releasePull = it::releasePull }
         }
     }
 

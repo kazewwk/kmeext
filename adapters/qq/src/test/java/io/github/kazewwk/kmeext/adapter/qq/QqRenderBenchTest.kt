@@ -10,6 +10,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Typeface
@@ -26,6 +27,7 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.TextView
+import com.tencent.mobileqq.activity.home.chats.biz.MiniAppRefreshPart
 import com.tencent.mobileqq.activity.MultiForwardActivity
 import com.tencent.mobileqq.activity.QPublicFragmentActivity
 import com.tencent.mobileqq.activity.SplashActivity
@@ -765,6 +767,60 @@ class QqRenderBenchTest {
             assertEquals("返回", assistant.lastClickedHostControl)
             assertEquals(false, assistant.list?.isVerticalScrollBarEnabled)
         }
+    }
+
+    @Test fun miniAppsSwitchKeepsNativeRefreshAndCanReopenWithoutRestart() = withThemes { loaded ->
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.hana")
+        Host(temp.root, theme).use { host ->
+            val fixture = host.show("home-n8", false)
+            val part = checkNotNull(fixture.miniApps)
+            assertFalse(part.twoLevelEnabled)
+            pullMiniApps(fixture)
+            assertEquals(1, part.refreshes)
+            assertEquals(View.INVISIBLE, fixture.panel?.visibility)
+
+            host.publish(theme, KmeerLab(display = KmeerLab.Display(pullDownMiniApps = true)))
+            host.awaitArtwork()
+            assertTrue(part.twoLevelEnabled)
+            pullMiniApps(fixture)
+            host.awaitArtwork()
+            val panel = checkNotNull(fixture.panel)
+            assertEquals(View.VISIBLE, panel.visibility)
+            val label = panel.tree().filterIsInstance<TextView>().first { it.text == "天气" }
+            for (view in label.parents().takeWhile { it !== panel }) {
+                val fill = view.background
+                val color = when (fill) {
+                    is ColorDrawable -> fill.color
+                    is GradientDrawable -> fill.color?.defaultColor
+                    null -> Color.TRANSPARENT
+                    else -> null
+                }
+                assertEquals("Transparent mini-app surface on ${view.javaClass.simpleName}", Color.TRANSPARENT, color)
+            }
+            tap(host.activity.findViewById(android.R.id.content), label.parents().first(View::hasOnClickListeners))
+            assertEquals("天气", fixture.lastClickedHostControl)
+
+            host.publish(theme)
+            host.awaitArtwork()
+            assertTrue(part.twoLevelEnabled)
+            checkNotNull(fixture.closeMiniApps).invoke()
+            host.awaitArtwork()
+            assertFalse(part.twoLevelEnabled)
+            pullMiniApps(fixture)
+            assertEquals(2, part.refreshes)
+            host.assertNoHostErrors("mini-app switch")
+        }
+    }
+
+    private fun pullMiniApps(fixture: QqRenderFixture) {
+        val refresh = checkNotNull(fixture.miniAppsRefresh)
+        val start = SystemClock.uptimeMillis()
+        listOf(MotionEvent.ACTION_DOWN to 20, MotionEvent.ACTION_MOVE to 240, MotionEvent.ACTION_UP to 240)
+            .forEach { (action, y) ->
+                val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, fixture.dp(40).toFloat(),
+                    fixture.dp(y).toFloat(), 0)
+                try { assertTrue(refresh.dispatchTouchEvent(event)) } finally { event.recycle() }
+            }
     }
 
     @Test fun pageAvatarBackplatesLeaveTheOriginalPortraitClickable() = withThemes { loaded ->
@@ -2239,6 +2295,8 @@ class QqRenderBenchTest {
                         "qq.bubble.item" to Binder::class.java.getMethod("item"),
                         "qq.list.itemBgInject" to ROW_FILL,
                         "qq.list.pinned" to Conversation::class.java.getMethod("isPinned"),
+                        "qq.list.miniAppsInit" to MiniAppRefreshPart::class.java.getMethod("onInitView", View::class.java),
+                        "qq.list.miniAppsSwitch" to MiniAppRefreshPart::class.java.getMethod("switchTwoLevel", Boolean::class.javaPrimitiveType),
                         "qq.list.draw" to androidx.recyclerview.widget.RecyclerView::class.java.getMethod("draw", Canvas::class.java),
                         "qq.contacts.listDraw" to androidx.viewpager.widget.ViewPager::class.java.getMethod("draw", Canvas::class.java),
                         "qq.contacts.friendChild" to CONTACT_FRIEND,
@@ -2323,6 +2381,11 @@ class QqRenderBenchTest {
                 }
             }
             activity.setContentView(fixture.root)
+            fixture.miniApps?.let { part ->
+                part.onInitView(fixture.root)
+                val method = MiniAppRefreshPart::class.java.getMethod("onInitView", View::class.java)
+                backend.hooks.getValue(method).after!!.invoke(HookCall(part, arrayOf(fixture.root)), null)
+            }
             settle()
             fixture.rows.forEach(::bindConversation)
             fixture.contactRows.forEach(::bindContact)
