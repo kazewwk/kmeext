@@ -459,6 +459,10 @@
         }
       },
       "icons": {
+        "settings.avatarFrame": {
+          "qhd": "assets/kmeer/mod_top_ico_headbg.qhd.png",
+          "preferred": "qhd"
+        },
         "tab.message": {
           "qhd": "assets/kmeer/home_tab_ico_xx.qhd.png",
           "preferred": "qhd"

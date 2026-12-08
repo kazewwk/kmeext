@@ -404,7 +404,7 @@ private class StyleConversion(
         convertHomeHeaderArt()
 
         val order = (listOf("home_item_bg_untop", "home_card_bg", "home_item_bg_top", "home_msgbox_bg") +
-            KmeerSlots.avatarFrameIds + KmeerSlots.rules.keys + theme.resources.keys + theme.settings.keys).distinct()
+            KmeerSlots.rules.keys + theme.resources.keys + theme.settings.keys).distinct()
         for (id in order) {
             val rule = KmeerSlots.rule(id) ?: continue
             val path = rule.path
@@ -538,7 +538,7 @@ private class StyleConversion(
 
     private fun convertHomeHeaderArt() {
         for ((name, key) in listOf(
-            "home_head_ico_frame" to "avatarFrame", "home_head_fg" to "avatarForeground",
+            "home_head_fg" to "avatarForeground",
             "home_top_card_bg" to "profileCard", "home_msgbox_bg" to "messageBoxCard",
             "home_topmenu_bg_ccon" to "controlsCard",
         )) {

@@ -135,6 +135,25 @@ class KmeerConversionTest {
     }
 
     @Test
+    fun importsOpaqueAvatarBackplatesInTheirOwnPageSlots() {
+        val slots = mapOf(
+            "home_head_ico_frame" to "homeHeader.avatarFrame",
+            "side_top_ico_headbg" to "drawer.avatarFrame",
+            "side_bottom_ico_headbg" to "drawer.footerAvatarFrame",
+            "setting_top_ico_headbg" to "settings.avatarFrame",
+        )
+        val source = samplePng()
+        val directory = temporary.resolve("avatar-backplates")
+        val theme = KmeerTheme(4, KmeerThemeInfo("头像底板", hostModule = "flower"),
+            slots.mapValues { image(source) }, emptyMap())
+        KmeerConverter().convert(theme, directory)
+        val style = ThemeJson.parseObject(Files.readAllBytes(directory.resolve("theme.json")), "theme.json")
+        val qq = style.at("apps", "qq").jsonObject
+        for (key in slots.values) assertNotNull(qq.at("icons", key, "qhd"))
+        assertNull((qq["components"] as? JsonObject)?.get("avatar"))
+    }
+
+    @Test
     fun convertsFeaturesAndWritesAnAuditableReport() {
         val png = samplePng(sourceNinePatch = true)
         val simple = samplePng()

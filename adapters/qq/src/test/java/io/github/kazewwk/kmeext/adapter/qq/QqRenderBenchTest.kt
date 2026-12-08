@@ -754,6 +754,35 @@ class QqRenderBenchTest {
         }
     }
 
+    @Test fun pageAvatarBackplatesLeaveTheOriginalPortraitClickable() = withThemes { loaded ->
+        val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
+        val hana = resolver.resolve("kmeer.compat.hana")
+        Host(temp.root, hana).use { host ->
+            fun verify(screen: String, plate: Int, portrait: Int) {
+                val fixture = host.show(screen, false)
+                val content = host.activity.findViewById<View>(android.R.id.content)
+                host.awaitArtwork(650)
+                val image = fixture.root.tree().filterIsInstance<ImageView>().first {
+                    it.contentDescription == "头像" && it.background is QqAvatarPlateDrawable
+                }
+                assertEquals(fixture.dp(plate), (image.background as QqAvatarPlateDrawable).size)
+                assertEquals(fixture.dp(if (screen == "settings") plate else 72), image.width)
+                assertEquals(fixture.dp(portrait), image.width - image.paddingLeft - image.paddingRight)
+                assertEquals(fixture.dp(portrait), image.height - image.paddingTop - image.paddingBottom)
+                val original = image.drawable
+                assertNotNull(original)
+                tap(content, image)
+                assertEquals("头像", fixture.lastClickedHostControl)
+                assertSame(original, image.drawable)
+                host.assertNoHostErrors(screen)
+            }
+            verify("settings", 70, 50)
+            verify("drawer", 68, 62)
+            host.publish(resolver.resolve("kmeer.compat.scarlet"))
+            verify("drawer", 62, 42)
+        }
+    }
+
     @Test fun labLayoutAndBackgroundFlowThroughTheRuntime() = withThemes { loaded ->
         val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.hana")
         Host(temp.root, theme).use { host ->
@@ -1805,6 +1834,7 @@ class QqRenderBenchTest {
         fun newFixture(screen: String, dark: Boolean) = QqRenderFixture(activity, dark).apply {
             when {
                 screen.startsWith("chat") -> chat(screen == "chat-enabled")
+                screen == "settings" -> settings()
                 screen == "login" -> login()
                 screen == "splash" -> startup()
                 screen in setOf("assistant", "forward") -> secondary(screen == "assistant")
@@ -1817,7 +1847,7 @@ class QqRenderBenchTest {
 
         fun show(screen: String, dark: Boolean): QqRenderFixture {
             val type = when (screen) {
-                "assistant" -> QPublicFragmentActivity::class.java
+                "assistant", "settings" -> QPublicFragmentActivity::class.java
                 "forward" -> MultiForwardActivity::class.java
                 else -> SplashActivity::class.java
             }
@@ -1826,6 +1856,8 @@ class QqRenderBenchTest {
                 controller = Robolectric.buildActivity(type)
                 controller.create().start().resume().visible()
             }
+            (activity as? QPublicFragmentActivity)?.fixtureFragment = if (screen == "settings")
+                com.tencent.mobileqq.setting.main.MainSettingFragment() else null
             val fixture = newFixture(screen, dark)
             for (view in fixture.root.tree()) {
                 fun chain(method: Method, canvas: Canvas, draw: () -> Unit) {

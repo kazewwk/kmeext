@@ -200,6 +200,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
         }))
     }
 
+    private val backplates = QqAvatarBackplates(runtime)
     private val header = QqHomeHeader(runtime)
     private val shortcuts = QqHomeShortcuts(runtime, header)
 
@@ -256,7 +257,10 @@ internal class QqChrome(private val runtime: QqRuntime) {
                 if (theme != null) style(bar, Feature.BAR) { surfaces.tab(it, bar, theme) }
             }
             signals.homeAvatar?.let { avatar ->
-                style(avatar, Feature.AVATAR) { it.avatar.qqAvatar(avatar) }
+                style(avatar, Feature.AVATAR) {
+                    if (runtime.theme(activity)?.model?.layout?.get("main")?.kmeerModule == null) it.avatar.qqAvatar(avatar)
+                    else it.avatar.restore(avatar)
+                }
             }
         }
         when (page) {
@@ -374,6 +378,9 @@ internal class QqChrome(private val runtime: QqRuntime) {
             "drawer" -> signals.drawer?.let { drawer(it, signals.drawerList) }
             "settings", "secondary" -> {
                 val theme = runtime.theme(activity)
+                if (page == "settings" && theme != null) ctx.style(activity, Feature.AVATAR) {
+                    backplates.settings(it, signals.views, theme)
+                }
                 val backdrop = theme?.takeIf { page == "secondary" }?.qqSecondarySurface()?.background
                 val itemBackground = theme?.model?.components?.secondary?.itemBackground
                 val darkFill = (itemBackground?.forState(VisualState.NORMAL) as? Background.Color)?.takeIf {
@@ -576,6 +583,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
         val parts = qqDrawerParts(menu, labels, header)
         val theme = runtime.theme(root.context) ?: return
         val skin = theme.model.components.drawerPanel
+        style(root, Feature.AVATAR) { backplates.drawer(it, root, theme) }
         style(root) { styler ->
             parts.profile?.let { styler.components.drawerProfile(it, parts.nickname) }
             parts.groups.forEachIndexed { index, group ->

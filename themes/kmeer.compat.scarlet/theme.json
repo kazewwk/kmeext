@@ -388,6 +388,14 @@
         }
       },
       "icons": {
+        "drawer.avatarFrame": {
+          "qhd": "assets/kmeer/side_top_ico_headbg.qhd.png",
+          "preferred": "qhd"
+        },
+        "settings.avatarFrame": {
+          "qhd": "assets/kmeer/setting_top_ico_headbg.qhd.png",
+          "preferred": "qhd"
+        },
         "titleBar.logo": {
           "qhd": "assets/kmeer/home_top_ico_logo.qhd.png",
           "preferred": "qhd"

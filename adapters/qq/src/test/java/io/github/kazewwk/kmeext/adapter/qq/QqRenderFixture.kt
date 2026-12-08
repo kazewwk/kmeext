@@ -388,7 +388,9 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
         scrolling.addView(body, FrameLayout.LayoutParams(-1, -2))
         val profile = FrameLayout(activity)
         body.addView(profile, LinearLayout.LayoutParams(-1, dp(226)))
-        profile.put(avatar(0), 72, 72, start = 23, top = 32)
+        profile.put(avatar(0).apply {
+            setOnClickListener { lastClickedHostControl = "头像" }
+        }, 72, 72, start = 23, top = 32)
         profile.put(text("南星", 23f), height = 45, start = 24, top = 104)
         profile.put(text("个人资料", 14f).apply {
             setOnClickListener { lastClickedHostControl = "个人资料" }
@@ -410,6 +412,19 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
                 group.addView(action, LinearLayout.LayoutParams(-1, dp(49)))
             }
         }
+    }
+
+    fun settings() {
+        root.setBackgroundColor(paper)
+        val header = FrameLayout(activity)
+        root.put(header, height = 104, top = 24, start = 15, end = 15)
+        header.put(glyph("返回", 6, ink).apply {
+            setOnClickListener { lastClickedHostControl = "返回" }
+        }, width = 42, height = 50, top = 20)
+        header.put(text("设置", 20f), height = 50, start = 48, top = 20, end = 85)
+        header.put(avatar(0).apply {
+            setOnClickListener { lastClickedHostControl = "头像" }
+        }, width = 56, height = 56, end = 10, top = 12, gravity = Gravity.TOP or Gravity.END)
     }
 
     fun login() {

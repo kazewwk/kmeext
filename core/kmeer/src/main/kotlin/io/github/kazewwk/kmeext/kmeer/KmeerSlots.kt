@@ -60,9 +60,6 @@ internal object KmeerSlots {
         "side_bottom_ico_qbr", "side_bottom_ico_qunr", "side_bottom_ico_scr", "side_bottom_ico_wjr", "side_bottom_ico_helpr",
     )
 
-    val avatarFrameIds = listOf("home_head_ico_frame", "side_top_ico_headbg",
-        "side_bottom_ico_headbg", "setting_top_ico_headbg")
-
     val rules = buildMap {
         fun add(kind: Kind, vararg slots: Pair<String, String>) {
             for ((id, path) in slots) check(put(id, Rule(kind, path)) == null) { "Duplicate Kmeer slot $id" }
@@ -228,7 +225,12 @@ internal object KmeerSlots {
         icons("setting_top_ico_", "settings", "left" to "arrow")
         icons("setting_item_ico_", "settings.item", "right" to "arrow", "set" to "settings", "help" to "help",
             "lab" to "lab", "qrcode" to "qrCode")
-        for (id in avatarFrameIds) add(Kind.IMAGE, id to "components.avatar.frame")
+        add(Kind.ICON,
+            "home_head_ico_frame" to "homeHeader.avatarFrame",
+            "side_top_ico_headbg" to "drawer.avatarFrame",
+            "side_bottom_ico_headbg" to "drawer.footerAvatarFrame",
+            "setting_top_ico_headbg" to "settings.avatarFrame",
+        )
         add(Kind.ICON, "dialog_close" to "dialog.close",
             "home_tab_ico_search" to "titleBar.search",
             "side_top_ico_set" to "drawer.settings", "side_top_ico_scan" to "drawer.scan",

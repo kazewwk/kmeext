@@ -235,6 +235,14 @@
         ]
       },
       "icons": {
+        "drawer.avatarFrame": {
+          "qhd": "assets/kmeer/side_top_ico_headbg.qhd.png",
+          "preferred": "qhd"
+        },
+        "settings.avatarFrame": {
+          "qhd": "assets/kmeer/mod_top_ico_headbg.qhd.png",
+          "preferred": "qhd"
+        },
         "tab.expand": {
           "qhd": "assets/kmeer/home_tab_ico_open.qhd.png",
           "preferred": "qhd"
@@ -492,12 +500,6 @@
             "hd": "assets/kmeer/home_item_bg_top.hd.9.png",
             "fhd": "assets/kmeer/home_item_bg_top.fhd.9.png",
             "qhd": "assets/kmeer/home_item_bg_top.qhd.9.png"
-          }
-        },
-        "avatar": {
-          "frame": {
-            "qhd": "assets/kmeer/home_head_ico_frame.qhd.png",
-            "preferred": "qhd"
           }
         },
         "card": {
@@ -1029,12 +1031,6 @@
         }
       },
       "components": {
-        "avatar": {
-          "frame": {
-            "qhd": "assets/kmeer/home_head_ico_frame.qhd.png",
-            "preferred": "qhd"
-          }
-        },
         "titleBar": {
           "background": {
             "hd": "assets/kmeer/chat_titlebar_bg.hd.9.png",

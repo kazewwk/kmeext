@@ -278,12 +278,6 @@
             }
           }
         },
-        "avatar": {
-          "frame": {
-            "qhd": "assets/kmeer/side_bottom_ico_headbg.qhd.png",
-            "preferred": "qhd"
-          }
-        },
         "card": {
           "background": {
             "hd": "assets/kmeer/chat_card_bg.hd.9.png",
@@ -474,6 +468,18 @@
         }
       },
       "icons": {
+        "drawer.footerAvatarFrame": {
+          "qhd": "assets/kmeer/side_bottom_ico_headbg.qhd.png",
+          "preferred": "qhd"
+        },
+        "drawer.avatarFrame": {
+          "qhd": "assets/kmeer/side_bottom_ico_headbg.qhd.png",
+          "preferred": "qhd"
+        },
+        "settings.avatarFrame": {
+          "qhd": "assets/kmeer/setting_top_ico_headbg.qhd.png",
+          "preferred": "qhd"
+        },
         "titleBar.logo": {
           "qhd": "assets/kmeer/home_top_ico_logo.qhd.png",
           "preferred": "qhd"
@@ -1004,12 +1010,6 @@
         }
       },
       "components": {
-        "avatar": {
-          "frame": {
-            "qhd": "assets/kmeer/side_bottom_ico_headbg.qhd.png",
-            "preferred": "qhd"
-          }
-        },
         "titleBar": {
           "background": {
             "hd": "assets/kmeer/chat_titlebar_bg.hd.9.png",
