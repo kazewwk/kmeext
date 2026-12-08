@@ -34,6 +34,7 @@ internal fun QqRenderFixture.visualScene(
         return Control(action, role, icon, authorArtwork = icon?.drawable is BitmapDrawable,
             operationIcon = label in operations || tab && label in tabLabels)
     }
+    val menuBackdrop = navigation?.modalBackdrop.takeIf { page == "home-menu" }
     val miniAppsOnly = kmeerHome && page in setOf("home-half", "home-open")
     val controls = buildList {
         if (miniAppsOnly) {
@@ -50,7 +51,7 @@ internal fun QqRenderFixture.visualScene(
                 add(Control(tab, "tab-$i", tab.tree().filterIsInstance<ImageView>().firstOrNull(), operationIcon = true))
             }
         }
-        if (drawer == null && !miniAppsOnly) {
+        if (drawer == null && !miniAppsOnly && menuBackdrop == null) {
             for (image in root.tree().filterIsInstance<ImageView>()) {
                 val name = image.contentDescription?.toString()
                 if (name in actions && (name != "返回" || assistantBack == null)) {
@@ -115,7 +116,7 @@ internal fun QqRenderFixture.visualScene(
         protected = (visibleHost.tree().filter { it is QqRenderFixture.FixtureAvatarImageView }.toList() +
             text.filter { it.contentDescription == "unread" || it.text.toString().matches(Regex(".*\\d:\\d\\d")) }).toSet(),
         chrome = headers + listOfNotNull(footer, shortcuts), viewport = viewport, dark = night,
-        occluders = setOfNotNull(panel, footer, shortcuts, navigation?.modalBackdrop.takeIf { page == "home-menu" }),
+        occluders = setOfNotNull(panel, footer, shortcuts, menuBackdrop),
         iconGroups = iconGroups + listOfNotNull(replacementHeader, navigation, assistantHeader).map { layer ->
             IconGroup("Kmeer chrome", layer.renderedTree().filterIsInstance<ImageView>()
                 .filter { it.drawable is io.github.kazewwk.kmeext.render.ArtworkDrawable }.toList())

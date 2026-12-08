@@ -175,6 +175,8 @@ internal class QqKmeerNavigationView(
         // The source's raised launcher covers the centered inactive-groups label in Contacts.
         val bottom = if (page == "contacts") 0 else dp(30)
         val opener = asset("tab.expandFlan") ?: asset("tab.expand") ?: return false
+        // The full-screen sheet also covers the title, which is mounted after navigation.
+        translationZ = 1f
         launcher = icon(opener).apply {
             contentDescription = "展开快捷导航"
             isFocusable = true

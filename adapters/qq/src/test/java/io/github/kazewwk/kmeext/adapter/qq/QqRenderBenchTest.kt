@@ -1135,8 +1135,9 @@ class QqRenderBenchTest {
             val fixture = host.show("home-pull", false)
             host.awaitArtwork()
             val tip = fixture.root.tree().filterIsInstance<TextView>().single { it.text == "松开刷新" }
-            assertEquals(0f, tip.alpha)
-            assertTrue((tip.parent as View).isShown)
+            val header = tip.parent as View
+            assertEquals(0f, header.alpha)
+            assertTrue(header.isShown)
             assertTrue(checkNotNull(fixture.list).isShown)
         }
     }

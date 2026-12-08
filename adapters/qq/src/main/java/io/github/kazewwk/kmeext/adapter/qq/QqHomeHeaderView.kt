@@ -291,7 +291,7 @@ internal class QqHomeHeaderView(
                             if (art == null) scaleType = ImageView.ScaleType.CENTER
                             else {
                                 setImageDrawable(ArtworkDrawable(art))
-                                actionArtwork += this
+                                if (!backed) actionArtwork += this
                             }
                         }, FrameLayout.LayoutParams(-1, -1))
                         if (unreadBox != null) {
