@@ -564,6 +564,53 @@ class QqRenderBenchTest {
         }
     }
 
+    @Test fun floatingChannelMatchesTheOtherMenuControlsN4c() = withThemes { loaded ->
+        val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
+        Host(temp.root, resolver.resolve("kmeer.compat.hana")).use { host ->
+            for (module in listOf("hana", "ocha", "rrine")) {
+                host.publish(resolver.resolve("kmeer.compat.$module"))
+                val fixture = host.show("home", false)
+                host.awaitArtwork()
+                val content = host.activity.findViewById<View>(android.R.id.content)
+                val launcher = checkNotNull(content.control("展开快捷导航"))
+                val navigation = launcher.parent as View
+                tap(content, launcher)
+                host.awaitNavigation()
+                val radial = module == "rrine"
+                val labels = if (radial) listOf("联系人", "搜索", "动态", "频道")
+                    else listOf("消息", "联系人", "动态", "频道")
+                val entries = labels.map { checkNotNull(navigation.control(it)) }
+                val channel = entries.last()
+                val size = fixture.dp(if (radial) 80 else 76)
+                assertTrue(entries.all { it.width == size && it.height == size })
+                assertEquals(listOf(500L, 450L, 400L, 350L), entries.map { it.animate().duration })
+                if (radial) {
+                    val space = entries[2]
+                    assertEquals(space.top, channel.top)
+                    assertEquals(size, space.left - channel.left)
+                    assertEquals(size, launcher.left - space.left)
+                } else {
+                    assertTrue(entries.all { it.left == launcher.left })
+                    assertEquals(listOf(size, size, size), entries.zipWithNext { a, b -> b.top - a.top })
+                    assertEquals(size + fixture.dp(8), launcher.top - channel.top)
+                }
+                val sample = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+                try {
+                    // Sample the centre-left of the disc, beyond the edge of the mint artwork.
+                    val canvas = Canvas(sample).apply {
+                        translate(-(channel.width / 2f - fixture.dp(22)), -channel.height / 2f)
+                    }
+                    channel.draw(canvas)
+                    assertEquals(Color.WHITE, sample.getPixel(0, 0))
+                } finally {
+                    sample.recycle()
+                }
+                tap(content, channel)
+                assertEquals("频道", fixture.lastClickedTab)
+            }
+        }
+    }
+
     @Test fun railArtworkAndSelectionStayIndependentN4b() = withThemes { loaded ->
         val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
         Host(temp.root, resolver.resolve("kmeer.compat.usagi")).use { host ->

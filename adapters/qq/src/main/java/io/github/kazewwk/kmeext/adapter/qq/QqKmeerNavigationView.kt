@@ -14,7 +14,9 @@ import android.graphics.LightingColorFilter
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.RadialGradient
 import android.graphics.Rect
+import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
@@ -107,8 +109,13 @@ internal class QqKmeerNavigationView(
         val size = dp(spec?.size?.roundToInt() ?: if (ling) 80 else 76)
         val side = dp(spec?.end?.roundToInt() ?: if (module == "ocha") 25 else 40)
         val bottom = dp(spec?.bottom?.roundToInt() ?: 40)
-        val neededWidth = side + size * (if (ling) 2 else 1) + dp(62)
-        if (fullWidth < neededWidth || fullHeight < bottom + size * 4 + dp(12)) return false
+        val stack = listOf(MESSAGE, CONTACTS, SPACE, CHANNEL)
+        val padding = dp(4)
+        val innerSize = size - 2 * padding
+        val gap = dp(8)
+        val neededWidth = side + size * (if (ling) 3 else 1)
+        val neededHeight = bottom + if (ling) size * 2 else size * (stack.size + 1) + gap
+        if (innerSize <= 0 || fullWidth < neededWidth || fullHeight < neededHeight) return false
         val opener = asset("tab.expand") ?: return false
         launcher = icon(opener).apply {
             contentDescription = "展开快捷导航"
@@ -116,10 +123,10 @@ internal class QqKmeerNavigationView(
             setOnClickListener { setExpanded(!expanded) }
         }.also { atBottom(it, size, size, side, bottom) }
 
-        fun entry(view: View, end: Int, lift: Int, edge: Int = size, padding: Int = dp(4)) {
+        fun entry(view: View, end: Int, lift: Int) {
             view.setPadding(padding, padding, padding, padding)
             view.visibility = INVISIBLE
-            atBottom(view, edge, edge, end, bottom + lift)
+            atBottom(view, size, size, end, bottom + lift)
             flying += view
         }
         if (ling) {
@@ -138,15 +145,14 @@ internal class QqKmeerNavigationView(
                 entry(search, side, size)
             }
             entry(button(SPACE), side + size, 0)
-            entry(button(CHANNEL), side + size * 2 + dp(6), dp(12), dp(56), dp(0))
+            // Rrine's original discs occupy a smaller fraction of their bitmap than Hana/Ocha's.
+            val channelSize = (innerSize * .75f / .792f).roundToInt()
+            entry(button(CHANNEL, channelDiscSize = channelSize), side + size * 2, 0)
         } else {
-            // The stock stack ends at y=304; animated destinations settle at y=68/144/220.
-            val entries = listOf(MESSAGE, CONTACTS, SPACE)
-            entries.forEachIndexed { index, item ->
-                entry(button(item), side, (size * (3 - index)) + dp(8))
+            stack.forEachIndexed { index, item ->
+                val control = if (item == CHANNEL) button(CHANNEL, channelDiscSize = innerSize) else button(item)
+                entry(control, side, size * (stack.size - index) + gap)
             }
-            entry(button(CHANNEL), side + size + dp(6),
-                size + dp(18), dp(56), dp(0))
         }
         return true
     }
@@ -435,9 +441,9 @@ internal class QqKmeerNavigationView(
         }
     }
 
-    private fun button(destination: QqTabDestination): FrameLayout {
+    private fun button(destination: QqTabDestination, channelDiscSize: Int? = null): FrameLayout {
         val selected = page == destination.page
-        val drawable = if (destination == CHANNEL) qqChannelIcon(dp(50))
+        val drawable = if (destination == CHANNEL) qqChannelIcon(channelDiscSize ?: dp(50), onDisc = channelDiscSize != null)
             else checkNotNull(artKeys(destination).firstNotNullOfOrNull(::asset))
         val art = icon(drawable).apply {
             if (destination == CHANNEL) scaleType = ImageView.ScaleType.CENTER_INSIDE
@@ -602,8 +608,13 @@ private val qqChannelPaths: List<Pair<Path, Int>> by lazy {
     }
 }
 
-internal fun qqChannelIcon(size: Int): Drawable = object : Drawable() {
+internal fun qqChannelIcon(size: Int, onDisc: Boolean = false): Drawable = object : Drawable() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    // The floating tab bitmaps have a white disc and a soft black shadow inside their transparent margins.
+    private val discShadow = if (onDisc) Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = RadialGradient(25f, 25f, 25f, intArrayOf(0x0a000000, 0x0a000000, 0x02000000, Color.TRANSPARENT),
+            floatArrayOf(0f, .79f, .92f, 1f), Shader.TileMode.CLAMP)
+    } else null
     private var opacity = 255
 
     override fun getIntrinsicWidth() = size
@@ -613,6 +624,14 @@ internal fun qqChannelIcon(size: Int): Drawable = object : Drawable() {
         val saved = canvas.save()
         canvas.translate(bounds.left.toFloat(), bounds.top.toFloat())
         canvas.scale(bounds.width() / 50f, bounds.height() / 50f)
+        if (discShadow != null) {
+            discShadow.alpha = opacity
+            canvas.drawCircle(25f, 25f, 25f, discShadow)
+            paint.color = Color.WHITE
+            paint.alpha = opacity
+            canvas.drawCircle(25f, 25f, 19.8f, paint)
+            canvas.scale(.54f, .54f, 25f, 25f)
+        }
         for ((path, color) in qqChannelPaths) {
             paint.color = color
             paint.alpha = opacity
@@ -627,6 +646,7 @@ internal fun qqChannelIcon(size: Int): Drawable = object : Drawable() {
     }
     override fun setColorFilter(colorFilter: ColorFilter?) {
         paint.colorFilter = colorFilter
+        discShadow?.colorFilter = colorFilter
         invalidateSelf()
     }
     @Deprecated("Deprecated by Android")
