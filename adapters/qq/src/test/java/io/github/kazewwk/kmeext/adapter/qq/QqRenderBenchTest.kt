@@ -972,7 +972,7 @@ class QqRenderBenchTest {
                 registerFlanActivities(host.activity)
                 val content = host.activity.findViewById<View>(android.R.id.content)
                 val geometry = linkedMapOf<String, Map<String, List<Int>>>()
-                for (module in listOf("hana", "scarlet", "usagi", "rrine", "amai").filter { selected.isEmpty() || it in selected }) {
+                for (module in listOf("hana", "scarlet", "usagi", "rrine", "amai", "ocha").filter { selected.isEmpty() || it in selected }) {
                     val theme = resolver.resolve("kmeer.compat.$module")
                     host.publish(theme)
                     for (dark in if (module in setOf("hana", "scarlet", "rrine")) listOf(false, true) else listOf(false)) {

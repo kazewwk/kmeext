@@ -74,6 +74,7 @@ internal class QqKmeerDrawerView(
             "usagi" -> rabbit()
             "rrine" -> ling()
             "amai" -> sweet()
+            "ocha" -> tea()
             else -> error("unsupported layout $module")
         }
         updateProfile()
@@ -347,6 +348,67 @@ internal class QqKmeerDrawerView(
         action(item)
     }
 
+    private fun tea() {
+        val header = FrameLayout(context).apply {
+            tag = "kmeext-drawer-profile"
+            fill(skin.profileCard, "bar_bg_top")
+        }
+        controls.addView(header, LayoutParams(-1, statusBar + dp(230)))
+        header.place(avatarFrame(68, 62, "avatarFrame", "top_ico_headbg"), 68, 68, start = 35, topPx = statusBar + dp(15))
+        header.place(icon(LAB).apply { action(LAB) }, 46, 46, start = 113, topPx = statusBar + dp(26))
+        val check = icon(CHECK_IN).apply { action(CHECK_IN) }
+        bindClock(check)
+        header.place(check, 46, 46, start = 169, topPx = statusBar + dp(26))
+        header.place(icon(CLOSE).apply { action(CLOSE) }, 46, 46, end = 35, topPx = statusBar + dp(26),
+            gravity = Gravity.TOP or Gravity.END)
+        header.place(profileCopy(gap = 12), height = -2, start = 38, end = 85, topPx = statusBar + dp(108))
+
+        val cards = FrameLayout(context)
+        if (preset == 0) controls.place(cards, start = -35, topPx = statusBar + dp(205), bottom = -25)
+        else controls.place(cards, topPx = statusBar + dp(230))
+        val groups = listOf(listOf(CREATE, MOD.copy(caption = "模块管理"), SCAN.copy(caption = "扫二维码")),
+            listOf(WALLET, FILES, FAVORITES), listOf(SETTINGS, HELP))
+        val placements = if (preset == 1) TEA_INSET else TEA_OFFSET
+        groups.forEachIndexed { index, items ->
+            val position = placements[index]
+            if (position[1] == 0) return@forEachIndexed
+            val card = FrameLayout(context).apply {
+                tag = "kmeext-drawer-group-$index"
+                fill(skin.menuBackgrounds.getOrNull(index), "bar_card_${index + 1}")
+            }
+            val list = column().apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                items.forEach { item ->
+                    addView(compact(item, iconGap = 8, textMargins = false), LinearLayout.LayoutParams(-2, 0, 1f))
+                }
+            }
+            val vertical = column()
+            addWeighted(vertical, list, intArrayOf(1, if (index == 2) 2 else 3, 1), horizontal = false)
+            card.place(vertical)
+            if (index == 2) card.place(compact(MORE, iconGap = 8, textMargins = false), width = -2, height = 44,
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+            val y = column()
+            addWeighted(y, card, position.copyOfRange(3, 6), horizontal = false)
+            val x = LinearLayout(context)
+            addWeighted(x, y, position.copyOfRange(0, 3), horizontal = true)
+            cards.place(x)
+        }
+        if (preset == 1) {
+            val extra = FrameLayout(context).apply {
+                fill(skin.menuBackgrounds.getOrNull(1), "bar_card_2")
+                place(compact(MORE, iconGap = 8, textMargins = false), width = -2, gravity = Gravity.CENTER)
+            }
+            cards.place(extra, width = 135, height = 53, gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+        }
+    }
+
+    private fun addWeighted(parent: LinearLayout, content: View, weights: IntArray, horizontal: Boolean) {
+        weights.forEachIndexed { index, weight ->
+            if (weight > 0) parent.addView(if (index == 1) content else View(context),
+                LinearLayout.LayoutParams(if (horizontal) 0 else -1, if (horizontal) -1 else 0, weight.toFloat()))
+        }
+    }
+
     private fun flanCard(item: Item) = LinearLayout(context).apply {
         gravity = Gravity.CENTER_VERTICAL
         fill(skin.menuCardBackground, "center_bg_menu", fallbackColor = 0xfff2e9eb.toInt(), radius = 24)
@@ -476,6 +538,7 @@ internal class QqKmeerDrawerView(
         val unplaced = when (module) {
             "usagi" -> listOf(CREATE, HELP)
             "rrine" -> listOf(CREATE, SCAN, HELP)
+            "ocha" -> if (preset == 1) listOf(SETTINGS, HELP) else emptyList()
             else -> emptyList()
         }
         val signatureEntry = listOf(SIGNATURE).filter {
@@ -667,6 +730,10 @@ internal class QqKmeerDrawerView(
 
     private companion object {
         const val DARK_MULTIPLIER = 0xff525252.toInt()
+        val TEA_OFFSET = listOf(intArrayOf(0, 8, 7, 1, 5, 7), intArrayOf(11, 15, 1, 14, 14, 8),
+            intArrayOf(3, 6, 10, 10, 3, 0))
+        val TEA_INSET = listOf(intArrayOf(1, 5, 6, 17, 8, 0), intArrayOf(6, 5, 1, 17, 8, 0),
+            intArrayOf(1, 0, 0, 1, 0, 0))
         val FLOWER_COLORS = listOf(0xccfff1eb.toInt(), 0xccedf2fa.toInt(), 0xccffebf1.toInt())
         val CREATE = Item("groups", "发起群聊", "bottom_ico_qun", "Create")
         val WALLET = Item("wallet", "我的钱包", "bottom_ico_qb", "Wallet")

@@ -759,6 +759,11 @@ internal class KmeerRenderReference(
             sweetDrawer(panel, representativeAvatar)
             return
         }
+        if (module == "ocha") {
+            teaDrawer(panel, representativeAvatar, setting("side_layout_mode")?.toIntOrNull()
+                ?: model.layout["drawer"]?.preset ?: 0)
+            return
+        }
         val flower = module == "hana"
         val flan = module == "scarlet"
         val drawerMode = setting("side_layout_mode")?.toIntOrNull() ?: model.layout["drawer"]?.preset ?: 0
@@ -1011,6 +1016,57 @@ internal class KmeerRenderReference(
         addView(label(caption, 16f, ink("side_menu_text_color", 0xff444444.toInt())), LinearLayout.LayoutParams(-2, -2))
     }
 
+    private fun teaDrawer(panel: FrameLayout, avatar: Drawable?, mode: Int) {
+        val header = card("side_bar_bg_top", "kmeer-drawer-profile")
+        panel.place(header, h = statusBar + dp(230))
+        val face = FrameLayout(page.activity)
+        face.place(art("side_top_ico_headbg"))
+        face.place(ImageView(page.activity).apply { setImageDrawable(avatar) }, dp(62), dp(62), gravity = Gravity.CENTER)
+        header.place(face, dp(68), dp(68), start = dp(35), top = statusBar + dp(15))
+        header.place(art("side_top_ico_lab").apply { tag = "kmeer-drawer:lab" }, dp(46), dp(46),
+            start = dp(113), top = statusBar + dp(26))
+        header.place(art("side_top_ico_clockun").apply { tag = "kmeer-drawer:checkIn" }, dp(46), dp(46),
+            start = dp(169), top = statusBar + dp(26))
+        header.place(art("side_top_ico_back").apply { tag = "kmeer-drawer:close" }, dp(46), dp(46),
+            end = dp(35), top = statusBar + dp(26), gravity = Gravity.TOP or Gravity.END)
+        val copy = LinearLayout(page.activity).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(label("南星", 20f, ink("side_name_text_color", 0xff444444.toInt())))
+            addView(label("在线 · 周末在路上", 16f, ink("side_sign_text_color", 0x99444444.toInt())),
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        }
+        header.place(copy, h = -2, start = dp(38), end = dp(85), top = statusBar + dp(108))
+        val grid = FrameLayout(page.activity)
+        if (mode == 0) panel.place(grid, start = -dp(35), top = statusBar + dp(205), bottom = -dp(25))
+        else panel.place(grid, top = statusBar + dp(230))
+        val menu = listOf(listOf("qun" to "发起群聊", "mod" to "模块管理", "scan" to "扫二维码"),
+            listOf("qb" to "我的钱包", "wj" to "文件管理", "sc" to "消息收藏"),
+            listOf("set" to "设置", "help" to "帮助"))
+        val boxes = if (mode == 1) listOf(listOf(1, 5, 6, 17, 8, 0), listOf(6, 5, 1, 17, 8, 0), listOf(1, 0, 0, 1, 0, 0))
+            else listOf(listOf(0, 8, 7, 1, 5, 7), listOf(11, 15, 1, 14, 14, 8), listOf(3, 6, 10, 10, 3, 0))
+        for ((index, items) in menu.withIndex()) {
+            if (boxes[index][1] == 0) continue
+            val tile = card("side_bar_card_${index + 1}", "kmeer-drawer-group-$index")
+            val rows = LinearLayout(page.activity).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
+            for ((slot, caption) in items) rows.addView(sideListItem(slot, caption, 8), LinearLayout.LayoutParams(-2, 0, 1f))
+            tile.place(referenceWeighted(rows, false, listOf(1, if (index == 2) 2 else 3, 1)))
+            val box = boxes[index]
+            grid.place(referenceWeighted(referenceWeighted(tile, false, box.drop(3)), true, box.take(3)))
+        }
+    }
+
+    private fun referenceWeighted(child: View, horizontal: Boolean, weights: List<Int>) =
+        LinearLayout(page.activity).apply {
+            orientation = if (horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            weights.forEachIndexed { index, weight ->
+                if (weight > 0) addView(if (index == 1) child else View(page.activity),
+                    LinearLayout.LayoutParams(if (horizontal) 0 else -1, if (horizontal) -1 else 0, weight.toFloat()))
+            }
+        }
+
     private fun settings() {
         val portrait = page.root.tree().filterIsInstance<ImageView>().firstOrNull {
             it.contentDescription == "头像"
@@ -1180,7 +1236,7 @@ internal class KmeerRenderReference(
         val side = key == "side_main_bg_1"
         val defaultMode = when {
             home -> if (module in setOf("usagi", "ocha", "rrine")) 0 else 1
-            side -> if (module in setOf("hana", "usagi", "ocha", "amai")) 1 else 0
+            side -> if (module in setOf("hana", "usagi", "amai")) 1 else 0
             else -> null
         }
         val mode = setting("$key.mode")?.toIntOrNull() ?: defaultMode
