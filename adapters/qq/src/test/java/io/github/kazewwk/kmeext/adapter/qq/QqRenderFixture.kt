@@ -20,6 +20,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
+import com.tencent.mobileqq.aio.notification.newlist.AIONotificationScrollLayout
 import com.tencent.aio.part.fitwindow.vb.FitSystemWindowVB
 import com.tencent.aio.widget.bounce.AIORefreshLayout
 import com.tencent.mobileqq.activity.contacts.base.HeaderScrollView
@@ -64,15 +65,21 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean, val st
     var panel: FrameLayout? = null
     var title: TextView? = null
     var shortcuts: PanelIconLinearLayout? = null
+    var lastClickedShortcut: String? = null
+    var lastClickedChatAction: String? = null
     var composer: ViewGroup? = null
     var editor: AIOEditText? = null
     var send: AIOInputSendBtn? = null
-    var chatViewport: ViewGroup? = null
     var chatRoot: ViewGroup? = null
 
     data class HomeRow(val row: ViewGroup, val fill: View, val avatar: ImageView, val name: TextView,
                        val pinned: Boolean, val divider: View)
-    data class MessageRow(val row: ViewGroup, val bubble: ViewGroup, val text: TextView, val self: Boolean, val member: Boolean)
+    data class MessageRow(val row: ViewGroup, val bubble: ViewGroup, val text: TextView, val self: Boolean,
+        val member: Boolean, val nativeSkin: Boolean = true, val avatarSlot: View? = null, val photo: Boolean = false)
+    var chatViewport: ViewGroup? = null
+    var systemTip: TextView? = null
+    var todo: AIONotificationScrollLayout? = null
+    var todoOpened = false
 
     fun home(screen: String) {
         val drag = DragFrameLayout(activity)
@@ -273,7 +280,8 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean, val st
         }
     }
 
-    fun chat(enabled: Boolean) {
+    fun chat(enabled: Boolean, fidelity: Boolean = false, stickerMatrix: Boolean = false, fullMatrix: Boolean = false,
+             voiceArtwork: android.graphics.Bitmap? = null) {
         val inner = FitSystemWindowVB(activity).apply { setBackgroundColor(secondary) }
         root.put(inner)
         chatRoot = inner
@@ -291,10 +299,12 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean, val st
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(14), 0, 0)
         }
-        // A native RecyclerView measures each pressure row independently of viewport height.
         messagesViewport.put(canvas, height = if (stress) 1800 else -2)
-        canvas.addView(text("今天 09:36", 12f, muted).apply { gravity = Gravity.CENTER },
-            LinearLayout.LayoutParams(-1, dp(44)))
+        val tip = text("今天 09:36 · 对方撤回了一条消息", 12f, if (fidelity) ink else muted).apply {
+            gravity = Gravity.CENTER
+        }
+        systemTip = tip
+        canvas.addView(tip, LinearLayout.LayoutParams(-1, dp(if (fidelity) 35 else 44)))
         if (stress) {
             canvas.addView(text(PressureContent.system, 12f, muted).apply { gravity = Gravity.CENTER },
                 LinearLayout.LayoutParams(-1, dp(28)))
@@ -306,21 +316,49 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean, val st
             message(canvas, PressureContent.mention, 187, false, role = "mention")
             message(canvas, PressureContent.longMessage, 263, true, role = "long")
         }
-        message(canvas, "周末的路线定好了吗？", 208, false)
-        message(canvas, "下午如果下雨，​我们就去展馆。", 246, false)
-        message(canvas, "好，我把车票发给你。", 197, true)
-        message(canvas, "▮ ▰ ▮ ▰ ▯   8″", 154, false, voice = true)
-        message(canvas, "到啦！入口在左边。", 208, false, member = true)
-        message(canvas, "看到了，马上来。", 176, true)
-
+        if (fidelity) {
+            fidelityMessage(canvas, "嗯", 57, false)
+            if (stickerMatrix) {
+                fidelityMessage(canvas, "好", 57, true)
+                fidelityMessage(canvas, "我快到啦。", 150, false)
+            }
+            if (voiceArtwork != null) fidelityMessage(canvas, "😊🎉", 85, false)
+            fidelityMessage(canvas, "周六早上九点在展馆入口见。带上车票和身份证，我们从东门一起进去。", 238, true)
+            fidelityMessage(canvas, "收到，我先排队。", 178, false, quote = "今天的计划")
+            fidelityMessage(canvas, "文件 · 行程计划.pdf", 199, true, skin = false)
+            fidelityMessage(canvas, "图片 · 展馆地图", 187, false, skin = false, image = true, showMap = fullMatrix)
+            fidelityMessage(canvas, if (voiceArtwork != null) "8″" else "8″ 语音", 110, true, voice = true,
+                voiceArtwork = voiceArtwork)
+        } else {
+            tip.text = "今天 09:36"
+            message(canvas, "周末的路线定好了吗？", 208, false)
+            message(canvas, "下午如果下雨，​我们就去展馆。", 246, false)
+            message(canvas, "好，我把车票发给你。", 197, true)
+            message(canvas, "▮ ▰ ▮ ▰ ▯   8″", 154, false, voice = true)
+            message(canvas, "到啦！入口在左边。", 208, false, member = true)
+            message(canvas, "看到了，马上来。", 176, true)
+        }
+        if (fullMatrix) {
+            todo = AIONotificationScrollLayout(activity).also { group ->
+                group.put(text("群待办 · 展馆签到", 12f, ink).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    setOnClickListener { todoOpened = true }
+                }, height = 23)
+                inner.put(group, top = 60, height = -2)
+            }
+        }
         val header = AIOTitleRelativeLayout(activity).apply { setBackgroundColor(paper) }
         inner.put(header, height = 60)
         val name = CommonTextView(activity).apply { setTextColor(ink); text = if (stress) PressureContent.nickname else "沐雨"; textSize = 18f; gravity = Gravity.CENTER
             if (stress) { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(50), 0, dp(50), 0) } }
         title = name
         header.put(name, height = 54)
-        header.put(glyph("返回", 6, ink), 23, 23, start = 16, top = 17)
-        header.put(glyph("聊天设置", 7, ink), 23, 23, end = 17, top = 17, gravity = Gravity.END)
+        header.put(glyph("返回", 6, ink).apply {
+            setOnClickListener { lastClickedChatAction = "返回" }
+        }, 23, 23, start = 16, top = 17)
+        header.put(glyph("聊天设置", 7, ink).apply {
+            setOnClickListener { lastClickedChatAction = "聊天设置" }
+        }, 23, 23, end = 17, top = 17, gravity = Gravity.END)
         val input = FrameLayout(activity).apply { setBackgroundColor(paper) }
         composer = input
         val editor = AIOEditText(activity).apply {
@@ -352,9 +390,98 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean, val st
         val tools = LinearLayout(activity)
         strip.put(tools)
         listOf("语音", "图片", "拍摄", "红包", "表情", "更多").forEachIndexed { index, label ->
-            val cell = FrameLayout(activity)
+            val cell = FrameLayout(activity).apply { setOnClickListener { lastClickedShortcut = label } }
             cell.put(glyph(label, index, muted), 25, 25, gravity = Gravity.CENTER)
             tools.addView(cell, LinearLayout.LayoutParams(0, -1, 1f))
+        }
+    }
+
+    private fun fidelityMessage(parent: LinearLayout, body: String, width: Int, self: Boolean,
+        quote: String? = null, skin: Boolean = true, image: Boolean = false, voice: Boolean = false, showMap: Boolean = false,
+        voiceArtwork: android.graphics.Bitmap? = null) {
+        val row = FrameLayout(activity)
+        parent.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
+        val line = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.TOP
+            setPadding(dp(12), 0, dp(12), 0)
+        }
+        row.put(line, width = -2, height = -2, gravity = if (self) Gravity.END else Gravity.START)
+        val frame = FrameLayout(activity)
+        val avatar = FixtureAvatarContainer(activity)
+        avatar.put(avatar(if (self) 3 else 1))
+        frame.put(avatar, 36, 36)
+        val avatarLayout = LinearLayout.LayoutParams(dp(36), dp(36)).apply {
+            topMargin = dp(3)
+            if (self) leftMargin = dp(11) else rightMargin = dp(11)
+        }
+        val column = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        if (!self) line.addView(frame, avatarLayout)
+        line.addView(column, LinearLayout.LayoutParams(-2, -2))
+        if (self) line.addView(frame, avatarLayout)
+        if (!self) column.addView(AIONickTextView(activity).apply {
+            text = if (width < 70) "沐雨" else "沐雨 · 周末出游"
+            textSize = 11f
+            isSingleLine = true
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            maxWidth = dp(width)
+            setTextColor(ink)
+        }, LinearLayout.LayoutParams(-2, dp(17)))
+        val bubble = BubbleLayoutCompatPress(activity).apply {
+            background = rounded(if (self) tint("#CFE6FF", "#234569") else paper, 12)
+            setPadding(dp(if (self) 16 else 12), dp(13), dp(if (self) 12 else 16), dp(13))
+        }
+        column.addView(bubble, LinearLayout.LayoutParams(-2, -2))
+        val inside = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        bubble.put(inside, width = -2, height = -2)
+        if (quote != null) inside.addView(AIOReplyTextView(activity).apply {
+            text = quote
+            textSize = 12f
+            setTextColor(ink)
+        }, LinearLayout.LayoutParams(-2, dp(21)))
+        if (image) inside.addView(if (showMap) mapPreview(width - 32) else glyph("展馆地图预览", 6, accent),
+            LinearLayout.LayoutParams(dp(width - 32), dp(49)))
+        val label = AIOMsgTextView(activity).apply {
+            text = body
+            textSize = 15f
+            maxWidth = dp(width - 32)
+            setTextColor(ink)
+            if (voice) contentDescription = "语音 8 秒"
+            if (voiceArtwork != null) {
+                val play = android.graphics.drawable.BitmapDrawable(resources, voiceArtwork).apply {
+                    setBounds(0, 0, dp(24), dp(24))
+                    setTint(ink)
+                }
+                setCompoundDrawablesRelative(play, null, null, null)
+                compoundDrawablePadding = dp(8)
+            }
+        }
+        inside.addView(label, LinearLayout.LayoutParams(-2, -2))
+        messages += MessageRow(row, bubble, label, self, member = false, nativeSkin = skin, avatarSlot = frame, photo = image)
+    }
+
+    private fun mapPreview(width: Int): ImageView {
+        val bitmap = android.graphics.Bitmap.createBitmap(dp(width), dp(49), android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        val x = bitmap.width.toFloat()
+        val y = bitmap.height.toFloat()
+        canvas.drawColor(0xffedf0e6.toInt())
+        paint.color = 0xffd0dfd3.toInt()
+        canvas.drawRect(x * .05f, y * .1f, x * .34f, y * .88f, paint)
+        paint.color = 0xffe1d2af.toInt()
+        canvas.drawRect(x * .49f, y * .08f, x * .89f, y * .47f, paint)
+        canvas.drawRect(x * .58f, y * .63f, x * .95f, y * .94f, paint)
+        paint.color = 0xff90705f.toInt()
+        paint.strokeWidth = dp(2).toFloat()
+        canvas.drawLine(x * .14f, y * .76f, x * .42f, y * .76f, paint)
+        canvas.drawLine(x * .42f, y * .76f, x * .42f, y * .28f, paint)
+        canvas.drawLine(x * .42f, y * .28f, x * .68f, y * .28f, paint)
+        canvas.drawCircle(x * .68f, y * .28f, dp(3).toFloat(), paint)
+        return ImageView(activity).apply {
+            contentDescription = "展馆地图预览"
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setImageBitmap(bitmap)
         }
     }
 
@@ -452,6 +579,8 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean, val st
     }
 
     class FixtureAvatarImageView(activity: Activity) : ImageView(activity)
+    class FixtureAvatarContainer(activity: Activity) : FrameLayout(activity)
+    class AIOReplyTextView(activity: Activity) : TextView(activity)
     class BubbleLayoutCompatPress(activity: Activity) : FrameLayout(activity)
     class VipBubbleSkinView(activity: Activity) : View(activity)
     class AIONickTextView(activity: Activity) : TextView(activity)

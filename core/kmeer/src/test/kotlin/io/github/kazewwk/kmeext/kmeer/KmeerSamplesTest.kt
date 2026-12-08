@@ -207,7 +207,7 @@ class KmeerSamplesTest {
     @Test
     fun solidBubbleClearsTheInheritedImageAndKeepingVideoModeDoesNotInventVideo() {
         val theme = KmeerTheme(4, KmeerThemeInfo("solid", hostModule = "flan"), emptyMap(),
-            mapOf("bubble" to "#123456", "chat_main_bg_1.mode" to "4", "chat_anim_bg.mode" to "5"))
+            mapOf("bubble" to "#123456", "bubble_my" to "#123456", "chat_main_bg_1.mode" to "4", "chat_anim_bg.mode" to "5"))
         val outputTheme = output.resolve("solid")
         KmeerConverter().convert(theme, outputTheme, output.resolve("bases"))
         val parent = LoadedTheme.load(output.resolve("bases/kmeer.compat.scarlet"))

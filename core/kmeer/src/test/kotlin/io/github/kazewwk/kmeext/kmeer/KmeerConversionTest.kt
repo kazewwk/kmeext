@@ -122,8 +122,8 @@ class KmeerConversionTest {
     }
 
     @ParameterizedTest
-    @CsvSource(value = ["#f8f8f8;#FF000000", "#222222;#FFFFFFFF", "#777777;#FF000000"], delimiter = ';')
-    fun unsetNicknameUsesAReadableTitleColor(background: String, expected: String) {
+    @CsvSource(value = ["#f8f8f8;#E6666666", "#222222;#E6666666", "#777777;#E6666666"], delimiter = ';')
+    fun unsetNicknameUsesKmeerStatesIndependentlyOfTitleColor(background: String, expected: String) {
         val theme = KmeerTheme(4, KmeerThemeInfo("title", hostModule = "flower"), emptyMap(),
             mapOf("chat_title_bg" to background, "nick_text_color" to "#"))
         val directory = temporary.resolve("nickname")
@@ -148,6 +148,7 @@ class KmeerConversionTest {
             "home_search_bg_left" to image(simple),
             "home_item_bg_top" to image(simple),
             "bubble" to image(png),
+            "bubble_my" to image(png),
             "dialog_button_4" to image(simple),
             "chat_input_ico_send" to image(simple),
             "chat_input_ico_sendun" to image(png),
@@ -231,6 +232,7 @@ class KmeerConversionTest {
         val source = samplePng()
         val compiled = source.copyOf(source.size - 12) + chunk("npTc", ByteArray(32)) + chunk("IEND")
         val theme = KmeerTheme(1, KmeerThemeInfo("density"), mapOf(
+            "bubble" to image(samplePng(true)),
             "bubble_my" to KmeerResource(mapOf(KmeerDensity.HD to compiled, KmeerDensity.QHD to samplePng(true)))
         ), emptyMap())
         val out = temporary.resolve("theme")
@@ -242,6 +244,21 @@ class KmeerConversionTest {
             assertContentEquals(compiled, Files.readAllBytes(out.resolve(ref)))
         } finally {
             loaded.source.close()
+        }
+    }
+
+    @Test
+    fun incompleteBubblePairLeavesBothSkinsToTheBase() {
+        val theme = KmeerTheme(1, KmeerThemeInfo("one side", hostModule = "flan"),
+            mapOf("bubble" to image(samplePng(true))), emptyMap())
+        val out = temporary.resolve("incomplete")
+        KmeerConverter().convert(theme, out)
+        val style = ThemeJson.parseObject(Files.readAllBytes(out.resolve("theme.json")), "theme.json")
+        val bubbles = style.at("apps", "qq", "components", "bubble").jsonObject
+        for (side in listOf("peer", "self")) {
+            val bubble = bubbles.getValue(side).jsonObject
+            assertNull(bubble["image"])
+            assertNull(bubble["background"])
         }
     }
 

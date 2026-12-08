@@ -29,6 +29,7 @@ import kotlin.math.roundToInt
 internal class QqChromeSurfaces(private val runtime: QqRuntime) {
     private val overlays = QqSlotOverlays()
     private val titleImages = QqDrawableOverrides()
+    private val flowerTitleDefaults = mutableMapOf<String, Bitmap?>()
     private val homeLaunchers = WeakHashMap<FrameLayout, WeakReference<ImageView>>()
     private val flanLauncher by lazy {
         javaClass.getResourceAsStream("/kmeext-qq-home/home_popmenu_ico_open.qhd.png")
@@ -161,46 +162,72 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
     }
 
     fun chatActions(styler: WindowStylers, bar: ViewGroup, theme: ThemeView) {
-        val module = theme.model.layout["main"]?.kmeerModule ?: return
-        val surface = runtime.qqTitleSurfaceColor(bar, theme.model.components.titleBar?.background, theme.dark)
-        val ink = qqReadableColor(theme.model.color("textPrimary")?.argb ?: qqDefaultForeground(theme.dark), surface)
+        val module = theme.model.layout["chat"]?.kmeerModule ?: theme.model.layout["main"]?.kmeerModule ?: return
+        val tint = (theme.model.components.titleBar?.iconTint as? io.github.kazewwk.kmeext.theme.model.Tint.Color)
+            ?.color?.normal ?: theme.model.color("textPrimary")
         for (view in bar.tree()) {
             val key = QqIcons.chatAction(view) ?: continue
+            val icon = theme.model.icons[key]?.forState(VisualState.NORMAL) as? IconSpec.Image
             val image = view as? ImageView
             if (image == null) {
-                if (view is TextView && view.compoundDrawables.any { it != null }) {
-                    styler.tint(view, ColorStateList.valueOf(ink))
-                }
+                val target = view.icon(key)
+                if (icon != null && target != null &&
+                    styler.icons.apply(target, theme.model.icons, preserveArtworkColors = true)) continue
+                if (view is TextView && view.compoundDrawables.filterNotNull().let {
+                    it.isNotEmpty() && it.all { drawable -> drawable.isMonochrome() }
+                }) styleNativeChatAction(styler, view, theme.dark, tint)
                 continue
             }
             titleImages.restore(image)
-            val themed = (theme.model.icons[key]?.forState(VisualState.NORMAL) as? IconSpec.Image)
-                ?.src?.let { runtime.image(image, it)?.bitmap }
-            val visible = themed?.takeUnless { module == "hana" && isLegacyFlowerGlyph(it) }?.visibleGlyph(surface)
+            val themed = icon?.src?.let { runtime.image(image, it)?.bitmap }
+            val bitmap = if (module == "hana" && themed != null && isLegacyFlowerGlyph(themed)) {
+                flowerTitleDefault(key)
+            } else themed
+            val visible = bitmap?.visibleGlyph()
             val bounds = nativeGlyphBounds(image)
             if (visible != null && !bounds.isEmpty) {
                 val artwork = BitmapDrawable(image.resources, visible)
+                val originalTint = image.imageTintList
+                val originalFilter = image.colorFilter
+                image.imageTintList = null
+                image.clearColorFilter()
                 titleImages.override(image, QqGlyphDrawable(artwork, minOf(bounds.width(), bounds.height())), true)
-                styler.onVisualRestore(image, "qq:chat-action") { titleImages.restore(it) }
-            } else if (image.drawable != null) {
-                styler.tint(image, ColorStateList.valueOf(ink))
+                styler.onVisualRestore(image, "qq:chat-action") {
+                    titleImages.restore(it)
+                    val restored = it as ImageView
+                    restored.imageTintList = originalTint
+                    restored.colorFilter = originalFilter
+                }
+            } else if (image.drawable?.isMonochrome() == true) {
+                styleNativeChatAction(styler, image, theme.dark, tint)
             }
         }
     }
 
-    private fun Bitmap.visibleGlyph(surface: Int): Bitmap? {
+    // C1942 reads Flower's embedded artwork. Older conversions used the loose monochrome files.
+    private fun flowerTitleDefault(key: String): Bitmap? = flowerTitleDefaults.getOrPut(key) {
+        val slot = if (key == "titleBar.backUnread") "backun" else key.substringAfterLast('.')
+        javaClass.getResourceAsStream("/kmeext-qq-input/hana/chat_titlebar_ico_$slot.qhd.png")
+            ?.use(BitmapFactory::decodeStream)
+    }
+
+    private fun styleNativeChatAction(styler: WindowStylers, view: View, dark: Boolean, tint: ThemeColor?) {
+        val surface = styler.paintedColor(view).argb
+        val ink = qqReadableColor(tint?.argb ?: qqDefaultForeground(dark), surface, minimum = 3.0)
+        styler.tint(view, ColorStateList.valueOf(ink))
+    }
+
+    private fun Bitmap.visibleGlyph(): Bitmap? {
         val step = maxOf(1, maxOf(width, height) / 96)
         val bounds = Rect(width, height, 0, 0)
         var opaque = 0
-        var readable = 0
         for (y in 0 until height step step) for (x in 0 until width step step) {
             val pixel = getPixel(x, y)
             if (Color.alpha(pixel) < 128) continue
             bounds.set(minOf(bounds.left, x), minOf(bounds.top, y), maxOf(bounds.right, x + step), maxOf(bounds.bottom, y + step))
             opaque++
-            if (qqReadableColor(pixel, surface) == pixel) readable++
         }
-        if (opaque == 0 || readable * 2 < opaque) return null
+        if (opaque == 0) return null
         bounds.intersect(0, 0, width, height)
         return Bitmap.createBitmap(this, bounds.left, bounds.top, bounds.width(), bounds.height())
     }

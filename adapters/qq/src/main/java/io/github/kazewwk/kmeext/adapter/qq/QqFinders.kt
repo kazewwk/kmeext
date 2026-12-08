@@ -6,7 +6,7 @@ import org.luckypray.dexkit.query.matchers.MethodMatcher
 
 /** Shared by the host, manager and desktop verifier. Keys form the adaptation cache schema. */
 object QqFinders {
-    const val VERSION = 2
+    const val VERSION = 3
     const val PACKAGE = "com.tencent.mobileqq"
     const val MOBILE = PACKAGE
     const val NT = "com.tencent.qqnt"
@@ -267,6 +267,31 @@ object QqFinders {
                     }
                 }.filterNot { it.name == "isPaused" }.map { it.descriptor }
             })
+        }
+        Region("聊天 / 撤回展示（实验）", this).apply {
+            val record = "com.tencent.qqnt.kernel.nativeinterface.MsgRecord"
+            val base = "$AIO.msglist.holder.component.BaseContentComponent"
+            val grayTip = "$AIO.msglist.holder.component.graptips.revoke.RevokeGrayTipsComponent"
+            val label = "com.tencent.biz.qui.blend.QUIBlendTextView"
+            fun MethodMatcher.revokeBind() {
+                declaredClass(grayTip)
+                paramTypes("int", "com.tencent.aio.data.msglist.a", "java.util.List")
+                returnType("void")
+                usingEqStrings("text_secondary", "small_gray_service_id")
+            }
+            method("revoke.capture", "撤回前文本观察", "MsgListUtil", MSG, "MsgListUtil", record, "boolean") {
+                usingStrings("[createMsgItemByType] err. msgType=")
+                addInvoke { declaredClass("$AIO.msg.GrayTipsMsgItem"); name("<init>"); paramTypes(record) }
+            }
+            method("revoke.bind", "撤回灰条绑定", grayTip, "void", "int", "com.tencent.aio.data.msglist.a", "java.util.List") {
+                revokeBind()
+            }
+            method("revoke.label", "撤回灰条正文控件", grayTip, VIEW) {
+                addInvoke { declaredClass("$grayTip\$a"); returnType(label); paramCount(0) }
+            }
+            method("revoke.item", "撤回灰条消息项", base, MSG) {
+                addCaller { revokeBind() }
+            }
         }
     }
 }

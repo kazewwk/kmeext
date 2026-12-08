@@ -24,13 +24,13 @@ internal object KmeerValues {
 
     fun luminance(color: ThemeColor): Double = ColorContrast.luminance(color)
 
-    fun staticMode(mode: Int?): JsonObject = buildJsonObject {
+    fun staticMode(mode: Int?, follow: Boolean = true): JsonObject = buildJsonObject {
         when (mode) {
             0, 1, 4 -> {
                 put("scale", "scroll")
                 put("anchor", if (mode == 1) "top" else "bottom")
                 put("shortImageAnchor", if (mode == 4) "bottom" else "top")
-                put("follow", true)
+                put("follow", follow)
             }
             3 -> put("scale", "stretch")
             else -> {
@@ -67,9 +67,9 @@ internal object KmeerValues {
     fun stateColor(normal: String, pressed: String = normal): JsonObject = buildJsonObject {
         put("normal", normal)
         put("pressed", pressed)
-        put("focused", normal)
-        put("windowFocused", normal)
-        put("enabledFocused", normal)
+        put("focused", pressed)
+        put("windowFocused", pressed)
+        put("enabledFocused", pressed)
     }
 
     fun keywords(value: String): List<String> =

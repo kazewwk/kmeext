@@ -9,7 +9,7 @@ import kotlin.math.roundToInt
 /** The connected body and the independent ink authored in the fixed NinePatch corners. */
 internal class BubbleArtwork private constructor(
     val body: BooleanArray, val bodyColor: Int, val stickerMask: Bitmap?, val transparentCrop: Rect? = null,
-    val bodyMask: Bitmap? = null,
+    val continuousFrame: Boolean = false, val bodyMask: Bitmap? = null,
 ) {
     companion object {
         fun analyze(image: Bitmap, guides: NinePatchGuides): BubbleArtwork {
@@ -47,24 +47,16 @@ internal class BubbleArtwork private constructor(
             val corners = IntArray(pixels.size)
             var ink = false
             for (y in 0 until h) {
-                val verticalEdge = when {
-                    y < guides.yDivs.first() -> 0x00ff0000
-                    y >= guides.yDivs.last() -> 0x000000ff
-                    else -> 0
-                }
+                if (y in guides.yDivs.first() until guides.yDivs.last()) continue
                 for (x in 0 until w) {
-                    val horizontalEdge = when {
-                        x < guides.xDivs.first() -> 0x0000ff00
-                        x >= guides.xDivs.last() -> 0
-                        else -> 0x00008000
-                    }
-                    if (verticalEdge == 0 && horizontalEdge == 0x00008000) continue
+                    if (x in guides.xDivs.first() until guides.xDivs.last()) continue
                     val i = y * w + x
                     val alpha = Color.alpha(pixels[i])
                     if (body[i] || alpha < 96) continue
-                    // Encode which fixed edges own the ink. Thin trim that runs along an
-                    // edge stays protected even when it stretches along the other axis.
-                    corners[i] = alpha shl 24 or verticalEdge or horizontalEdge
+                    // Encode which fixed edge owns the ink, even when its destination
+                    // cap is compressed past the center of a very short bubble.
+                    val edge = if (y < guides.yDivs.first()) 0x00ff0000 else 0x000000ff
+                    corners[i] = alpha shl 24 or edge
                     ink = true
                 }
             }
@@ -73,7 +65,7 @@ internal class BubbleArtwork private constructor(
             } else null
             // Decorative patches may carry a large invisible envelope around both the
             // bubble and its sticker. Keep every painted pixel and every stretch guide.
-            val crop = run {
+            val crop = if (ink) {
                 var left = guides.xDivs.first()
                 var right = guides.xDivs.last()
                 var top = guides.yDivs.first()
@@ -88,14 +80,18 @@ internal class BubbleArtwork private constructor(
                     bottom = maxOf(bottom, y + 1)
                 }
                 Rect(left, top, right, bottom).takeUnless { it == Rect(0, 0, w, h) }
-            }
+            } else null
+            // Closed frames can have zero npTc insets (Marisa). Their bright lines
+            // continue along the middle of all four edges; an isolated sticker does not.
+            val edgeMidpoints = intArrayOf(w / 2, (h / 2) * w, (h / 2) * w + w - 1, (h - 1) * w + w / 2)
+            val continuousFrame = padding == Rect() && edgeMidpoints.all { !body[it] && Color.alpha(pixels[it]) >= 128 }
             val visible = IntArray(pixels.size) { i ->
-                if (body[i] && Color.alpha(pixels[i]) >= 128) Color.WHITE else Color.TRANSPARENT
+                if ((body[i] || continuousFrame) && Color.alpha(pixels[i]) >= 128) Color.WHITE else Color.TRANSPARENT
             }
             val bodyMask = if (visible.any { it != Color.TRANSPARENT }) {
                 Bitmap.createBitmap(visible, w, h, Bitmap.Config.ARGB_8888).apply { density = image.density }
             } else null
-            return BubbleArtwork(body, fill, mask, crop, bodyMask)
+            return BubbleArtwork(body, fill, mask, crop, continuousFrame, bodyMask)
         }
     }
 }
@@ -112,8 +108,17 @@ internal fun darkBubblePatch(
     image.getPixels(pixels, 0, w, 0, 0, w, h)
     val color = artwork.bodyColor
     for (i in pixels.indices) {
-        if (!artwork.body[i]) continue
         val p = pixels[i]
+        if (!artwork.body[i]) {
+            if (artwork.continuousFrame) {
+                // Scale the authored RGB together so cyan trim stays cyan. The cap
+                // leaves readable light text even where a glyph crosses the frame.
+                val peak = maxOf(Color.red(p), Color.green(p), Color.blue(p))
+                if (peak > 104) pixels[i] = Color.argb(Color.alpha(p), Color.red(p) * 104 / peak,
+                    Color.green(p) * 104 / peak, Color.blue(p) * 104 / peak)
+            }
+            continue
+        }
         val alpha = Color.alpha(p)
         // Normalize the author's fill opacity to coverage. Interior pixels become opaque,
         // and the edge retains its original antialiased silhouette.

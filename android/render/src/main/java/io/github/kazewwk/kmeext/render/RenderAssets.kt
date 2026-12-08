@@ -10,8 +10,8 @@ import io.github.kazewwk.kmeext.render.bitmap.BitmapLoader
 import io.github.kazewwk.kmeext.render.bitmap.DecodeMath
 import io.github.kazewwk.kmeext.render.bitmap.FitMode
 import io.github.kazewwk.kmeext.render.bitmap.StackBlur
-import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 
 /** Share within a single theme generation. Create a new instance when its assets change. */
@@ -59,7 +59,7 @@ class RenderAssets(context: Context, val source: AssetSource, private val cache:
     ): Bitmap? {
         if (blurMode == BlurMode.KMEER) {
             return cache.getOrPut("$namespace/kmeer-blur/$path") {
-                loader.decodeKmeerBlur(path)?.also { StackBlur().blur(it, 25, clampToImage = false) }
+                loader.decodeKmeerBlur(path)?.also { StackBlur().blurKmeer(it) }
             }
         }
         val key = BitmapCache.key("$namespace/$path", width, height, "/$mode/$blurPx")

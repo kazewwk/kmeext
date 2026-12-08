@@ -18,7 +18,10 @@ internal fun ModelNode.background(): Background? {
     }
     return obj {
         val o = value as JsonObject
-        if (o.keys.any { it in setOf("hd", "fhd", "qhd") }) return@obj assets()?.let(::mediaBackground)
+        // A merged layer list can retain density keys from the base shorthand.
+        if (o["type"].asStringOrNull() != "layers" && o.keys.any { it in setOf("hd", "fhd", "qhd") }) {
+            return@obj assets()?.let(::mediaBackground)
+        }
         val type = if ("type" !in o && "color" in o) "color"
             else this["type"].required().text() ?: return@obj null
         val motion = LayerMotion(

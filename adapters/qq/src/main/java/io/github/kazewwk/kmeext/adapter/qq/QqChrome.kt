@@ -3,7 +3,9 @@ package io.github.kazewwk.kmeext.adapter.qq
 import android.app.Activity
 import android.app.Dialog
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.LightingColorFilter
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.os.SystemClock
@@ -16,12 +18,14 @@ import android.widget.TextView
 import io.github.kazewwk.kmeext.engine.Feature
 import io.github.kazewwk.kmeext.engine.HookCallbacks
 import io.github.kazewwk.kmeext.engine.WindowStylers
+import io.github.kazewwk.kmeext.engine.dimImage
 import io.github.kazewwk.kmeext.render.StateDrawableFactory
 import io.github.kazewwk.kmeext.render.VisualStates
 import io.github.kazewwk.kmeext.theme.model.AssetRef
 import io.github.kazewwk.kmeext.theme.model.Background
 import io.github.kazewwk.kmeext.theme.model.StateValue
 import io.github.kazewwk.kmeext.theme.model.ThemeColor
+import io.github.kazewwk.kmeext.theme.model.VisualState
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
@@ -190,7 +194,16 @@ internal class QqChrome(private val runtime: QqRuntime) {
             }
             "chat" -> {
                 signals.chatTitle?.let { bar ->
-                    title(bar)
+                    val model = runtime.theme(activity)?.model
+                    val module = model?.layout?.get("chat")?.kmeerModule ?: model?.layout?.get("main")?.kmeerModule
+                    if (module == null) title(bar) else {
+                        val authored = ctx.themes.current?.light?.model?.components?.titleBar?.background
+                            ?.forState(VisualState.NORMAL)
+                        val dark = runtime.theme(activity)?.dark == true
+                        style(bar, Feature.BAR) { styler ->
+                            styleKmeerChatTitle(styler, bar, module, authored, dark)
+                        }
+                    }
                     val label = bar.tree().filterIsInstance<TextView>()
                         .filter { it.isShown && it.text.isNotBlank() && it.javaClass.simpleName == "CommonTextView" }
                         .maxByOrNull { it.textSize }
@@ -198,22 +211,40 @@ internal class QqChrome(private val runtime: QqRuntime) {
                         val theme = runtime.theme(activity) ?: return@style
                         styler.components.chatTitle(label, null, null)
                         val title = theme.model.components.titleBar
-                        val base = runtime.qqTitleSurfaceColor(bar, title?.background, theme.dark)
-                        styler.qqReadableText(label, theme.model.components.chatTitle?.textColor ?: title?.textColor, base)
+                        val color = theme.model.components.chatTitle?.textColor
+                            ?: if (module != null) StateValue(ThemeColor(0xff666666.toInt())) else title?.textColor
+                        if (module != null && color != null) styler.kmeerText(label, color)
+                        else styler.qqReadableText(label, color, runtime.qqTitleSurfaceColor(bar, title?.background, theme.dark))
                     }
                     style(bar, Feature.ICONS) { styler ->
                         runtime.theme(activity)?.let { surfaces.chatActions(styler, bar, it) }
                     }
                 }
+                val chatTheme = runtime.theme(activity)
+                val chatLayout = chatTheme?.model?.layout
+                val chatModule = chatLayout?.get("chat")?.kmeerModule ?: chatLayout?.get("main")?.kmeerModule
                 val inputBar = signals.inputBar
+                val authoredInput = if (chatModule == null) null else ctx.themes.current?.light?.model?.components
+                val inputStyle = if (chatModule != null) authoredInput?.inputBar else chatTheme?.model?.components?.inputBar
+                val dim = if (chatModule != null && chatTheme?.dark == true) .62f else 0f
+                val sharedField = chatModule == "hana" || chatModule == "amai"
                 if (inputBar != null) {
-                    style(inputBar, Feature.BAR) { it.bars.input(inputBar, signals.edit, signals.send as? TextView, behindContent = true) }
+                    style(inputBar, Feature.BAR) {
+                        if (chatModule == null) {
+                            it.bars.input(inputBar, signals.edit, signals.send as? TextView, behindContent = true)
+                        } else {
+                            it.bars.restore(inputBar, signals.edit, signals.send)
+                            // The default Flower and Sweet row shows only chat_edit_bg behind the editor and send button.
+                            val rowArtwork = inputStyle?.background?.takeUnless { sharedField } ?: Background.None
+                            it.chatInputBackground(inputBar, rowArtwork, dim)
+                        }
+                    }
                     val shortcuts = signals.inputIcons
-                    val inputStyle = runtime.theme(activity)?.model?.components?.inputBar
                     if (shortcuts != null && shortcuts !== inputBar) {
                         val nested = shortcuts.parents().any { it === inputBar }
                         val fill = inputStyle?.buttonsBackground ?: inputStyle?.background.takeUnless { nested }
-                        if (fill != null) style(shortcuts, Feature.BAR) { it.background(shortcuts, fill, behindContent = true) }
+                            ?: Background.None.takeIf { chatModule != null }
+                        if (fill != null) style(shortcuts, Feature.BAR) { it.chatInputBackground(shortcuts, fill, dim) }
                     }
                 } else if ((signals.edit?.visibleOnScreen() == true || signals.chatList?.visibleOnScreen() == true) &&
                     ctx.features.allows(Feature.BAR) &&
@@ -227,22 +258,44 @@ internal class QqChrome(private val runtime: QqRuntime) {
                 }
                 signals.edit?.let { input ->
                     style(input) { styler ->
-                        styler.components.inputField(input, restore = false)
                         val theme = runtime.theme(activity) ?: return@style
                         val field = theme.model.components.inputField
                         val bar = theme.model.components.inputBar
-                        val module = theme.model.layout["main"]?.kmeerModule
-                        val background = field?.background ?: bar?.fieldBackground ?: return@style
-                        if (module == "hana" && field?.background != null) {
-                            inputArtwork.field(styler, signals, background)
-                        } else if (theme.dark && module == null && bar?.fieldBackground != null) {
-                            // Use the chat field's surface instead of the generic input
-                            // NinePatch when the example supplies a dedicated dark field.
-                            styler.background(input, bar.fieldBackground, bar.fieldRadius ?: 0f, behindContent = true)
+                        val module = theme.model.layout["chat"]?.kmeerModule ?: theme.model.layout["main"]?.kmeerModule
+                        if (module != null) {
+                            val fill = authoredInput?.inputField?.background ?: inputStyle?.fieldBackground
+                                ?: kmeerChatFieldDefault(module)
+                            val artwork = if (fill is Background.Color && fill.color.alpha == 0) Background.None else fill
+                            if (artwork != Background.None && sharedField) {
+                                inputArtwork.field(styler, signals, artwork, radius = 20f, dim = dim)
+                            } else {
+                                styler.chatInputBackground(input, artwork, dim, radius = 20f)
+                            }
+                            styler.kmeerEditorPadding(input, module)
+                            field?.hintText?.get()?.let { hint ->
+                                val original = input.hint
+                                styler.onVisualRestore(input, "qq:inputThemeHint") { (it as TextView).hint = original }
+                                input.hint = hint
+                            }
+                        } else {
+                            styler.components.inputField(input, restore = false)
+                            if (theme.dark && bar?.fieldBackground != null) {
+                                // The example's dark field includes its own native-size fill.
+                                styler.background(input, bar.fieldBackground, bar.fieldRadius ?: 0f, behindContent = true)
+                            }
                         }
-                        styler.text(input, field?.textColor ?: bar?.textColor ?: StateValue(ThemeColor(input.currentTextColor)))
-                        styler.hint(input, field?.hintColor ?: bar?.hintColor ?: StateValue(ThemeColor(input.currentHintTextColor)),
-                            minimumRatio = 4.5)
+                        val kmeerLight = module != null && !theme.dark
+                        val nativeText = if (kmeerLight) 0xff444444.toInt() else input.currentTextColor
+                        val nativeHint = if (kmeerLight) 0x88444444.toInt() else input.currentHintTextColor
+                        val text = field?.textColor ?: bar?.textColor ?: StateValue(ThemeColor(nativeText))
+                        val hint = field?.hintColor ?: bar?.hintColor ?: StateValue(ThemeColor(nativeHint))
+                        if (module != null) {
+                            styler.kmeerText(input, text, minimumRatio = 4.5)
+                            styler.kmeerText(input, hint, hint = true, minimumRatio = 4.5)
+                        } else {
+                            styler.text(input, text)
+                            styler.hint(input, hint, minimumRatio = 4.5)
+                        }
                     }
                 }
                 ctx.style(activity, Feature.ICONS) {
@@ -329,6 +382,74 @@ internal class QqChrome(private val runtime: QqRuntime) {
         } else {
             title(view, divider)
         }
+    }
+
+    private fun styleKmeerChatTitle(
+        styler: WindowStylers, bar: ViewGroup, module: String, authored: Background?, dark: Boolean,
+    ) {
+        styler.bars.restore(bar)
+        // C1942 paints Rabbit/Flan on the title strip. Ccon uses chat_title0_bg on
+        // the inner action group, while Ling's art comes from ChatFG.
+        val fill = when (module) {
+            "usagi", "breeze", "rrine" -> authored
+            "scarlet" -> when (authored) {
+                is Background.Layers -> authored.layers.filterIsInstance<Background.Image>().lastOrNull()
+                is Background.Image -> authored
+                else -> null
+            }
+            else -> null
+        }
+        val bitmap = (fill as? Background.Image)?.src?.normal?.let { runtime.image(bar, it)?.bitmap }
+        val drawable = if (bitmap?.hasVisiblePixels() != false) styler.drawable(bar, fill) else null
+        if (dark && drawable != null) drawable.colorFilter = LightingColorFilter(0xff606060.toInt(), 0)
+        styler.backgroundDrawable(bar, drawable ?: ColorDrawable(Color.TRANSPARENT))
+    }
+
+    private fun WindowStylers.chatInputBackground(view: View, fill: Background, dim: Float, radius: Float = 0f) {
+        if (dim > 0f && fill != Background.None) {
+            drawable(view, fill, radius)?.let { artwork ->
+                artwork.dimImage(dim)
+                backgroundDrawable(view, artwork)
+            }
+        } else background(view, fill, radius, behindContent = true)
+    }
+
+    private fun kmeerChatFieldDefault(module: String): Background {
+        // C1950 setRabbit/setFlower/setSweet, setCcon and setTea call m4108 with these fills.
+        return when (module) {
+            "scarlet", "rrine" -> Background.None
+            "breeze" -> Background.Color(ThemeColor(0xfff4f4f4.toInt()))
+            "ocha" -> Background.Color(ThemeColor(0xefffffff.toInt()))
+            else -> Background.Color(ThemeColor(0xeffff1ed.toInt()))
+        }
+    }
+
+    private fun WindowStylers.kmeerEditorPadding(editor: TextView, module: String) {
+        val density = editor.resources.displayMetrics.density
+        val side = ((if (module == "rrine") 12f else 16f) * density).toInt()
+        val vertical = (6f * density).toInt()
+        if (editor.paddingLeft == side && editor.paddingRight == side &&
+            editor.paddingTop == vertical && editor.paddingBottom == vertical) return
+        val relative = editor.isPaddingRelative
+        val leading = if (relative) editor.paddingStart else editor.paddingLeft
+        val trailing = if (relative) editor.paddingEnd else editor.paddingRight
+        val top = editor.paddingTop
+        val bottom = editor.paddingBottom
+        onVisualRestore(editor, "qq:inputPadding") {
+            if (relative) it.setPaddingRelative(leading, top, trailing, bottom)
+            else it.setPadding(leading, top, trailing, bottom)
+        }
+        editor.setPadding(side, vertical, side, vertical)
+    }
+
+    private fun Bitmap.hasVisiblePixels(): Boolean {
+        if (!hasAlpha()) return true
+        val row = IntArray(width)
+        for (y in 0 until height) {
+            getPixels(row, 0, width, 0, y, width, 1)
+            if (row.any { Color.alpha(it) > 0 }) return true
+        }
+        return false
     }
 
     private fun title(view: View, divider: View? = null) {

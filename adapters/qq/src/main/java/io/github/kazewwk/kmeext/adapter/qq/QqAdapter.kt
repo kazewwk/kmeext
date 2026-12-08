@@ -10,6 +10,7 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.ImageView
+import io.github.kazewwk.kmeext.adapter.qq.messages.QqAntiRevoke
 import io.github.kazewwk.kmeext.engine.EngineContext
 import io.github.kazewwk.kmeext.engine.Feature
 import io.github.kazewwk.kmeext.engine.FeatureGate
@@ -24,6 +25,7 @@ import io.github.kazewwk.kmeext.engine.PageAvatarSource
 import io.github.kazewwk.kmeext.engine.PageBindings
 import io.github.kazewwk.kmeext.engine.TransparencyPolicy
 import io.github.kazewwk.kmeext.engine.WindowStylers
+import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.ThemeView
 import java.io.File
 import java.lang.reflect.Executable
@@ -57,6 +59,8 @@ class QqAdapter : HostAdapter, PageAvatarSource {
             "contacts" -> theme.qqContactsSurface()
             "secondary" -> theme.qqSecondarySurface()
             "channel" -> theme.qqChannelSurface()
+            "chat" -> super.surface(activity, page, theme, conversation)
+                .qqChatBackground(theme, runtime?.ctx?.kmeerLab?.overrides ?: KmeerLab())
             else -> super.surface(activity, page, theme, conversation)
         }).let(theme::qqWallpaperGeometry)
 
@@ -128,6 +132,8 @@ internal class QqRuntime(private val adapter: QqAdapter) {
     private val rows = QqRows(this)
     private val kmeerLayout = QqKmeerLayout(this)
     private val bubbles = QqBubbles(this)
+    private val chatLab = QqChatLab(this)
+    private val antiRevoke = QqAntiRevoke(this)
     private val colorHooks = QqColors.Hooks(this)
     private var loadAssets: QqAssets? = null
 
@@ -143,6 +149,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         var anchor: List<View?> = emptyList()
         var icons: List<io.github.kazewwk.kmeext.engine.IconTarget> = emptyList()
         var sendIconMode = false
+        var imeVisible = false
         var pending = false
         var forced = false
     }
@@ -153,6 +160,8 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         colorHooks.install()
         rows.install()
         bubbles.install()
+        chatLab.install()
+        antiRevoke.install()
         kmeerLayout.install()
         bootstrap.install()
         if (!registered) {
@@ -238,6 +247,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
     fun styleChatPage(activity: Activity) {
         val signals = signals(activity)
         bootstrap.apply(activity, "chat", signals)
+        chatLab.apply(activity, signals)
         bubbles.rebindVisible(signals.chatList)
     }
 
@@ -251,6 +261,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
             } == true
 
     fun themeChanged() {
+        antiRevoke.refresh()
         colorHooks.refresh()
         for (activity in watches.keys.toList()) {
             rows.restoreCustom(activity)
@@ -281,11 +292,23 @@ internal class QqRuntime(private val adapter: QqAdapter) {
 
     private fun observe(activity: Activity) {
         if (activity in watches || activity.packageName != adapter.packageName) return
+        antiRevoke.refresh()
         val decor = activity.window.decorView
         val listener = ViewTreeObserver.OnGlobalLayoutListener { schedule(activity) }
         val preDraw = ViewTreeObserver.OnPreDrawListener {
             // Glass installation finishes asynchronously after its first capture.
-            watches[activity]?.signals?.let { ctx.hooks.run(Feature.ADAPTATION) { colorHooks.syncBlur(activity, it) } }
+            watches[activity]?.let { watch ->
+                watch.signals?.let { signals ->
+                    ctx.hooks.run(Feature.ADAPTATION) { colorHooks.syncBlur(activity, signals) }
+                    if (watch.layoutPage == "chat") {
+                        val imeVisible = signals.chatList?.rootWindowInsets.qqImeVisible()
+                        if (watch.imeVisible != imeVisible) {
+                            watch.imeVisible = imeVisible
+                            schedule(activity)
+                        }
+                    } else watch.imeVisible = false
+                }
+            }
             true
         }
         watches[activity] = Watch(decor, listener, preDraw)

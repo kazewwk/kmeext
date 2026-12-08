@@ -110,12 +110,17 @@ class WindowStylers internal constructor(
                    insets: io.github.kazewwk.kmeext.theme.model.Insets? = null, behindContent: Boolean = false) =
         visuals.background(view, value, radius, insets, behindContent = behindContent)
 
-    fun drawable(view: View, value: Background?) = value?.let { visuals.drawable(view, it) }
+    fun drawable(view: View, value: Background?, radius: Float = 0f) = value?.let { visuals.drawable(view, it, radius) }
 
     fun backgroundDrawable(view: View, drawable: Drawable) = visuals.setDrawable(view, drawable)
 
     fun text(view: TextView, color: io.github.kazewwk.kmeext.theme.model.StateValue<io.github.kazewwk.kmeext.theme.model.ThemeColor>) =
         visuals.text(view, color)
+
+    fun kmeerText(view: TextView, color: io.github.kazewwk.kmeext.theme.model.StateValue<io.github.kazewwk.kmeext.theme.model.ThemeColor>,
+                  hint: Boolean = false, onBubble: Boolean = false, contrastHalo: Boolean = false,
+                  minimumRatio: Double? = null) =
+        visuals.kmeerText(view, color, hint, onBubble, contrastHalo, minimumRatio)
 
     var hasScene: Boolean = false
         internal set
@@ -256,6 +261,8 @@ class WindowStylers internal constructor(
     fun readableIconTint(view: android.widget.ImageView, colors: io.github.kazewwk.kmeext.theme.model.StateValue<io.github.kazewwk.kmeext.theme.model.ThemeColor>) =
         visuals.readableIconTint(view, colors)
 
+    fun paintedColor(view: View, excluding: View? = null) = visuals.paintedColor(view, excluding)
+
     fun onVisualRestore(view: View, key: String, action: (View) -> Unit) =
         visuals.remember(view, key, action)
 
@@ -367,6 +374,7 @@ class WindowDecorator internal constructor(
     private val scenes = linkedMapOf<String, Scene>()
     private var activeScene: Scene? = null
     private var specialScene: Scene? = null
+    private var persistentScene: Scene? = null
     private var swapsBackground = false
     private var transition: android.animation.Animator? = null
     private val fading = mutableSetOf<Scene>()
@@ -510,6 +518,9 @@ class WindowDecorator internal constructor(
         }
         val overlay = mode == TransparencyController.Mode.OVERLAY
         activeScene = scene(page.key, background, surface.dim, overlay)
+        persistentScene = scene("chat-persistent", surface.persistentBackground.takeIf {
+            page.key == "chat" && gate.allows(Feature.BACKGROUND) && mode != TransparencyController.Mode.OFF
+        }, null, overlay, if (overlay) overlayBackground.childCount else back.childCount)
         if (wechat && activeScene == null) {
             reportWechat("scene", "no renderable background on ${page.key} (mode=$mode)", verbose = true)
         }
@@ -553,10 +564,13 @@ class WindowDecorator internal constructor(
         }
 
         val backdrop = { specialScene?.view ?: activeScene?.view }
-        val visual = VisualStyles(renderAssets, mapper, backdrop, { safe.failed(Feature.GLASS.key, it) })
+        val kmeerQqChat = !wechat && page.key == "chat" &&
+            (model.layout["chat"]?.kmeerModule ?: model.layout["main"]?.kmeerModule) != null
+        val visual = VisualStyles(renderAssets, mapper, backdrop) { safe.failed(Feature.GLASS.key, it) }
+        if (kmeerQqChat) visual.paintedBackdrop = { back.takeUnless { mode == TransparencyController.Mode.OVERLAY } }
         styles = visual
         visual.budget = gatedBudget()
-        stylers = WindowStylers(BubbleStyler(visual, model, theme!!.dark), AvatarStyler(io.github.kazewwk.kmeext.render.AvatarStyler(renderAssets),
+        stylers = WindowStylers(BubbleStyler(visual, model, dark = theme?.dark == true), AvatarStyler(io.github.kazewwk.kmeext.render.AvatarStyler(renderAssets),
             model.components.avatar, mapper), BarStyler(visual, model, backdrop.takeIf { wechat }),
             ComponentStyler(visual, model), IconStyler(renderAssets), visual)
             .also {
@@ -571,7 +585,7 @@ class WindowDecorator internal constructor(
             val icons = IconStyler.mapping(model)
             signals.icons.forEach { target ->
                 safe.run(Feature.ICONS) {
-                    if (!stylers!!.icons.apply(target, icons) && icons[target.key] != null &&
+                    if (!stylers!!.icons.apply(target, icons, preserveArtworkColors = !wechat && page.key == "chat") && icons[target.key] != null &&
                         icons[target.key] != io.github.kazewwk.kmeext.theme.model.IconSpec.None) {
                         log("Kmeext icon target unavailable: ${target.key}")
                     }
@@ -678,13 +692,31 @@ class WindowDecorator internal constructor(
             wechat && page.key == "chat" && decoration.width == null && decoration.height == null &&
                 (model.usesKmeerWechatLayout() ||
                     decoration.scale == io.github.kazewwk.kmeext.theme.model.ScaleMode.STRETCH)
+        val qqChatModule = (model.layout["chat"]?.kmeerModule ?: model.layout["main"]?.kmeerModule)
+            .takeIf { !wechat && page.key == "chat" }
         val next = if (gate.allows(Feature.DECORATIONS)) {
             model.decorationsFor(page.key)
                 .filter { signals.showDecoration?.invoke(it) != false }
                 .groupBy({ decoration ->
-                    if (behindWechatChat(decoration)) ParticleLayer.BACK else decoration.layer
+                    val fillsQqChat = qqChatModule != null && decoration.width == null && decoration.height == null
+                    if (behindWechatChat(decoration) || fillsQqChat) ParticleLayer.BACK else decoration.layer
                 }, { mapper.decoration(it) })
-                .mapValues { (_, specs) -> specs.filterNotNull().mapNotNull { layout.headerDecoration(parent, header, it) } }
+                .mapValues { (layer, specs) ->
+                    val chatBack = qqChatModule != null && layer == ParticleLayer.BACK
+                    specs.filterNotNull().mapNotNull {
+                        if (chatBack && it.widthDp == null && it.heightDp == null) {
+                            val dim = if (theme?.dark == true) {
+                                maxOf(.40f, model.surface("chat").dim ?: 0f, activeScene?.spec?.wallpaperDim ?: 0f)
+                            } else 0f
+                            // ChatFG:95. Older Breeze bundles omitted the parent margins.
+                            val inset = if (qqChatModule == "breeze" && it.insetDp == io.github.kazewwk.kmeext.render.Insets()) {
+                                io.github.kazewwk.kmeext.render.Insets(7f, 0f, 7f, 70f)
+                            } else it.insetDp
+                            it.copy(fillBounds = true, imageDim = dim, insetDp = inset)
+                        }
+                        else layout.headerDecoration(parent, header, it)
+                    }
+                }
                 .filterValues { it.isNotEmpty() }
         } else emptyMap()
         val chatArtworkAlpha = if (wechat && page.key == "chat" && theme?.dark == true) 0.16f else 1f
@@ -694,7 +726,9 @@ class WindowDecorator internal constructor(
         for ((layer, specs) in next) {
             if (specs == decorationSpecs[layer]) continue
             val view = decorations[layer]?.also { it.setDecorations(specs) }
-                ?: DecorationLayerView(activity, renderAssets).also {
+                ?: DecorationLayerView(activity, renderAssets) {
+                    if (!wechat && page.key == "chat" && layer == ParticleLayer.BACK) styles?.refreshTextContrast()
+                }.also {
                     it.setDecorations(specs)
                     it.setTag(0x76656c0a, true) // Theme decoration layer
                     (if (layer == ParticleLayer.FRONT) front else back).addView(it, full())
@@ -821,6 +855,10 @@ class WindowDecorator internal constructor(
 
     private fun pageWallpaper(value: Background?): BackgroundLayer {
         val layer = mapper.background(value)
+        val qqModule = darkQqChatModule()
+        if (qqModule != null) {
+            return layer.copy(shortImageEdgeFadeDp = 32f, extendShortSolidImage = qqModule == "ocha")
+        }
         val wx = wechatAssets ?: return layer
         val pictures = assets ?: return layer
         val kmeer = theme?.model?.usesKmeerWechatLayout() == true
@@ -838,9 +876,19 @@ class WindowDecorator internal constructor(
         return copy(wallpaperDim = if (limits != null) 0f else dim ?: 0f, adaptiveDarkening = limits)
     }
 
-    private fun scene(key: String, value: Background?, dim: Float?, overlay: Boolean): Scene? {
+    private fun darkQqChatModule(): String? {
+        val selected = theme ?: return null
+        if (wechat || page.key != "chat" || !selected.dark) return null
+        val layout = selected.model.layout
+        return layout["chat"]?.kmeerModule ?: layout["main"]?.kmeerModule
+    }
+
+    private fun scene(key: String, value: Background?, dim: Float?, overlay: Boolean, index: Int = 0): Scene? {
         val mapped = pageWallpaper(value)
-        if (mapped.spec == BackgroundSpec.None) return null
+        if (mapped.spec == BackgroundSpec.None) {
+            if (key == "chat-persistent") scenes.remove(key)?.let(::dispose)
+            return null
+        }
         val layer = mapped.withWallpaperDim(dim)
         val previous = scenes[key]
         if (previous != null && previous.spec == layer && previous.overlay == overlay) {
@@ -850,7 +898,7 @@ class WindowDecorator internal constructor(
             return previous
         }
         previous?.let(::dispose)
-        val new = Scene(layer, overlay)
+        val new = Scene(layer, overlay, index)
         scenes[key] = new
         return new
     }
@@ -981,6 +1029,10 @@ class WindowDecorator internal constructor(
             }
         }
         updateVisibility()
+        val current = styles
+        delay(820) {
+            if (styles === current) current?.refreshTextContrast()
+        }
     }
 
     fun message(text: CharSequence, received: Boolean): Boolean =
@@ -1018,12 +1070,12 @@ class WindowDecorator internal constructor(
         for ((key, scene) in scenes) {
             val visibleArea = when {
                 !show -> 0
-                scene === activeScene -> area
+                scene === activeScene || scene === persistentScene -> area
                 else -> signals.visibleLayers[key] ?: 0
             }
-            val visible = show && (scene === activeScene || visibleArea > 0)
+            val visible = show && (scene === activeScene || scene === persistentScene || visibleArea > 0)
             if (signals.showOnlyCurrentWallpaper) scene.view.visibility = if (visible) View.VISIBLE else View.INVISIBLE
-            scene.visibility(visible, if (swapsBackground) 0 else visibleArea)
+            scene.visibility(visible, if (swapsBackground && scene !== persistentScene) 0 else visibleArea)
         }
         specialScene?.visibility(show, area)
         if (show) {
@@ -1126,6 +1178,7 @@ class WindowDecorator internal constructor(
         scenes.values.toList().forEach(::dispose)
         scenes.clear()
         activeScene = null
+        persistentScene = null
     }
 
     private fun clearContent() { cancelForcedUpdate(); clearStyling(); clearScenes(); clearLayers(); unmount() }

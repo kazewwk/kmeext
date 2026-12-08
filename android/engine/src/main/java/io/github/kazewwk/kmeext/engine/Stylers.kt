@@ -29,12 +29,11 @@ import io.github.kazewwk.kmeext.render.RenderBudget
 import io.github.kazewwk.kmeext.theme.model.*
 import kotlin.math.roundToInt
 
-class BubbleStyler internal constructor(
+class BubbleStyler @JvmOverloads internal constructor(
     private val styles: VisualStyles, private val theme: ThemeModel, private val dark: Boolean = false,
 ) {
     private val stickerLayout = KmeerStickerLayout(styles)
 
-    // Both adapters use the same compiled NinePatch and preserve its foreground art.
     private fun withDarkPatch(spec: BubbleSpec): BubbleSpec {
         if (!dark) return spec
         val hue = theme.color("primary") ?: theme.color("surface") ?: theme.color("accent") ?: ThemeColor(0xff242934.toInt())
@@ -66,6 +65,9 @@ class BubbleStyler internal constructor(
         if ("reply" in targets) styles.text(reply, bubble.textColor)
         if ("link" in targets) styles.link(links, bubble.linkColor)
     }
+
+    fun limitExtremeBubbleInsets(bubble: View, labels: List<View>) =
+        stickerLayout.limitExtremeInsets(bubble, labels)
 
     private val hostLayout by lazy {
         fun normalize(bubble: BubbleStyle?) = bubble?.copy(radius = bubble.radius ?: 16f, padding = null)
@@ -138,8 +140,8 @@ class BubbleStyler internal constructor(
      * sticker. Call after layout. True requests remeasurement before drawing the new padding.
      */
     fun avoidKmeerSticker(
-        bubble: View, labels: List<View>, paddingOwner: View = bubble, keepInkOverArtwork: Boolean = false,
-    ): Boolean = stickerLayout.avoid(bubble, labels, paddingOwner, keepInkOverArtwork)
+        bubble: View, labels: List<View>, paddingOwner: View = bubble,
+    ): Boolean = stickerLayout.avoid(bubble, labels, paddingOwner)
 
     fun paintedBubbleColors(view: View, requested: StateValue<ThemeColor>, original: ColorStateList, siblingSkin: View? = null) =
         styles.bubbleColors(view, requested, original, siblingSkin)

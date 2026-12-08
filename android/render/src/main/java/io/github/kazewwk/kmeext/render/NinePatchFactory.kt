@@ -41,9 +41,11 @@ object NinePatchFactory {
             val guides = parseChunk(compiled)
             if (guides != null && validDivs(guides.xDivs, bitmap.width) && validDivs(guides.yDivs, bitmap.height) &&
                 validPadding(guides.padding, bitmap.width, bitmap.height) &&
-                compiled[3].toInt() == segments(guides.xDivs, bitmap.width) * segments(guides.yDivs, bitmap.height)) {
+                (hostPadding || compiled[3].toInt() == segments(guides.xDivs, bitmap.width) * segments(guides.yDivs, bitmap.height))) {
                 return painted(bitmap, compiled, guides)
             }
+            // The platform may accept artwork whose metadata cannot be used for clearance.
+            if (hostPadding) return make(bitmap, compiled, Rect())
             if (!autoNinePatch) return null
         }
         return try {

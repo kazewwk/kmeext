@@ -49,7 +49,7 @@
                 "scale": "scroll",
                 "anchor": "bottom",
                 "shortImageAnchor": "top",
-                "follow": true,
+                "follow": false,
                 "z": 0,
                 "visible": true
               }
@@ -82,7 +82,7 @@
                 "scale": "scroll",
                 "anchor": "bottom",
                 "shortImageAnchor": "top",
-                "follow": true
+                "follow": false
               }
             },
             {
@@ -110,7 +110,7 @@
                 "scale": "scroll",
                 "anchor": "bottom",
                 "shortImageAnchor": "top",
-                "follow": true
+                "follow": false
               }
             }
           ]
@@ -182,7 +182,7 @@
           "fadeUnit": "px",
           "listTopFade": 160,
           "listBottomFade": 120,
-          "headerHeight": 56
+          "headerHeight": 190
         },
         "drawer": {
           "kmeerModule": "amai",
@@ -206,6 +206,23 @@
         "chat": [
           {
             "src": {
+              "hd": "assets/kmeer/chat_card_bg.hd.9.png",
+              "fhd": "assets/kmeer/chat_card_bg.fhd.9.png",
+              "qhd": "assets/kmeer/chat_card_bg.qhd.9.png",
+              "preferred": "auto"
+            },
+            "anchor": "top",
+            "scale": "stretch",
+            "layer": "back",
+            "inset": [
+              5,
+              0,
+              5,
+              5
+            ]
+          },
+          {
+            "src": {
               "hd": "assets/kmeer/chat_card_fg.hd.9.png",
               "fhd": "assets/kmeer/chat_card_fg.fhd.9.png",
               "qhd": "assets/kmeer/chat_card_fg.qhd.9.png",
@@ -213,7 +230,7 @@
             },
             "anchor": "top",
             "scale": "stretch",
-            "layer": "front",
+            "layer": "back",
             "inset": [
               5,
               66,
@@ -259,14 +276,6 @@
           "frame": {
             "qhd": "assets/kmeer/side_bottom_ico_headbg.qhd.png",
             "preferred": "qhd"
-          }
-        },
-        "card": {
-          "background": {
-            "hd": "assets/kmeer/chat_card_bg.hd.9.png",
-            "fhd": "assets/kmeer/chat_card_bg.fhd.9.png",
-            "qhd": "assets/kmeer/chat_card_bg.qhd.9.png",
-            "preferred": "auto"
           }
         },
         "titleBar": {
@@ -378,18 +387,11 @@
         },
         "chatTitle": {
           "nickname": {
-            "normal": "#FF202124",
-            "pressed": "#FF202124",
-            "focused": "#FF202124",
-            "windowFocused": "#FF202124",
-            "enabledFocused": "#FF202124"
-          },
-          "textColor": {
-            "normal": "#FF202124",
-            "pressed": "#FF202124",
-            "focused": "#FF202124",
-            "windowFocused": "#FF202124",
-            "enabledFocused": "#FF202124"
+            "normal": "#E6666666",
+            "pressed": "#FF666666",
+            "focused": "#FF666666",
+            "windowFocused": "#FF666666",
+            "enabledFocused": "#FF666666"
           },
           "linkColor": {
             "normal": "#FFF57882",
@@ -404,8 +406,8 @@
             "background": "#E6FFEBEB",
             "radius": 20,
             "textColor": {
-              "normal": "#FF666666",
-              "pressed": "#E6666666",
+              "normal": "#E6666666",
+              "pressed": "#FF666666",
               "focused": "#FF666666",
               "windowFocused": "#FF666666",
               "enabledFocused": "#FF666666"
@@ -428,8 +430,8 @@
             "background": "#E6FFEBEB",
             "radius": 20,
             "textColor": {
-              "normal": "#FF666666",
-              "pressed": "#E6666666",
+              "normal": "#E6666666",
+              "pressed": "#FF666666",
               "focused": "#FF666666",
               "windowFocused": "#FF666666",
               "enabledFocused": "#FF666666"
@@ -701,7 +703,7 @@
                   "scale": "scroll",
                   "anchor": "bottom",
                   "shortImageAnchor": "top",
-                  "follow": true
+                  "follow": false
                 },
                 "dim": 0.49
               },
@@ -730,7 +732,7 @@
                   "scale": "scroll",
                   "anchor": "bottom",
                   "shortImageAnchor": "top",
-                  "follow": true
+                  "follow": false
                 },
                 "dim": 0.49
               }
@@ -788,9 +790,6 @@
             "contentColor": "@color/textSecondary",
             "timeColor": "@color/textTertiary"
           },
-          "card": {
-            "background": "@color/surface"
-          },
           "titleBar": {
             "background": "@color/chrome",
             "textColor": "@color/textPrimary"
@@ -835,7 +834,6 @@
             "labelColor": "@color/textPrimary"
           },
           "chatTitle": {
-            "nickname": "@color/textPrimary",
             "textColor": "@color/textPrimary",
             "nicknameExtra": "@color/textSecondary"
           },
@@ -848,6 +846,9 @@
               "background": "@color/surface",
               "textColor": "@color/textPrimary"
             }
+          },
+          "card": {
+            "background": "@color/surface"
           },
           "inputField": {
             "background": "@color/surface",
@@ -909,7 +910,7 @@
                 "scale": "scroll",
                 "anchor": "bottom",
                 "shortImageAnchor": "top",
-                "follow": true,
+                "follow": false,
                 "z": 0,
                 "visible": true
               }
@@ -942,7 +943,7 @@
                 "scale": "scroll",
                 "anchor": "bottom",
                 "shortImageAnchor": "top",
-                "follow": true
+                "follow": false
               }
             },
             {
@@ -970,7 +971,7 @@
                 "scale": "scroll",
                 "anchor": "bottom",
                 "shortImageAnchor": "top",
-                "follow": true
+                "follow": false
               }
             }
           ]
@@ -993,18 +994,11 @@
         },
         "chatTitle": {
           "nickname": {
-            "normal": "#FF202124",
-            "pressed": "#FF202124",
-            "focused": "#FF202124",
-            "windowFocused": "#FF202124",
-            "enabledFocused": "#FF202124"
-          },
-          "textColor": {
-            "normal": "#FF202124",
-            "pressed": "#FF202124",
-            "focused": "#FF202124",
-            "windowFocused": "#FF202124",
-            "enabledFocused": "#FF202124"
+            "normal": "#E6666666",
+            "pressed": "#FF666666",
+            "focused": "#FF666666",
+            "windowFocused": "#FF666666",
+            "enabledFocused": "#FF666666"
           },
           "linkColor": {
             "normal": "#FFF57882",
@@ -1019,8 +1013,8 @@
             "background": "#E6FFEBEB",
             "radius": 20,
             "textColor": {
-              "normal": "#FF666666",
-              "pressed": "#E6666666",
+              "normal": "#E6666666",
+              "pressed": "#FF666666",
               "focused": "#FF666666",
               "windowFocused": "#FF666666",
               "enabledFocused": "#FF666666"
@@ -1043,8 +1037,8 @@
             "background": "#E6FFEBEB",
             "radius": 20,
             "textColor": {
-              "normal": "#FF666666",
-              "pressed": "#E6666666",
+              "normal": "#E6666666",
+              "pressed": "#FF666666",
               "focused": "#FF666666",
               "windowFocused": "#FF666666",
               "enabledFocused": "#FF666666"
@@ -1078,6 +1072,23 @@
         "chat": [
           {
             "src": {
+              "hd": "assets/kmeer/chat_card_bg.hd.9.png",
+              "fhd": "assets/kmeer/chat_card_bg.fhd.9.png",
+              "qhd": "assets/kmeer/chat_card_bg.qhd.9.png",
+              "preferred": "auto"
+            },
+            "anchor": "top",
+            "scale": "stretch",
+            "layer": "back",
+            "inset": [
+              5,
+              0,
+              5,
+              5
+            ]
+          },
+          {
+            "src": {
               "hd": "assets/kmeer/chat_card_fg.hd.9.png",
               "fhd": "assets/kmeer/chat_card_fg.fhd.9.png",
               "qhd": "assets/kmeer/chat_card_fg.qhd.9.png",
@@ -1085,7 +1096,7 @@
             },
             "anchor": "top",
             "scale": "stretch",
-            "layer": "front",
+            "layer": "back",
             "inset": [
               5,
               66,
@@ -1162,7 +1173,7 @@
                   "scale": "scroll",
                   "anchor": "bottom",
                   "shortImageAnchor": "top",
-                  "follow": true
+                  "follow": false
                 },
                 "dim": 0.49
               },
@@ -1191,7 +1202,7 @@
                   "scale": "scroll",
                   "anchor": "bottom",
                   "shortImageAnchor": "top",
-                  "follow": true
+                  "follow": false
                 },
                 "dim": 0.49
               }
@@ -1237,7 +1248,6 @@
             "textColor": "@color/textPrimary"
           },
           "chatTitle": {
-            "nickname": "@color/textPrimary",
             "textColor": "@color/textPrimary",
             "nicknameExtra": "@color/textSecondary"
           },

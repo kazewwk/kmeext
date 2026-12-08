@@ -285,7 +285,7 @@ internal class WechatBubbles(
         } + listOfNotNull(syncWave)
         syncWave?.invoke()
         if (guard.isNotEmpty() || align != null) {
-            protectPaintedText(row, bubble, drawable, labels + voice, guard, align, styler, keepInkOverArtwork = margin == null)
+            protectPaintedText(row, bubble, drawable, labels + voice, guard, align, styler)
         }
         if ("link" in targets) labels.firstOrNull()?.let { links(it, spec.linkColor, styler) }
     }
@@ -334,7 +334,7 @@ internal class WechatBubbles(
 
     private fun protectPaintedText(
         row: View, bubble: View, drawable: Drawable, labels: List<View>, apply: List<() -> Unit>,
-        align: (() -> Unit)?, styler: BubbleStyler, keepInkOverArtwork: Boolean,
+        align: (() -> Unit)?, styler: BubbleStyler,
     ) {
         val observer = row.viewTreeObserver
         val location = IntArray(2)
@@ -346,7 +346,7 @@ internal class WechatBubbles(
         labels.forEach { it.addOnLayoutChangeListener(inkLayout) }
         val listener = ViewTreeObserver.OnPreDrawListener {
             if (bubble.background === drawable && bubble.isLaidOut && bubble.isShownWithin(row)) {
-                if (styler.avoidKmeerSticker(bubble, labels, keepInkOverArtwork = keepInkOverArtwork)) {
+                if (styler.avoidKmeerSticker(bubble, labels)) {
                     return@OnPreDrawListener false
                 }
                 bubble.getLocationInWindow(location)

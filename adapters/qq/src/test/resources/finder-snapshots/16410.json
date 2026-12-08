@@ -84,5 +84,9 @@
     "qq.skin.tint": "Lcom/tencent/mobileqq/vas/theme/api/QUITintHelper;->tint(Landroid/graphics/Paint;Ljava/lang/String;Ljava/lang/String;)Z",
     "qq.skin.tokenMap": "Lcom/tencent/mobileqq/vas/theme/api/QUIUtil;->getCurrentTokenMap()Ljava/util/Map;",
     "qq.skin.blur": "Lcom/tencent/qui/quiblurview/QQBlurViewWrapper;->setEnableBlur(Z)V",
-    "qq.skin.blurEnabled": "Lcom/tencent/qui/quiblurview/QQBlurViewWrapper;->b()Z"
+    "qq.skin.blurEnabled": "Lcom/tencent/qui/quiblurview/QQBlurViewWrapper;->b()Z",
+    "qq.revoke.capture": "LMsgListUtil;->b(LMsgListUtil;Lcom/tencent/qqnt/kernel/nativeinterface/MsgRecord;Z)Lcom/tencent/mobileqq/aio/msg/AIOMsgItem;",
+    "qq.revoke.bind": "Lcom/tencent/mobileqq/aio/msglist/holder/component/graptips/revoke/RevokeGrayTipsComponent;->P1(ILcom/tencent/aio/data/msglist/a;Ljava/util/List;)V",
+    "qq.revoke.label": "Lcom/tencent/mobileqq/aio/msglist/holder/component/graptips/revoke/RevokeGrayTipsComponent;->S1()Landroid/view/View;",
+    "qq.revoke.item": "Lcom/tencent/mobileqq/aio/msglist/holder/component/BaseContentComponent;->e2()Lcom/tencent/mobileqq/aio/msg/AIOMsgItem;"
 }

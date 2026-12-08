@@ -80,4 +80,6 @@ data class BackgroundLayer(
     val foreground: Boolean = false,
     val wallpaperDim: Float = 0f,
     val adaptiveDarkening: WallpaperDarkening.Limits? = null,
+    val shortImageEdgeFadeDp: Float = 0f,
+    val extendShortSolidImage: Boolean = false,
 )

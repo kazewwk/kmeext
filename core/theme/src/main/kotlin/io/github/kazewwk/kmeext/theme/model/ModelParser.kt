@@ -141,7 +141,8 @@ internal class ModelParser(
         if (hasStates()) return states { it.icon() }?.let(IconSpec::States)
         if (value.asStringOrNull() == "none") return IconSpec.None
         if (value is JsonObject && "tint" in value) return this["tint"].colors()?.let(IconSpec::Tint)
-        return asset()?.let(IconSpec::Image)
+        val tintable = if (value is JsonObject) this["tintable"].bool() == true else false
+        return asset()?.let { IconSpec.Image(it, tintable) }
     }
 
     companion object {

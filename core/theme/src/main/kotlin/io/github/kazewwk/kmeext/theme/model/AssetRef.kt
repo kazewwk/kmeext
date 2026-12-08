@@ -66,7 +66,7 @@ data class StateValue<out T>(
 }
 
 sealed interface IconSpec {
-    data class Image(val src: AssetRef) : IconSpec
+    data class Image(val src: AssetRef, val tintable: Boolean = false) : IconSpec
     data class Tint(val color: StateValue<ThemeColor>) : IconSpec
     data class States(val values: StateValue<IconSpec>) : IconSpec
     data object None : IconSpec

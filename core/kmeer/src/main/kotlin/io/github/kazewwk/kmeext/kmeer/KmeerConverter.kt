@@ -36,8 +36,8 @@ class KmeerConverter(
 
     companion object {
         // The origin version stays the adaptation version; this orders revisions of the conversion.
-        const val CONVERSION_REVISION = 6L
-        private const val LIBRARY_CONVERSION_REVISION = 6L
+        const val CONVERSION_REVISION = 7L
+        private const val LIBRARY_CONVERSION_REVISION = 7L
 
         fun compatibilityBase(host: String): String? =
             KmeerSlots.module(host)?.let { "kmeer.compat.$it" }
@@ -408,7 +408,7 @@ private class StyleConversion(
                     scalar(id, path, bounded?.let(::JsonPrimitive),
                         if (number == bounded) "Converted to dp" else "Clamped to the safe Kmeext dp range")
                 }
-                COLOR -> if (id != "nick_text_color") raw(id)?.let {
+                COLOR -> if (id !in setOf("nick_text_color", "ex_nick_text_color")) raw(id)?.let {
                     val color = KmeerValues.color(it)
                     val stateful = path.startsWith("components.bubble.") || path.startsWith("components.chatTitle.")
                     scalar(id, path, color?.let { rgb ->
@@ -423,6 +423,10 @@ private class StyleConversion(
         KmeerValues.switch(raw("cx_show"))?.let {
             if (!it) put(listOf("icons", "input.camera"), JsonPrimitive("none"))
             setting("cx_show", MAPPED, "Converted camera button visibility", "icons.input.camera")
+        }
+        raw("chat_bar_font_color")?.let { value ->
+            scalar("chat_bar_font_color", "surfaces.chat.statusBar.icons",
+                JsonPrimitive(if (value.trim() == "1") "dark" else "light"), "Converted chat status icon contrast")
         }
         val status = raw("other_bar_font_color")
         if (status != null) {
@@ -459,31 +463,25 @@ private class StyleConversion(
         val id = "nick_text_color"
         val path = "components.chatTitle.nickname"
         val explicit = raw(id)?.let(KmeerValues::color)
-        val titleColor = raw("chat_title_bg")?.let(KmeerValues::color)
-            ?: raw("chat_titlebar_bg")?.let(KmeerValues::color)
-        val artColor = listOf("chat_title_bg", "chat_titlebar_bg", "chat_title0_bg").firstNotNullOfOrNull { key ->
-            preferredAsset(key)?.takeIf { it.media() == Media.PNG }?.bytes()?.let(assets::titleBackgroundColor)
-        }
-        val readable = (artColor ?: titleColor)?.let(KmeerValues::contrastingText)
-            ?: "#FF202124".takeIf { defaultLibrary }
-        when {
-            explicit != null -> scalar(id, path, KmeerValues.stateColor(explicit), "Converted Kmeer nickname states")
-            readable != null -> {
-                put(path, KmeerValues.stateColor(readable))
-                if (get(listOf("components", "chatTitle", "textColor")) == null) {
-                    put("components.chatTitle.textColor", KmeerValues.stateColor(readable))
-                }
-                setting(id, MAPPED, "Unset nickname color; chose WCAG contrast against the title background", path)
-            }
-            else -> setting(id, IGNORED, "昵称色为空或无效，沿用兼容底包的字色", path, "slot_priority")
-        }
-
-        val link = raw("ex_nick_text_color")?.let(KmeerValues::color) ?: "#FFF57882".takeIf { defaultLibrary }
-        if (link != null) put("components.chatTitle.linkColor", KmeerValues.stateColor(link))
+        val nickname = explicit?.let(KmeerValues::stateColor)
+            ?: KmeerValues.stateColor("#E6666666", "#FF666666")
+        put(path, nickname)
+        setting(id, MAPPED, "Converted Kmeer nickname states", path)
+        val link = raw("ex_nick_text_color")?.let(KmeerValues::color) ?: "#FFF57882"
+        put("components.chatTitle.linkColor", KmeerValues.stateColor(link))
+        setting("ex_nick_text_color", MAPPED, "Converted clickable span color", "components.chatTitle.linkColor")
         val bubbleDefaults = defaults("chat")
-        for ((side, id) in listOf("peer" to "bubble", "self" to "bubble_my")) {
+        val sides = listOf("peer" to "bubble", "self" to "bubble_my")
+        val useCustomSkin = sides.all { (side, slot) ->
+            raw(slot)?.let(KmeerValues::color) != null || get(listOf("components", "bubble", side, "image")) != null
+        }
+        for ((side, id) in sides) {
             val target = "components.bubble.$side"
-            val color = raw(id)?.let(KmeerValues::color)
+            val color = raw(id)?.let(KmeerValues::color).takeIf { useCustomSkin }
+            if (!useCustomSkin) {
+                val local = get(listOf("components", "bubble", side)) as? JsonObject
+                if (local != null) put(target, JsonObject(local - setOf("image", "pressedImage", "insets")))
+            }
             if (color != null) {
                 put("$target.image", JsonNull)
                 if (get("$target.pressedImage".split('.')) == null) put("$target.pressedImage", JsonNull)
@@ -495,7 +493,7 @@ private class StyleConversion(
             if (defaultLibrary && get("$target.textColor".split('.')) == null) {
                 put("$target.textColor", KmeerValues.stateColor(bubbleDefaults.bubbleText, bubbleDefaults.bubblePressedText))
             }
-            if (link != null) put("$target.linkColor", KmeerValues.stateColor(link))
+            put("$target.linkColor", KmeerValues.stateColor(link))
             if (raw("auto_9_patch") != null) put("$target.autoNinePatch", JsonPrimitive(forceQhd))
             val margins = listOf("left", "top", "right", "bottom").map { edge ->
                 raw("bubble_margin_$edge")?.trim()?.toIntOrNull()?.takeIf { it in -5..5 }
@@ -613,7 +611,7 @@ private class StyleConversion(
             val static = "${prefix}_main_bg_1"
             val animated = "${prefix}_anim_bg"
             val blur = KmeerValues.switch(raw("blur_bg_$prefix"))
-            val visible = if (prefix == "chat") KmeerValues.switch(raw("cb_show")) ?: true else true
+            val visible = true
             val layers = buildList {
                 val staticMedia = media(static, "$path.layers[0]")
                 if (staticMedia != null) {
@@ -730,14 +728,14 @@ private class StyleConversion(
         val mode = raw("$id.mode")?.trim()?.toIntOrNull() ?: defaultMode
         put("type", "image")
         put("src", image)
-        KmeerValues.staticMode(mode).forEach { (key, value) -> put(key, value) }
+        KmeerValues.staticMode(mode, follow = !id.startsWith("chat_")).forEach { (key, value) -> put(key, value) }
         if (blur == true) put("blur", buildJsonObject { put("mode", "kmeer") })
         setting("$id.mode", MAPPED, "Converted Kmeer static image mode and short-image anchor", path)
     }
 
     private fun staticPatch(id: String, path: String, blur: Boolean?): JsonObject = buildJsonObject {
         raw("$id.mode")?.trim()?.toIntOrNull()?.let { mode ->
-            KmeerValues.staticMode(mode).forEach { (key, value) -> put(key, value) }
+            KmeerValues.staticMode(mode, follow = !id.startsWith("chat_")).forEach { (key, value) -> put(key, value) }
             setting("$id.mode", MAPPED, "Converted mode for the inherited Kmeer static image", path)
         }
         if (blur != null) {
@@ -915,11 +913,11 @@ private class StyleConversion(
             }
             if (designs.isNotEmpty()) put(decoration, JsonArray(designs))
         }
-        val chatForeground = listOf("chat_card_fg", "chat_main_fg_1").mapNotNull { id ->
+        val chatForeground = listOf("chat_card_bg", "chat_card_fg", "chat_main_fg_1").mapNotNull { id ->
             val art = media(id, "decorations.chat") ?: return@mapNotNull null
             val inset = when (chat) {
-                KmeerDisplayDefaults.AMAI -> listOf(5, 66, 5, 5)
-                KmeerDisplayDefaults.RRINE -> listOf(0, 66, 0, 0)
+                KmeerDisplayDefaults.AMAI -> listOf(5, if (id == "chat_card_bg") 0 else 66, 5, 5)
+                KmeerDisplayDefaults.RRINE -> listOf(0, if (id == "chat_card_bg") 0 else 66, 0, 0)
                 KmeerDisplayDefaults.OCHA -> listOf(17, 0, 17, 60)
                 else -> listOf(0, 0, 0, 0)
             }
@@ -927,7 +925,7 @@ private class StyleConversion(
                 put("src", art.json)
                 put("anchor", "top")
                 put("scale", if (chat == KmeerDisplayDefaults.OCHA) "crop" else "stretch")
-                put("layer", "front")
+                put("layer", if (id == "chat_main_fg_1") "front" else "back")
                 put("inset", JsonArray(inset.map(::JsonPrimitive)))
             }
         }

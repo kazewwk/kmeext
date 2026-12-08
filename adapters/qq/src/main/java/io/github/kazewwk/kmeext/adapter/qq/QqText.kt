@@ -5,6 +5,7 @@ import android.view.View
 import android.widget.TextView
 import io.github.kazewwk.kmeext.engine.WindowStylers
 import io.github.kazewwk.kmeext.theme.model.Background
+import io.github.kazewwk.kmeext.theme.model.ColorContrast
 import io.github.kazewwk.kmeext.theme.model.StateValue
 import io.github.kazewwk.kmeext.theme.model.ThemeColor
 import io.github.kazewwk.kmeext.theme.model.VisualState
@@ -47,10 +48,10 @@ private fun qqComposite(color: Int, background: Int): Int {
         blend(Color.green(color), Color.green(background)), blend(Color.blue(color), Color.blue(background)))
 }
 
-internal fun qqReadableColor(requested: Int, background: Int): Int {
-    val bg = Color.luminance(background)
-    val fg = Color.luminance(qqComposite(requested, background))
-    val contrast = (maxOf(bg, fg) + .05f) / (minOf(bg, fg) + .05f)
-    if (contrast >= 4.5f) return requested
-    return if ((bg + .05f) / .05f >= 4.5f) Color.BLACK else Color.WHITE
+internal fun qqReadableColor(requested: Int, background: Int, minimum: Double = 4.5): Int {
+    val surface = ThemeColor(background)
+    val ink = ThemeColor(requested)
+    val opaque = ThemeColor(requested or 0xff000000.toInt())
+    return (ColorContrast.adjust(ink, surface, minimum) ?: ColorContrast.adjust(opaque, surface, minimum)
+        ?: if (ColorContrast.ratio(ThemeColor.BLACK, surface) >= minimum) ThemeColor.BLACK else ThemeColor.WHITE).argb
 }

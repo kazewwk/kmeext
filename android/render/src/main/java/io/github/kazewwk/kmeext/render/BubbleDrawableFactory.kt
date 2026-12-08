@@ -94,27 +94,15 @@ class BubbleDrawableFactory(private val assets: RenderAssets) {
                 var sticker: Drawable? = null
                 var body: Drawable? = null
                 var paddingLimit: Rect? = null
-                var fixedWidth = 0
-                var fixedHeight = 0
                 val drawable = NinePatchFactory.createKmeer(bitmap, scale, fill.insetsPx, recolor) { image, guides ->
                     val authored = assets.bubbleArtwork(path, image, guides)
-                    val crop = authored.transparentCrop
-                    val sourceWidth = crop?.width() ?: image.width
-                    val sourceHeight = crop?.height() ?: image.height
-                    fun fixed(size: Int, divs: IntArray, start: Int): Int {
-                        val stretch = divs.indices.step(2).sumOf { index ->
-                            val from = ((divs[index] - start) * scale).toInt()
-                            val to = ((divs[index + 1] - start) * scale).toInt()
-                            (to - from).coerceAtLeast(1)
-                        }
-                        return ((size * scale).toInt() - stretch).coerceAtLeast(1)
-                    }
-                    fixedWidth = fixed(sourceWidth, guides.xDivs, crop?.left ?: 0)
-                    fixedHeight = fixed(sourceHeight, guides.yDivs, crop?.top ?: 0)
+                    // With no authored clearance, keep the original envelope. This
+                    // preserves the built-in asymmetric Flan bubble and its native anchor.
+                    val crop = authored.transparentCrop.takeIf { guides.padding != Rect() }
                     sticker = authored.stickerMask?.let { NinePatchFactory.stickerMask(it, guides, scale, crop) }
                     body = authored.bodyMask?.let { NinePatchFactory.stickerMask(it, guides, scale, crop) }
                     (body ?: sticker)?.let { mask ->
-                        val densityScale = mask.intrinsicWidth.toFloat() / sourceWidth
+                        val densityScale = mask.intrinsicWidth.toFloat() / (crop?.width() ?: image.width)
                         val padding = guides.padding
                         paddingLimit = Rect((padding.left * densityScale).roundToInt(),
                             (padding.top * densityScale).roundToInt(), (padding.right * densityScale).roundToInt(),
@@ -122,10 +110,10 @@ class BubbleDrawableFactory(private val assets: RenderAssets) {
                     }
                     crop
                 }
-                drawable?.let { patch ->
-                    val tagged = if (assets.source.isKmeerArtwork(path)) KmeerAuthorBubblePatch(patch) else patch
-                    AuthoredBubblePatch(tagged, sticker, body, paddingLimit, fixedWidth, fixedHeight)
-                }
+                if (drawable != null && (sticker != null || body != null)) {
+                    val tagged = if (assets.source.isKmeerArtwork(path)) KmeerAuthorBubblePatch(drawable) else drawable
+                    AuthoredBubblePatch(tagged, sticker, body, paddingLimit)
+                } else drawable
             }
         }
     }

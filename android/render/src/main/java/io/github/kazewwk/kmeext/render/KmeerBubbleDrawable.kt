@@ -13,47 +13,10 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.DrawableWrapper
 import android.graphics.drawable.NinePatchDrawable
 import io.github.kazewwk.kmeext.render.asset.AssetTier
-import kotlin.math.roundToInt
 
 internal class AuthoredBubblePatch(
-    drawable: Drawable, private val sticker: Drawable?, private val body: Drawable?, val paddingLimit: Rect?,
-    private val fixedWidth: Int, private val fixedHeight: Int,
-) : DrawableWrapper(drawable) {
-    val hasSticker: Boolean get() = sticker != null
-    override fun draw(canvas: Canvas) {
-        drawable?.let { drawArtwork(canvas, it, bounds) }
-    }
-
-    fun drawSticker(canvas: Canvas, destination: Rect) {
-        sticker?.let { drawArtwork(canvas, it, destination) }
-    }
-
-    fun drawBody(canvas: Canvas, destination: Rect) {
-        body?.let { drawArtwork(canvas, it, destination) }
-    }
-
-    /** Android compresses the two axes independently when a cap does not fit. Scale both axes together. */
-    private fun drawArtwork(canvas: Canvas, artwork: Drawable, destination: Rect) {
-        if (destination.isEmpty) return
-        val scale = minOf(1f, destination.width().toFloat() / fixedWidth.coerceAtLeast(1),
-            destination.height().toFloat() / fixedHeight.coerceAtLeast(1))
-        if (scale == 1f) {
-            artwork.bounds = destination
-            artwork.draw(canvas)
-            return
-        }
-        val save = canvas.save()
-        try {
-            canvas.translate(destination.left.toFloat(), destination.top.toFloat())
-            canvas.scale(scale, scale)
-            artwork.setBounds(0, 0, (destination.width() / scale).roundToInt().coerceAtLeast(fixedWidth),
-                (destination.height() / scale).roundToInt().coerceAtLeast(fixedHeight))
-            artwork.draw(canvas)
-        } finally {
-            canvas.restoreToCount(save)
-        }
-    }
-}
+    drawable: Drawable, val sticker: Drawable?, val body: Drawable?, val paddingLimit: Rect?,
+) : DrawableWrapper(drawable)
 
 /** C1917 draws the skin independently of the host's text layout. */
 class KmeerBubbleDrawable(artwork: Drawable, private val density: Float, private val margin: Insets) :
@@ -62,6 +25,23 @@ class KmeerBubbleDrawable(artwork: Drawable, private val density: Float, private
     private val inset = Rect(dp(margin.left) - dp(.5f), dp(margin.top) + dp(1.6f),
         dp(margin.right) - dp(.5f), dp(margin.bottom) + dp(1.6f))
     private val hostOutsets = Rect()
+    private val insetRelief = Rect()
+    val extremeInsetLimit: Rect get() = Rect(reliefLimit(margin.left), reliefLimit(margin.top),
+        reliefLimit(margin.right), reliefLimit(margin.bottom))
+    val needsInsetLimit: Boolean get() = margin.left > 3f || margin.top > 3f || margin.right > 3f || margin.bottom > 3f
+
+    private fun reliefLimit(margin: Float) = if (margin > 3f) dp(margin) else 0
+
+    /** Release only the inward part of an extreme request, after the native text has laid out. */
+    fun relieveExtremeInsets(relief: Rect) {
+        val limit = extremeInsetLimit
+        val bounded = Rect(relief.left.coerceIn(0, limit.left), relief.top.coerceIn(0, limit.top),
+            relief.right.coerceIn(0, limit.right), relief.bottom.coerceIn(0, limit.bottom))
+        if (insetRelief == bounded) return
+        insetRelief.set(bounded)
+        onBoundsChange(bounds)
+        invalidateSelf()
+    }
     private var horizontalEdges: IntRange? = null
     val paintBounds: Rect get() = drawable?.copyBounds() ?: Rect()
     val paintsOutsideView: Boolean get() = inset.left < hostOutsets.left || inset.right < hostOutsets.right ||
@@ -77,8 +57,10 @@ class KmeerBubbleDrawable(artwork: Drawable, private val density: Float, private
 
     override fun onBoundsChange(bounds: Rect) {
         horizontalEdges = null
-        drawable?.setBounds(bounds.left + inset.left - hostOutsets.left, bounds.top + inset.top - hostOutsets.top,
-            bounds.right - inset.right + hostOutsets.right, bounds.bottom - inset.bottom + hostOutsets.bottom)
+        drawable?.setBounds(bounds.left + inset.left - hostOutsets.left - insetRelief.left,
+            bounds.top + inset.top - hostOutsets.top - insetRelief.top,
+            bounds.right - inset.right + hostOutsets.right + insetRelief.right,
+            bounds.bottom - inset.bottom + hostOutsets.bottom + insetRelief.bottom)
     }
 
     override fun onStateChange(state: IntArray): Boolean {
@@ -103,28 +85,31 @@ class KmeerBubbleDrawable(artwork: Drawable, private val density: Float, private
     private fun authoredPatch(): AuthoredBubblePatch? =
         (drawable?.current as? AuthoredBubblePatch) ?: (drawable as? AuthoredBubblePatch)
 
+    val hasAuthoredBodyMask: Boolean get() = authoredPatch()?.body != null
+
     fun bodyPaddingLimit(): Rect? = authoredPatch()?.paddingLimit?.let(::Rect)
 
-    fun stickerPaddingLimit(): Rect? = authoredPatch()?.takeIf { it.hasSticker }?.paddingLimit?.let(::Rect)
+    fun stickerPaddingLimit(): Rect? = authoredPatch()?.takeIf { it.sticker != null }?.paddingLimit?.let(::Rect)
 
     /** Draw only the author ornament, with the same NinePatch geometry as the installed skin. */
     fun drawStickerMask(canvas: Canvas, destination: Rect = paintBounds) {
-        authoredPatch()?.drawSticker(canvas, destination)
+        authoredPatch()?.sticker?.let { drawMask(canvas, it, destination) }
     }
 
-    /** Draw the author's connected body at the same scale as the skin, excluding corner art. */
+    /** Draw the visible body, excluding corner art. */
     fun drawBodyMask(canvas: Canvas, destination: Rect = paintBounds) {
-        authoredPatch()?.drawBody(canvas, destination)
+        val mask = authoredPatch()?.body ?: drawable ?: return
+        drawMask(canvas, mask, destination)
     }
 
-    fun drawArtworkAt(canvas: Canvas, destination: Rect) {
-        val patch = drawable ?: return
-        val previous = patch.copyBounds()
+    private fun drawMask(canvas: Canvas, artwork: Drawable, destination: Rect) {
+        if (destination.isEmpty) return
+        val previous = artwork.copyBounds()
         try {
-            patch.bounds = destination
-            draw(canvas)
+            artwork.bounds = destination
+            artwork.draw(canvas)
         } finally {
-            patch.bounds = previous
+            artwork.bounds = previous
         }
     }
 
@@ -162,8 +147,7 @@ internal fun kmeerBubbleTier(screenWidth: Int): AssetTier = when (screenWidth) {
 
 internal fun kmeerSolidBubble(density: Float, color: Int): Drawable {
     val edge = (30f * density).toInt().coerceAtLeast(1)
-    // Keep the generated corner shape while leaving the native 8 dp vertical pad on the painted body.
-    val border = (3f * density).toInt()
+    val border = (7f * density).toInt()
     val radius = (10f * density).toInt().coerceAtMost(edge / 2).toFloat()
     val size = edge + border * 2
     val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -188,7 +172,9 @@ internal fun kmeerSolidBubble(density: Float, color: Int): Drawable {
     val stretch = minOf(10, size)
     val start = (size - stretch) / 2
     val axis = intArrayOf(start, start + stretch)
-    val chunk = NinePatchFactory.buildChunk(size, size, NinePatchGuides(axis, axis, Rect()))
+    // Generated art has no author content markers. Its own transparent border caps added clearance.
+    val padding = Rect(border, border, border, border)
+    val chunk = NinePatchFactory.buildChunk(size, size, NinePatchGuides(axis, axis, padding))
     val patch = NinePatchDrawable(null, bitmap, chunk, Rect(), null)
-    return AuthoredBubblePatch(patch, null, null, null, size - stretch, size - stretch)
+    return AuthoredBubblePatch(patch, sticker = null, body = null, paddingLimit = padding)
 }

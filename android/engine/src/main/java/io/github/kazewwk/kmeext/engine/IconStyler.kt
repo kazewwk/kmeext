@@ -6,6 +6,7 @@ import android.graphics.drawable.DrawableWrapper
 import android.view.View
 import android.widget.ImageView
 import android.widget.TextView
+import io.github.kazewwk.kmeext.render.ArtworkDrawable
 import io.github.kazewwk.kmeext.render.RenderAssets
 import io.github.kazewwk.kmeext.render.StateDrawableFactory
 import io.github.kazewwk.kmeext.render.VisualStates
@@ -29,7 +30,7 @@ data class IconTarget(
 class IconStyler(private val assets: RenderAssets) {
     private val originals = WeakHashMap<View, MutableMap<CompoundIcon?, (View) -> Unit>>()
 
-    fun apply(target: IconTarget, mapping: Map<String, IconSpec>): Boolean {
+    fun apply(target: IconTarget, mapping: Map<String, IconSpec>, preserveArtworkColors: Boolean = false): Boolean {
         val (key, view, slot) = target
         restore(target)
         val spec = mapping[key]?.takeIf { IconKeys.isKnown(key) } ?: return false
@@ -49,7 +50,8 @@ class IconStyler(private val assets: RenderAssets) {
         }
         fun variant(state: VisualState): Drawable? = when (val value = spec.forState(state)) {
             is IconSpec.Image -> image(view, value)?.let { image ->
-                if (target.fitOriginal && original != null) fitOriginal(image, original) else image
+                val fitted = if (target.fitOriginal && original != null) fitOriginal(image, original) else image
+                if (preserveArtworkColors) ArtworkDrawable(fitted) else fitted
             }
             is IconSpec.Tint -> copy(original, view)?.apply { value.color[state]?.let { setTint(it.argb) } }
             IconSpec.None, null -> copy(original, view)
