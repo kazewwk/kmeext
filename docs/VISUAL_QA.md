@@ -76,7 +76,7 @@
 - 每个场景输出 `.collab/visual-lint/<宿主>/<页面>-<主题>-<模式>-<状态>.json`，内容为逐条规则的结果、失败元素的视图路径和包围盒、实测值。
 - 汇总表 `.collab/visual-lint/SUMMARY.md` 按规则统计失败数，列出失败场景及其截图路径。
 - 失败场景的截图上用红框标出失败元素，另存为 `*-lint.png`。只收集数值诊断时可传 `-Pkmeext.visualLintRedlines=false`。
-- `-Pkmeext.visualLint=enforce` 运行时会先写出所有场景结果，再让含失败的测试返回失败。独立运行目录用 `-Pkmeext.visualLintOutput=/path/to/output`，避免混入历史结果。
+- 渲染台默认使用 `enforce`，运行时会先写出所有场景结果，再让含失败的测试返回失败。排查历史问题可用 `-Pkmeext.visualLint=report` 收集结果。独立运行目录用 `-Pkmeext.visualLintOutput=/path/to/output`，避免混入历史结果。
 - 本地原生语音夹具使用 `-PqqHostVoiceIcon=<QQ APK 提取的 qui_play_filled_new.png>` 和 `KMEEXT_WECHAT_VOICE_ASSETS=<微信 3220 提取目录>`。第三方主题用 `KMEEXT_KMEER_SAMPLES` 指向初音和魔理沙发行包。
 - 第三方样本的截图和报告只留在宿主本地，不提交。
 

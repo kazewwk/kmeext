@@ -126,7 +126,8 @@ private fun iconColorDifference(view: ImageView, source: BitmapDrawable): Pair<B
         val a = FloatArray(3)
         val b = FloatArray(3)
         var sampled = 0
-        val differences = mutableListOf<Float>()
+        var chromaticCount = 0
+        var largestDifference = 0f
         for (index in reference.data.indices) {
             val target = reference.data[index]
             if (Color.alpha(target) < 224) continue
@@ -136,10 +137,12 @@ private fun iconColorDifference(view: ImageView, source: BitmapDrawable): Pair<B
             val observed = current.data[index]
             Color.colorToHSV(observed, b)
             val delta = abs(a[0] - b[0])
-            differences += if (Color.alpha(observed) < 200 || b[1] < a[1] - .08f) 180f else minOf(delta, 360 - delta)
+            chromaticCount++
+            val difference = if (Color.alpha(observed) < 200 || b[1] < a[1] - .08f) 180f else minOf(delta, 360 - delta)
+            largestDifference = maxOf(largestDifference, difference)
         }
-        val chromatic = differences.size >= maxOf(3, sampled / 20)
-        chromatic to if (chromatic) differences.sorted()[(differences.size * .95).toInt()] else 0f
+        val chromatic = chromaticCount >= maxOf(3, sampled / 20)
+        chromatic to if (chromatic) largestDifference else 0f
     } finally {
         actual.recycle()
         expected.recycle()

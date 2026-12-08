@@ -63,7 +63,7 @@ if (visualSamples.isPresent && providers.environmentVariable("KMEEXT_WECHAT_SHOT
 
 tasks.withType<Test>().configureEach {
     providers.environmentVariable("KMEEXT_WECHAT_VOICE_ASSETS").orNull?.let { inputs.dir(it) }
-    for ((name, default) in mapOf("kmeext.visualLint" to "report", "kmeext.visualLintOutput" to "",
+    for ((name, default) in mapOf("kmeext.visualLint" to "enforce", "kmeext.visualLintOutput" to "",
         "kmeext.visualLintShots" to "", "kmeext.visualLintRedlines" to "true")) {
         val value = providers.gradleProperty(name).orElse(default).get()
         if (value.isNotEmpty()) systemProperty(name, value)

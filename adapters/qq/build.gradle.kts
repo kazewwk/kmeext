@@ -139,7 +139,7 @@ tasks.withType<Test>().configureEach {
         inputs.file(file(path))
         systemProperty("kmeext.qq.hostVoiceIcon", file(path).absolutePath)
     }
-    for ((name, default) in mapOf("kmeext.visualLint" to "report", "kmeext.visualLintOutput" to "",
+    for ((name, default) in mapOf("kmeext.visualLint" to "enforce", "kmeext.visualLintOutput" to "",
         "kmeext.visualLintShots" to "", "kmeext.visualLintRedlines" to "true")) {
         val value = providers.gradleProperty(name).orElse(default).get()
         if (value.isNotEmpty()) systemProperty(name, value)
