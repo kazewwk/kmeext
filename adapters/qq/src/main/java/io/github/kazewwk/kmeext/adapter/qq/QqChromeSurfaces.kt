@@ -162,10 +162,12 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
 
     fun chatActions(styler: WindowStylers, bar: ViewGroup, theme: ThemeView) {
         val module = theme.model.layout["main"]?.kmeerModule ?: return
-        val surface = runtime.qqTitleSurfaceColor(bar, theme.model.components.titleBar?.background, theme.dark)
-        val ink = qqReadableColor(theme.model.color("textPrimary")?.argb ?: qqDefaultForeground(theme.dark), surface)
+        val tint = (theme.model.components.titleBar?.iconTint as? io.github.kazewwk.kmeext.theme.model.Tint.Color)
+            ?.color?.normal ?: theme.model.color("textPrimary")
         for (view in bar.tree()) {
             val key = QqIcons.chatAction(view) ?: continue
+            val surface = styler.paintedColor(view).argb
+            val ink = qqReadableColor(tint?.argb ?: qqDefaultForeground(theme.dark), surface, minimum = 3.0)
             val image = view as? ImageView
             if (image == null) {
                 if (view is TextView && view.compoundDrawables.any { it != null }) {
@@ -198,7 +200,7 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
             if (Color.alpha(pixel) < 128) continue
             bounds.set(minOf(bounds.left, x), minOf(bounds.top, y), maxOf(bounds.right, x + step), maxOf(bounds.bottom, y + step))
             opaque++
-            if (qqReadableColor(pixel, surface) == pixel) readable++
+            if (qqReadableColor(pixel, surface, minimum = 3.0) == pixel) readable++
         }
         if (opaque == 0 || readable * 2 < opaque) return null
         bounds.intersect(0, 0, width, height)

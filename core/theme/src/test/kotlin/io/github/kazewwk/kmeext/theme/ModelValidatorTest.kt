@@ -348,6 +348,15 @@ class ModelValidatorTest {
         }
     }
 
+    @Test fun `explicit background layers take precedence over inherited density shorthand`() {
+        val base = json("""{"components":{"titleBar":{"background":{"qhd":"assets/base.png"}}}}""")
+        val patch = json("""{"components":{"titleBar":{"background":{"type":"layers","layers":["#000",{"qhd":"assets/override.png"}]}}}}""")
+        val theme = ThemeModel.parse(JsonMerge.merge(base, patch))
+        val layers = assertIs<Background.Layers>(theme.components.titleBar?.background)
+        assertEquals(ThemeColor.BLACK, assertIs<Background.Color>(layers.layers.first()).color)
+        assertEquals("assets/override.png", assertIs<Background.Image>(layers.layers.last()).src.normal?.qhd)
+    }
+
     private fun model(input: String) = ThemeModel.parse(json(input))
 
     companion object {

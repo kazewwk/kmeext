@@ -3,6 +3,7 @@ package io.github.kazewwk.kmeext.adapter.qq
 import android.app.Activity
 import android.app.Dialog
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
@@ -22,6 +23,7 @@ import io.github.kazewwk.kmeext.theme.model.AssetRef
 import io.github.kazewwk.kmeext.theme.model.Background
 import io.github.kazewwk.kmeext.theme.model.StateValue
 import io.github.kazewwk.kmeext.theme.model.ThemeColor
+import io.github.kazewwk.kmeext.theme.model.VisualState
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
@@ -190,7 +192,26 @@ internal class QqChrome(private val runtime: QqRuntime) {
             }
             "chat" -> {
                 signals.chatTitle?.let { bar ->
-                    title(bar)
+                    val model = runtime.theme(activity)?.model
+                    val module = model?.layout?.get("chat")?.kmeerModule ?: model?.layout?.get("main")?.kmeerModule
+                    if (module == "scarlet") {
+                        style(bar, Feature.BAR) { styler ->
+                            styler.bars.restore(bar)
+                            // C1942 applies chat_title_bg to the title chip inside this strip.
+                            // The old converter merged it below chat_titlebar_bg in the outer slot.
+                            val fill = ctx.themes.current?.view(false)?.model?.components?.titleBar?.background
+                                ?.forState(VisualState.NORMAL)
+                            val outer = when (fill) {
+                                is Background.Layers -> fill.layers.filterIsInstance<Background.Image>().lastOrNull()
+                                is Background.Image -> fill
+                                else -> null
+                            }
+                            val bitmap = outer?.src?.normal?.let { runtime.image(bar, it)?.bitmap }
+                            // Some compiled chunks contain opaque color hints even when every pixel is clear.
+                            val artwork = if (bitmap != null && bitmap.hasVisiblePixels()) styler.drawable(bar, outer) else null
+                            styler.backgroundDrawable(bar, artwork ?: ColorDrawable(Color.TRANSPARENT))
+                        }
+                    } else title(bar)
                     val label = bar.tree().filterIsInstance<TextView>()
                         .filter { it.isShown && it.text.isNotBlank() && it.javaClass.simpleName == "CommonTextView" }
                         .maxByOrNull { it.textSize }
@@ -198,18 +219,10 @@ internal class QqChrome(private val runtime: QqRuntime) {
                         val theme = runtime.theme(activity) ?: return@style
                         styler.components.chatTitle(label, null, null)
                         val title = theme.model.components.titleBar
-                        val kmeer = (theme.model.layout["chat"]?.kmeerModule ?: theme.model.layout["main"]?.kmeerModule) != null
-                        if (kmeer && theme.dark) {
-                            val light = ctx.themes.current?.view(false)?.model?.components?.titleBar?.background
-                            if (light is Background.Image) styler.drawable(bar, light)?.let { original ->
-                                original.colorFilter = android.graphics.LightingColorFilter(0xff606060.toInt(), 0)
-                                styler.backgroundDrawable(bar, original)
-                            }
-                        }
-                        val base = runtime.qqTitleSurfaceColor(bar, title?.background, theme.dark)
                         val color = theme.model.components.chatTitle?.textColor
-                            ?: if (kmeer && !theme.dark) StateValue(ThemeColor(0xff666666.toInt())) else title?.textColor
-                        styler.qqReadableText(label, color, base)
+                            ?: if (module != null) StateValue(ThemeColor(0xff666666.toInt())) else title?.textColor
+                        if (module != null && color != null) styler.text(label, color)
+                        else styler.qqReadableText(label, color, runtime.qqTitleSurfaceColor(bar, title?.background, theme.dark))
                     }
                     style(bar, Feature.ICONS) { styler ->
                         runtime.theme(activity)?.let { surfaces.chatActions(styler, bar, it) }
@@ -342,6 +355,16 @@ internal class QqChrome(private val runtime: QqRuntime) {
         } else {
             title(view, divider)
         }
+    }
+
+    private fun Bitmap.hasVisiblePixels(): Boolean {
+        if (!hasAlpha()) return true
+        val row = IntArray(width)
+        for (y in 0 until height) {
+            getPixels(row, 0, width, 0, y, width, 1)
+            if (row.any { Color.alpha(it) > 0 }) return true
+        }
+        return false
     }
 
     private fun title(view: View, divider: View? = null) {

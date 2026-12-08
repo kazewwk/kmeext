@@ -188,7 +188,7 @@ class WindowStylers internal constructor(
     fun readableIconTint(view: android.widget.ImageView, colors: io.github.kazewwk.kmeext.theme.model.StateValue<io.github.kazewwk.kmeext.theme.model.ThemeColor>) =
         visuals.readableIconTint(view, colors)
 
-    fun paintedColor(view: View) = visuals.paintedColor(view)
+    fun paintedColor(view: View, excluding: View? = null) = visuals.paintedColor(view, excluding)
 
     fun onVisualRestore(view: View, key: String, action: (View) -> Unit) =
         visuals.remember(view, key, action)

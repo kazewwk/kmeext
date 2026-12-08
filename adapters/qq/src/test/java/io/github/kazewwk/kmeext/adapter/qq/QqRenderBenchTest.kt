@@ -270,6 +270,77 @@ class QqRenderBenchTest {
         }
     }
 
+    @Test fun kmeerChatInputUsesTheSameArtworkInBothModes() {
+        val folder = System.getProperty("kmeext.qq.samplesConverted")?.let(::File)
+        assumeTrue("Set KMEEXT_KMEER_SAMPLES to test the chat strip", folder != null)
+        withThemes { loaded ->
+            val samples = listOf("hana", "scarlet").flatMap { module ->
+                checkNotNull(folder).resolve(module).listFiles(File::isDirectory).orEmpty()
+                    .map { LoadedTheme.load(it.toPath()) }
+            }
+            try {
+                val themes = listOf(loaded.single { it.id == "kmeer.compat.hana" },
+                    samples.single { "无漂浮" in it.manifest.name.get() },
+                    samples.single { "静态" in it.manifest.name.get() })
+                val resolver = ThemeResolver(InMemoryThemeRepository(loaded + samples))
+                Host(temp.root, resolver.resolve(themes.first())).use { host ->
+                    for (item in themes) {
+                        val theme = resolver.resolve(item)
+                        val variants = listOf(false, true).map { dark ->
+                            RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
+                            host.publish(theme)
+                            val fixture = host.show("chat-enabled", dark, fidelity = true)
+                            host.awaitArtwork()
+                            val send = checkNotNull(fixture.send)
+                            assertEquals("发送", send.text.toString())
+                            assertTrue("${item.id} ($dark) send: ${send.background?.javaClass?.simpleName}",
+                                send.background is QqGlyphDrawable)
+                            assertEquals("发送", send.contentDescription?.toString())
+                            assertEquals(fixture.dp(60), send.width)
+                            assertEquals(fixture.dp(36), send.height)
+                            assertEquals(android.graphics.Color.TRANSPARENT, send.currentTextColor)
+                            var clicked = false
+                            send.setOnClickListener { clicked = true }
+                            assertTrue(send.performClick())
+                            assertTrue(clicked)
+                            assertTrue(host.longPress(send))
+                            assertEquals("语音", fixture.lastClickedShortcut)
+
+                            if ("静态" in item.manifest.name.get()) assertScarletTitleIsTransparent(fixture, dark)
+                            val strip = checkNotNull(fixture.shortcuts).tree().filterIsInstance<android.widget.ImageView>()
+                                .map { it.drawable }.toList()
+                            assertEquals(6, strip.size)
+                            (strip + send.background).map { glyph ->
+                                assertTrue("${item.id} ($dark) decorates the native QQ control", glyph is QqGlyphDrawable)
+                                (glyph.current as android.graphics.drawable.BitmapDrawable).bitmap
+                            }
+                        }
+                        variants[0].zip(variants[1]).forEachIndexed { index, (light, dark) ->
+                            assertTrue("${item.id} icon $index uses the same resource in both modes", light.sameAs(dark))
+                        }
+                    }
+                }
+            } finally {
+                samples.forEach { it.source.close() }
+            }
+        }
+    }
+
+    private fun assertScarletTitleIsTransparent(fixture: QqRenderFixture, dark: Boolean) {
+        val strip = checkNotNull(fixture.title).parent as View
+        val background = strip.background ?: return
+        val pixels = drawBubble(background)
+        try {
+            assertTrue("Scarlet chat_titlebar_bg must show the wallpaper. Dark=$dark, " +
+                "${background.javaClass.simpleName}: ${Integer.toHexString(pixels.getPixel(210, 90))}",
+                (0 until pixels.height step 4).all { y ->
+                    (0 until pixels.width step 4).all { x -> android.graphics.Color.alpha(pixels.getPixel(x, y)) == 0 }
+                })
+        } finally {
+            pixels.recycle()
+        }
+    }
+
     @Test fun sakuraSendRendersArtworkWithoutTheNativeLabel() = withThemes { loaded ->
         val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeext.sub.sakura")
         Host(temp.root, theme).use { host ->
@@ -1153,7 +1224,7 @@ class QqRenderBenchTest {
         fun bind(item: Conversation, view: View) {}
     }
 
-    class SystemTemplate { fun create() {} }
+    class SystemTemplate { fun create(): View? = null }
     class MentionBinding { fun highlight(): SpannableString = SpannableString("") }
 
     companion object {

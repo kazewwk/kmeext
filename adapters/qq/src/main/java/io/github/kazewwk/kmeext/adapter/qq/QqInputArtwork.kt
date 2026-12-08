@@ -4,10 +4,14 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ObjectAnimator
 import android.app.Activity
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
@@ -26,6 +30,7 @@ import io.github.kazewwk.kmeext.theme.model.Background
 import io.github.kazewwk.kmeext.theme.model.ColorContrast
 import io.github.kazewwk.kmeext.theme.model.ThemeColor
 import io.github.kazewwk.kmeext.theme.model.IconSpec
+import io.github.kazewwk.kmeext.theme.model.StateValue
 import io.github.kazewwk.kmeext.theme.model.Tint
 import io.github.kazewwk.kmeext.theme.model.VisualState
 import kotlin.math.roundToInt
@@ -42,7 +47,7 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
 
     fun apply(styler: WindowStylers, signals: QqViewSignals, icons: Map<String, IconSpec>) {
         val theme = runtime.theme((signals.inputIcons ?: signals.edit)?.context)
-        val module = theme?.model?.layout?.get("main")?.kmeerModule
+        val module = theme?.model?.layout?.get("chat")?.kmeerModule ?: theme?.model?.layout?.get("main")?.kmeerModule
         val strip = signals.inputIcons
         strip?.tree()?.filterIsInstance<ImageView>()?.forEach(images::restore)
         if (strip != null) {
@@ -64,7 +69,7 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
                 val artwork = if (legacyFlowerStrip || themeIcon == null) {
                     module?.let { builtIn(view, it, key) } ?: themeIcon
                 } else themeIcon
-                if (artwork == null || module != null && !readableIcon(view, artwork, styler)) return@mapNotNull null
+                if (artwork == null) return@mapNotNull null
                 val bounds = nativeGlyphBounds(view)
                 Triple(view, artwork, minOf(bounds.width(), bounds.height()).takeIf { it > 0 }
                     ?: minOf(view.width, view.height))
@@ -72,8 +77,13 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
             val glyphSize = replacements.minOfOrNull { it.third } ?: 0
             if (glyphSize > 0) {
                 for ((view, artwork) in replacements) {
+                    val originalTint = view.imageTintList
+                    if (module != null) view.imageTintList = null
                     images.override(view, QqGlyphDrawable(artwork, glyphSize), image = true)
-                    styler.onVisualRestore(view, "qq:inputIcon") { images.restore(it) }
+                    styler.onVisualRestore(view, "qq:inputIcon") {
+                        images.restore(it)
+                        if (module != null) (it as ImageView).imageTintList = originalTint
+                    }
                 }
             }
             if (theme?.dark == true && module == null) {
@@ -86,25 +96,39 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
         }
 
         val send = signals.send as? TextView ?: return
-        if (send.hasQqSendIcon()) return
-        val artwork = icons["input.send"]?.let { drawable(send, it, sendStates = true) } ?: return
+        if (module == null && send.hasQqSendIcon()) return
+        val artwork = icons["input.send"]?.let { drawable(send, it, sendStates = true) }
+        if (artwork == null) {
+            if (theme != null && module != null) {
+                val accent = theme.model.color("accent") ?: ThemeColor(0xfff57882.toInt())
+                styler.bars.restore(send)
+                styler.background(send, Background.Color(accent), 8f)
+                val ink = ThemeColor(qqReadableColor(Color.WHITE, accent.argb))
+                styler.text(send, StateValue(ink))
+                if (send.hasQqSendIcon()) styler.tint(send, ColorStateList.valueOf(ink.argb))
+            }
+            return
+        }
         // The bar's text binding can reapply its foreground on the next wallpaper frame.
         // Move both the label and background to artwork ownership only after decoding succeeds.
         styler.bars.restore(send)
         val colors = send.textColors
         val contentDescription = send.contentDescription
         val density = send.resources.displayMetrics.density
-        val kmeer = runtime.theme(send.context)?.model?.layout?.get("main")?.kmeerModule
-        if (kmeer != null && !readableIcon(send, artwork, styler)) return
-        val padding = if (kmeer == "hana") 0 else (density * 3).roundToInt()
-        val graphic = QqGlyphDrawable(artwork, 0, padding, square = kmeer == "hana")
+        val padding = if (module == "hana") 0 else (density * 3).roundToInt()
+        val outline = if (module == null) null else outlineColor(send, artwork, styler, excludeBackground = true)
+        val graphic = QqGlyphDrawable(artwork, 0, padding, square = module == "hana", outline = outline)
+        val nativeTint = send.backgroundTintList
+        send.backgroundTintList = null
+        styler.onVisualRestore(send, "qq:sendBackgroundTint") { it.backgroundTintList = nativeTint }
         styler.backgroundDrawable(send, graphic)
         if (send.background !== graphic) return
+        if (module != null) styler.tint(send, ColorStateList.valueOf(Color.TRANSPARENT))
 
         // QUIButton can refresh its native text color or switch to a compound icon.
         val observer = send.viewTreeObserver
         val onPreDraw = ViewTreeObserver.OnPreDrawListener {
-            if (send.background !== graphic || send.hasQqSendIcon()) styler.bars.restore(send)
+            if (send.background !== graphic || module == null && send.hasQqSendIcon()) styler.bars.restore(send)
             else if (send.currentTextColor != Color.TRANSPARENT) send.setTextColor(Color.TRANSPARENT)
             true
         }
@@ -144,8 +168,10 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
         styler.background(editor, Background.None)
     }
 
-    private fun readableIcon(view: View, drawable: Drawable, styler: WindowStylers): Boolean {
-        val background = styler.paintedColor(view)
+    private fun outlineColor(
+        view: View, drawable: Drawable, styler: WindowStylers, excludeBackground: Boolean = false,
+    ): Int? {
+        val background = styler.paintedColor(view, excluding = view.takeIf { excludeBackground })
         val originalBounds = drawable.copyBounds()
         val originalState = drawable.state
         iconTile.eraseColor(Color.TRANSPARENT)
@@ -159,13 +185,20 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
         }
         var painted = 0
         var readable = 0
+        var red = 0
+        var green = 0
+        var blue = 0
         for (y in 0 until iconTile.height) for (x in 0 until iconTile.width) {
             val ink = ThemeColor(iconTile.getPixel(x, y))
             if (ink.alpha < 128) continue
             painted++
+            red += ink.red
+            green += ink.green
+            blue += ink.blue
             if (ColorContrast.ratio(ink, background) >= 3.0) readable++
         }
-        return painted > 0 && readable * 2 >= painted
+        if (painted == 0 || readable * 2 >= painted) return null
+        return qqReadableColor(Color.rgb(red / painted, green / painted, blue / painted), background.argb, minimum = 3.0)
     }
 
     private fun builtIn(view: View, module: String, key: String): Drawable? {
@@ -183,7 +216,7 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
         if (spec !is IconSpec.States && !sendStates) return normal
         val disabled = image(VisualState.DISABLED)?.also {
             if (sendStates && spec.forState(VisualState.DISABLED) == spec.forState(VisualState.NORMAL)) it.alpha = 120
-        } ?: if (sendStates) return null else null
+        }
         return StateDrawableFactory.drawables(
             VisualStates(normal, image(VisualState.PRESSED), image(VisualState.SELECTED), disabled)
         )
@@ -219,10 +252,15 @@ internal fun nativeGlyphBounds(view: ImageView): Rect {
 
 /** Ignores the replacement file's intrinsic dimensions when QQ uses CENTER or CENTER_INSIDE. */
 internal class QqGlyphDrawable(private val artwork: Drawable, private val glyphSize: Int, private val inset: Int = 0,
-                               private val square: Boolean = false) :
+                               private val square: Boolean = false, outline: Int? = null) :
     DrawableWrapper(artwork) {
-    override fun getIntrinsicWidth() = glyphSize.takeIf { it > 0 } ?: super.getIntrinsicWidth()
-    override fun getIntrinsicHeight() = glyphSize.takeIf { it > 0 } ?: super.getIntrinsicHeight()
+    private val outlinePaint = outline?.let { color ->
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { colorFilter = PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN) }
+    }
+    override fun getIntrinsicWidth() = glyphSize.takeIf { it > 0 } ?: -1
+    override fun getIntrinsicHeight() = intrinsicWidth
+    override fun getMinimumWidth() = glyphSize
+    override fun getMinimumHeight() = glyphSize
     override fun getCurrent(): Drawable = artwork.current
 
     override fun draw(canvas: Canvas) {
@@ -238,6 +276,19 @@ internal class QqGlyphDrawable(private val artwork: Drawable, private val glyphS
         val top = bounds.exactCenterY() - height * scale / 2
         artwork.setBounds(left.roundToInt(), top.roundToInt(),
             (left + width * scale).roundToInt(), (top + height * scale).roundToInt())
+        outlinePaint?.let { paint ->
+            val saved = canvas.saveLayer(bounds.left.toFloat(), bounds.top.toFloat(),
+                bounds.right.toFloat(), bounds.bottom.toFloat(), paint)
+            val offset = (artwork.bounds.height() / 24f).coerceAtLeast(1f)
+            for (i in 0..3) {
+                val shifted = canvas.save()
+                canvas.translate(if (i < 2) (2 * i - 1) * offset else 0f,
+                    if (i >= 2) (2 * i - 5) * offset else 0f)
+                artwork.draw(canvas)
+                canvas.restoreToCount(shifted)
+            }
+            canvas.restoreToCount(saved)
+        }
         super.draw(canvas)
     }
 }
