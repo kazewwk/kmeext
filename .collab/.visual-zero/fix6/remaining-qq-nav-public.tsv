@@ -1,0 +1,7 @@
+场景	规则	实测值	视图路径	坐标(px)	样本
+qq/home-hana-dark-scrolled	V12	15088 pixels changed outside changed content	theme round trip	[301, 982, 1117, 1658]	公开
+qq/home-menu-amai-dark-scrolled	V12	15075 pixels changed outside changed content	theme round trip	[301, 1096, 1117, 1772]	公开
+qq/home-menu-closed-hana-dark-scrolled	V12	15088 pixels changed outside changed content	theme round trip	[301, 982, 1117, 1658]	公开
+qq/home-menu-hana-dark-scrolled	V12	15086 pixels changed outside changed content	theme round trip	[301, 982, 1117, 1658]	公开
+qq/home-pull-hana-dark-scrolled	V12	15088 pixels changed outside changed content	theme round trip	[301, 982, 1117, 1658]	公开
+qq/home-refresh-hana-dark-scrolled	V12	6897 pixels changed outside changed content	theme round trip	[301, 1420, 1111, 1616]	公开
