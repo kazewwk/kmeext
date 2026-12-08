@@ -33,6 +33,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
     private val splash = QqDrawableOverrides()
     private val inputArtwork = QqInputArtwork(runtime)
     private val surfaces = QqChromeSurfaces(runtime)
+    private val homeMisc = QqHomeMisc()
     private val contactImages = QqDrawableOverrides()
     private val contactColors = QqRowColors()
     private val overlays = QqSlotOverlays()
@@ -58,13 +59,31 @@ internal class QqChrome(private val runtime: QqRuntime) {
         for (key in listOf("main.listBg", "main.handleSuperThemeBg", "main.initDynamicTheme",
             "contacts.controller", "contacts.superBg", "contacts.skinBg", "contacts.themeChanged",
             "aio.root", "tab.legacy", "tab.modern", "tab.changed",
-            "drawer.scale", "drawer.position", "aio.sessionResume", "aio.sessionIntent")) {
+            "drawer.position", "aio.sessionResume", "aio.sessionIntent")) {
             runtime.after(key, Feature.ADAPTATION) { call, result ->
                 val view = call.receiver as? View ?: result as? View
                 val activity = view?.context?.activity() ?: QqReflect.call(call.receiver, "getActivity") as? Activity
-                runtime.schedule(activity, key !in setOf("drawer.scale", "drawer.position", "main.listBg"))
+                runtime.schedule(activity, key !in setOf("drawer.position", "main.listBg"))
             }
         }
+        runtime.after("drawer.scale", Feature.LAYOUT) { call, _ ->
+            val drawer = call.receiver as? View ?: return@after
+            val activity = drawer.context.activity() ?: return@after
+            if (kmeerHomeEnabled(activity)) {
+                val home = QqReflect.read(drawer, "w") as? View
+                    ?: drawer.tree().firstOrNull { it.isType("com.tencent.mobileqq.activity.recent.cur.DragFrameLayout") }
+                home?.let { QqHomeMisc.resetDrawerScale(it) }
+            }
+            runtime.schedule(activity)
+        }
+        runtime.hook(runtime.named("com.tencent.biz.qui.noticebar.QUINoticeBarManager", "f", View::class.java),
+            Feature.LAYOUT, HookCallbacks(before = { call ->
+                val view = call.args.firstOrNull() as? View ?: return@HookCallbacks
+                val activity = view.context.activity() ?: return@HookCallbacks
+                if (view.isQqNoticeBar() && ctx.pages.page(activity).key == "main" && kmeerHomeEnabled(activity)) {
+                    call.returnEarly(false)
+                }
+            }))
         runtime.after("aio.notification", Feature.ADAPTATION) { call, _ ->
             val notifications = QqReflect.call(call.receiver, "getHostView") as? View ?: return@after
             runtime.schedule(notifications.context)
@@ -100,6 +119,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
         }
         runtime.after("list.littleEar", Feature.COMPONENTS) { _, value ->
             val root = value as? View ?: return@after
+            homeMisc.rememberEar(root)
             style(root) { it.components.card(root) }
         }
         for ((key, convert) in mapOf("troopHeader" to 0, "friendHeader" to 0, "troopGroup" to 2,
@@ -175,12 +195,21 @@ internal class QqChrome(private val runtime: QqRuntime) {
 
     private val shortcuts = QqHomeShortcuts(runtime)
 
+    private fun kmeerHomeEnabled(activity: Activity) =
+        runtime.allowsWallpaper(activity) && ctx.features.allows(Feature.LAYOUT) &&
+            runtime.theme(activity)?.model?.layout?.get("main")?.kmeerModule != null
+
     fun homeNavigation(activity: Activity, page: String, signals: QqViewSignals) {
+        homeMisc.apply(activity, signals.content, signals.homeList, page == "main" && !signals.twoLevelOpen &&
+            kmeerHomeEnabled(activity))
         val theme = runtime.theme(activity).takeIf { ctx.features.allows(Feature.ICONS) }
         shortcuts.bind(activity, page, signals, theme)
     }
 
-    fun restoreNavigation(activity: Activity) = shortcuts.remove(activity)
+    fun restoreNavigation(activity: Activity) {
+        shortcuts.remove(activity)
+        homeMisc.apply(activity, null, null, false)
+    }
 
     fun apply(activity: Activity, page: String, signals: QqViewSignals) {
         if (page == "login") {

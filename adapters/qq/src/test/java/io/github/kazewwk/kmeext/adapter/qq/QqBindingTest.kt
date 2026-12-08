@@ -144,6 +144,28 @@ class QqBindingTest {
         assertEquals(old, mapper.resource("qui_common_border_light", old, null))
     }
 
+    @Test fun kmeerBorderClearsAlphaAndDrawerScaleLeavesTranslationIntactN5() {
+        val color = model("divider", 0x02123456)
+        val layout = io.github.kazewwk.kmeext.theme.model.LayoutSpec(kmeerModule = "hana")
+        val theme = color.copy(layout = mapOf("main" to layout))
+        val name = "qui_common_border_light"
+        val mapper = ColorMapper(QqColors.spec)
+        val original = 0xaabbccdd.toInt()
+        assertEquals(0, mapper.resource(name, original, theme))
+        assertEquals(original, mapper.resource("unknown", original, theme))
+        assertEquals("#00000000", QqColors.remapTokens(mapOf(name to "#FF112233"), theme)[name])
+
+        val page = View(org.robolectric.RuntimeEnvironment.getApplication()).apply {
+            translationX = 114f
+            scaleX = .85f
+            scaleY = .85f
+        }
+        QqHomeMisc.resetDrawerScale(page)
+        assertEquals(114f, page.translationX, 0f)
+        assertEquals(1f, page.scaleX, 0f)
+        assertEquals(1f, page.scaleY, 0f)
+    }
+
     @Test fun tokenApiPreservesKeysTypesAndAlpha() {
         val host = linkedMapOf("qui_common_bubble_host_text_primary" to "#5E000001",
             "bubble_host_text_secondary" to 0x70000012, "unmapped" to "#B34D00")
