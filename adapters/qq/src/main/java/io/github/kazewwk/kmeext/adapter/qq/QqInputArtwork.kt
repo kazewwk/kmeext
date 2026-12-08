@@ -350,18 +350,9 @@ internal class QqChatLab(private val runtime: QqRuntime) {
                     it.javaClass.simpleName == "AIONotificationBlurView"
                 }?.forEach { styler.hideChatPaint(it) }
                 signals.notificationList?.tree()?.filterIsInstance<TextView>()?.forEach { label ->
-                    val dark = theme.dark
-                    val base = if (dark) 0xff302932.toInt() else 0xfff8eff1.toInt()
-                    val color = if (dark) 0xfff3f1f6.toInt() else 0xff444444.toInt()
-                    val measured = label.layout?.getLineWidth(0)?.roundToInt() ?: return@forEach
-                    val empty = (label.width - label.compoundPaddingLeft - measured - (8 * label.resources.displayMetrics.density).roundToInt())
-                        .coerceAtLeast(0)
-                    val capsule = android.graphics.drawable.GradientDrawable().apply {
-                        setColor(base)
-                        cornerRadius = 6 * label.resources.displayMetrics.density
-                    }
-                    styler.backgroundDrawable(label, InsetDrawable(capsule, 0, 0, empty, 0))
-                    styler.kmeerText(label, StateValue(ThemeColor(color)), contrastHalo = true)
+                    styler.background(label, Background.None)
+                    val color = if (theme.dark) 0xfff3f1f6.toInt() else 0xff444444.toInt()
+                    styler.kmeerText(label, StateValue(ThemeColor(color)), minimumRatio = 4.5)
                 }
             }
             if (lab.display?.cameraEntry == false) {

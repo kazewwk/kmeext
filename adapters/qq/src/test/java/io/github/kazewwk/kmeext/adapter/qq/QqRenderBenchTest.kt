@@ -1151,6 +1151,42 @@ class QqRenderBenchTest {
         }
     }
 
+    @Test fun kmeerGroupTodoHasNoBackgroundPlate() = withThemes { loaded ->
+        val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
+        val flower = resolver.resolve("kmeer.compat.hana")
+        Host(temp.root, flower).use { host ->
+            for (id in listOf("hana", "scarlet", "usagi")) {
+                host.publish(resolver.resolve("kmeer.compat.$id"))
+                val fixture = host.show("chat-enabled", false, fidelity = true, fullMatrix = true)
+                host.awaitArtwork()
+                assertTransparentGroupTodo(fixture)
+            }
+        }
+    }
+
+    private fun assertTransparentGroupTodo(fixture: QqRenderFixture) {
+        val todo = checkNotNull(fixture.todo)
+        val label = todo.tree().filterIsInstance<TextView>().single()
+        for (view in listOf(todo, label)) {
+            val fill = view.background ?: continue
+            val bounds = fill.copyBounds()
+            fill.setBounds(0, 0, view.width, view.height)
+            try {
+                assertTrue("Group todo must not paint a plate",
+                    inkBounds(view.width, view.height, 1) { fill.draw(it) }.isEmpty)
+            } finally {
+                fill.bounds = bounds
+            }
+        }
+        if (label.shadowRadius > 0f) {
+            assertEquals(fixture.dp(2).toFloat(), label.shadowRadius)
+            assertEquals(fixture.dp(1).toFloat(), label.shadowDy)
+            assertEquals(102, Color.alpha(label.shadowColor))
+        }
+        assertTrue(label.performClick())
+        assertTrue(fixture.todoOpened)
+    }
+
     @Test fun captureChatBubbleClearance() {
         assumeTrue("Use -PqqShotSuffix=fidelity8 for the bubble audit", suffix == "fidelity8")
         captureKmeerChatFidelity(null)
