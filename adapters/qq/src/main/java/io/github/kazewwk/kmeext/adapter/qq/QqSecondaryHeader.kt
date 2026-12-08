@@ -2,6 +2,7 @@
 package io.github.kazewwk.kmeext.adapter.qq
 
 import android.app.Activity
+import android.graphics.Path
 import android.graphics.drawable.Drawable
 import android.view.Gravity
 import android.view.View
@@ -18,6 +19,16 @@ import java.util.WeakHashMap
 
 // RunnableC0007.java:907–917 stacks a 110dp header above the existing list.
 internal const val QQ_GROUP_ASSISTANT_LIST_TOP_DP = 110
+
+private val backChevron = Path().apply {
+    moveTo(32f, 7f)
+    lineTo(14f, 25f)
+    lineTo(32f, 43f)
+    lineTo(37f, 38f)
+    lineTo(24f, 25f)
+    lineTo(37f, 12f)
+    close()
+}
 
 internal class QqSecondaryHeader(private val runtime: QqRuntime) {
     private data class Mount(
@@ -57,6 +68,17 @@ internal class QqSecondaryHeader(private val runtime: QqRuntime) {
                 isFocusable = true
             }
             val backView = button("返回", backArt).apply {
+                val source = (theme.model.icons["secondary.left"]?.forState(VisualState.NORMAL) as? IconSpec.Image)?.src
+                val capsule = backArt.bitmap.takeIf {
+                    source?.paths?.any { name -> name.substringAfterLast('/').startsWith("qzs_top_ico_left.") } == true
+                }
+                if (capsule != null) {
+                    // The bundled back artwork is a capsule with no directional mark.
+                    val color = qqReadableColor(titleInk, capsule.getPixel(capsule.width / 2, capsule.height / 2))
+                    background = backArt
+                    scaleType = ImageView.ScaleType.CENTER
+                    setImageDrawable(navigationGlyph(root.dp(13), false, listOf(backChevron to color)))
+                } else qqSupportOperationArt(theme.qqHomePanelColor())
                 setOnClickListener {
                     if (!back.isAttachedToWindow || !back.isEnabled || !back.hasOnClickListeners()) {
                         restore(activity)

@@ -143,15 +143,18 @@ internal class QqHomeHeaderView(
                 rawPlace(View(context).apply { background = rounded(plate, 24) },
                     0, dp(8), width, height - dp(16))
             } else if (plates.all { it != null }) {
-                rawPlace(icon(plates[0], stretch = true), 0, 0, side, height)
-                rawPlace(icon(plates[1], stretch = true), side, 0, center, height)
-                rawPlace(icon(plates[2], stretch = true), width - side, 0, side, height)
+                rawPlace(View(context).apply { background = plates[0] }, 0, 0, side, height)
+                rawPlace(View(context).apply { background = plates[1] }, side, 0, center, height)
+                rawPlace(View(context).apply { background = plates[2] }, width - side, 0, side, height)
             } else {
                 background = rounded(plate, 24)
             }
             val backing = plateColor(style?.center, plate)
             val hint = (theme.layoutFields("main")?.get("kmeerSearchText") as? JsonPrimitive)
                 ?.content?.takeIf { it.isNotBlank() } ?: "搜索一下"
+            val glyphSize = dp(19)
+            rawPlace(icon(HeaderGlyph("search", qqReadableColor(ink, backing), density)),
+                side - glyphSize, (height - glyphSize) / 2, glyphSize, glyphSize)
             rawPlace(label(if (center < dp(61) && hint == "搜索一下") "搜索" else hint,
                 16f, theme.model.color("qqHomeSearch")?.argb ?: 0xff666666.toInt(), backing),
                 side, 0, center, height)
@@ -261,15 +264,12 @@ internal class QqHomeHeaderView(
                     FrameLayout.LayoutParams(-1, -1))
             }
         } else {
-            val source = when (role) {
+            val art = when (role) {
                 "avatar" -> image("titleBar.user")
                 "search" -> image("titleBar.search")
                 "messageBox" -> normalBox
                 else -> null
             }
-            val art = if (role != "avatar") {
-                source?.qqReadableOperationPlate(resources, theme.darkPanelColor())
-            } else source
             if (art != null || role == "messageBox") {
                 if (role == "messageBox") {
                     FrameLayout(context).apply {
@@ -282,6 +282,7 @@ internal class QqHomeHeaderView(
                         addView(icon(art ?: HeaderGlyph("messageBox", ink, density)).apply {
                             if (art == null && !backed) background = rounded(plate, 28)
                             if (art == null) scaleType = ImageView.ScaleType.CENTER
+                            else setImageDrawable(art.qqReadableOperationPlate(resources, theme.darkPanelColor()))
                         }, FrameLayout.LayoutParams(-1, -1))
                         if (unreadBox != null) {
                             unreadOverlay = icon(unreadBox).apply { visibility = GONE }
@@ -289,7 +290,9 @@ internal class QqHomeHeaderView(
                         }
 
                     }
-                } else icon(art)
+                } else icon(art).apply {
+                    if (role == "search") qqSupportOperationArt(theme.qqHomePanelColor(), theme.darkPanelColor())
+                }
             } else {
                 icon(HeaderGlyph(role, ink, density)).apply {
                     background = rounded(plate, 28)
@@ -357,9 +360,9 @@ internal class QqHomeHeaderView(
             setTextColor(foreground?.argb ?: qqReadableColor(requested, backdrop))
         }
 
-    private fun icon(art: Drawable?, stretch: Boolean = false) = ImageView(context).apply {
+    private fun icon(art: Drawable?) = ImageView(context).apply {
         setImageDrawable(art)
-        scaleType = if (stretch) ImageView.ScaleType.FIT_XY else ImageView.ScaleType.FIT_CENTER
+        scaleType = ImageView.ScaleType.FIT_CENTER
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 

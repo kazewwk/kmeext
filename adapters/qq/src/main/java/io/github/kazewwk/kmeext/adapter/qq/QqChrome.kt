@@ -4,7 +4,6 @@ package io.github.kazewwk.kmeext.adapter.qq
 import android.app.Activity
 import android.app.Dialog
 import android.content.res.ColorStateList
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LightingColorFilter
@@ -663,16 +662,6 @@ internal class QqChrome(private val runtime: QqRuntime) {
             else it.setPadding(leading, top, trailing, bottom)
         }
         editor.setPadding(side, vertical, side, vertical)
-    }
-
-    private fun Bitmap.hasVisiblePixels(): Boolean {
-        if (!hasAlpha()) return true
-        val row = IntArray(width)
-        for (y in 0 until height) {
-            getPixels(row, 0, width, 0, y, width, 1)
-            if (row.any { Color.alpha(it) > 0 }) return true
-        }
-        return false
     }
 
     private fun title(view: View, divider: View? = null) {
