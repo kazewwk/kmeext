@@ -743,8 +743,9 @@ internal class WechatHooks(
             val artwork = candidates.takeIf { group -> group.values.all(WechatTabIcon::hasArtwork) }.orEmpty()
             for (item in items.takeIf { complete }.orEmpty()) {
                 val selected = item.page == page
+                val key = views.tabKeys[item.index]
                 val appearance = draw?.let {
-                    (artwork[item] ?: WechatTabIcon(null, tint) { null }).also { icon ->
+                    (artwork[item] ?: WechatTabIcon(icons[key], tint) { null }).also { icon ->
                         tabIcons[item.icon] = TabIcon(item.page, theme, WeakReference(item.container), WeakReference(bar), icon)
                         item.icon.invalidate()
                     }
