@@ -326,6 +326,12 @@ internal class WechatViews(private val sourceName: (View) -> String?) {
 
     fun rowIcons(row: View, page: String): List<IconTarget> = row.tree().filterIsInstance<ImageView>().mapNotNull { view ->
         val name = view.semanticName(sourceName(view))
+        val atStart = if (page !in setOf("contacts", "profile", "discover")) false
+        else if (row.width > 0 && view.width > 0) {
+            val origin = IntArray(2).also(row::getLocationInWindow)[0]
+            val center = IntArray(2).also(view::getLocationInWindow)[0] - origin + view.width / 2
+            if (row.layoutDirection == View.LAYOUT_DIRECTION_RTL) center > row.width / 2 else center < row.width / 2
+        } else view.entryName() in setOf("icon", "preference_icon", "icon_iv")
         val key = when (page) {
             "main" -> when {
                 name.matchesAny("unread", "red_dot", "未读", "未讀") -> "list.unreadDot"
@@ -334,9 +340,16 @@ internal class WechatViews(private val sourceName: (View) -> String?) {
                 else -> null
             }
             "contacts" -> when {
-                name.matchesAny("new_friend", "new friend", "新的朋友") -> "contacts.newFriend"
-                name.matchesAny("group_notice", "group notice", "群通知") -> "contacts.groupNotice"
+                atStart && name.matchesAny("new_friend", "new friend", "新的朋友") -> "contacts.newFriend"
+                atStart && name.matchesAny("group_notice", "group notice", "群通知") -> "contacts.groupNotice"
                 name.matchesAny("arrow", "chevron") -> "contacts.arrow"
+                else -> null
+            }
+            "profile", "discover" -> when {
+                name.matchesAny("arrow", "chevron", "details") -> "secondary.right"
+                atStart && name.matchesAny("favorites", "收藏") -> "drawer.favorites"
+                atStart && name.matchesAny("settings", "设置", "設定") -> "drawer.settings"
+                atStart && name.matchesAny("moments", "朋友圈") -> "tab.discover"
                 else -> null
             }
             "settings" -> if (name.matchesAny("arrow", "chevron")) "settings.arrow" else null

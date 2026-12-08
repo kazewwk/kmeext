@@ -76,6 +76,27 @@ class ResolverMixTest {
         assertContentEquals(byteArrayOf(4), resolved.asset(src.select(1000)!!)!!.read())
     }
 
+    @Test fun `WeChat Kmeer chrome shares equivalent author slots while WeChat overrides remain authoritative`() {
+        val loaded = theme("kmeer.compat.test", style = """
+            {"apps":{
+              "qq":{"icons":{"titleBar.search":"assets/search.png","input.emoji":"assets/emoji-qq.png",
+                              "input.voice":"assets/voice.png","drawer.wallet":"assets/settings.png"}},
+              "wechat":{"icons":{"input.emoji":"assets/emoji-wx.png","input.voice":null}}
+            }}
+        """, assets = listOf("search", "emoji-qq", "voice", "settings", "emoji-wx")
+            .associate { "assets/$it.png" to byteArrayOf(1) })
+        val resolved = ThemeResolver(InMemoryThemeRepository()).resolve(loaded)
+        val qq = resolved.view(HostTarget.QQ).model.icons
+        for (dark in listOf(false, true)) {
+            val wx = resolved.view(HostTarget.WECHAT, dark).model.icons
+            assertEquals(qq["titleBar.search"], wx["titleBar.search"])
+            assertEquals("kmeer.compat.test:assets/emoji-wx.png", assertIs<IconSpec.Image>(wx["input.emoji"]).src.path)
+            assertFalse("input.voice" in wx)
+            assertFalse("drawer.wallet" in wx)
+        }
+        assertTrue("input.voice" in qq && "drawer.wallet" in qq)
+    }
+
     @Test fun `missing resolution band is reported and other bands remain available`() {
         val loaded = theme(style = """{"icons":{"input.send":{"hd":"assets/no.png","qhd":"assets/yes.png"}}}""",
             assets = mapOf("assets/yes.png" to byteArrayOf(1)))

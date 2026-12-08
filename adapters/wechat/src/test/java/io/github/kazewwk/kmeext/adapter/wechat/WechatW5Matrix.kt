@@ -1,5 +1,7 @@
 package io.github.kazewwk.kmeext.adapter.wechat
 
+import android.graphics.Rect
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
@@ -11,15 +13,17 @@ import io.github.kazewwk.kmeext.visuallint.Bubble
 import io.github.kazewwk.kmeext.visuallint.Column
 import io.github.kazewwk.kmeext.visuallint.Control
 import io.github.kazewwk.kmeext.visuallint.DECORATION_TAG
+import io.github.kazewwk.kmeext.visuallint.Finding
 import io.github.kazewwk.kmeext.visuallint.Frame
+import io.github.kazewwk.kmeext.visuallint.Rule
 import io.github.kazewwk.kmeext.visuallint.SceneKey
 import io.github.kazewwk.kmeext.visuallint.Seam
 import io.github.kazewwk.kmeext.visuallint.VisualLint
 import io.github.kazewwk.kmeext.visuallint.VisualReport
 import io.github.kazewwk.kmeext.visuallint.VisualScene
 import io.github.kazewwk.kmeext.visuallint.screenshot
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
-import android.os.Looper
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
@@ -36,6 +40,7 @@ internal fun WechatScreenshotTest.w5Matrix(name: String, id: String, directory: 
     val report = VisualReport(project.toFile(), local, project.resolve(".collab/visual-lint/wx-w5/$stage").toFile())
     val output = Files.createDirectories(project.resolve(".collab/shots/wx/all/$stage"))
     val theme = bundle(id, "w5-$name", directory, pressure = true)
+    val alternate = bundle("kmeext.base.glass", "w5-switch-$name", pressure = true)
     val pages = (WechatRules.tabPages + listOf("chat", "pull-start", "pull-half", "pull-open"))
         .filter { allowed("KMEEXT_W5_PAGES", it) }
     try {
@@ -54,7 +59,7 @@ internal fun WechatScreenshotTest.w5Matrix(name: String, id: String, directory: 
                     window.publish(theme)
                     fun settle() {
                         frame(decor)
-                        repeat(2) {
+                        repeat(3) {
                             RenderThreads.io.submit {}.get(90, TimeUnit.SECONDS)
                             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(350))
                             frame(decor)
@@ -65,27 +70,65 @@ internal fun WechatScreenshotTest.w5Matrix(name: String, id: String, directory: 
                     scene.root.tree().filterIsInstance<TextView>().forEach { it.setTypeface(face, it.typeface?.style ?: 0) }
                     scene.messageLabels.forEach { it.setPressureTypeface(face) }
                     settle()
-                    fun capture(state: String) {
-                        val key = SceneKey("wechat", page, name, dark, state)
+                    fun inspect(state: String? = null): Frame {
                         val bitmap = screenshot(decor)
-                        val checked = try {
-                            WechatScreenshotPng.write(bitmap, output.resolve("${key.name}.png"))
-                            VisualLint(scene.qaScene(decor, panel), bitmap, native).inspect()
+                        try {
+                            if (state != null) {
+                                val key = SceneKey("wechat", page, name, dark, state)
+                                WechatScreenshotPng.write(bitmap, output.resolve("${key.name}.png"))
+                            }
+                            return VisualLint(scene.qaScene(decor, panel), bitmap, native).inspect()
                         } finally {
                             bitmap.recycle()
                         }
+                    }
+                    fun record(state: String, checked: Frame, other: List<Finding> = emptyList()) {
+                        val key = SceneKey("wechat", page, name, dark, state)
                         val light = if (dark) baseline.remove(state) else null
                         if (!dark) baseline[state] = checked
-                        report.write(key, checked, if (light == null) emptyList() else VisualLint.compareModes(light, checked))
-                        println("W5 $stage ${key.name} ${checked.findings.size} findings")
+                        val modes = if (light == null) emptyList() else VisualLint.compareModes(light, checked)
+                        report.write(key, checked, modes + other)
+                        println("W5 $stage ${key.name} ${checked.findings.size + modes.size + other.size} findings")
                     }
-                    capture("first")
+                    val initial = inspect("first")
                     if (page == "chat") {
                         val viewport = requireNotNull(scene.auditViewport)
                         viewport.scrollTo(0, scene.dp(335))
                         settle()
-                        capture("long")
+                        record("long", inspect("long"))
+                        viewport.scrollTo(0, scene.dp(510))
+                        viewport.scrollTo(0, 0)
+                        scene.messages.forEach { (row, self) -> window.bind(row, self) }
                     }
+                    val interaction = mutableListOf<Finding>()
+                    if (panel != null && page != "pull-start") {
+                        tap(panel.container, panel.appIcons.first())
+                        if (!panel.appOpen) interaction += Finding(Rule.V5, "panel first app", Rect(), "tap did not open the app")
+                        tap(panel.container, panel.back)
+                        if (panel.appOpen) interaction += Finding(Rule.V5, "panel back", Rect(), "tap did not return from the app")
+                    }
+                    val opposite = if (dark) "notnight" else "night"
+                    RuntimeEnvironment.setQualifiers("+$opposite")
+                    window.refresh()
+                    check(window.selected().dark != dark) { "Theme did not switch to $opposite" }
+                    window.publish(alternate)
+                    settle()
+                    RuntimeEnvironment.setQualifiers("+${if (dark) "night" else "notnight"}")
+                    window.publish(theme)
+                    settle()
+                    settle()
+                    val restored = inspect()
+                    val reused = VisualLint.compareReuse(initial, restored, "scroll/rebind, appearance and theme round trip")
+                    if (stage == "probe" && reused.isNotEmpty()) {
+                        val bitmap = screenshot(decor)
+                        try {
+                            val key = SceneKey("wechat", page, name, dark, "reused")
+                            WechatScreenshotPng.write(bitmap, output.resolve("${key.name}.png"))
+                        } finally {
+                            bitmap.recycle()
+                        }
+                    }
+                    record("first", initial, interaction + reused)
                 }
             }
         }
@@ -106,7 +149,15 @@ private fun Wechat3220Scene.qaScene(decor: View, panel: Wechat3220Scene.PullDown
         }
         if (panel != null) {
             add(Control(panel.back, "panel-back", panel.back))
-            panel.appIcons.forEachIndexed { index, icon -> add(Control(icon, "app-$index", icon)) }
+            val visible = Rect()
+            panel.container.getGlobalVisibleRect(visible)
+            val point = IntArray(2)
+            val feather = dp(24)
+            panel.appIcons.forEachIndexed { index, icon ->
+                val cell = icon.parent as View
+                cell.getLocationOnScreen(point)
+                if (point[1] + cell.height + feather <= visible.bottom) add(Control(icon, "app-$index", icon))
+            }
         }
     }
     val columns = buildList {
@@ -125,8 +176,9 @@ private fun Wechat3220Scene.qaScene(decor: View, panel: Wechat3220Scene.PullDown
         val view = (row.tag as? Wechat3220Scene.BubbleHolder)?.getMainContainerView() ?: return@mapNotNull null
         val separateSkin = view.tree().firstOrNull { it !== view && it.background is io.github.kazewwk.kmeext.render.KmeerBubbleDrawable }
         val skin = separateSkin ?: view
-        Bubble(row, skin, skin.tree().filter { it is TextView || it is MMNeat7extView || it is ImageView }.toList(), self,
-            view.contentDescription?.toString() ?: "text")
+        val role = view.contentDescription?.toString() ?: "text"
+        Bubble(row, skin, skin.tree().filter { it is TextView || it is MMNeat7extView || it is ImageView }.toList(),
+            self, role, checkNativeCard = role in setOf("file", "voice", "image"))
     }
     val viewport = auditViewport
     val footer = auditFooter ?: tabs.takeIf { page != "chat" }
@@ -139,6 +191,7 @@ private fun Wechat3220Scene.qaScene(decor: View, panel: Wechat3220Scene.PullDown
     val protected = avatars + listOfNotNull(timestamp) + root.tree().filter { it.contentDescription == "unread" }.toList()
     val ellipsis = listOfNotNull(titleLabel) + columns.filter { it.role in setOf("title", "preview") }.mapNotNull { it.view as? TextView }
     return VisualScene(decor, root, controls, columns, bubbles, seams, ellipsis.toSet(), protected.toSet(),
-        setOfNotNull(title, tabs, auditFooter), viewport, dark,
-        { messageLabels.filter { it.parent != null }.mapNotNull(MMNeat7extView::layoutForLint) })
+        setOfNotNull(title, tabs, auditFooter, panel?.container), viewport, dark,
+        { messageLabels.filter { it.parent != null }.mapNotNull(MMNeat7extView::layoutForLint) },
+        checkNativePadding = true, occluders = setOfNotNull(panel?.container))
 }

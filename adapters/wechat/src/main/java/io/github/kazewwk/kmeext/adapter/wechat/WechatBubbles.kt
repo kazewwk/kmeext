@@ -56,6 +56,7 @@ internal class WechatBubbles(
         var bubble: WeakReference<View>? = null
         var sharedBackground: WeakReference<View>? = null
         var quote: WeakReference<View>? = null
+        var nativeContainer: WeakReference<View>? = null
         var text = emptyList<WeakReference<View>>()
         var installed: Drawable? = null
         var attempted = false
@@ -130,6 +131,7 @@ internal class WechatBubbles(
         val holder = row.tag
         val container = runCatching { holder?.javaClass?.getMethod("getMainContainerView")?.invoke(holder) }
             .getOrNull() as? View
+        binding.nativeContainer = container?.takeIf { it.isShownWithin(row) }?.let(::WeakReference)
         val visible = row.tree().filter { it.isShownWithin(row) }.toList()
         val quoteLabel = visible.firstOrNull { it.id in QUOTE_LABELS }
         val body = visible.firstOrNull { it.id == 0x7f0a168b && it.isHostType(NEAT_TEXT) }
@@ -174,6 +176,22 @@ internal class WechatBubbles(
 
     fun visibleRows(root: View): Map<View, Boolean> = bindings.entries
         .filter { it.key.isShownWithin(root) }.associate { it.key to it.value.self }
+
+    // A bound row owns the visual regions protected from list fading. Keep the content and
+    // its background together, including native card types and replies with a split skin.
+    fun fadeContent(list: ViewGroup): Sequence<View> = sequence {
+        val top = IntArray(2)
+        val at = IntArray(2)
+        list.getLocationInWindow(top)
+        for ((row, binding) in bindings) {
+            if (!row.isShownWithin(list)) continue
+            row.getLocationInWindow(at)
+            if (at[1] + row.height < top[1] || at[1] > top[1] + list.height) continue
+            binding.nativeContainer?.get()?.let { yield(it) }
+                ?: yieldAll(binding.text.mapNotNull(WeakReference<View>::get))
+            yieldAll(row.tree().filter { it is android.widget.ImageView })
+        }
+    }
 
     fun restyle(root: View, styler: BubbleStyler, theme: ThemeView, margin: KmeerLab.BubbleMargin? = null) {
         for (row in bindings.keys.toList()) if (row.isShownWithin(root)) apply(row, styler, theme, margin)

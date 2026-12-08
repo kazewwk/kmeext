@@ -47,9 +47,16 @@ internal class KmeerStickerLayout(private val styles: VisualStyles) {
         }
         val maxTop = (limit.top - pad.added.top).coerceAtLeast(0)
         val maxBottom = (limit.bottom - pad.added.bottom).coerceAtLeast(0)
+        val maxLeft = (limit.left - pad.added.left).coerceAtLeast(0)
+        val maxRight = (limit.right - pad.added.right).coerceAtLeast(0)
         val canGrow = (bubble.layoutParams?.height ?: -2) < 0
         var top = 0
         var bottom = 0
+        val initial = ornament.read(area.width(), area.height()) { canvas ->
+            canvas.translate(-area.left.toFloat(), -area.top.toFloat())
+            skin.drawStickerMask(canvas, area)
+        }
+        val horizontal = if (maxLeft > 0 || maxRight > 0) horizontalClearance(text, area, initial) else 0 to 0
         // A short NinePatch expands its compressed fixed corners along with the padding.
         // Measure that growth here before asking the host for a single new layout pass.
         while (top < maxTop || bottom < maxBottom) {
@@ -66,12 +73,19 @@ internal class KmeerStickerLayout(private val styles: VisualStyles) {
             top = nextTop
             bottom = nextBottom
         }
-        if (top == 0 && bottom == 0) return false
-        pad.added.top += top
-        pad.added.bottom += bottom
+        val horizontalCost = horizontal.first + horizontal.second
+        val fitsHorizontally = horizontalCost > 0 && horizontal.first <= maxLeft && horizontal.second <= maxRight
+        if (fitsHorizontally && (top + bottom == 0 || horizontalCost < top + bottom)) {
+            pad.added.left += horizontal.first
+            pad.added.right += horizontal.second
+        } else {
+            if (top == 0 && bottom == 0) return false
+            pad.added.top += top
+            pad.added.bottom += bottom
+        }
         pad.measured = null
-        owner.setPadding(pad.original.left, pad.original.top + pad.added.top,
-            pad.original.right, pad.original.bottom + pad.added.bottom)
+        owner.setPadding(pad.original.left + pad.added.left, pad.original.top + pad.added.top,
+            pad.original.right + pad.added.right, pad.original.bottom + pad.added.bottom)
         return true
     }
 
@@ -100,6 +114,25 @@ internal class KmeerStickerLayout(private val styles: VisualStyles) {
             }
         }
         return top to bottom
+    }
+
+    private fun horizontalClearance(text: List<Rect>, area: Rect, art: IntArray): Pair<Int, Int> {
+        var left = 0
+        var right = 0
+        for (line in text) {
+            val x = (line.left - area.left).coerceAtLeast(0) until (line.right - area.left).coerceAtMost(area.width())
+            val y = (line.top - area.top).coerceAtLeast(0) until (line.bottom - area.top).coerceAtMost(area.height())
+            for (row in y) {
+                val offset = row * area.width()
+                for (column in x) {
+                    val pixel = art[offset + column]
+                    if (Color.alpha(pixel) < 96) continue
+                    if (Color.green(pixel) >= 192) left = maxOf(left, area.left + column + 1 - line.left)
+                    if (Color.green(pixel) <= 64) right = maxOf(right, line.right - area.left - column)
+                }
+            }
+        }
+        return left to right
     }
 
     private fun glyphBounds(view: View): List<Rect> {

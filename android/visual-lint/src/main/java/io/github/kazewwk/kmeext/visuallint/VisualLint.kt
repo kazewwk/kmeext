@@ -1,6 +1,7 @@
 package io.github.kazewwk.kmeext.visuallint
 
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Matrix
 import android.graphics.Rect
@@ -12,6 +13,7 @@ import android.view.View
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.TextView
+import io.github.kazewwk.kmeext.render.KmeerBubbleDrawable
 import java.util.Locale
 import kotlin.math.abs
 
@@ -30,7 +32,9 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
     private val textBoxes = mutableMapOf<View, Rect>()
     private val glyphLines = mutableMapOf<View, List<Rect>>()
     private val authoredGlyphMasks = mutableMapOf<View, Mask>()
-    private val authorText = scene.bubbles.filter { it.view.background?.authorPatch() != null }
+    private val authorText = scene.bubbles.filter {
+        it.view.background?.authorPatch() != null || scene.checkNativePadding && it.view.background is KmeerBubbleDrawable
+    }
         .flatMap { it.content }.toSet()
     private val textRuns = (scene.host.walk().filterIsInstance<TextView>().mapNotNull { view ->
         view.displayLayout()?.let(view::hostText)
@@ -60,15 +64,13 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
 
     private fun visibleText(view: View): Rect {
         val box = Rect(g.visible(view))
-        val viewport = scene.viewport ?: return box
-        if (box.isEmpty || !view.isInside(viewport)) return box
-        val viewportBox = g.visible(viewport)
+        if (box.isEmpty) return box
+        val viewport = scene.viewport?.takeIf { view.isInside(it) }
+        val viewportBox = viewport?.let(g::visible) ?: Rect(box)
         if (!box.intersect(viewportBox)) return Rect()
-        // The chat fixtures lay their native bars over the scrolling surface.
-        // Clip the connected bands at the viewport edges, including stacked input/shortcut bars.
-        if (scene.bubbles.isEmpty()) return box
+        // Clip the bands where native chrome or the open panel covers the list.
         val position = stacking[view] ?: return box
-        val bars = scene.chrome.filter { (stacking[it] ?: -1) > position }.map(g::visible)
+        val bars = (if (viewport == null) scene.occluders else scene.chrome).filter { (stacking[it] ?: -1) > position }.map(g::visible)
             .filter { !it.isEmpty && it.left <= viewportBox.left && it.right >= viewportBox.right }
             .sortedBy { it.top }
         var top = viewportBox.top
@@ -105,7 +107,14 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
             if (!replacement) {
                 for (line in 0 until layout.lineCount) {
                     val lineBox = g.box(view, run.localLineBox(line))
+                    if (scene.occluders.isNotEmpty() && !box.contains(mask.ink(lineBox)) &&
+                        scene.occluders.any { (stacking[it] ?: -1) > (stacking[view] ?: -1) && Rect.intersects(g.visible(it), lineBox) }
+                    ) continue // A panel has covered part of this line while being dragged.
                     if (!lineBox.intersect(box)) continue
+                    val text = content.subSequence(layout.getLineStart(line), layout.getLineEnd(line)).trim()
+                    if (text.isNotEmpty() && text.toString().codePoints().allMatch {
+                            it in 0x1f300..0x1faff || it in 0x2600..0x27bf || it in layoutControls || it in 0xfe00..0xfe0f
+                        }) continue // Colored emoji are inline pictures; glyph support and bounds still apply.
                     val contrast = localContrast(pixels, mask, lineBox)
                     if (contrast != null && contrast < limit) {
                         fail(Rule.V1, view, "line ${line + 1}: ${number(contrast)}:1 < $limit:1", mask.ink(lineBox))
@@ -237,18 +246,25 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
             .map { it.view }.filterIsInstance<EditText>()
         val fades = order.filter { it.getTag(LIST_FADE_TAG) != null }.associateWith { it.getTag(LIST_FADE_TAG) }
         if (decorations.isEmpty() && fades.isEmpty()) return
-        val alphas = decorations.keys.associateWith { it.alpha }
-        val suppressed = try {
-            alphas.keys.forEach { it.alpha = 0f }
-            fades.keys.forEach { it.setTag(LIST_FADE_TAG, null) }
+        fun read(): Pixels {
             val bitmap = screenshot(scene.root)
-            try { Pixels(bitmap) } finally { bitmap.recycle() }
-        } finally {
-            alphas.forEach { (view, alpha) -> view.alpha = alpha }
-            fades.forEach { (view, fade) -> view.setTag(LIST_FADE_TAG, fade) }
+            return try { Pixels(bitmap) } finally { bitmap.recycle() }
         }
-        fun changed(x: Int, y: Int) = pixels[x, y] != suppressed[x, y]
+        fun changed(suppressed: Pixels, x: Int, y: Int): Boolean {
+            val a = pixels[x, y]
+            val b = suppressed[x, y]
+            // A saveLayer can round a premultiplied channel even where its mask was punched out.
+            return maxOf(abs(Color.red(a) - Color.red(b)), abs(Color.green(a) - Color.green(b)),
+                abs(Color.blue(a) - Color.blue(b))) > 2
+        }
         for ((decoration, mask) in decorations) {
+            val alpha = decoration.alpha
+            val suppressed = try {
+                decoration.alpha = 0f
+                read()
+            } finally {
+                decoration.alpha = alpha
+            }
             for (target in protected) {
                 if (stacking.getValue(decoration) <= (stacking[target] ?: continue)) continue
                 val box = protectedBox(target)
@@ -256,28 +272,40 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
                 val ink = mask.ink(box)
                 if (ink.isEmpty) continue
                 val count = (ink.top until ink.bottom).sumOf { y ->
-                    (ink.left until ink.right).count { x -> mask.alpha(x, y) > 0 && changed(x, y) }
+                    (ink.left until ink.right).count { x -> mask.alpha(x, y) > 0 && changed(suppressed, x, y) }
                 }
                 if (count > 0) fail(Rule.V6, target, "$count px² overlap with ${decoration.path()}", ink)
             }
         }
         for ((view, fade) in fades) {
             if (fade == null) continue
-            val length = fade.javaClass.getMethod("getLength").apply { isAccessible = true }.invoke(fade) as Float
-            val unit = fade.javaClass.getMethod("getUnit").apply { isAccessible = true }.invoke(fade)?.toString()
-            val top = view.paddingTop
-            val end = minOf(view.height - view.paddingBottom, top + kotlin.math.ceil(length * if (unit == "PX") 1f else density).toInt())
-            val region = g.box(view, Rect(view.paddingLeft, top, view.width - view.paddingRight, end))
-            if (!region.intersect(g.visible(view))) continue
-            val viewport = scene.viewport?.let(g::visible) ?: g.visible(view)
-            if (!viewport.contains(region) && (region.top until region.bottom).any { y ->
-                (region.left until region.right).any { x -> !viewport.contains(x, y) && changed(x, y) }
-            }) fail(Rule.V6, view, "list fade extends outside list content", region)
-            for (target in scene.chrome + protected) {
-                val box = protectedBox(target)
-                if (!box.intersect(region)) continue
-                val count = (box.top until box.bottom).sumOf { y -> (box.left until box.right).count { x -> changed(x, y) } }
-                if (count > 0) fail(Rule.V6, target, "list fade overlaps $count px²", box)
+            val suppressed = try {
+                view.setTag(LIST_FADE_TAG, null)
+                read()
+            } finally {
+                view.setTag(LIST_FADE_TAG, fade)
+            }
+            fun setting(name: String) = fade.javaClass.getMethod(name).apply { isAccessible = true }.invoke(fade)
+            val scale = if (setting("getUnit").toString() == "PX") 1f else density
+            val first = view.paddingTop
+            val last = view.height - view.paddingBottom
+            val top = kotlin.math.ceil((setting("getLength") as Float) * scale).toInt()
+            val bottom = kotlin.math.ceil((setting("getBottom") as Float) * scale).toInt()
+            for ((from, to) in listOf(first to minOf(first + top, last), maxOf(first, last - bottom) to last)) {
+                val region = g.box(view, Rect(view.paddingLeft, from, view.width - view.paddingRight, to))
+                if (!region.intersect(g.visible(view))) continue
+                val viewport = scene.viewport?.let(g::visible) ?: g.visible(view)
+                if (!viewport.contains(region) && (region.top until region.bottom).any { y ->
+                    (region.left until region.right).any { x -> !viewport.contains(x, y) && changed(suppressed, x, y) }
+                }) fail(Rule.V6, view, "list fade extends outside list content", region)
+                for (target in scene.chrome + protected) {
+                    val box = protectedBox(target)
+                    if (!box.intersect(region)) continue
+                    val count = (box.top until box.bottom).sumOf { y ->
+                        (box.left until box.right).count { x -> changed(suppressed, x, y) }
+                    }
+                    if (count > 0) fail(Rule.V6, target, "list fade overlaps $count px²", box)
+                }
             }
         }
     }
@@ -306,12 +334,32 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
             val drawable = view.background
             val full = g.box(view)
             val author = drawable?.authorPatch()
-            val art = if (author != null && drawable != null) paintedBackground(view, g, drawable) else null
+            val kmeer = drawable as? KmeerBubbleDrawable
+            val themed = author != null || scene.checkNativePadding && kmeer != null
+            val art = if (themed && drawable != null) paintedBackground(view, g, drawable) else null
             val region = art?.ink()?.takeUnless(Rect::isEmpty) ?: visibleBackground(view)?.let { g.box(view, it) } ?: full
             val row = g.box(bubble.row)
-            if (author != null) {
+            if (themed) {
                 val lines = bubble.content.flatMap { glyphLines[it].orEmpty() }
-                if (lines.isNotEmpty()) stickerPatch(author)?.let { sticker ->
+                if (lines.isNotEmpty() && kmeer?.stickerPaddingLimit() != null) {
+                    val mask = Mask.draw(g.box(view, kmeer.paintBounds)) { canvas ->
+                        canvas.concat(g.matrix(view))
+                        kmeer.drawStickerMask(canvas)
+                    }
+                    val box = Rect()
+                    var count = 0
+                    for (content in bubble.content) {
+                        val glyphs = authoredGlyphMasks[content] ?: continue
+                        for (line in glyphLines[content].orEmpty()) {
+                            for (y in line.top until line.bottom) for (x in line.left until line.right) {
+                                if (mask.alpha(x, y) < 96 || glyphs.alpha(x, y) < 128) continue
+                                box.union(x, y, x + 1, y + 1)
+                                count++
+                            }
+                        }
+                    }
+                    if (count != 0) fail(Rule.V8b, view, "${bubble.role}: fixed-corner sticker overlaps ink by $count px²", box)
+                } else if (kmeer == null && lines.isNotEmpty() && author != null) stickerPatch(author)?.let { sticker ->
                     val (box, count) = stickerOverlap(view, sticker, g, lines)
                     if (count != 0) fail(Rule.V8b, view, "${bubble.role}: fixed-corner sticker overlaps glyph bounds by $count px²", box)
                 }
@@ -336,6 +384,9 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
                     }
                     val margin = if (bubble.self) row.right - region.right else region.left - row.left
                     margins += bubble to margin / density.toDouble()
+                    if (scene.checkNativePadding && kmeer?.stickerPaddingLimit() == null && bubble.role == "text" &&
+                        abs(view.paddingLeft - view.paddingRight) / density > 2
+                    ) fail(Rule.V8, view, "host horizontal padding Δ ${number(abs(view.paddingLeft - view.paddingRight) / density.toDouble())}dp")
                 }
                 continue
             }
@@ -345,7 +396,7 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
                 if (!intersect(region)) setEmpty()
             }
             val margin = if (bubble.self) row.right - region.right else region.left - row.left
-            margins += bubble to margin / density.toDouble()
+            if (!bubble.checkNativeCard) margins += bubble to margin / density.toDouble()
             val contentBox = Rect()
             for (content in bubble.content) {
                 val run = textRuns[content]
@@ -357,7 +408,7 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
                     "${bubble.role} content ${allowed.toShortString()}", box)
                 contentBox.union(box)
             }
-            if (contentBox.isEmpty) continue
+            if (contentBox.isEmpty || bubble.checkNativeCard) continue
             val horizontal = abs((contentBox.left - region.left) - (region.right - contentBox.right)) / density
             val vertical = abs((contentBox.top - region.top) - (region.bottom - contentBox.bottom)) / density
             if (horizontal > 2 || vertical > 2) fail(Rule.V8, view, "${bubble.role} inset Δ x=${number(horizontal.toDouble())}dp, " +

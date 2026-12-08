@@ -416,7 +416,7 @@ internal class Wechat3220Scene(
             chatRow(log, false, "Let's meet at the entrance.", 224, reply = "I will bring the printouts.")
             chatRow(log, true, if (audit) PressureContent.file else "Layout notes.pdf", 203, file = true)
             if (audit) {
-                chatRow(log, true, "Voice message · 0:12", 170, voice = true)
+                chatRow(log, true, "0:12", 170, voice = true)
                 time(PressureContent.system)
                 chatRow(log, false, PressureContent.emoji, 180)
                 chatRow(log, true, PressureContent.longMessage, 272)

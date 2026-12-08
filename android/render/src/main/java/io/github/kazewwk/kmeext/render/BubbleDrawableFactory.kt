@@ -86,21 +86,36 @@ class BubbleDrawableFactory(private val assets: RenderAssets) {
                     AssetTier.QHD -> 1f
                 } else 1f
                 var sticker: StickerPatch? = null
+                var fixedWidth = 0
+                var fixedHeight = 0
                 val drawable = NinePatchFactory.createKmeer(bitmap, scale, fill.insetsPx, recolor) { image, guides ->
                     val authored = assets.bubbleArtwork(path, image, guides)
                     val crop = authored.transparentCrop
+                    val sourceWidth = crop?.width() ?: image.width
+                    val sourceHeight = crop?.height() ?: image.height
+                    fun fixed(size: Int, divs: IntArray, start: Int): Int {
+                        val stretch = divs.indices.step(2).sumOf { index ->
+                            val from = ((divs[index] - start) * scale).toInt()
+                            val to = ((divs[index + 1] - start) * scale).toInt()
+                            (to - from).coerceAtLeast(1)
+                        }
+                        return ((size * scale).toInt() - stretch).coerceAtLeast(1)
+                    }
+                    fixedWidth = fixed(sourceWidth, guides.xDivs, crop?.left ?: 0)
+                    fixedHeight = fixed(sourceHeight, guides.yDivs, crop?.top ?: 0)
                     authored.stickerMask?.let { mask ->
                         val rendered = NinePatchFactory.stickerMask(mask, guides, scale, crop)
                         val densityScale = rendered.intrinsicWidth.toFloat() / (crop?.width() ?: image.width)
-                        val padding = guides.padding
+                        val padding = guides.padding.takeUnless { it.left == 0 && it.top == 0 && it.right == 0 && it.bottom == 0 }
+                            ?: Rect(guides.xDivs.first(), guides.yDivs.first(),
+                                image.width - guides.xDivs.last(), image.height - guides.yDivs.last())
                         sticker = StickerPatch(rendered, Rect((padding.left * densityScale).roundToInt(),
                             (padding.top * densityScale).roundToInt(), (padding.right * densityScale).roundToInt(),
                             (padding.bottom * densityScale).roundToInt()))
                     }
                     crop
                 }
-                val decoration = sticker
-                if (drawable != null && decoration != null) AuthoredBubblePatch(drawable, decoration) else drawable
+                drawable?.let { AuthoredBubblePatch(it, sticker, fixedWidth, fixedHeight) }
             }
         }
     }

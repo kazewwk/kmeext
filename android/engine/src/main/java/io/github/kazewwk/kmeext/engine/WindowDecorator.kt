@@ -589,17 +589,21 @@ class WindowDecorator internal constructor(
             ?.coerceIn(LayoutSpec.HEADER_HEIGHT)?.let { value ->
                 if (wechat) layout.nativeHeaderHeight(signals.headerContainer, value) else value
             }
+        fun behindWechatChat(decoration: io.github.kazewwk.kmeext.theme.model.Decoration) =
+            wechat && page.key == "chat" && decoration.width == null && decoration.height == null &&
+                (model.usesKmeerWechatLayout() ||
+                    decoration.scale == io.github.kazewwk.kmeext.theme.model.ScaleMode.STRETCH)
         val next = if (gate.allows(Feature.DECORATIONS)) {
             model.decorationsFor(page.key)
                 .filter { signals.showDecoration?.invoke(it) != false }
                 .groupBy({ decoration ->
-                    if (wechat && page.key == "chat" && decoration.width == null && decoration.height == null &&
-                        decoration.scale == io.github.kazewwk.kmeext.theme.model.ScaleMode.STRETCH
-                    ) ParticleLayer.BACK else decoration.layer
+                    if (behindWechatChat(decoration)) ParticleLayer.BACK else decoration.layer
                 }, { mapper.decoration(it) })
                 .mapValues { (_, specs) -> specs.filterNotNull().mapNotNull { layout.headerDecoration(parent, header, it) } }
                 .filterValues { it.isNotEmpty() }
         } else emptyMap()
+        val chatArtworkAlpha = if (wechat && page.key == "chat" && theme?.dark == true) 0.16f else 1f
+        decorations[ParticleLayer.BACK]?.alpha = chatArtworkAlpha
         if (next == decorationSpecs) return
         (decorations.keys - next.keys).forEach { key -> decorations.remove(key)?.let(::removeDecoration) }
         for ((layer, specs) in next) {
@@ -610,6 +614,7 @@ class WindowDecorator internal constructor(
                     (if (layer == ParticleLayer.FRONT) front else back).addView(it, full())
                     decorations[layer] = it
                 }
+            if (layer == ParticleLayer.BACK) view.alpha = chatArtworkAlpha
             view.setScrollProgress(progress)
         }
         decorationSpecs = next
@@ -1063,10 +1068,11 @@ private class WechatWallpaperAssets(
     private val onReady: () -> Unit,
 ) : AssetSource by source {
     private data class Geometry(val size: Long, val variant: String? = null)
+    private data class Crop(val path: String, val minimumRows: Int)
 
     private val loader = BitmapLoader.forContext(context, source)
-    private val geometry = mutableMapOf<String, Geometry>()
-    private val pending = mutableSetOf<String>()
+    private val geometry = mutableMapOf<Crop, Geometry>()
+    private val pending = mutableSetOf<Crop>()
     private val variants = ConcurrentHashMap<String, ByteArray>()
 
     override fun exists(path: String) = variants.containsKey(path) || source.exists(path)
@@ -1082,11 +1088,19 @@ private class WechatWallpaperAssets(
                 else place(child, assets, width, height, kmeer)
             }))
             is BackgroundSpec.Image -> {
-                if (layer.foreground) return layer
+                if (layer.foreground) {
+                    // Module accents such as Ocha's top glow are artwork, not a full-screen bitmap fill.
+                    return if (kmeer && spec.placement.scale == ScaleMode.STRETCH)
+                        layer.copy(spec = spec.copy(placement = Placement(ScaleMode.INSIDE, Alignment.TOP)))
+                    else layer
+                }
                 val path = assets.path(spec.asset) ?: return layer
                 // The converter encodes Kmeer modes 0/1/4 as scroll plus a short-image anchor.
                 val canScroll = kmeer && spec.placement.scale == ScaleMode.SCROLL && spec.placement.shortImageAnchor != null
-                val info = if (kmeer) geometry[path] ?: prepare(path) else null
+                // Preserve part of the author's terminal matte when cutting all of it would
+                // enlarge the illustrated source beyond the visible image quality budget.
+                val crop = Crop(path, kotlin.math.ceil(height * .76).toInt())
+                val info = if (kmeer) geometry[crop] ?: prepare(crop) else null
                 val long = info?.size?.let { size ->
                     DecodeMath.height(size).toLong() * width > DecodeMath.width(size).toLong() * height
                 } == true
@@ -1098,35 +1112,38 @@ private class WechatWallpaperAssets(
         }
     }
 
-    private fun prepare(path: String): Geometry? {
-        if (pending.add(path)) RenderThreads.io.execute {
-            val info = runCatching { preparePicture(path) }.getOrElse { Geometry(0) }
+    private fun prepare(crop: Crop): Geometry? {
+        if (pending.add(crop)) RenderThreads.io.execute {
+            val info = runCatching { preparePicture(crop) }.getOrElse { Geometry(0) }
             RenderThreads.main.post {
-                geometry[path] = info
-                pending.remove(path)
+                geometry[crop] = info
+                pending.remove(crop)
                 if (info.size > 0) onReady()
             }
         }
         return null
     }
 
-    private fun preparePicture(path: String): Geometry {
+    private fun preparePicture(crop: Crop): Geometry {
+        val path = crop.path
         val size = loader.bounds(path) ?: return Geometry(0)
+        val sourceRows = DecodeMath.height(size)
+        if (sourceRows <= crop.minimumRows) return Geometry(size)
         val sample = loader.decode(path, 48, 120, FitMode.FIT) ?: return Geometry(size)
         val keep = try { artworkRows(sample) } finally { sample.recycle() }
         if (keep == 1f) return Geometry(size)
         val bitmap = loader.decode(path, 0, 0, FitMode.NATIVE) ?: return Geometry(size)
         try {
-            val rows = (bitmap.height * keep).roundToInt().coerceIn(1, bitmap.height)
-            val crop = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, rows)
+            val rows = maxOf((bitmap.height * keep).roundToInt(), crop.minimumRows).coerceAtMost(bitmap.height)
+            val cropped = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, rows)
             try {
                 val output = ByteArrayOutputStream()
-                if (!crop.compress(Bitmap.CompressFormat.PNG, 100, output)) return Geometry(size)
-                val key = "wechat-artwork/$path.png"
+                if (!cropped.compress(Bitmap.CompressFormat.PNG, 100, output)) return Geometry(size)
+                val key = "wechat-artwork/${crop.minimumRows}/$path.png"
                 variants[key] = output.toByteArray()
-                return Geometry(DecodeMath.pack(crop.width, crop.height), key)
+                return Geometry(DecodeMath.pack(cropped.width, cropped.height), key)
             } finally {
-                if (crop !== bitmap) crop.recycle()
+                if (cropped !== bitmap) cropped.recycle()
             }
         } finally {
             bitmap.recycle()

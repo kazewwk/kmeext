@@ -19,7 +19,6 @@ import io.github.kazewwk.kmeext.render.hidePageAvatar
 import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.model.FadeUnit
 import io.github.kazewwk.kmeext.theme.model.LayoutSpec
-import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 import kotlin.math.roundToInt
 
@@ -190,8 +189,8 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
                 content()
                 val mask = canvas.save()
                 try {
-                    val protected = list.getTag(LIST_PROTECTED) as? ProtectedLabels
-                    protected?.clipOut(list, canvas)
+                    val protected = list.getTag(LIST_PROTECTED) as? ProtectedContent
+                    protected?.clipOut(list, canvas, top + topPixels, end - bottomPixels)
                     if (topPixels > 0f) canvas.drawRect(left, top, right, top + topPixels, topPaint)
                     if (bottomPixels > 0f) canvas.drawRect(left, end - bottomPixels, right, end, bottomPaint)
                 } finally {
@@ -203,19 +202,20 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
         }
     }
 
-    private class ProtectedLabels(views: List<View>) {
-        private val labels = views.map(::WeakReference)
+    private class ProtectedContent(private val views: () -> Sequence<View>) {
         private val origin = IntArray(2)
         private val point = IntArray(2)
 
-        fun clipOut(list: ViewGroup, canvas: Canvas) {
+        fun clipOut(list: ViewGroup, canvas: Canvas, topEnd: Float, bottomStart: Float) {
             list.getLocationInWindow(origin)
-            for (label in labels) {
-                val view = label.get()?.takeIf { it.isShown } ?: continue
+            for (view in views()) {
+                if (!view.isShown || view.width == 0 || view.height == 0) continue
                 view.getLocationInWindow(point)
                 val x = point[0] - origin[0] + list.scrollX
                 val y = point[1] - origin[1] + list.scrollY
-                canvas.clipOutRect(x, y, x + view.width, y + view.height)
+                if (y < topEnd || y + view.height > bottomStart) {
+                    canvas.clipOutRect(x, y, x + view.width, y + view.height)
+                }
             }
         }
     }
@@ -224,8 +224,8 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
         private const val LIST_FADE = 0x76656c06
         private const val LIST_PROTECTED = 0x76656c07
 
-        fun protectWechatNotices(list: ViewGroup, labels: List<View>): AutoCloseable {
-            val protected = ProtectedLabels(labels)
+        fun protectWechatFadeContent(list: ViewGroup, views: () -> Sequence<View>): AutoCloseable {
+            val protected = ProtectedContent(views)
             list.setTag(LIST_PROTECTED, protected)
             return AutoCloseable {
                 if (list.getTag(LIST_PROTECTED) === protected) list.setTag(LIST_PROTECTED, null)

@@ -129,7 +129,8 @@ internal class WechatPullDown(private val dynamicContainer: Class<*>?, bounceBac
         private val cleared = mutableSetOf<View>()
         private val colors = mutableMapOf<TextView, ColorStateList>()
         private val navigation = mutableSetOf<ImageView>()
-        private val appCells = mutableMapOf<View, Float>()
+        private data class RevealState(val alpha: Float, val visibility: Int)
+        private val revealedItems = mutableMapOf<View, RevealState>()
         private var groups: Map<ViewGroup, List<View>> = emptyMap()
         private val visible = Rect()
         private val reboundRect = Rect()
@@ -173,6 +174,9 @@ internal class WechatPullDown(private val dynamicContainer: Class<*>?, bounceBac
                     view is TextView -> {
                         colors[view] = view.textColors
                         view.setTextColor(palette.text)
+                        if (view.isShownWithin(list) && generateSequence(view.parent as? View) { it.parent as? View }
+                                .takeWhile { it !== list }.none(View::isClickable)
+                        ) revealedItems[view] = RevealState(view.alpha, view.visibility)
                     }
                 }
             }
@@ -181,7 +185,7 @@ internal class WechatPullDown(private val dynamicContainer: Class<*>?, bounceBac
                     .takeWhile { it !== list }.firstOrNull { group ->
                         group.isClickable && group.tree().any { it is TextView }
                     }
-                if (cell != null) appCells.putIfAbsent(cell, cell.alpha)
+                if (cell != null) revealedItems.putIfAbsent(cell, RevealState(cell.alpha, cell.visibility))
             }
         }
 
@@ -228,11 +232,13 @@ internal class WechatPullDown(private val dynamicContainer: Class<*>?, bounceBac
                 }
             } else clearExtension()
 
-            for ((cell, original) in appCells) {
+            for ((cell, original) in revealedItems) {
                 cell.getLocationInWindow(point)
                 val allowance = visible.bottom - (point[1] + cell.height)
-                val alpha = original * (allowance / feather).coerceIn(0f, 1f)
+                val alpha = original.alpha * (allowance / feather).coerceIn(0f, 1f)
                 if (cell.alpha != alpha) cell.alpha = alpha
+                val visibility = if (alpha == 0f && original.visibility == View.VISIBLE) View.INVISIBLE else original.visibility
+                if (cell.visibility != visibility) cell.visibility = visibility
             }
         }
 
@@ -260,13 +266,16 @@ internal class WechatPullDown(private val dynamicContainer: Class<*>?, bounceBac
 
         private fun restoreControls() {
             for ((view, color) in colors) if (view.textColors == palette.text) view.setTextColor(color)
-            for ((view, alpha) in appCells) view.alpha = alpha
+            for ((view, state) in revealedItems) {
+                view.alpha = state.alpha
+                view.visibility = state.visibility
+            }
             for (view in hidden) if (view.visibility == View.INVISIBLE) view.visibility = View.VISIBLE
             cleared.forEach(stylers.components::restore)
             navigation.forEach(stylers.components::restore)
             navigation.clear()
             colors.clear()
-            appCells.clear()
+            revealedItems.clear()
             hidden.clear()
             cleared.clear()
         }

@@ -36,9 +36,9 @@ class KmeerBubbleGeometryTest {
         val bitmap = Bitmap.createBitmap(88, 88, Bitmap.Config.ARGB_8888)
         patch.setBounds(0, 0, 88, 88)
         patch.draw(Canvas(bitmap))
-        assertEquals(Color.TRANSPARENT, bitmap.getPixel(44, 13))
-        assertEquals(Color.RED, bitmap.getPixel(44, 14))
-        assertEquals(Color.TRANSPARENT, bitmap.getPixel(14, 14))
+        assertEquals(Color.TRANSPARENT, bitmap.getPixel(44, 5))
+        assertEquals(Color.RED, bitmap.getPixel(44, 6))
+        assertEquals(Color.TRANSPARENT, bitmap.getPixel(6, 6))
         assertFalse(patch.getPadding(Rect()))
         bitmap.recycle()
     }

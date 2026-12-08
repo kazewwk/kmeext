@@ -13,9 +13,42 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.DrawableWrapper
 import android.graphics.drawable.NinePatchDrawable
 import io.github.kazewwk.kmeext.render.asset.AssetTier
+import kotlin.math.roundToInt
 
 internal data class StickerPatch(val mask: Drawable, val paddingLimit: Rect)
-internal class AuthoredBubblePatch(drawable: Drawable, val sticker: StickerPatch) : DrawableWrapper(drawable)
+internal class AuthoredBubblePatch(
+    drawable: Drawable, val sticker: StickerPatch?, private val fixedWidth: Int, private val fixedHeight: Int,
+) : DrawableWrapper(drawable) {
+    override fun draw(canvas: Canvas) {
+        drawable?.let { drawArtwork(canvas, it, bounds) }
+    }
+
+    fun drawSticker(canvas: Canvas, destination: Rect) {
+        sticker?.mask?.let { drawArtwork(canvas, it, destination) }
+    }
+
+    /** Android compresses the two axes independently when a cap does not fit. Scale both axes together. */
+    private fun drawArtwork(canvas: Canvas, artwork: Drawable, destination: Rect) {
+        if (destination.isEmpty) return
+        val scale = minOf(1f, destination.width().toFloat() / fixedWidth.coerceAtLeast(1),
+            destination.height().toFloat() / fixedHeight.coerceAtLeast(1))
+        if (scale == 1f) {
+            artwork.bounds = destination
+            artwork.draw(canvas)
+            return
+        }
+        val save = canvas.save()
+        try {
+            canvas.translate(destination.left.toFloat(), destination.top.toFloat())
+            canvas.scale(scale, scale)
+            artwork.setBounds(0, 0, (destination.width() / scale).roundToInt().coerceAtLeast(fixedWidth),
+                (destination.height() / scale).roundToInt().coerceAtLeast(fixedHeight))
+            artwork.draw(canvas)
+        } finally {
+            canvas.restoreToCount(save)
+        }
+    }
+}
 
 /** C1917 draws the skin independently of the host's text layout. */
 class KmeerBubbleDrawable(artwork: Drawable, private val density: Float, private val margin: Insets) :
@@ -62,16 +95,14 @@ class KmeerBubbleDrawable(artwork: Drawable, private val density: Float, private
         drawable?.takeUnless { it.bounds.isEmpty }?.draw(canvas)
     }
 
-    private fun sticker(): StickerPatch? = (drawable?.current as? AuthoredBubblePatch)?.sticker
-        ?: (drawable as? AuthoredBubblePatch)?.sticker
+    private fun authoredPatch(): AuthoredBubblePatch? =
+        (drawable?.current as? AuthoredBubblePatch) ?: (drawable as? AuthoredBubblePatch)
 
-    fun stickerPaddingLimit(): Rect? = sticker()?.paddingLimit?.let(::Rect)
+    fun stickerPaddingLimit(): Rect? = authoredPatch()?.sticker?.paddingLimit?.let(::Rect)
 
     /** Draw only the author ornament, with the same NinePatch geometry as the installed skin. */
     fun drawStickerMask(canvas: Canvas, destination: Rect = paintBounds) {
-        val mask = sticker()?.mask ?: return
-        mask.bounds = destination
-        if (!mask.bounds.isEmpty) mask.draw(canvas)
+        authoredPatch()?.drawSticker(canvas, destination)
     }
 
     /** Return the first painted pixel and the exclusive right edge of the visible body. */
@@ -106,9 +137,10 @@ internal fun kmeerBubbleTier(screenWidth: Int): AssetTier = when (screenWidth) {
     else -> AssetTier.FHD
 }
 
-internal fun kmeerSolidBubble(density: Float, color: Int): NinePatchDrawable {
+internal fun kmeerSolidBubble(density: Float, color: Int): Drawable {
     val edge = (30f * density).toInt().coerceAtLeast(1)
-    val border = (7f * density).toInt()
+    // Keep the generated corner shape while leaving the native 8 dp vertical pad on the painted body.
+    val border = (3f * density).toInt()
     val radius = (10f * density).toInt().coerceAtMost(edge / 2).toFloat()
     val size = edge + border * 2
     val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -134,5 +166,6 @@ internal fun kmeerSolidBubble(density: Float, color: Int): NinePatchDrawable {
     val start = (size - stretch) / 2
     val axis = intArrayOf(start, start + stretch)
     val chunk = NinePatchFactory.buildChunk(size, size, NinePatchGuides(axis, axis, Rect()))
-    return NinePatchDrawable(null, bitmap, chunk, Rect(), null)
+    val patch = NinePatchDrawable(null, bitmap, chunk, Rect(), null)
+    return AuthoredBubblePatch(patch, null, size - stretch, size - stretch)
 }

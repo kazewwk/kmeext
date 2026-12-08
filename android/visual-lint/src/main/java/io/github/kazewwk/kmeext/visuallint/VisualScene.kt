@@ -22,6 +22,7 @@ data class Bubble(
     val row: View, val view: View, val content: List<View>, val self: Boolean, val role: String = "text",
     /** Reference artwork edges relative to its row, in capture pixels at the same density. */
     val reference: Rect? = null,
+    val checkNativeCard: Boolean = false,
 )
 data class Seam(val upper: View, val lower: View, val designedDivider: Boolean = false)
 
@@ -41,6 +42,8 @@ data class VisualScene(
     val viewport: View? = null,
     val dark: Boolean = false,
     val hostText: () -> List<HostText> = { emptyList() },
+    val checkNativePadding: Boolean = false,
+    val occluders: Set<View> = emptySet(),
 )
 
 data class NativeControl(val box: Rect, val enabled: Boolean, val clickable: Boolean)

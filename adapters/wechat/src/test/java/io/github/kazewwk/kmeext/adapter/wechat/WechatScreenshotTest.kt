@@ -28,6 +28,7 @@ import io.github.kazewwk.kmeext.engine.BarStyler
 import java.util.concurrent.TimeUnit
 import io.github.kazewwk.kmeext.theme.BundleWriter
 import io.github.kazewwk.kmeext.theme.HostTarget
+import io.github.kazewwk.kmeext.visuallint.VisualNinePatchShadow
 import io.github.kazewwk.kmeext.visuallint.withPressureFont
 import io.github.kazewwk.kmeext.theme.InMemoryThemeRepository
 import io.github.kazewwk.kmeext.theme.KmeerLab
@@ -156,6 +157,7 @@ class WechatScreenshotTest {
         }
     }
 
+    @Config(shadows = [VisualNinePatchShadow::class])
     @Test fun w5BuiltIns() {
         phase()
         check(!System.getenv("KMEEXT_W5_STAGE").isNullOrBlank())
@@ -165,6 +167,7 @@ class WechatScreenshotTest {
         }
     }
 
+    @Config(shadows = [VisualNinePatchShadow::class])
     @Test fun w5Samples() {
         phase()
         check(!System.getenv("KMEEXT_W5_STAGE").isNullOrBlank())
@@ -390,9 +393,10 @@ class WechatScreenshotTest {
         scene("main", dark = false) { scene, window, decor ->
             val selected = requireNotNull(WechatViews { null }.tabItems(scene.tabs).first { it.index == 0 }.label)
             val native = selected.textColors
-            window.publish(bundle("kmeer.compat.hana", "native-selected"))
+            window.publish(bundle("kmeer.compat.hana", "compat-selected"))
             frame(decor)
-            assertSame(native, selected.textColors)
+            assertNotSame(native, selected.textColors)
+            assertTrue(ColorUtils.calculateContrast(selected.currentTextColor, Color.WHITE) >= 4.5)
         }
     }
 
@@ -795,7 +799,7 @@ class WechatScreenshotTest {
         shadowOf(Looper.getMainLooper()).idle()
     }
 
-    private fun tap(decor: ViewGroup, target: View) {
+    internal fun tap(decor: ViewGroup, target: View) {
         val point = IntArray(2)
         target.getLocationInWindow(point)
         val origin = IntArray(2)

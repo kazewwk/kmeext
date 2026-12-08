@@ -3,7 +3,9 @@ package io.github.kazewwk.kmeext.adapter.wechat
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
+import androidx.core.graphics.ColorUtils
 import android.widget.FrameLayout
 import com.tencent.mm.ui.LauncherUIBottomTabView
 import com.tencent.mm.ui.TabIconView
@@ -18,6 +20,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -58,6 +61,32 @@ class WechatChromeTest {
         assertEquals(icons, views.tabItems(bar).associate { it.index to it.icon })
         (icons.getValue(1).parent as FrameLayout).addView(TabIconView(context))
         assertFalse(views.tabItems(bar).any { it.index == 1 })
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun authorIconContrastKeepsTheSymbolInsideTheFilledDisc() {
+        val source = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(source)
+        val paint = android.graphics.Paint().apply { color = 0xffecc2cc.toInt() }
+        canvas.drawCircle(24f, 24f, 22f, paint)
+        paint.color = Color.WHITE
+        canvas.drawRect(19f, 14f, 29f, 34f, paint)
+        val icon = BitmapDrawable(context.resources, source)
+        icon.setBounds(0, 0, 48, 48)
+        val result = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
+        for ((ink, backing) in listOf(0xff795468.toInt() to Color.WHITE, 0xffe7c3d7.toInt() to Color.BLACK)) {
+            result.eraseColor(backing)
+            icon.colorFilter = WechatIconContrast.filter(icon, ink)
+            icon.draw(Canvas(result))
+            val disc = result.getPixel(12, 24)
+            val mark = result.getPixel(24, 24)
+            assertEquals(backing, result.getPixel(0, 0))
+            assertTrue(ColorUtils.calculateContrast(disc, backing) >= 3)
+            assertTrue(ColorUtils.calculateContrast(mark, disc) >= 3)
+        }
+        result.recycle()
+        source.recycle()
     }
 
     @Test fun normalOnlyTabTintLeavesTheNativeSelectedState() {

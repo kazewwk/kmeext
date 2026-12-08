@@ -197,6 +197,7 @@ class ThemeResolver(private val repository: ThemeRepository) {
         }
         val scopedReferences = assets.keys.toSet()
         val rewritten = rewrite(json, "theme.json:", chain, null, assets, issues, scopedReferences)
+        val sharedChrome = if (chain.any { it.id.startsWith("kmeer.compat.") }) rewritten.withKmeerWechatChrome() else rewritten
         val rules = chain.asReversed().flatMap { item ->
             ThemeRules.read(item.rulesJson, "${item.ref}/rules.json", issues).map { input ->
                 ThemeRules.validateStructure(input, issues)
@@ -207,7 +208,31 @@ class ThemeResolver(private val repository: ThemeRepository) {
                 }
             }
         }
-        return Prepared((chain.asReversed() + sectionBases).map { it.ref }.distinct(), rewritten, rules, assets, issues.issues, origin)
+        return Prepared((chain.asReversed() + sectionBases).map { it.ref }.distinct(), sharedChrome, rules, assets, issues.issues, origin)
+    }
+
+    /** Both hosts use the author's artwork for commands with the same meaning. */
+    private fun JsonObject.withKmeerWechatChrome(): JsonObject {
+        val apps = this[JsonMerge.APPS]?.asObject ?: return this
+        val qq = apps[HostTarget.QQ.key]?.asObject ?: return this
+        val wechat = apps[HostTarget.WECHAT.key]?.asObject ?: return this
+        val slots = setOf(
+            "tab.message", "tab.contacts", "tab.discover",
+            "titleBar.search", "titleBar.add", "titleBar.back", "titleBar.menu",
+            "input.voice", "input.emoji", "input.more", "input.album", "input.camera", "input.redPacket", "input.send",
+            "contacts.newFriend", "contacts.groupNotice", "contacts.arrow", "settings.arrow", "panel.file",
+            "drawer.favorites", "drawer.settings",
+        )
+        val directIcons = wechat["icons"]
+        if (directIcons != null && directIcons !is JsonObject) return this
+        if (directIcons?.asObject?.get(JsonMerge.REPLACE)?.asBoolean == true) return this
+        val tabIcons = wechat["components"]?.asObject?.get("tabBar")?.asObject?.get("icons")?.asObject.orEmpty()
+        val authored = qq["icons"]?.asObject.orEmpty().filterKeys { key ->
+            key in slots && (key !in tabIcons && key.removePrefix("tab.") !in tabIcons)
+        }
+        if (authored.isEmpty()) return this
+        val chrome = JsonObject(wechat + ("icons" to JsonObject(authored + directIcons?.asObject.orEmpty())))
+        return JsonObject(this + (JsonMerge.APPS to JsonObject(apps + (HostTarget.WECHAT.key to chrome))))
     }
 
     private fun inheritKmeerLayers(base: JsonObject, patch: JsonObject): JsonObject {

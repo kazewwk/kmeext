@@ -12,6 +12,8 @@ import io.github.kazewwk.kmeext.engine.WindowStylers
 import io.github.kazewwk.kmeext.engine.usesKmeerWechatLayout
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Background
+import io.github.kazewwk.kmeext.theme.model.GradientKind
+import io.github.kazewwk.kmeext.theme.model.GradientStop
 import io.github.kazewwk.kmeext.theme.model.Insets
 import io.github.kazewwk.kmeext.theme.model.ParticlePreset
 import io.github.kazewwk.kmeext.theme.model.StateValue
@@ -111,4 +113,16 @@ internal fun WindowStylers.hideWechatListDivider(list: ViewGroup) {
     }
     list.divider = null
     list.dividerHeight = 0
+}
+
+/** Fade the group-gap underlay into the tab surface at the bottom of the viewport. */
+internal fun wechatSecondaryListUnderlay(view: View, color: Int): Background {
+    if (view.height <= 0) return Background.Color(ThemeColor(color))
+    val edge = (14f * view.resources.displayMetrics.density / view.height).coerceAtMost(.25f)
+    val ink = StateValue(ThemeColor(color))
+    return Background.Gradient(GradientKind.LINEAR, 180f, listOf(
+        GradientStop(ink, 0f),
+        GradientStop(ink, 1f - edge),
+        GradientStop(StateValue(ThemeColor(color and 0xffffff)), 1f),
+    ))
 }

@@ -46,16 +46,24 @@ internal class BubbleArtwork private constructor(
             val corners = IntArray(pixels.size)
             var ink = false
             for (y in 0 until h) {
-                if (y in guides.yDivs.first() until guides.yDivs.last()) continue
+                val verticalEdge = when {
+                    y < guides.yDivs.first() -> 0x00ff0000
+                    y >= guides.yDivs.last() -> 0x000000ff
+                    else -> 0
+                }
                 for (x in 0 until w) {
-                    if (x in guides.xDivs.first() until guides.xDivs.last()) continue
+                    val horizontalEdge = when {
+                        x < guides.xDivs.first() -> 0x0000ff00
+                        x >= guides.xDivs.last() -> 0
+                        else -> 0x00008000
+                    }
+                    if (verticalEdge == 0 && horizontalEdge == 0x00008000) continue
                     val i = y * w + x
                     val alpha = Color.alpha(pixels[i])
                     if (body[i] || alpha < 96) continue
-                    // Encode which fixed edge owns the ink, even when its destination
-                    // cap is compressed past the center of a very short bubble.
-                    val edge = if (y < guides.yDivs.first()) 0x00ff0000 else 0x000000ff
-                    corners[i] = alpha shl 24 or edge
+                    // Encode which fixed edges own the ink. Thin trim that runs along an
+                    // edge stays protected even when it stretches along the other axis.
+                    corners[i] = alpha shl 24 or verticalEdge or horizontalEdge
                     ink = true
                 }
             }
@@ -64,7 +72,7 @@ internal class BubbleArtwork private constructor(
             } else null
             // Decorative patches may carry a large invisible envelope around both the
             // bubble and its sticker. Keep every painted pixel and every stretch guide.
-            val crop = if (ink) {
+            val crop = run {
                 var left = guides.xDivs.first()
                 var right = guides.xDivs.last()
                 var top = guides.yDivs.first()
@@ -79,7 +87,7 @@ internal class BubbleArtwork private constructor(
                     bottom = maxOf(bottom, y + 1)
                 }
                 Rect(left, top, right, bottom).takeUnless { it == Rect(0, 0, w, h) }
-            } else null
+            }
             return BubbleArtwork(body, fill, mask, crop)
         }
     }
