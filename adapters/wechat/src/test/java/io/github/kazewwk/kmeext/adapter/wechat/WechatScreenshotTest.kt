@@ -157,7 +157,7 @@ class WechatScreenshotTest {
         }
     }
 
-    @Config(shadows = [VisualNinePatchShadow::class])
+    @Config(shadows = [VisualNinePatchShadow::class, WechatWallpaperFdShadow::class])
     @Test fun w5BuiltIns() {
         phase()
         check(!System.getenv("KMEEXT_W5_STAGE").isNullOrBlank())
@@ -167,7 +167,7 @@ class WechatScreenshotTest {
         }
     }
 
-    @Config(shadows = [VisualNinePatchShadow::class])
+    @Config(shadows = [VisualNinePatchShadow::class, WechatWallpaperFdShadow::class])
     @Test fun w5Samples() {
         phase()
         check(!System.getenv("KMEEXT_W5_STAGE").isNullOrBlank())
