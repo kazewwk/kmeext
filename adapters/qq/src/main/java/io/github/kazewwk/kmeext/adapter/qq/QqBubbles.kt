@@ -289,6 +289,20 @@ internal class QqBubbles(private val runtime: QqRuntime) {
             // Keep the native attachment shape and thumbnail. Theme only the frame and caption.
             cloned.state = original.state
             styler.backgroundDrawable(bubble, cloned)
+            val padding = Rect(bubble.paddingLeft, bubble.paddingTop, bubble.paddingRight, bubble.paddingBottom)
+            val start = bubble.paddingStart
+            val end = bubble.paddingEnd
+            val relative = bubble.isPaddingRelative
+            val sum = padding.left + padding.right
+            val side = sum / 2
+            if (padding.left != side) {
+                styler.onVisualRestore(bubble, "qq:attachmentPadding") {
+                    if (relative) it.setPaddingRelative(start, padding.top, end, padding.bottom)
+                    else it.setPadding(padding.left, padding.top, padding.right, padding.bottom)
+                }
+                if (relative) bubble.setPaddingRelative(side, padding.top, sum - side, padding.bottom)
+                else bubble.setPadding(side, padding.top, sum - side, padding.bottom)
+            }
             val text = model.color("textPrimary") ?: ThemeColor(0xff444444.toInt())
             labels.forEach { styler.kmeerText(it, StateValue(text)) }
         }

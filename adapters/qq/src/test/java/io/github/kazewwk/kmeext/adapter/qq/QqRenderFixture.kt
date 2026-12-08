@@ -398,7 +398,7 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
             textSize = 12f
             setTextColor(ink)
         }, LinearLayout.LayoutParams(-2, dp(21)))
-        if (image) inside.addView(if (showMap) mapPreview() else glyph("展馆地图预览", 6, accent),
+        if (image) inside.addView(if (showMap) mapPreview(width - 32) else glyph("展馆地图预览", 6, accent),
             LinearLayout.LayoutParams(dp(width - 32), dp(49)))
         val label = AIOMsgTextView(activity).apply {
             text = body
@@ -411,25 +411,28 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
         messages += MessageRow(row, bubble, label, self, member = false, nativeSkin = skin, avatarSlot = frame, photo = image)
     }
 
-    private fun mapPreview() = object : View(activity) {
-        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-        init { contentDescription = "展馆地图预览" }
-
-        override fun onDraw(canvas: android.graphics.Canvas) {
-            val x = width.toFloat()
-            val y = height.toFloat()
-            canvas.drawColor(0xffedf0e6.toInt())
-            paint.color = 0xffd0dfd3.toInt()
-            canvas.drawRect(x * .05f, y * .1f, x * .34f, y * .88f, paint)
-            paint.color = 0xffe1d2af.toInt()
-            canvas.drawRect(x * .49f, y * .08f, x * .89f, y * .47f, paint)
-            canvas.drawRect(x * .58f, y * .63f, x * .95f, y * .94f, paint)
-            paint.color = 0xff90705f.toInt()
-            paint.strokeWidth = dp(2).toFloat()
-            canvas.drawLine(x * .14f, y * .76f, x * .42f, y * .76f, paint)
-            canvas.drawLine(x * .42f, y * .76f, x * .42f, y * .28f, paint)
-            canvas.drawLine(x * .42f, y * .28f, x * .68f, y * .28f, paint)
-            canvas.drawCircle(x * .68f, y * .28f, dp(3).toFloat(), paint)
+    private fun mapPreview(width: Int): ImageView {
+        val bitmap = android.graphics.Bitmap.createBitmap(dp(width), dp(49), android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        val x = bitmap.width.toFloat()
+        val y = bitmap.height.toFloat()
+        canvas.drawColor(0xffedf0e6.toInt())
+        paint.color = 0xffd0dfd3.toInt()
+        canvas.drawRect(x * .05f, y * .1f, x * .34f, y * .88f, paint)
+        paint.color = 0xffe1d2af.toInt()
+        canvas.drawRect(x * .49f, y * .08f, x * .89f, y * .47f, paint)
+        canvas.drawRect(x * .58f, y * .63f, x * .95f, y * .94f, paint)
+        paint.color = 0xff90705f.toInt()
+        paint.strokeWidth = dp(2).toFloat()
+        canvas.drawLine(x * .14f, y * .76f, x * .42f, y * .76f, paint)
+        canvas.drawLine(x * .42f, y * .76f, x * .42f, y * .28f, paint)
+        canvas.drawLine(x * .42f, y * .28f, x * .68f, y * .28f, paint)
+        canvas.drawCircle(x * .68f, y * .28f, dp(3).toFloat(), paint)
+        return ImageView(activity).apply {
+            contentDescription = "展馆地图预览"
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setImageBitmap(bitmap)
         }
     }
 
