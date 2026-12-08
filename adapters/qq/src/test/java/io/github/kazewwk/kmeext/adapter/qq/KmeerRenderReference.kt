@@ -764,6 +764,11 @@ internal class KmeerRenderReference(
                 ?: model.layout["drawer"]?.preset ?: 0)
             return
         }
+        if (module == "breeze") {
+            clearSkyDrawer(panel, representativeAvatar, setting("side_layout_mode")?.toIntOrNull()
+                ?: model.layout["drawer"]?.preset ?: 0)
+            return
+        }
         val flower = module == "hana"
         val flan = module == "scarlet"
         val drawerMode = setting("side_layout_mode")?.toIntOrNull() ?: model.layout["drawer"]?.preset ?: 0
@@ -943,7 +948,7 @@ internal class KmeerRenderReference(
             top = statusBar + (12.5f * density).toInt(), end = dp(20), gravity = Gravity.TOP or Gravity.END)
         val row = LinearLayout(page.activity)
         panel.place(row, h = dp(165), start = dp(15), end = dp(15), top = statusBar + dp(105))
-        listOf(Triple("mod", "模块管理", ""), Triple("set", "功能设置", "调整与帮助"))
+        listOf(Triple("mod", "模块管理", "璃音已启用"), Triple("set", "功能设置", "调整与帮助"))
             .forEachIndexed { index, (slot, title, caption) ->
                 val tile = card("side_card_bg_${index + 1}", "kmeer-drawer:${drawerRole(slot)}")
                 tile.place(label(title, 22f, ink("side_menu_text_color", 0xff444444.toInt())), w = -2, h = -2,
@@ -1067,6 +1072,66 @@ internal class KmeerRenderReference(
             }
         }
 
+    private fun clearSkyDrawer(panel: FrameLayout, avatar: Drawable?, mode: Int) {
+        val boxed = mode == 1
+        val profileHeight = if (boxed) 110 else 90
+        val head = card(if (boxed) "side_menu_bg_top" else "", "kmeer-drawer-profile")
+        val margin = (width / 20.5).toInt()
+        if (boxed && head.background == null) head.background = page.rounded(0xccffffff.toInt(), 30)
+        panel.place(head, h = dp(profileHeight), start = if (boxed) margin else (width / 14.4).toInt(),
+            end = if (boxed) margin else width / 18, top = statusBar + dp(10))
+        val frame = FrameLayout(page.activity)
+        frame.place(art("side_top_ico_headbg"))
+        val avatarSize = if (boxed) 60 else 70
+        frame.place(ImageView(page.activity).apply { setImageDrawable(avatar) }, dp(avatarSize), dp(avatarSize),
+            gravity = Gravity.CENTER)
+        val plateSize = if (boxed) 77 else 90
+        head.place(frame, dp(plateSize), dp(plateSize), end = dp(if (boxed) 20 else 0),
+            gravity = Gravity.CENTER_VERTICAL or Gravity.END)
+        val name = LinearLayout(page.activity).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(label("南星", if (boxed) 24f else 26f, ink("side_name_text_color", 0xff444444.toInt())))
+            addView(label("在线 · 周末在路上", 18f, ink("side_sign_text_color", 0x99444444.toInt())),
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(if (boxed) 6 else 8) })
+        }
+        head.place(name, h = -2, start = dp(if (boxed) 33 else 3), end = dp(plateSize + 28), gravity = Gravity.CENTER_VERTICAL)
+        val content = LinearLayout(page.activity).apply { orientation = LinearLayout.VERTICAL }
+        panel.place(android.widget.ScrollView(page.activity).apply {
+            isVerticalScrollBarEnabled = false
+            addView(content, FrameLayout.LayoutParams(-1, -2))
+        }, top = statusBar + dp(profileHeight + 10))
+        val header = LinearLayout(page.activity).apply { gravity = Gravity.CENTER_VERTICAL }
+        content.addView(header, LinearLayout.LayoutParams(-1, width + width / 9))
+        val rail = LinearLayout(page.activity).apply { orientation = LinearLayout.VERTICAL }
+        header.addView(rail, LinearLayout.LayoutParams((width / 4.5).toInt(), -2).apply { leftMargin = margin })
+        listOf("clock", "lab", "mod", "scan", "set").forEach { slot ->
+            val holder = card("side_top_bg_$slot", "kmeer-drawer:${if (slot == "clock") "checkIn" else drawerRole(slot)}")
+            holder.place(art("side_top_ico_${if (slot == "clock") "clockun" else slot}"), width / 6, width / 6,
+                gravity = Gravity.CENTER)
+            rail.addView(holder, LinearLayout.LayoutParams(-1, (width / 4.8).toInt()))
+        }
+        val right = FrameLayout(page.activity)
+        header.addView(right, LinearLayout.LayoutParams(0, -1, 1f).apply { rightMargin = margin })
+        val hero = card("side_top_card_bg1", "kmeer-drawer-illustration")
+        right.place(hero, top = width / 36, bottom = width / 36)
+        val caption = label(setting("side_top_card_text1") ?: "蓝髪ロング女の子~", 16f, Color.WHITE).apply {
+            background = page.rounded(0x60000000, 17)
+            setPadding(dp(15), 0, dp(15), 0)
+        }
+        hero.place(caption, h = dp(34), start = dp(30), end = dp(69), bottom = dp(30), gravity = Gravity.BOTTOM)
+        hero.place(art("side_top_re_ico").apply { tag = "kmeer-drawer:refresh" }, dp(34), dp(34),
+            end = dp(30), bottom = dp(30), gravity = Gravity.BOTTOM or Gravity.END)
+        content.addView(label(setting("side_more_menu_text") ?: "其他功能", 20f, ink("side_menu_text_color", 0xff444444.toInt())),
+            LinearLayout.LayoutParams(-2, -2).apply { setMargins((width / 14.4).toInt(), dp(16), 0, dp(9)) })
+        listOf("qb" to "我的钱包", "wj" to "文件管理", "sc" to "收藏内容", "help" to "查看帮助", "qun" to "新建群聊")
+            .forEach { (slot, captionText) ->
+                val row = drawerAction(slot, captionText, compact = false).apply { tag = "kmeer-drawer:${drawerRole(slot)}" }
+                content.addView(row, LinearLayout.LayoutParams(-1, dp(88)).apply {
+                    if (boxed) setMargins(width / 20, 0, width / 20, 0)
+                })
+            }
+    }
+
     private fun settings() {
         val portrait = page.root.tree().filterIsInstance<ImageView>().firstOrNull {
             it.contentDescription == "头像"
@@ -1149,7 +1214,7 @@ internal class KmeerRenderReference(
                 background = rawDrawable("side_bottom_bg_$slot")
                 place(art("side_bottom_ico_$slot"), dp(46), dp(46), start = dp(38),
                     gravity = Gravity.CENTER_VERTICAL or Gravity.START)
-                place(label(caption, 20f, textColor), start = dp(99), end = dp(76))
+                place(label(caption, 20f, textColor), start = dp(99), end = dp(81))
                 place(art("side_bottom_ico_${slot}r"), dp(48), dp(48), end = dp(28),
                     gravity = Gravity.CENTER_VERTICAL or Gravity.END)
             }

@@ -11,7 +11,6 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.RelativeLayout
 import android.widget.TextView
-import io.github.kazewwk.kmeext.engine.Feature
 import io.github.kazewwk.kmeext.engine.OverlayLayer
 import io.github.kazewwk.kmeext.engine.WindowStylers
 import io.github.kazewwk.kmeext.theme.ThemeView
@@ -20,7 +19,7 @@ import io.github.kazewwk.kmeext.theme.model.SurfaceStyle
 import io.github.kazewwk.kmeext.theme.model.ThemeColor
 import java.util.WeakHashMap
 
-internal val QQ_REPLACEMENT_DRAWERS = setOf("hana", "scarlet", "usagi", "rrine", "amai", "ocha")
+internal val QQ_REPLACEMENT_DRAWERS = setOf("hana", "scarlet", "usagi", "rrine", "amai", "ocha", "breeze")
 
 internal fun ThemeView.qqDrawerModule() = model.layout["drawer"]?.kmeerModule ?: model.layout["main"]?.kmeerModule
 
@@ -52,6 +51,7 @@ internal class QqKmeerDrawer(private val runtime: QqRuntime) {
         val host: ViewGroup,
         val layer: QqKmeerDrawerView,
         val theme: ThemeView,
+        val viewportWidth: Int,
         val targets: QqDrawerTargets,
         val hidden: List<NativeView>,
         val observer: ViewTreeObserver,
@@ -82,26 +82,25 @@ internal class QqKmeerDrawer(private val runtime: QqRuntime) {
 
     private val bindings = WeakHashMap<Activity, Binding>()
     private val logged = WeakHashMap<Activity, Boolean>()
+    private val failed = WeakHashMap<Activity, ViewGroup>()
 
     fun bind(
         activity: Activity, root: ViewGroup, theme: ThemeView, styler: WindowStylers, module: String, preset: Int,
     ) {
-        if (!runtime.ctx.features.allows(Feature.LAYOUT) || !runtime.allowsWallpaper(activity)) {
-            remove(activity)
-            return
-        }
-        val host = root.qqDrawerMount() ?: return failOpen(activity, "mount")
+        if (failed[activity] === root) return
+        val host = root.qqDrawerMount() ?: return failOpen(activity, "mount", root)
         if (!host.isAttachedToWindow || host.width == 0 || host.height == 0) return
         val current = bindings[activity]
-        val targets = QqDrawerTargets.read(activity, root, host)
+        val targets = runCatching { QqDrawerTargets.read(activity, root, host) }.getOrNull()
             ?: return failOpen(activity, "native entries")
-        if (current?.native === root && current.theme === theme && current.targets == targets) return
-        remove(activity)
+        if (current?.native === root && current.theme === theme && current.viewportWidth == host.width &&
+            current.targets == targets) return
+        release(activity)
 
         var mounted: QqKmeerDrawerView? = null
         runCatching {
-            val layer = QqKmeerDrawerView(activity, styler, theme, module, preset, targets) { role ->
-                failOpen(activity, "action $role")
+            val layer = QqKmeerDrawerView(activity, styler, theme, module, preset, host.width, targets) { role ->
+                failOpen(activity, "action $role", root)
             }
             layer.build()
             mounted = layer
@@ -122,12 +121,14 @@ internal class QqKmeerDrawer(private val runtime: QqRuntime) {
                 if (!root.isAttachedToWindow || !root.visibleOnScreen()) {
                     remove(activity)
                 } else {
-                    hidden.forEach(NativeView::hide)
-                    layer.updateProfile()
+                    runCatching {
+                        hidden.forEach(NativeView::hide)
+                        layer.updateProfile()
+                    }.onFailure { failOpen(activity, "profile state", root) }
                 }
                 true
             }
-            bindings[activity] = Binding(root, host, layer, theme, targets, hidden, observer, refresh)
+            bindings[activity] = Binding(root, host, layer, theme, host.width, targets, hidden, observer, refresh)
             hidden.forEach(NativeView::hide)
             observer.addOnPreDrawListener(refresh)
             host.post {
@@ -136,19 +137,29 @@ internal class QqKmeerDrawer(private val runtime: QqRuntime) {
             mounted = null
         }.onFailure { error ->
             mounted?.takeIf { it.parent === host }?.let(host::removeView)
-            failOpen(activity, error.message ?: "layout")
+            failOpen(activity, error.message ?: "layout", root)
         }
     }
 
     fun remove(activity: Activity) {
+        failed.remove(activity)
+        release(activity)
+    }
+
+    private fun release(activity: Activity) {
         val binding = bindings.remove(activity) ?: return
         if (binding.observer.isAlive) binding.observer.removeOnPreDrawListener(binding.refresh)
         binding.hidden.forEach(NativeView::restore)
         binding.host.removeView(binding.layer)
     }
 
-    private fun failOpen(activity: Activity, reason: String) {
-        remove(activity)
+    private fun failOpen(activity: Activity, reason: String, root: ViewGroup? = null) {
+        if (root != null) failed[activity] = root
+        val replaced = bindings.containsKey(activity)
+        release(activity)
+        if (replaced) activity.window.decorView.post {
+            if (!activity.isDestroyed) runtime.ctx.decorate(activity)
+        }
         if (logged.put(activity, true) != true) runtime.ctx.backend.log("Kmeext QQ drawer kept the native view ($reason)")
     }
 }
@@ -169,9 +180,17 @@ internal data class QqDrawerTargets(
 ) {
     fun open(role: String): Boolean = runCatching {
         when (role) {
-            "mod", "help", "lab" -> {
+            "mod", "help" -> {
                 activity.startActivity(managerIntent(role))
                 true
+            }
+            "lab", "refresh" -> {
+                val target = native[role]
+                if (target != null) target.openDrawerTarget()
+                else {
+                    activity.startActivity(managerIntent("lab"))
+                    true
+                }
             }
             else -> {
                 val target = native[role]
@@ -190,9 +209,10 @@ internal data class QqDrawerTargets(
 
     fun has(role: String) = role in native || role in routes
 
-    fun isChecked(): Boolean = checked?.isShown == true || native["checkIn"]?.tree()?.any { view ->
-        view.label().let { "已打卡" in it || "已签到" in it }
-    } == true
+    fun isChecked(): Boolean {
+        val labels = listOfNotNull(checked).asSequence() + native["checkIn"]?.tree().orEmpty()
+        return labels.any { view -> view.isShown && view.label().let { "已打卡" in it || "已签到" in it } }
+    }
 
     companion object {
         private val names = mapOf(
@@ -208,6 +228,7 @@ internal data class QqDrawerTargets(
             "settings" to setOf("设置", "QQ设置", "Settings"),
             "close" to setOf("关闭侧栏", "收起侧栏", "返回", "关闭"),
             "refresh" to setOf("刷新", "刷新侧栏"),
+            "lab" to setOf("QQ实验室", "实验室"),
         )
         private val required = setOf("profile", "checkIn", "scan", "groups", "wallet", "files", "favorites", "settings", "close", "account")
 
@@ -261,7 +282,8 @@ internal data class QqDrawerTargets(
                 if (name.isBlank() || label === nickname || label === portrait ||
                     label.parents().any { it === status }) return@mapNotNull null
                 val target = label.drawerClick(scope)?.takeUnless { it in used } ?: return@mapNotNull null
-                QqDrawerEntry(name, target)
+                val caption = if (name == "帮助") "QQ 帮助" else name
+                QqDrawerEntry(caption, target)
             }.distinctBy(QqDrawerEntry::target)
             val checked = views.firstOrNull { it.label() in setOf("已打卡", "已签到") }
             val sign = views.filterIsInstance<TextView>().firstOrNull {
@@ -284,11 +306,16 @@ private fun Activity.openDrawerRoute(role: String): Boolean {
         "settings" -> qqPublicFragment("setting.main.MainSettingFragment")
         else -> qqDrawerRoute(role)
     } ?: return false
-    if (route is QqNavigationAction.Route) startActivity(route.intent) else route.open(this)
-    return true
+    return when (route) {
+        is QqNavigationAction.Route -> {
+            startActivity(route.intent)
+            true
+        }
+        is QqNavigationAction.HostMethod -> route.tryOpen(this)
+        is QqNavigationAction.Native -> route.target.openDrawerTarget()
+    }
 }
 
 private fun managerIntent(role: String) = Intent()
     .setClassName("io.github.kazewwk.kmeext", "io.github.kazewwk.kmeext.ui.MainActivity")
-    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     .putExtra("io.github.kazewwk.kmeext.drawer.destination", role)

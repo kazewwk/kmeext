@@ -133,6 +133,9 @@ internal object KmeerSlots {
             "bubble_text_color" to "components.bubble.peer.textColor", "bubble_text_color_my" to "components.bubble.self.textColor",
             "chat_edit_text_color" to "components.inputField.textColor", "chat_edit_hint_text_color" to "components.inputField.hintColor",
             "side_menu_text_color" to "components.drawerPanel.menuTextColor", "side_name_text_color" to "components.drawerPanel.nameTextColor",
+            "side_sign_text_color" to "components.drawerPanel.signatureTextColor",
+            "side_top_card_textcolor" to "components.drawerPanel.illustrationLabel.textColor",
+            "side_more_menu_textcolor" to "components.drawerPanel.sectionTitleColor",
             "lxr_item_textcolor" to "components.contacts.itemTextColor", "lxr_top_item_textcolor" to "components.contacts.topCard.textColor",
             "dialog_button_textcolor" to "components.dialog.buttonTextColor",
             "dialog_title_textcolor" to "components.dialog.titleColor", "dialog_content_textcolor" to "components.dialog.contentColor",
@@ -166,6 +169,8 @@ internal object KmeerSlots {
             "side_top_card_bg2" to "components.drawerPanel.profileCardBottom",
             "side_more_card_line" to "components.drawerPanel.menuDivider",
             "side_top_bg_clock" to "components.drawerPanel.actions.checkIn.background",
+            "side_top_bg_lab" to "components.drawerPanel.actions.lab.background",
+            "side_top_bg_mod" to "components.drawerPanel.actions.mod.background",
             "side_top_bg_scan" to "components.drawerPanel.actions.scan.background",
             "side_top_bg_set" to "components.drawerPanel.actions.settings.background",
             "home_tab_bg_ccon" to "components.tabBar.background",
@@ -183,7 +188,13 @@ internal object KmeerSlots {
             add(Kind.COLOR, "home_item_menu${source}_textcolor" to "components.listItem.swipe.$action.textColor")
         }
         for (i in 0..2) add(Kind.CUSTOM, "side_menu_bg_$i" to "components.drawerPanel.menuBackgrounds.$i")
+        add(Kind.TEXT, "side_top_card_text1" to "components.drawerPanel.illustrationCaption",
+            "side_top_card_text2" to "components.drawerPanel.alternateIllustrationCaption",
+            "side_more_menu_text" to "components.drawerPanel.sectionTitle")
         add(Kind.FILL,
+            "side_top_card_textbg" to "components.drawerPanel.illustrationLabel.background",
+            "side_menu_assist_bg" to "components.drawerPanel.menuBacking",
+            "side_name_bg" to "components.drawerPanel.profileCard",
             "side_center_bg_menu" to "components.drawerPanel.menuCardBackground",
             "side_bottom_bg_up" to "components.drawerPanel.lowerPanelBackground",
             "side_bottom_bg_downleft" to "components.drawerPanel.footerLeftBackground",
@@ -237,10 +248,12 @@ internal object KmeerSlots {
         add(Kind.ICON, "dialog_close" to "dialog.close",
             "home_tab_ico_search" to "titleBar.search",
             "side_top_ico_set" to "drawer.settings", "side_top_ico_scan" to "drawer.scan",
-            "side_top_re_ico" to "drawer.refresh", "side_slide_control_ico" to "drawer.expand")
+            "side_top_re_ico" to "drawer.refresh", "side_slide_control_ico" to "drawer.expand",
+            "side_top_ico_lab" to "drawer.lab", "side_bottom_ico_mod" to "drawer.mod",
+            "side_top_ico_mod" to "drawer.modTop",
+            "side_more_menu_ico" to "drawer.section")
 
-        for (key in listOf("side_top_ico_lab", "side_bottom_ico_mod", "lab_top_bg_edit", "lab_top_ico_logo", "side_top_ico_mod",
-            "setting_item_ico_lab")) {
+        for (key in listOf("lab_top_bg_edit", "lab_top_ico_logo", "setting_item_ico_lab")) {
             put(key, Rule(Kind.OMIT, "", "Kmeer-only entry or page"))
         }
         put("tao_zi", Rule(Kind.OMIT, "", "Kmeer lookup cache, not a theme media asset"))

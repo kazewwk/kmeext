@@ -930,10 +930,10 @@ class QqRenderBenchTest {
             }
             tap(content, checkNotNull(layer.control("头像")), hold = true)
             assertEquals("qq.fixture.drawer.切换账号", intents.nextStartedActivity.action)
-            for (item in listOf("个性装扮", "我的会员", "群聊", "帮助")) {
+            for (item in listOf("个性装扮", "我的会员", "群聊", "QQ 帮助")) {
                 click("more")
                 tap(content, checkNotNull(layer.findViewWithTag<View>("kmeext-drawer-extra:$item")))
-                assertEquals("qq.fixture.drawer.$item", intents.nextStartedActivity.action)
+                assertEquals("qq.fixture.drawer.${item.removePrefix("QQ ")}", intents.nextStartedActivity.action)
             }
             click("more")
             val back = android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_BACK)
@@ -955,6 +955,74 @@ class QqRenderBenchTest {
         }
     }
 
+    @Test fun everyBuiltInDrawerKeepsItsActionsReachableByCoordinates() = withThemes { loaded ->
+        val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
+        val initial = resolver.resolve("kmeer.compat.hana")
+        Host(temp.root, initial).use { host ->
+            registerFlanActivities(host.activity)
+            val nativeLabels = mapOf(
+                "profile" to "个人资料", "signature" to "编辑签名", "checkIn" to "打卡", "scan" to "扫一扫",
+                "groups" to "发起群聊", "wallet" to "QQ钱包", "files" to "文件", "favorites" to "收藏", "settings" to "设置",
+            )
+            val appendixTitles = mapOf("groups" to "发起群聊", "signature" to "编辑签名", "scan" to "扫码", "help" to "帮助")
+            for (module in QQ_REPLACEMENT_DRAWERS) {
+                host.publish(resolver.resolve("kmeer.compat.$module"))
+                host.show("drawer", false)
+                val root = host.activity.findViewById<View>(android.R.id.content)
+                val drawer = checkNotNull(root.findViewWithTag<View>("kmeext-drawer")) { module }
+                val intents = shadowOf(host.activity)
+
+                fun press(view: View) {
+                    view.requestRectangleOnScreen(Rect(0, 0, view.width, view.height), true)
+                    host.awaitNavigation()
+                    assertTrue("$module ${view.tag} at ${view.top}", view.visibleOnScreen())
+                    tap(root, view)
+                }
+
+                fun pressTag(tag: String) = press(checkNotNull(drawer.findViewWithTag<View>("kmeext-drawer:$tag")) {
+                    "$module $tag"
+                })
+
+                fun pressExtra(name: String) {
+                    pressTag("more")
+                    host.awaitNavigation()
+                    val extra = checkNotNull(drawer.findViewWithTag<View>("kmeext-drawer-extra:$name")) { "$module $name" }
+                    press(extra)
+                }
+
+                if (module == "rrine") pressTag("expand")
+                for ((role, label) in nativeLabels) {
+                    val direct = drawer.findViewWithTag<View>("kmeext-drawer:$role")
+                    if (direct != null) press(direct) else pressExtra(appendixTitles.getValue(role))
+                    val next = checkNotNull(intents.nextStartedActivity) { "$module $role" }
+                    assertEquals("$module $role", "qq.fixture.drawer.$label", next.action)
+                }
+                for (role in listOf("mod", "help", "lab", "refresh")) {
+                    val direct = drawer.findViewWithTag<View>("kmeext-drawer:$role")
+                    if (direct != null) press(direct)
+                    else if (role == "help") pressExtra(appendixTitles.getValue(role))
+                    else continue
+                    val next = checkNotNull(intents.nextStartedActivity) { "$module $role" }
+                    assertEquals(flanActivities.getValue("模块"), next.component)
+                    assertEquals(if (role == "refresh") "lab" else role,
+                        next.getStringExtra("io.github.kazewwk.kmeext.drawer.destination"))
+                }
+                val avatar = checkNotNull(drawer.findViewWithTag<View>("kmeext-drawer-avatar"))
+                avatar.requestRectangleOnScreen(Rect(0, 0, avatar.width, avatar.height), true)
+                tap(root, avatar, hold = true)
+                assertEquals("qq.fixture.drawer.切换账号", intents.nextStartedActivity.action)
+                for (item in listOf("个性装扮", "我的会员", "群聊", "QQ 帮助")) {
+                    pressExtra(item)
+                    assertEquals("qq.fixture.drawer.${item.removePrefix("QQ ")}", intents.nextStartedActivity.action)
+                }
+                pressTag("close")
+                host.awaitNavigation()
+                assertNull("$module close", root.findViewWithTag<View>("kmeext-drawer"))
+                host.assertNoHostErrors(module)
+            }
+        }
+    }
+
     @Test fun drawerBindingFailureRetainsNativeControls() = withThemes { loaded ->
         val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.hana")
         Host(temp.root, theme).use { host ->
@@ -968,6 +1036,33 @@ class QqRenderBenchTest {
             val wallet = native.tree().filterIsInstance<TextView>().single { it.text == "QQ钱包" }
             tap(fixture.root, wallet)
             assertEquals("qq.fixture.drawer.QQ钱包", shadowOf(host.activity).nextStartedActivity.action)
+
+            host.show("drawer", false)
+            val content = host.activity.findViewById<View>(android.R.id.content)
+            val nativeDrawer = checkNotNull(QqViewSignals(host.activity).drawer)
+            val retainedWallet = nativeDrawer.tree().filterIsInstance<TextView>().single { it.text == "QQ钱包" }
+            retainedWallet.parents().first(View::hasOnClickListeners).setOnClickListener { error("Fixture proxy failed") }
+            tap(content, checkNotNull(content.findViewWithTag<View>("kmeext-drawer:wallet")))
+            host.awaitNavigation()
+            assertNull(content.findViewWithTag<View>("kmeext-drawer"))
+            assertEquals(1f, nativeDrawer.alpha)
+        }
+    }
+
+    @Test fun drawerCheckInIconReadsTheLiveQqLabel() = withThemes { loaded ->
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.hana")
+        Host(temp.root, theme).use { host ->
+            host.show("drawer", false)
+            val nativeClock = checkNotNull(QqViewSignals(host.activity).drawer).tree().filterIsInstance<TextView>()
+                .single { it.text == "打卡" }
+            val root = host.activity.findViewById<View>(android.R.id.content)
+            fun state(text: String, caption: String) {
+                nativeClock.text = text
+                host.awaitArtwork(100)
+                assertEquals(caption, root.findViewWithTag<View>("kmeext-drawer:checkIn")?.contentDescription)
+            }
+            state("已打卡", "已打卡")
+            state("去打卡", "打卡")
         }
     }
 
@@ -1003,7 +1098,7 @@ class QqRenderBenchTest {
                 registerFlanActivities(host.activity)
                 val content = host.activity.findViewById<View>(android.R.id.content)
                 val geometry = linkedMapOf<String, Map<String, List<Int>>>()
-                for (module in listOf("hana", "scarlet", "usagi", "rrine", "amai", "ocha").filter { selected.isEmpty() || it in selected }) {
+                for (module in listOf("hana", "scarlet", "usagi", "rrine", "amai", "ocha", "breeze").filter { selected.isEmpty() || it in selected }) {
                     val theme = resolver.resolve("kmeer.compat.$module")
                     host.publish(theme)
                     for (dark in if (module in setOf("hana", "scarlet", "rrine")) listOf(false, true) else listOf(false)) {

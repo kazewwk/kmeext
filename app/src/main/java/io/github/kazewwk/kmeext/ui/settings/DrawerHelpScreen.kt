@@ -1,6 +1,7 @@
 package io.github.kazewwk.kmeext.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
@@ -9,6 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,7 +21,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.PaddingValues
 import io.github.kazewwk.kmeext.R
 import io.github.kazewwk.kmeext.ui.components.Divider
 import io.github.kazewwk.kmeext.ui.components.ListRow
@@ -29,6 +30,7 @@ import io.github.kazewwk.kmeext.ui.theme.Space
 
 @Composable
 internal fun DrawerHelpScreen() {
+    val uri = LocalUriHandler.current
     LazyColumn(
         Modifier.fillMaxSize().statusBarsPadding(),
         contentPadding = screenPadding(top = Space.m),
@@ -42,8 +44,16 @@ internal fun DrawerHelpScreen() {
             )
         }
         item {
-            AboutKmeext()
+            ControlGroup(stringResource(R.string.icon_drawer_help), Modifier.widthIn(max = 640.dp)) {
+                ListRow(
+                    stringResource(R.string.drawer_help_installation),
+                    icon = Icons.AutoMirrored.Outlined.MenuBook,
+                    onClick = { uri.openUri("https://github.com/kazewwk/velum/blob/main/README.md#安装与改名迁移") },
+                    contentPadding = PaddingValues(vertical = Space.xs),
+                )
+            }
         }
+        item { AboutKmeext() }
     }
 }
 

@@ -576,22 +576,30 @@ internal class QqChrome(private val runtime: QqRuntime) {
     }
 
     private fun drawer(root: ViewGroup, content: ViewGroup?) {
-        val labels = root.tree().filterIsInstance<TextView>().filter { it.isShown && it.text.isNotBlank() }.toList()
-        val menu = if (content is android.widget.ScrollView) content.getChildAt(0) as? ViewGroup else content
-        val header = root.tree().firstOrNull { it.isType(QqPages.DRAWER_STATUS) }?.parent as? View
-        val parts = qqDrawerParts(menu, labels, header)
-        val theme = runtime.theme(root.context) ?: return
-        val skin = theme.model.components.drawerPanel
+        val activity = root.context.activity() ?: return
+        val theme = runtime.theme(activity)
+        if (theme == null) {
+            kmeerDrawer.remove(activity)
+            return
+        }
         val layout = theme.model.layout["drawer"]
-        val module = layout?.kmeerModule ?: theme.model.layout["main"]?.kmeerModule
+        val module = theme.qqDrawerModule()
         if (module in QQ_REPLACEMENT_DRAWERS) {
-            val activity = root.context.activity() ?: return
+            if (!ctx.features.allows(Feature.LAYOUT) || !runtime.allowsWallpaper(activity)) {
+                kmeerDrawer.remove(activity)
+                return
+            }
             style(root, Feature.LAYOUT) { styler ->
                 kmeerDrawer.bind(activity, root, theme, styler, checkNotNull(module), layout?.preset ?: 0)
             }
             return
         }
-        kmeerDrawer.remove(root.context.activity() ?: return)
+        kmeerDrawer.remove(activity)
+        val labels = root.tree().filterIsInstance<TextView>().filter { it.isShown && it.text.isNotBlank() }.toList()
+        val menu = if (content is android.widget.ScrollView) content.getChildAt(0) as? ViewGroup else content
+        val header = root.tree().firstOrNull { it.isType(QqPages.DRAWER_STATUS) }?.parent as? View
+        val parts = qqDrawerParts(menu, labels, header)
+        val skin = theme.model.components.drawerPanel
         style(root, Feature.AVATAR) { backplates.drawer(it, root, theme) }
         style(root) { styler ->
             if (module != null) surfaces.drawerActions(styler, root, menu, theme)

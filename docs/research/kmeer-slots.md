@@ -83,9 +83,9 @@
 | `side_center_bg_menu` / `side_bottom_bg_menu` / `side_bottom_bg_up` | 中部、底部菜单底图 | `components.drawerPanel.bottomBar`、`menuBackgrounds[]` | ➕ |
 | `side_menu_text_color` / `side_name_text_color` | 菜单、昵称文字色 | `components.drawerPanel.menuTextColor` / `nameTextColor` | ➕ |
 | `side_top_ico_headbg` / `side_bottom_ico_headbg` | 抽屉顶部与底部头像底板 | `icons.drawer.avatarFrame` / `icons.drawer.footerAvatarFrame` | ✅ 分槽导入，位于已识别的 QQ 头像下方。 |
-| `side_top_ico_back` / `_lab` / `_clockin` / `_clockun` | 返回、实验室、已打卡、未打卡 | `icons.drawer.back` / （实验室为 Kmeer 自有入口⛔）/ `drawer.checkedIn` / `drawer.checkIn` | ➕ |
+| `side_top_ico_back` / `_lab` / `_clockin` / `_clockun` | 返回、实验室、已打卡、未打卡 | `icons.drawer.back` / `icons.drawer.lab`/ `drawer.checkedIn` / `drawer.checkIn` | ➕ |
 | `side_bottom_ico_set/help/qun/qb/wj/sc/scan` | 设置、帮助、群聊、钱包、文件、收藏、扫码 | `icons.drawer.settings/help/groups/wallet/files/favorites/scan` | ➕ |
-| `side_bottom_ico_mod` | Kmeer 模块管理入口 | — | ⛔ Kmeer 自有入口；Kmeext 管理器是独立应用 |
+| `side_bottom_ico_mod` / `side_top_ico_mod` | Kmeext 管理器入口 | `icons.drawer.mod` / `icons.drawer.modTop` | ➕ |
 
 ## 联系人、二级页、设置页、对话框
 

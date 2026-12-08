@@ -28,7 +28,11 @@ internal sealed interface QqNavigationAction {
     }
 
     class HostMethod(val method: Method, private val invoke: (Activity) -> Unit) : QqNavigationAction {
-        override fun open(activity: Activity) = invoke(activity)
+        override fun open(activity: Activity) {
+            tryOpen(activity)
+        }
+
+        fun tryOpen(activity: Activity): Boolean = runCatching { invoke(activity) }.isSuccess
     }
 }
 
@@ -64,7 +68,7 @@ internal fun Activity.qqPublicFragment(name: String): QqNavigationAction? = runC
     val method = host.getMethod("start", Context::class.java, Intent::class.java, Class::class.java)
     if (!Modifier.isStatic(method.modifiers)) return null
     QqNavigationAction.HostMethod(method) { activity ->
-        runCatching { method.invoke(null, activity, Intent(), fragment) }.getOrNull()
+        method.invoke(null, activity, Intent(), fragment)
     }
 }.getOrNull()
 
@@ -73,7 +77,7 @@ private fun Activity.qqFileAssistant(): QqNavigationAction? = runCatching {
     val method = owner.getMethod("openFileAssistant", android.content.Context::class.java, Boolean::class.javaPrimitiveType)
     val constructor = if (Modifier.isStatic(method.modifiers)) null else owner.getConstructor()
     QqNavigationAction.HostMethod(method) { activity ->
-        runCatching { method.invoke(constructor?.newInstance(), activity, true) }.getOrNull()
+        method.invoke(constructor?.newInstance(), activity, true)
     }
 }.getOrNull()
 

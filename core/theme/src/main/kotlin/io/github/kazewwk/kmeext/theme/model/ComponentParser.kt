@@ -46,6 +46,13 @@ internal fun components(n: ModelNode) = Components(
             footerLeftBackground = this["footerLeftBackground"].background(),
             footerRightBackground = this["footerRightBackground"].background(),
             actions = this["actions"].mapValuesNotNull { it.obj(::visual) },
+            signatureTextColor = this["signatureTextColor"].colors(),
+            illustrationCaption = this["illustrationCaption"].text(),
+            alternateIllustrationCaption = this["alternateIllustrationCaption"].text(),
+            illustrationLabel = this["illustrationLabel"].obj(::visual),
+            sectionTitle = this["sectionTitle"].text(),
+            sectionTitleColor = this["sectionTitleColor"].colors(),
+            menuBacking = this["menuBacking"].background(),
         )
     },
     settingsPage = n["settingsPage"].obj(::itemPage),

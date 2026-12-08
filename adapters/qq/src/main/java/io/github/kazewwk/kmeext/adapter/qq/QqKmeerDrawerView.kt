@@ -38,6 +38,7 @@ internal class QqKmeerDrawerView(
     private val theme: ThemeView,
     private val module: String,
     private val preset: Int,
+    private val viewportWidth: Int,
     private val targets: QqDrawerTargets,
     private val onFailure: (String) -> Unit,
 ) : FrameLayout(activity), QqNavigationLayer {
@@ -45,11 +46,12 @@ internal class QqKmeerDrawerView(
     private val statusBar = qqStatusBarHeight()
     private val dark = theme.dark
     private val ink = if (dark) 0xfff5eef4.toInt() else skin.menuTextColor?.normal?.argb ?: 0xff444444.toInt()
-    private val nameInk = if (dark) ink else skin.nameTextColor?.normal?.argb ?: ink
+    private val nameInk = if (dark) ink else skin.nameTextColor?.normal?.argb
+        ?: if (module in setOf("scarlet", "usagi", "rrine", "breeze")) 0xff666666.toInt() else ink
     val wallpaperHost = FrameLayout(context)
     private val controls = FrameLayout(context)
     private val heading = label("", 20f, nameInk)
-    private val signature = label("", 16f, if (dark) ink else 0x99444444.toInt())
+    private val signature = label("", 16f, if (dark) ink else skin.signatureTextColor?.normal?.argb ?: 0x99444444.toInt())
     private val faces = mutableListOf<ImageView>()
     private var clock: ImageView? = null
     private var clockChecked: Boolean? = null
@@ -74,6 +76,7 @@ internal class QqKmeerDrawerView(
             "usagi" -> rabbit()
             "rrine" -> ling()
             "amai" -> sweet()
+            "breeze" -> clearSky()
             "ocha" -> tea()
             else -> error("unsupported layout $module")
         }
@@ -97,7 +100,9 @@ internal class QqKmeerDrawerView(
             clock?.setImageDrawable(artwork(if (checked) "checkedIn" else "checkIn",
                 if (checked) "top_ico_clockin" else "top_ico_clockun")
                 ?: icon(CHECK_IN).drawable)
-            clock?.contentDescription = if (checked) "已打卡" else "打卡"
+            val caption = if (checked) "已打卡" else "打卡"
+            val button = clock?.parents()?.firstOrNull { it.tag == "kmeext-drawer:checkIn" }
+            button?.contentDescription = caption
         }
     }
 
@@ -258,7 +263,8 @@ internal class QqKmeerDrawerView(
                 val card = FrameLayout(context).apply {
                     fill(skin.menuBackgrounds.getOrNull(index), "card_bg_${index + 1}")
                     place(label(item.caption, 22f), width = -2, height = -2, start = 37, top = 32)
-                    if (index == 1) place(label("调整与帮助", 14f), width = -2, height = -2, start = 38, top = 66)
+                    place(label(if (index == 0) "璃音已启用" else "调整与帮助", 14f),
+                        width = -2, height = -2, start = 38, top = 66)
                     place(icon(item), 90, 90, end = 15, bottom = 15, gravity = Gravity.END or Gravity.BOTTOM)
                     action(item)
                 }
@@ -363,7 +369,7 @@ internal class QqKmeerDrawerView(
             gravity = Gravity.TOP or Gravity.END)
         header.place(profileCopy(gap = 12), height = -2, start = 38, end = 85, topPx = statusBar + dp(108))
 
-        val cards = FrameLayout(context)
+        val cards = FrameLayout(context).apply { fill(skin.menuBacking, "menu_assist_bg") }
         if (preset == 0) controls.place(cards, start = -35, topPx = statusBar + dp(205), bottom = -25)
         else controls.place(cards, topPx = statusBar + dp(230))
         val groups = listOf(listOf(CREATE, MOD.copy(caption = "模块管理"), SCAN.copy(caption = "扫二维码")),
@@ -407,6 +413,115 @@ internal class QqKmeerDrawerView(
             if (weight > 0) parent.addView(if (index == 1) content else View(context),
                 LinearLayout.LayoutParams(if (horizontal) 0 else -1, if (horizontal) -1 else 0, weight.toFloat()))
         }
+    }
+
+    private fun clearSky() {
+        val insetMode = preset == 1
+        val nameHeight = if (insetMode) 110 else 90
+        val profile = FrameLayout(context).apply {
+            tag = "kmeext-drawer-profile"
+            if (insetMode) fill(skin.profileCard, fallbackColor = 0xccffffff.toInt(), radius = 30)
+        }
+        val left = if (insetMode) (viewportWidth / 20.5).toInt() else (viewportWidth / 14.4).toInt()
+        val right = if (insetMode) left else viewportWidth / 18
+        controls.addView(profile, LayoutParams(-1, dp(nameHeight)).apply {
+            setMargins(left, statusBar + dp(10), right, 0)
+        })
+        val avatarSize = if (insetMode) 77 else 90
+        profile.place(avatarFrame(avatarSize, if (insetMode) 60 else 70, "avatarFrame", "top_ico_headbg"),
+            avatarSize, avatarSize, end = if (insetMode) 20 else 0, gravity = Gravity.CENTER_VERTICAL or Gravity.END)
+        heading.textSize = if (insetMode) 24f else 26f
+        signature.textSize = 18f
+        profile.place(profileCopy(gap = if (insetMode) 6 else 8), height = -2, start = if (insetMode) 33 else 3,
+            end = avatarSize + 28, gravity = Gravity.CENTER_VERTICAL)
+        topButton(CLOSE, 32, statusBar + dp(2), 4)
+
+        val body = column()
+        controls.place(scroll(body), topPx = statusBar + dp(nameHeight + 10))
+        val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+        body.addView(header, LinearLayout.LayoutParams(-1, viewportWidth + viewportWidth / 9))
+        val rail = column()
+        val inset = (viewportWidth / 20.5).toInt()
+        header.addView(rail, LinearLayout.LayoutParams((viewportWidth / 4.5).toInt(), -2).apply { leftMargin = inset })
+        listOf(CHECK_IN, LAB, MOD, SCAN, SETTINGS).forEach { item ->
+            val button = FrameLayout(context).apply {
+                // The five default rail plates and side_bottom_bg_help share the same Kmeer asset.
+                fill(skin.actions[item.role]?.background, "bottom_bg_help")
+                val suffix = if (item == CHECK_IN) "clockun" else breezeSlot(item)
+                val key = if (item == MOD) "modTop" else item.role
+                val glyph = image(artwork(key, "top_ico_$suffix") ?: icon(item).drawable)
+                if (item == CHECK_IN) bindClock(glyph)
+                val size = viewportWidth / 6
+                addView(glyph, LayoutParams(size, size, Gravity.CENTER))
+                action(item)
+            }
+            rail.addView(button, LinearLayout.LayoutParams(-1, (viewportWidth / 4.8).toInt()))
+        }
+        val hero = FrameLayout(context).apply {
+            tag = "kmeext-drawer-illustration"
+            fill(skin.profileCardTop, "top_card_bg1")
+        }
+        header.addView(hero, LinearLayout.LayoutParams(0, -1, 1f).apply {
+            setMargins(0, viewportWidth / 36, inset, viewportWidth / 36)
+        })
+        val caption = label(skin.illustrationCaption ?: "蓝髪ロング女の子~", 16f, skin.illustrationLabel?.textColor?.normal?.argb ?: Color.WHITE).apply {
+            setPadding(dp(15), 0, dp(15), 0)
+            background = material(skin.illustrationLabel?.background, fallbackColor = 0x60000000, radius = 17)
+        }
+        hero.place(caption, height = 34, start = 30, end = 69, bottom = 30, gravity = Gravity.BOTTOM)
+        hero.place(icon(REFRESH).apply { action(REFRESH) }, 34, 34, end = 30, bottom = 30,
+            gravity = Gravity.BOTTOM or Gravity.END)
+
+        var alternate = false
+        hero.setOnClickListener {
+            alternate = !alternate
+            hero.fill(if (alternate) skin.profileCardBottom else skin.profileCardTop,
+                if (alternate) "top_card_bg2" else "top_card_bg1")
+            caption.text = if (alternate) skin.alternateIllustrationCaption ?: "花间少女~"
+                else skin.illustrationCaption ?: "蓝髪ロング女の子~"
+        }
+        val section = LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            artwork("section", null)?.let { glyph ->
+                addView(image(glyph), LinearLayout.LayoutParams(dp(28), dp(28)).apply {
+                    setMargins(dp(5), 0, dp(5), 0)
+                })
+            }
+            addView(label(skin.sectionTitle ?: "其他功能", 20f,
+                if (dark) ink else skin.sectionTitleColor?.normal?.argb ?: 0xff666666.toInt()))
+        }
+        body.addView(section, LinearLayout.LayoutParams(-2, -2).apply {
+            setMargins((viewportWidth / 14.4).toInt(), dp(16), 0, dp(9))
+        })
+        val items = listOf(WALLET, FILES, FAVORITES.copy(caption = "收藏内容"), HELP.copy(caption = "查看帮助"),
+            CREATE.copy(caption = "新建群聊"), MORE)
+        for (item in items) {
+            val row = FrameLayout(context).apply {
+                val stem = breezeSlot(item)
+                fill(skin.actions[item.role]?.background ?: skin.actions["help"]?.background, "bottom_bg_$stem",
+                    fallbackColor = 0x99ffffff.toInt(), radius = 20)
+                place(icon(item), 46, 46, start = 38, gravity = Gravity.CENTER_VERTICAL or Gravity.START)
+                place(label(item.caption, 20f), start = 99, end = 81)
+                place(image(artwork(item.role + "Arrow", "bottom_ico_${stem}r")), 48, 48, end = 28,
+                    gravity = Gravity.CENTER_VERTICAL or Gravity.END)
+                action(item)
+            }
+            body.addView(row, LinearLayout.LayoutParams(-1, dp(88)).apply {
+                if (insetMode) setMargins(viewportWidth / 20, 0, viewportWidth / 20, 0)
+            })
+        }
+        body.addView(View(context), LinearLayout.LayoutParams(1, dp(50)))
+    }
+
+    private fun breezeSlot(item: Item) = when (item.role) {
+        "checkIn" -> "clock"
+        "settings" -> "set"
+        "groups" -> "qun"
+        "wallet" -> "qb"
+        "files" -> "wj"
+        "favorites" -> "sc"
+        "more" -> "help"
+        else -> item.role
     }
 
     private fun flanCard(item: Item) = LinearLayout(context).apply {
@@ -468,14 +583,18 @@ internal class QqKmeerDrawerView(
         }
         faces.add(face)
         place(face, avatarSize.coerceAtMost(frameSize), avatarSize.coerceAtMost(frameSize), gravity = Gravity.CENTER)
-        if (overlay != null) place(image(raw(overlay)))
+        if (overlay != null) {
+            val foreground = theme.model.decorations["drawer"].orEmpty()
+                .firstOrNull { it.layer == ParticleLayer.FRONT }?.let { Background.Image(it.src) }
+            place(image(styler.drawable(this, foreground) ?: raw(overlay)))
+        }
         longClickAccount(action(PROFILE))
         tag = "kmeext-drawer-avatar"
         contentDescription = "头像"
     }
 
-    private fun topCard() = theme.model.decorationsFor("drawer").firstOrNull { it.layer != ParticleLayer.FRONT }
-        ?.let { Background.Image(it.src) }
+    private fun topCard() = theme.model.decorations["drawer"].orEmpty()
+        .firstOrNull { it.layer != ParticleLayer.FRONT }?.let { Background.Image(it.src) }
 
     private fun longClickAccount(view: View): View = view.apply {
         if (targets.has("account")) setOnLongClickListener { invoke("account"); true }
@@ -664,12 +783,7 @@ internal class QqKmeerDrawerView(
         }
     }
 
-    private fun FrameLayout.fill(value: Background?, slot: String? = null, fallbackColor: Int? = null, radius: Int = 0) {
-        background = material(value, slot, fallbackColor, radius)
-        setPadding(0, 0, 0, 0)
-    }
-
-    private fun LinearLayout.fill(value: Background?, slot: String? = null, fallbackColor: Int? = null, radius: Int = 0) {
+    private fun View.fill(value: Background?, slot: String? = null, fallbackColor: Int? = null, radius: Int = 0) {
         background = material(value, slot, fallbackColor, radius)
         setPadding(0, 0, 0, 0)
     }
@@ -745,6 +859,7 @@ internal class QqKmeerDrawerView(
         val HELP = Item("help", "帮助", "bottom_ico_help")
         val CHECK_IN = Item("checkIn", "打卡", "top_ico_clockun")
         val CLOSE = Item("close", "返回", "top_ico_back")
+        val REFRESH = Item("refresh", "刷新", "top_re_ico")
         val LAB = Item("lab", "实验室", "top_ico_lab")
         val EXPAND = Item("expand", "展开", "slide_control_ico")
         val PROFILE = Item("profile", "个人资料")

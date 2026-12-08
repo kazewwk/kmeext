@@ -301,6 +301,13 @@ data class DrawerPanelStyle(
     val footerLeftBackground: Background? = null,
     val footerRightBackground: Background? = null,
     val actions: Map<String, VisualStyle> = emptyMap(),
+    val signatureTextColor: StateValue<ThemeColor>? = null,
+    val illustrationCaption: String? = null,
+    val alternateIllustrationCaption: String? = null,
+    val illustrationLabel: VisualStyle? = null,
+    val sectionTitle: String? = null,
+    val sectionTitleColor: StateValue<ThemeColor>? = null,
+    val menuBacking: Background? = null,
 )
 
 data class ItemPageStyle(val itemBackground: Background? = null)
