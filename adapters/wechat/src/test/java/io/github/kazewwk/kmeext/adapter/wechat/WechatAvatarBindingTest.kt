@@ -10,6 +10,8 @@ import io.github.kazewwk.kmeext.theme.model.ThemeModel
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -51,6 +53,28 @@ class WechatAvatarBindingTest {
                 window.update(2, theme(true))
                 assertEquals(View.VISIBLE, avatar.visibility)
             }
+        }
+    }
+
+    @Test fun aToolbarPortraitIsRejectedButTheWholeTransparentFrameIsAccepted() {
+        val image = android.graphics.Bitmap.createBitmap(20, 20, android.graphics.Bitmap.Config.ARGB_8888)
+        try {
+            for (i in 0 until 20) {
+                image.setPixel(i, 0, android.graphics.Color.CYAN)
+                image.setPixel(i, 19, android.graphics.Color.CYAN)
+                image.setPixel(0, i, android.graphics.Color.CYAN)
+                image.setPixel(19, i, android.graphics.Color.CYAN)
+            }
+            val portrait = image.copy(android.graphics.Bitmap.Config.ARGB_8888, true)
+            try {
+                portrait.setPixel(10, 10, android.graphics.Color.CYAN)
+                assertFalse(isCompleteWechatAvatarFrame(portrait))
+                assertTrue(isCompleteWechatAvatarFrame(image))
+            } finally {
+                portrait.recycle()
+            }
+        } finally {
+            image.recycle()
         }
     }
 

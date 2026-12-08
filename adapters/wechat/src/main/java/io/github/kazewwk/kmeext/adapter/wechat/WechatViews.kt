@@ -167,9 +167,9 @@ internal class WechatViews(private val sourceName: (View) -> String?) {
     }
 
     fun chatTimestamps(list: View): Sequence<TextView> = list.tree().filterIsInstance<TextView>().filter { label ->
-        label.isShownWithin(list) && (label.entryName() in CHAT_TIME_IDS ||
+        label.isShownWithin(list) && (label.entryName() in CHAT_TIME_IDS || label.id == 0x7f0a0fee ||
             label.parent === list && label.gravity and android.view.Gravity.HORIZONTAL_GRAVITY_MASK ==
-                android.view.Gravity.CENTER_HORIZONTAL && CLOCK_LABEL.matches(label.text))
+                android.view.Gravity.CENTER_HORIZONTAL && label.text.isNotBlank())
     }
 
     fun hasAvatarAccessory(avatar: ImageView): Boolean {
@@ -266,8 +266,8 @@ internal class WechatViews(private val sourceName: (View) -> String?) {
     }
 
     private companion object {
-        val CHAT_TIME_IDS = setOf("chatting_time_tv", "chatting_item_time")
-        val CLOCK_LABEL = Regex(".*[0-9]{1,2}:[0-9]{2}(?:[ ]?[AaPp][Mm])?")
+        val CHAT_TIME_IDS = setOf("chatting_time_tv", "chatting_item_time",
+            "chatting_item_system_msg_tv", "chatting_item_tip_tv", "chatting_tip_tv")
     }
 
     private fun View.description() = contentDescription?.toString()?.trim()?.lowercase(Locale.ROOT)

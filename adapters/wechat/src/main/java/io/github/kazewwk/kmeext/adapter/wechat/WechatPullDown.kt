@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.PorterDuffColorFilter
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
@@ -165,7 +166,9 @@ internal class WechatPullDown(private val dynamicContainer: Class<*>?, bounceBac
                     }
                     view is ImageView && view.id == 0x7f0a0157 -> {
                         navigation += view
-                        stylers.chromeForeground(view, palette.text.defaultColor)
+                        val previous = view.colorFilter
+                        stylers.onVisualRestore(view, "wechatPullDownNavigation") { (it as ImageView).colorFilter = previous }
+                        view.colorFilter = PorterDuffColorFilter(palette.text.defaultColor, PorterDuff.Mode.SRC_IN)
                     }
                     view is TextView -> {
                         colors[view] = view.textColors

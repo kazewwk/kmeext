@@ -739,10 +739,13 @@ class WindowDecorator internal constructor(
         return wx.place(layer, pictures, width, height, kmeer)
     }
 
+    private fun resolvedWallpaperDim(dim: Float?): Float =
+        if (wechat && theme?.dark == true) maxOf(.60f, dim ?: 0f) else dim ?: 0f
+
     private fun scene(key: String, value: Background?, dim: Float?, overlay: Boolean): Scene? {
         val mapped = pageWallpaper(value)
         if (mapped.spec == BackgroundSpec.None) return null
-        val layer = mapped.copy(wallpaperDim = dim ?: 0f)
+        val layer = mapped.copy(wallpaperDim = resolvedWallpaperDim(dim))
         val previous = scenes[key]
         if (previous != null && previous.spec == layer && previous.overlay == overlay) return previous
         previous?.let(::dispose)
@@ -855,7 +858,7 @@ class WindowDecorator internal constructor(
             val overlay = mode == TransparencyController.Mode.OVERLAY
             val host = if (overlay) overlayBackground else back
             val index = maxOf(host.indexOfChild(activeScene?.view), host.indexOfChild(wallpaper)) + 1
-            Scene(layer.copy(timing = fade, wallpaperDim = it.dim ?: 0f), overlay, index)
+            Scene(layer.copy(timing = fade, wallpaperDim = resolvedWallpaperDim(it.dim)), overlay, index)
         }
         if (old != null) {
             old.visibility(false, 0)
@@ -1072,6 +1075,7 @@ private class WechatWallpaperAssets(
                 else place(child, assets, width, height, kmeer)
             }))
             is BackgroundSpec.Image -> {
+                if (layer.foreground) return layer
                 val path = assets.path(spec.asset) ?: return layer
                 // The converter encodes Kmeer modes 0/1/4 as scroll plus a short-image anchor.
                 val canScroll = kmeer && spec.placement.scale == ScaleMode.SCROLL && spec.placement.shortImageAnchor != null

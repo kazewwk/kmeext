@@ -95,7 +95,31 @@ internal object WechatChatRenderCheck {
         verifyPaintedContrast(decor, controls)
     }
 
-    private fun verifyPaintedContrast(decor: View, targets: List<View>) {
+    fun notice(scene: Wechat3220Scene, decor: View) =
+        verifyPaintedContrast(decor, listOfNotNull(scene.timestamp))
+
+    fun navigationIcon(decor: View, view: ImageView) =
+        verifyPaintedContrast(decor, listOf(view), minimum = 3.0)
+
+    fun darkWallpaper(decor: View) {
+        val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+        try {
+            decor.draw(Canvas(bitmap))
+            var bright = 0
+            var count = 0
+            for (y in bitmap.height * 3 / 5 until bitmap.height step 4) {
+                for (x in 0 until bitmap.width step 4) {
+                    if (ColorUtils.calculateLuminance(bitmap.getPixel(x, y)) > .66) bright++
+                    count++
+                }
+            }
+            assertTrue("Large pale region in dark wallpaper: $bright of $count samples", bright < count * .02)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private fun verifyPaintedContrast(decor: View, targets: List<View>, minimum: Double = 4.5) {
         val withInk = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
         val withoutInk = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
         val restores = mutableListOf<() -> Unit>()
@@ -147,7 +171,7 @@ internal object WechatChatRenderCheck {
                 }
                 val solid = strokes.maxByOrNull { it.value.size } ?: error("No solid strokes drawn for $label")
                 val ratio = solid.value.minOf { ColorUtils.calculateContrast(solid.key, it) }
-                assertTrue("$label rendered at $ratio:1 (required 4.5:1)", ratio >= 4.5)
+                assertTrue("$label rendered at $ratio:1 (required $minimum:1)", ratio >= minimum)
             }
         } finally {
             restores.forEach { it() }

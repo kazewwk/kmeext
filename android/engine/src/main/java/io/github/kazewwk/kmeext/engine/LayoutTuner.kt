@@ -19,6 +19,7 @@ import io.github.kazewwk.kmeext.render.hidePageAvatar
 import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.model.FadeUnit
 import io.github.kazewwk.kmeext.theme.model.LayoutSpec
+import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 import kotlin.math.roundToInt
 
@@ -187,16 +188,49 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
             val save = canvas.saveLayer(x, y, x + list.width, y + list.height, null)
             try {
                 content()
-                if (topPixels > 0f) canvas.drawRect(left, top, right, top + topPixels, topPaint)
-                if (bottomPixels > 0f) canvas.drawRect(left, end - bottomPixels, right, end, bottomPaint)
+                val mask = canvas.save()
+                try {
+                    val protected = list.getTag(LIST_PROTECTED) as? ProtectedLabels
+                    protected?.clipOut(list, canvas)
+                    if (topPixels > 0f) canvas.drawRect(left, top, right, top + topPixels, topPaint)
+                    if (bottomPixels > 0f) canvas.drawRect(left, end - bottomPixels, right, end, bottomPaint)
+                } finally {
+                    canvas.restoreToCount(mask)
+                }
             } finally {
                 canvas.restoreToCount(save)
             }
         }
     }
 
+    private class ProtectedLabels(views: List<View>) {
+        private val labels = views.map(::WeakReference)
+        private val origin = IntArray(2)
+        private val point = IntArray(2)
+
+        fun clipOut(list: ViewGroup, canvas: Canvas) {
+            list.getLocationInWindow(origin)
+            for (label in labels) {
+                val view = label.get()?.takeIf { it.isShown } ?: continue
+                view.getLocationInWindow(point)
+                val x = point[0] - origin[0] + list.scrollX
+                val y = point[1] - origin[1] + list.scrollY
+                canvas.clipOutRect(x, y, x + view.width, y + view.height)
+            }
+        }
+    }
+
     companion object {
         private const val LIST_FADE = 0x76656c06
+        private const val LIST_PROTECTED = 0x76656c07
+
+        fun protectWechatNotices(list: ViewGroup, labels: List<View>): AutoCloseable {
+            val protected = ProtectedLabels(labels)
+            list.setTag(LIST_PROTECTED, protected)
+            return AutoCloseable {
+                if (list.getTag(LIST_PROTECTED) === protected) list.setTag(LIST_PROTECTED, null)
+            }
+        }
 
         /** Called from a host list's dispatchDraw, while the page owns the binding. */
         fun drawListTopFade(list: ViewGroup, canvas: Canvas, content: () -> Unit) {

@@ -710,10 +710,12 @@ internal class WechatHooks(
         if (page == "chat") root.tree().filterIsInstance<ViewGroup>()
             .firstOrNull { it.isHostType(CHAT_LIST) && it.isShownWithin(root) }?.let { list ->
                 bubbles.visibleRows(list).forEach { (row, self) -> styleRowAvatars(row, activity, page, self = self) }
-                if (stylers.hasScene) views.chatTimestamps(list).forEach { time ->
-                    if (time.background != null) stylers.background(time, Background.None)
-                    val color = theme?.model?.color("textSecondary") ?: ThemeColor(time.currentTextColor)
-                    stylers.text(time, StateValue(color))
+                if (theme != null && stylers.hasScene) {
+                    val notices = views.chatTimestamps(list).toList()
+                    notices.forEach { stylers.styleWechatNotice(it, theme) }
+                    val scrolling = views.scrollingList(list) ?: list
+                    val protection = LayoutTuner.protectWechatNotices(scrolling, notices)
+                    stylers.onVisualRestore(scrolling, "wechatNotices") { protection.close() }
                 }
             }
         if (page == "profile") root.tree().firstOrNull { it.isHostType(PROFILE_UI) && it.isShownWithin(root) }
