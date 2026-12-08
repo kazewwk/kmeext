@@ -71,7 +71,7 @@ internal class QqHomeClocks(private val runtime: QqRuntime, private val geometry
         }
         if (parts != null) {
             val bg = style?.timeBackground
-            if (bg != null) styler.background(clock, bg)
+            if (bg != null) styler.background(clock, bg, fitFixedRegions = true)
             val fill = if (bg == null) surface else runtime.qqTitleSurfaceColor(clock, bg, runtime.theme(host.context)?.dark == true)
             for ((index, part) in parts.withIndex()) {
                 if (index == 1) clock.addView(View(host.context).apply {
