@@ -1,0 +1,3 @@
+场景	规则	实测值	视图路径	函数	根因	建议修法	坐标(px)	样本
+qq/chat-disabled-usagi-light-scrolled	V12	436 pixels changed outside changed content	scroll/rebind	adapters/qq/src/main/java/io/github/kazewwk/kmeext/adapter/qq/QqBubbles.kt::rebindVisible	首个语音消息时长标签 8″ 在滚动重绑前后位置相同，笔画合成色与边缘像素发生变化。	核对首次绑定与重绑后的语音时长文本色和背景采样，让两端按同一最终背板取色。	[246, 1189, 281, 1224]	公开
+qq/chat-enabled-usagi-light-scrolled	V12	436 pixels changed outside changed content	scroll/rebind	adapters/qq/src/main/java/io/github/kazewwk/kmeext/adapter/qq/QqBubbles.kt::rebindVisible	首个语音消息时长标签 8″ 在滚动重绑前后位置相同，笔画合成色与边缘像素发生变化。	核对首次绑定与重绑后的语音时长文本色和背景采样，让两端按同一最终背板取色。	[246, 1189, 281, 1224]	公开
