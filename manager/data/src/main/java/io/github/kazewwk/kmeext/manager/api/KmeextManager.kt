@@ -19,6 +19,7 @@ interface KmeextManager {
     val hosts: HostRepository
     val themes: ThemeLibrary
     val scheme: SchemeRepository
+    val kmeerLab: KmeerLabRepository
     val settings: SettingsRepository
     val logs: LogRepository
     val legacy: Boolean

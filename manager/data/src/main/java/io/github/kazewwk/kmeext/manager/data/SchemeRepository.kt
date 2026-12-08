@@ -61,6 +61,7 @@ internal class DefaultSchemeRepository(
     private val _liveSync = MutableStateFlow(stored?.flag("liveSync") ?: false)
     override val liveSync = _liveSync.asStateFlow()
     private val publishing = Mutex()
+    val kmeerLab = DefaultKmeerLabRepository(root, library.lock, delivery, io, ::publishPendingLab)
     private var cachedRevision = -1L
     private var observedRevision = 0L
     private var selectedSubTheme = stored?.text("selectedSubTheme")
@@ -159,12 +160,17 @@ internal class DefaultSchemeRepository(
 
     override suspend fun publishNow(): Result<Unit> = publish(PublishReason.MANUAL)
 
-    private enum class PublishReason { MANUAL, LIVE_SYNC, KMEER_UPDATE }
+    suspend fun publishPendingLab() {
+        publish(PublishReason.LAB_CHANGE)
+    }
+
+    private enum class PublishReason { MANUAL, LIVE_SYNC, KMEER_UPDATE, LAB_CHANGE }
 
     private suspend fun publish(reason: PublishReason): Result<Unit> = publishing.withLock {
         val enabled = when (reason) {
             PublishReason.MANUAL -> true
             PublishReason.LIVE_SYNC -> _liveSync.value
+            PublishReason.LAB_CHANGE -> _liveSync.value && kmeerLab.pendingPublish.value
             PublishReason.KMEER_UPDATE -> !_liveSync.value && !delivery.bundleWasCleared()
         }
         if (!enabled) return@withLock Result.success(Unit)
@@ -174,9 +180,10 @@ internal class DefaultSchemeRepository(
                 synchronized(library.lock) {
                     val repo = library.repository()
                     val resolved = resolve(repair(_active.value, repo), repo)
-                    delivery.publishBundle { version, target ->
-                        BundleWriter.write(resolved, target.toPath(), bundleVersion = version)
-                    }
+                    val lab = kmeerLab.settings.value
+                    delivery.publishBundle(lab) { version, target ->
+                        BundleWriter.write(resolved, target.toPath(), bundleVersion = version, kmeerLab = lab)
+                    }.also { kmeerLab.refreshPending() }
                 }
             }
             _publish.value = published.fold(
@@ -193,7 +200,11 @@ internal class DefaultSchemeRepository(
         ioResult(io) {
             synchronized(library.lock) {
                 if (_liveSync.value) store(_active.value, false)
-                delivery.cleanupHosts()
+                try {
+                    delivery.cleanupHosts()
+                } finally {
+                    kmeerLab.refreshPending()
+                }
                 _publish.value = PublishState.Idle
             }
         }

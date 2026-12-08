@@ -43,6 +43,7 @@ object BundleWriter {
         app: HostTarget? = null,
         generatedAt: Instant = Instant.now(),
         bundleVersion: Long = generatedAt.toEpochMilli().coerceAtLeast(1),
+        kmeerLab: KmeerLab = KmeerLab(),
     ) {
         if (bundleVersion <= 0) throw ThemeFormatException("bundleVersion 必须是正整数", "resolved.json")
         theme.issues.firstOrNull(ThemeIssue::isError)?.let { throw ThemeFormatException(it.message, it.location) }
@@ -62,7 +63,6 @@ object BundleWriter {
             "bundleVersion" to JsonPrimitive(bundleVersion),
             "generatedAt" to JsonPrimitive(generatedAt.toString()),
             "sources" to JsonArray(theme.sources.map { JsonPrimitive(it.toString()) }),
-            "views" to styles,
         ))
         val rules = views.values.flatMap { (light, dark) ->
             light.rules.zip(dark.rules).map { (lightRule, darkRule) ->
@@ -126,7 +126,13 @@ object BundleWriter {
                     if (key == "apply" || key == "darkApply") value.mapStrings(transform = replace)!! else value
                 })
             })))
-            zip.putStored("resolved.json", exportJson(resolved.mapStrings(transform = replace)!!, "resolved.json"))
+            val lab = kmeerLab.toHostJson()
+            val rewrittenViews = JsonObject(styles.mapValues { (_, host) ->
+                val modes = host.mapStrings(transform = replace) as JsonObject
+                JsonObject(modes + ("kmeerLab" to lab))
+            })
+            val rewritten = JsonObject(resolved + ("views" to rewrittenViews))
+            zip.putStored("resolved.json", exportJson(rewritten, "resolved.json"))
             zip.putStored("rules.json", exportJson(rewrittenRules, "rules.json"))
             val index = JsonObject(mapOf("assets" to JsonArray(byHash.values.sortedBy { it.path }.map { it.toJson() })))
             zip.putStored("index.json", exportJson(index, "index.json"))

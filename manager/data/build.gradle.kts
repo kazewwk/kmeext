@@ -33,6 +33,7 @@ dependencies {
     implementation(libs.dexkit)
     testImplementation(libs.junit4)
     testImplementation(libs.robolectric)
+    testImplementation(project(":android:engine"))
 }
 
 val builtInThemeTools = configurations.create("builtInThemeTools") {

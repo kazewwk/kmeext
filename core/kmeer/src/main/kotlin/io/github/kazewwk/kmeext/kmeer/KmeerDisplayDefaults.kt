@@ -1,6 +1,8 @@
 // Ported from Kmeer (red.lolita.aoba) with the author's permission.
 package io.github.kazewwk.kmeext.kmeer
 
+import io.github.kazewwk.kmeext.theme.KmeerLab
+
 /**
  * Layout constants from HomeMarginTop.m1090, ChatMarginTop constructors, NTHomeBG.m1112,
  * NTHomeCutListView and AbstractC1913.m3953–m3960. Insets supplied by the host stay separate.
@@ -31,9 +33,7 @@ internal enum class KmeerDisplayDefaults(
 
     companion object {
         // AbstractC1913's input watcher defaults when chat_sp_bg_key is empty.
-        val specialKeywords = KmeerValues.keywords(
-            "GHS/ghs/Ghs/涩涩/色色/彩蛋/SP/涩图/R18/不可以/羞羞/嘿嘿/开车/18+/诱惑/福利",
-        )
+        val specialKeywords = KmeerLab.DEFAULT_EGG_KEYWORDS
         fun forHost(host: String?) = entries.firstOrNull { it.module == KmeerSlots.module(host) } ?: USAGI
 
         fun scaledHeight(dp: Int, percent: Int): Int = (dp / 100f * percent).toInt()
