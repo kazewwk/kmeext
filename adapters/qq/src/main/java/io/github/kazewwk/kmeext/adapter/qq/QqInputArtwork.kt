@@ -9,6 +9,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.drawable.GradientDrawable
 import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
@@ -20,6 +22,7 @@ import android.widget.TextView
 import io.github.kazewwk.kmeext.engine.Feature
 import io.github.kazewwk.kmeext.engine.HookCallbacks
 import io.github.kazewwk.kmeext.engine.WindowStylers
+import io.github.kazewwk.kmeext.engine.darkPanelColor
 import android.graphics.LightingColorFilter
 import io.github.kazewwk.kmeext.render.ArtworkDrawable
 import io.github.kazewwk.kmeext.render.StateDrawableFactory
@@ -77,7 +80,7 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
                     val originalFilter = view.colorFilter
                     view.imageTintList = null
                     view.clearColorFilter()
-                    images.override(view, QqGlyphDrawable(artwork, glyphSize), image = true)
+                    images.override(view, QqGlyphDrawable(artwork, glyphSize, correctPlate = module != null), image = true)
                     styler.onVisualRestore(view, "qq:inputIcon") {
                         images.restore(it)
                         val icon = it as ImageView
@@ -123,7 +126,21 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
         val contentDescription = send.contentDescription
         val density = send.resources.displayMetrics.density
         val padding = if (module == "hana") 0 else (density * 3).roundToInt()
-        val graphic = QqGlyphDrawable(artwork, 0, padding, square = module == "hana")
+        val graphic = QqGlyphDrawable(artwork, 0, padding, square = module == "hana", correctPlate = module != null)
+        if (theme != null && module in setOf("breeze", "ocha", "rrine", "hana")) {
+            val row = signals.inputBar
+            if (row != null && send.visibleOnScreen()) {
+                val area = row.boundsOf(send)
+                if (Rect(0, 0, row.width, row.height).contains(area)) {
+                    val plate = GradientDrawable().apply {
+                        setColor(theme.darkPanelColor(runtime.assets()?.snapshot?.light))
+                        cornerRadius = send.dp(10).toFloat()
+                    }
+                    styler.layerOnBackground(row, InsetDrawable(plate, area.left, area.top,
+                        row.width - area.right, row.height - area.bottom), key = "qq:sendPlate")
+                }
+            }
+        }
         val nativeTint = send.backgroundTintList
         send.backgroundTintList = null
         styler.onVisualRestore(send, "qq:sendBackgroundTint") { it.backgroundTintList = nativeTint }
@@ -156,23 +173,22 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
         if (!editor.visibleOnScreen() || !send.visibleOnScreen()) return
         val artwork = styler.drawable(row, fill, radius, fitPatch = true) ?: return
         if (darkSurface != null) artwork.colorFilter = LightingColorFilter(darkSurface, 0)
-        val origin = IntArray(2)
-        row.getLocationInWindow(origin)
-        fun bounds(child: View): Rect {
-            val xy = IntArray(2)
-            child.getLocationInWindow(xy)
-            val left = xy[0] - origin[0]
-            val top = xy[1] - origin[1]
-            return Rect(left, top, left + child.width, top + child.height)
-        }
-        val editorBounds = bounds(editor)
-        val sendBounds = bounds(send)
+        val editorBounds = row.boundsOf(editor)
+        val sendBounds = row.boundsOf(send)
         if (maxOf(editorBounds.top, sendBounds.top) >= minOf(editorBounds.bottom, sendBounds.bottom)) return
         val capsule = Rect(editorBounds).apply { union(sendBounds) }
         if (!Rect(0, 0, row.width, row.height).contains(capsule)) return
         styler.layerOnBackground(row, InsetDrawable(artwork, capsule.left, capsule.top,
             row.width - capsule.right, row.height - capsule.bottom))
         styler.background(editor, Background.None)
+    }
+
+    private fun View.boundsOf(child: View): Rect {
+        val origin = IntArray(2).also(::getLocationInWindow)
+        val point = IntArray(2).also(child::getLocationInWindow)
+        val left = point[0] - origin[0]
+        val top = point[1] - origin[1]
+        return Rect(left, top, left + child.width, top + child.height)
     }
 
     private data class InputGlyph(val view: ImageView, val artwork: Drawable, val size: Int)
@@ -250,8 +266,14 @@ internal fun nativeGlyphBounds(view: ImageView): Rect {
 }
 
 /** Ignores the replacement file's intrinsic dimensions when QQ uses CENTER or CENTER_INSIDE. */
-internal class QqGlyphDrawable(private val artwork: Drawable, private val glyphSize: Int, private val inset: Int = 0,
-                               private val square: Boolean = false) : ArtworkDrawable(artwork) {
+internal class QqGlyphDrawable(
+    private val artwork: Drawable, private val glyphSize: Int, private val inset: Int = 0,
+    private val square: Boolean = false, private val correctPlate: Boolean = false,
+    private val plateContrast: Double = 5.2,
+) : ArtworkDrawable(artwork) {
+    private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val drawArea = Rect()
+
     override fun getIntrinsicWidth() = glyphSize.takeIf { it > 0 } ?: -1
     override fun getIntrinsicHeight() = intrinsicWidth
     override fun getMinimumWidth() = glyphSize
@@ -269,8 +291,16 @@ internal class QqGlyphDrawable(private val artwork: Drawable, private val glyphS
         if (scale <= 0f) return
         val left = bounds.exactCenterX() - width * scale / 2
         val top = bounds.exactCenterY() - height * scale / 2
-        artwork.setBounds(left.roundToInt(), top.roundToInt(),
+        drawArea.set(left.roundToInt(), top.roundToInt(),
             (left + width * scale).roundToInt(), (top + height * scale).roundToInt())
+        val source = (current as? BitmapDrawable)?.bitmap
+        val corrected = source?.takeIf { correctPlate }?.let { QqChatIconPlate.corrected(it, plateContrast) }
+        if (corrected != null) {
+            bitmapPaint.alpha = current.alpha
+            canvas.drawBitmap(corrected, null, drawArea, bitmapPaint)
+            return
+        }
+        artwork.bounds = drawArea
         super.draw(canvas)
     }
 }

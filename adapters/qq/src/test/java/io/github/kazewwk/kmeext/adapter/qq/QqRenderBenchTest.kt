@@ -396,8 +396,9 @@ class QqRenderBenchTest {
         // The centered title artwork trims a fully transparent outer border.
         val source = Bitmap.createBitmap(bitmap, (bitmap.width - shown.width) / 2,
             (bitmap.height - shown.height) / 2, shown.width, shown.height)
+        assertTrue("$key source bitmap", source.sameAs(shown))
         val expected = drawBubble(QqGlyphDrawable(android.graphics.drawable.BitmapDrawable(fixture.activity.resources, source),
-            glyph.intrinsicWidth, inset = if (key == "input.send") fixture.dp(3) else 0))
+            glyph.intrinsicWidth, inset = if (key == "input.send") fixture.dp(3) else 0, correctPlate = true))
         val actual = drawBubble(glyph)
         try {
             var count = 0
@@ -464,7 +465,8 @@ class QqRenderBenchTest {
                             if ("无漂浮" in item.manifest.name.get()) {
                                 val composer = checkNotNull(fixture.composer)
                                 val layers = composer.background as android.graphics.drawable.LayerDrawable
-                                val field = layers.getDrawable(layers.numberOfLayers - 1) as android.graphics.drawable.InsetDrawable
+                                val input = layers.getDrawable(0) as? android.graphics.drawable.LayerDrawable ?: layers
+                                val field = input.getDrawable(input.numberOfLayers - 1) as android.graphics.drawable.InsetDrawable
                                 val art = Bitmap.createBitmap(composer.width, composer.height, Bitmap.Config.ARGB_8888)
                                 val bounds = layers.copyBounds()
                                 try {
@@ -482,7 +484,7 @@ class QqRenderBenchTest {
                                 assertTrue(glyph is QqGlyphDrawable)
                                 val source = glyph.current as android.graphics.drawable.BitmapDrawable
                                 val raw = android.graphics.drawable.BitmapDrawable(fixture.activity.resources, source.bitmap)
-                                val expected = drawBubble(QqGlyphDrawable(raw, glyph.intrinsicWidth))
+                                val expected = drawBubble(QqGlyphDrawable(raw, glyph.intrinsicWidth, correctPlate = true))
                                 val painted = drawBubble(glyph)
                                 try {
                                     assertTrue("${item.id} tool colors must remain the authored pixels", expected.sameAs(painted))
