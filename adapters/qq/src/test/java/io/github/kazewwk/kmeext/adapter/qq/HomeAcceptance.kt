@@ -62,6 +62,7 @@ internal class HomeAcceptance(private val module: String, private val dark: Bool
         }.toMap()
         for (role in listOf("top-card", "page-card", "page-foreground")) {
             val peer = reference.root.findViewWithTag<View>("kmeer-$role")
+                ?: reference.root.findViewWithTag<View>("kmeer-flan-header-card").takeIf { role == "top-card" }
             val live = cardRegions[role]
             if ((peer == null) != (live == null)) missing += "$module $role present (host=${live != null}, reference=${peer != null}, regions=$cardRegions)"
             if (peer != null && live != null) add("页卡", role, live, sourceBox(peer, reference.root))
@@ -75,12 +76,14 @@ internal class HomeAcceptance(private val module: String, private val dark: Bool
             val originals = peer.fill.tree().filterIsInstance<TextView>().toList()
             assertFalse("$module shows native membership or pin", labels.any { it.text.toString().trim() in setOf("会员", "置顶") })
             val summary = listOf("周末的计划发给你了", "明天见！", "照片已整理")[index % 3]
-            for ((key, value) in mapOf("title" to row.name.text, "summary" to summary, "time" to "09:${42 - index}")) {
+            val clock = if (module == "rrine") mapOf("time.hour" to "09", "time.minute" to "${42 - index}")
+                else mapOf("time" to "09:${42 - index}")
+            for ((key, value) in mapOf("title" to row.name.text, "summary" to summary) + clock) {
                 val live = labels.single { it.text.toString() == value.toString() }
                 val baseline = originals.single { it.text.toString() == value.toString() }
                 val left = liveBox(live, content)
                 val right = sourceBox(baseline, reference.root)
-                fun textEdge(view: TextView) = view.compoundPaddingLeft + if (key == "time")
+                fun textEdge(view: TextView) = view.compoundPaddingLeft - view.scrollX + if (key.startsWith("time"))
                     view.layout.getLineRight(0).roundToInt() else view.layout.getLineLeft(0).roundToInt()
                 add("会话行", "$index.$key.baseline", listOf(left[0] + textEdge(live), left[1] + live.baseline),
                     listOf(right[0] + textEdge(baseline), right[1] + baseline.baseline))

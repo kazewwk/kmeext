@@ -297,12 +297,40 @@ internal class KmeerRenderReference(
                 setPadding(dp(5), 0, dp(5), dp(4))
             }
         }
-        headline.addView(clock, LinearLayout.LayoutParams(-2, -1).apply {
-            if (flan) leftMargin = dp(4)
-            rightMargin = dp(if (flan) 14 else 15)
-        })
+        if (module !in setOf("breeze", "rrine")) {
+            headline.addView(clock, LinearLayout.LayoutParams(-2, -1).apply {
+                if (flan) leftMargin = dp(4)
+                rightMargin = dp(if (flan) 14 else 15)
+            })
+        }
+        if (module == "rrine") {
+            val strip = LinearLayout(page.activity).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                background = rawDrawable("home_item_time_bg") ?: drawable(item?.timeBackground)
+                setPadding(0, 0, 0, 0)
+            }
+            for ((index, part) in time.split(':').withIndex()) {
+                if (index == 1) strip.addView(View(page.activity).apply {
+                    background = rawDrawable("home_item_time_cutline") ?: drawable(item?.timeDivider)
+                }, LinearLayout.LayoutParams(-1, dp(3)))
+                strip.addView(label(part, 13f, timeInk).apply { gravity = Gravity.CENTER },
+                    LinearLayout.LayoutParams(-2, dp(23)).apply {
+                        val margin = (4.5f * density).toInt()
+                        if (index == 0) topMargin = margin else bottomMargin = margin
+                    })
+            }
+            fill.place(strip, dp(30), dp(58), end = outer + dp(24), gravity = Gravity.END or Gravity.CENTER_VERTICAL)
+        }
 
         val subtitle = LinearLayout(page.activity).apply { gravity = Gravity.CENTER_VERTICAL }
+        if (module == "breeze") {
+            val pigment = ink("home_item_time_textcolor", 0xff666666.toInt())
+            subtitle.addView(label(time, 15f, pigment).apply { gravity = Gravity.CENTER },
+                LinearLayout.LayoutParams(-2, -1).apply { rightMargin = dp(2) })
+            subtitle.addView(View(page.activity).apply { background = page.rounded(pigment, 7) },
+                LinearLayout.LayoutParams(dp(14), dp(14)))
+        }
         subtitle.addView(label(summary, 15f, summaryInk), LinearLayout.LayoutParams(0, -1, 1f).apply {
             rightMargin = dp(5)
         })
@@ -369,7 +397,7 @@ internal class KmeerRenderReference(
                 page.root.place(header, h = if (large) (width / 2.5f).toInt() else dp(60),
                     top = geometry.flanHeaderTop)
                 if (large) {
-                    header.place(art("home_top_bg_card", stretch = true).apply { tag = "kmeer-top-card" })
+                    header.place(art("home_top_bg_card", stretch = true).apply { tag = "kmeer-flan-header-card" })
                     header.place(art("home_top_ico_logo", fallback = "titleBar.logo").action("logo"), w = -2, h = width / 10, start = width / 8,
                         top = (width / 7.2f).toInt())
                     val size = (width / 4.9655f).toInt()

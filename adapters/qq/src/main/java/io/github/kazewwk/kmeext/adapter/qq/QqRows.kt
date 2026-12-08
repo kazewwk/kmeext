@@ -58,6 +58,7 @@ internal class QqRows(private val runtime: QqRuntime) {
     private val installed = WeakHashMap<View, Boolean>()
     private val native = QqRowColors()
     private val geometry = QqConversationRowGeometry()
+    private val authorClocks = QqHomeClocks(runtime, geometry)
     private val summaryChips = WeakHashMap<View, TextView>()
     private val nativeSizes = WeakHashMap<View, Float>()
     private val titleDefault = StateValue(ThemeColor(0xff444444.toInt()))
@@ -118,7 +119,10 @@ internal class QqRows(private val runtime: QqRuntime) {
         runtime.after("list.extendText", Feature.COMPONENTS) { call, _ ->
             val view = call.receiver as? View ?: return@after
             val index = call.args.getOrNull(1) as? Int ?: return@after
-            if (rowOf(view) != null && index in 0..1) applyTime(view, index)
+            val row = rowOf(view) ?: return@after
+            if (index !in 0..1) return@after
+            applyTime(view, index)
+            if (runtime.theme(view.context)?.model?.layout?.get("main")?.kmeerModule in setOf("breeze", "rrine")) apply(row)
         }
         runtime.after("list.summary", Feature.COMPONENTS) { call, _ ->
             val view = call.receiver as? View ?: return@after
@@ -196,7 +200,8 @@ internal class QqRows(private val runtime: QqRuntime) {
             return
         }
         if (model.components.listItem == null && model.components.avatar == null && model.icons.isEmpty()) return
-        val children = row.tree().filter { it !== summaryChips[row] }.toList()
+        val clockTag = "qq-kmeer-conversation-clock"
+        val children = row.tree { it.tag == clockTag }.filter { it !== summaryChips[row] && it.tag != clockTag }.toList()
         val texts = children.filterIsInstance<TextView>()
         val nativeFill = fills[row]?.get()?.takeIf { it in children }
         val card = children.firstOrNull { it.idName() == "aua" } ?: nativeFill ?: row
@@ -226,7 +231,7 @@ internal class QqRows(private val runtime: QqRuntime) {
         }
         val flan = module == "scarlet"
         val ling = module == "rrine"
-        val customTime = flan || ling
+        val customTime = flan || ling || module == "breeze"
         val themedTimeBackground = !customTime && model.hasQqTimeBackground()
         val rowViews = ConversationViews(card, title = title, time = time.takeIf { themedTimeBackground },
             content = content, extra = highlight, badge = badge,
@@ -419,7 +424,15 @@ internal class QqRows(private val runtime: QqRuntime) {
             }
         }
         if (kmeer && ctx.features.allows(Feature.LAYOUT)) {
-            geometry.apply(row, card, checkNotNull(module), avatars.firstOrNull(), title, content, time)
+            val homeModule = checkNotNull(module)
+            geometry.apply(row, card, homeModule, avatars.firstOrNull(), title, content, time)
+            if (homeModule in setOf("breeze", "rrine")) {
+                val summaryWidget = content ?: children.firstOrNull { it.isType(QqFinders.SINGLE_LINE) && it.inQqSummary() }
+                ctx.style(activity, Feature.COMPONENTS) {
+                    authorClocks.apply(it, row, card, homeModule, time, rowTitle, summaryWidget,
+                        item, readableSurface ?: qqSurfaceColor(null, theme.dark))
+                }
+            }
         }
         ctx.style(activity, Feature.AVATAR) { styler ->
             if (kmeer) avatars.forEach(styler.avatar::restore) else avatars.forEach(styler.avatar::qqAvatar)
@@ -547,6 +560,7 @@ internal class QqRows(private val runtime: QqRuntime) {
     }
 
     private fun restore(row: View) {
+        authorClocks.remove(row)
         pinnedLabels.remove(row)
         rowSurfaces.remove(row)
         summaryChips.remove(row)?.let { (it.parent as? ViewGroup)?.removeView(it) }
@@ -570,6 +584,7 @@ internal class QqRows(private val runtime: QqRuntime) {
     }
 
     fun restoreCustom(activity: Activity) {
+        authorClocks.remove(activity)
         native.restore(activity)
         geometry.restore(activity)
         nativeSizes.keys.toList().filter { it.context.activity() === activity }.forEach(::restoreSizes)
@@ -737,9 +752,10 @@ internal class QqRows(private val runtime: QqRuntime) {
     }
 
     private fun installTimeDraw() {
-        runtime.hook(runtime.named(QqFinders.SINGLE_LINE, "drawText", Canvas::class.java), Feature.COMPONENTS,
+        val drawText = runtime.named(QqFinders.SINGLE_LINE, "drawText", Canvas::class.java)
+        runtime.hook(drawText, Feature.COMPONENTS,
             HookCallbacks(replace = { call, next ->
-                val view = (call.receiver as? View)?.takeIf { it in timeBacks || it in timeDividers || it in flanClocks }
+                val view = (call.receiver as? View)?.takeIf { it in timeBacks || it in timeDividers || it in flanClocks || authorClocks.ownsExtent(it) }
                 val previous = drawingTime.get()
                 drawingTime.set(view)
                 try { next() } finally { if (previous == null) drawingTime.remove() else drawingTime.set(previous) }
@@ -749,7 +765,11 @@ internal class QqRows(private val runtime: QqRuntime) {
             val params = arrayOf(Canvas::class.java, IntArray::class.java, Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!)
             val member = if (name == "draw") runtime.named(extend, name, *params)
                 else runtime.named(extend, name, *params, String::class.java)
-            runtime.hook(member, Feature.COMPONENTS, HookCallbacks(before = { call ->
+            if (drawText != null && member != null) authorClocks.canReplaceExtents = true
+            runtime.hook(member, Feature.COMPONENTS, HookCallbacks(replace = { call, next ->
+                val view = drawingTime.get()
+                if (view != null && authorClocks.suppresses(view, call.receiver)) null else next()
+            }, before = { call ->
                 val view = drawingTime.get() ?: return@HookCallbacks
                 val extents = QqReflect.read(view, "mExtendTexts") as? Array<*> ?: return@HookCallbacks
                 if (extents.take(2).none { it === call.receiver }) return@HookCallbacks

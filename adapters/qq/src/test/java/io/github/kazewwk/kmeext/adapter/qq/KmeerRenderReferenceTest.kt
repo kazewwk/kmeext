@@ -64,6 +64,8 @@ class KmeerRenderReferenceTest {
             val width = page.root.width
             assertEquals(page.dp(179) + width / 8, page.tagged("kmeer-page-card").top)
             assertNull(page.root.findViewWithTag<View>("kmeer-top-card"))
+            assertEquals(page.dp(180), (page.tagged("kmeer-flan-header-card").parent as View).top)
+            assertEquals((width / 2.5f).toInt(), page.tagged("kmeer-flan-header-card").height)
             assertEquals(page.dp(180), page.tagged("kmeer-home-header").top)
             assertEquals((width / 2.5f).toInt(), page.tagged("kmeer-home-header").height)
             assertEquals(page.statusBar() + page.dp(113) + (width / 2.5f).toInt(), page.viewport().top)
