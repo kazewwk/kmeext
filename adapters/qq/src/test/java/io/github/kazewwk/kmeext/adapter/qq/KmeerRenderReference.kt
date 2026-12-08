@@ -559,7 +559,17 @@ internal class KmeerRenderReference(
                     translationY = dp(45).toFloat()
                 }
                 row.addView(cell, LinearLayout.LayoutParams(dp(cellWidth), dp(cellHeight)))
-                cell.addView(art("home_popmenu_ico_$slot"), LinearLayout.LayoutParams(dp(50), dp(50)))
+                val key = when (slot) {
+                    "scan" -> "popup.scan"
+                    "mod" -> "tab.flanModule"
+                    "set" -> "tab.flanSettings"
+                    "xx" -> "tab.flanMessage"
+                    "lxr" -> "tab.flanContacts"
+                    else -> "tab.flanDiscover"
+                }
+                cell.addView(art("home_popmenu_ico_$slot", key).apply {
+                    if (drawable == null) setImageDrawable(qqFlanBaseIcon(resources, slot))
+                }, LinearLayout.LayoutParams(dp(50), dp(50)))
                 cell.addView(label(caption, 12f, ink("home_pop_menu_textcolor", 0xff666666.toInt())).apply {
                     gravity = Gravity.CENTER
                 }, LinearLayout.LayoutParams(dp(50), dp(30)))

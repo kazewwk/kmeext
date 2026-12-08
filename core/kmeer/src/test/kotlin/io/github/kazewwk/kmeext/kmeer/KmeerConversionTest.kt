@@ -155,6 +155,7 @@ class KmeerConversionTest {
             "home_popmenu_ico_lxr" to image(simple),
             "home_popmenu_ico_kj" to image(simple),
             "home_popmenu_ico_mod" to image(simple),
+            "home_popmenu_ico_set" to image(simple),
             "home_tab_ico_search" to image(simple),
             "home_item_bg_untop" to image(simple),
             "home_card_bg" to image(png),
@@ -220,7 +221,7 @@ class KmeerConversionTest {
         assertEquals(JsonPrimitive(120), style.at("layout", "main", "listBottomFade"))
         assertEquals(JsonPrimitive(245), style.at("layout", "main", "collapsedListHeight"))
         assertEquals(JsonPrimitive(false), style.at("layout", "chat", "selfAvatarVisible"))
-        for (role in listOf("expandFlan", "flanMessage", "flanContacts", "flanDiscover", "search")) {
+        for (role in listOf("expandFlan", "flanMessage", "flanContacts", "flanDiscover", "flanModule", "flanSettings", "search")) {
             assertNotNull(style.at("icons", "tab.$role"))
         }
         assertNull(style.at("icons").jsonObject["popup.mod"])

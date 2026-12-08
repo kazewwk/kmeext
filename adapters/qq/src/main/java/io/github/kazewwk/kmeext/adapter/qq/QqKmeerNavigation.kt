@@ -2,6 +2,8 @@
 package io.github.kazewwk.kmeext.adapter.qq
 
 import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
@@ -15,6 +17,40 @@ internal enum class QqTabDestination(val page: String, val label: String, val ic
     CONTACTS("contacts", "联系人", "tab.contacts"),
     SPACE("discover", "动态", "tab.discover"),
     CHANNEL("channel", "频道", "tab.channel"),
+}
+
+internal enum class QqFlanShortcut(val label: String, val slot: String, val icon: String) {
+    SCAN("扫码", "scan", "popup.scan"),
+    MODULE("模块", "mod", "tab.flanModule"),
+    SETTINGS("设置", "set", "tab.flanSettings");
+
+    fun route(activity: Activity): QqNavigationAction.Route? {
+        val intent = when (this) {
+            SCAN -> (activity.qqDrawerRoute("scan") as? QqNavigationAction.Route)?.intent ?: return null
+            MODULE -> Intent().setClassName("io.github.kazewwk.kmeext", "io.github.kazewwk.kmeext.ui.MainActivity")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            SETTINGS -> {
+                val fragment = "${QqFinders.MOBILE}.setting.main.MainSettingFragment"
+                try {
+                    activity.classLoader.loadClass(fragment)
+                } catch (_: ClassNotFoundException) {
+                    return null
+                }
+                // The QQ settings API opens this fragment in its public fragment activity.
+                Intent().setClassName(activity.packageName, "${QqFinders.MOBILE}.activity.QPublicFragmentActivity")
+                    .putExtra("public_fragment_class", fragment)
+            }
+        }
+        val component = checkNotNull(intent.component)
+        val info = try {
+            activity.packageManager.getActivityInfo(component, 0)
+        } catch (_: PackageManager.NameNotFoundException) {
+            return null
+        }
+        return QqNavigationAction.Route(intent).takeIf {
+            info.enabled && info.applicationInfo.enabled && (component.packageName == activity.packageName || info.exported)
+        }
+    }
 }
 
 internal class QqHomeShortcuts(private val runtime: QqRuntime) {

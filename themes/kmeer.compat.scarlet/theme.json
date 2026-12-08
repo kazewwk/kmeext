@@ -585,6 +585,14 @@
         "tab.flanDiscover": {
           "qhd": "assets/kmeer/home_popmenu_ico_kj.qhd.png",
           "preferred": "qhd"
+        },
+        "tab.flanModule": {
+          "qhd": "assets/kmeer/home_popmenu_ico_mod.qhd.png",
+          "preferred": "qhd"
+        },
+        "tab.flanSettings": {
+          "qhd": "assets/kmeer/home_popmenu_ico_set.qhd.png",
+          "preferred": "qhd"
         }
       },
       "dark": {

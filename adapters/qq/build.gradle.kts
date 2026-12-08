@@ -26,6 +26,7 @@ val qqSampleConverter by configurations.creating
 dependencies {
     api(project(":android:engine"))
     implementation(project(":manager:data"))
+    implementation(libs.androidx.core.ktx)
     compileOnly(libs.libxposed.api)
     add(qqSampleConverter.name, project(":core:kmeer"))
     add(qqSampleConverter.name, libs.imageio.webp)
@@ -35,7 +36,7 @@ dependencies {
 
 
 // The module can restore Kmeer's default shortcuts even when an older converted bundle
-// replaced every inherited asset reference. The Flan launcher also lacks a published QQ slot.
+// replaced every inherited asset reference. Package the Flan menu's base artwork for the same reason.
 abstract class PackQqInputFallbacks : Sync() {
     @get:OutputDirectory abstract val resourceDirectory: DirectoryProperty
 }
@@ -51,7 +52,9 @@ val qqInputFallbacks = tasks.register<PackQqInputFallbacks>("packQqInputFallback
         }
     }
     from(rootProject.layout.projectDirectory.dir("themes/kmeer.compat.scarlet/assets/kmeer")) {
-        include("home_popmenu_ico_open.qhd.png")
+        include("home_popmenu_ico_open.qhd.png", "home_popmenu_ico_scan.qhd.png",
+            "home_popmenu_ico_mod.qhd.png", "home_popmenu_ico_set.qhd.png",
+            "home_popmenu_ico_channel.svg")
         into("kmeext-qq-home")
     }
 }

@@ -35,10 +35,8 @@ internal object KmeerSlots {
         id.startsWith("lab_") || id in setOf("side_top_bg_lab", "side_top_ico_lab", "setting_item_ico_lab") ->
             Unmapped("Kmeer 管理器实验室入口或页面", "kmeer_management")
         id.startsWith("toast_") -> Unmapped("Kmeer 管理器提示浮窗的图标与插图", "kmeer_management")
-        id in setOf("side_top_bg_mod", "side_top_ico_mod", "side_bottom_ico_mod", "home_popmenu_ico_mod") ->
+        id in setOf("side_top_bg_mod", "side_top_ico_mod", "side_bottom_ico_mod") ->
             Unmapped("Kmeer 管理器模块选择入口", "kmeer_management")
-        id == "home_popmenu_ico_set" ->
-            Unmapped("官方 QQ 与微信首页加号菜单没有 Kmeer 自绘菜单的设置入口", "no_host_surface")
         id in setOf("side_bottom_bg_downleft", "side_bottom_bg_downright") ->
             Unmapped("官方 QQ 抽屉与微信设置列表没有 Kmeer 抽屉底部左右双面板装饰区", "no_host_surface")
         else -> Unmapped("官方 QQ 与微信页面未发现与 $id 相对应的独立界面元素", "no_host_surface")
@@ -206,7 +204,7 @@ internal object KmeerSlots {
         icons("home_tab_ico_", "tab", "xx" to "message", "lxr" to "contacts", "kj" to "discover")
         icons("home_popmenu_ico_", "popup", "scan" to "scan")
         icons("home_popmenu_ico_", "tab", "open" to "expandFlan", "xx" to "flanMessage",
-            "lxr" to "flanContacts", "kj" to "flanDiscover")
+            "lxr" to "flanContacts", "kj" to "flanDiscover", "mod" to "flanModule", "set" to "flanSettings")
         add(Kind.CUSTOM, "home_tab_bg_sweet" to "components.tabBar")
         icons("home_", "list", "item_ico_top" to "pinned",
             "item_ico_untop" to "unpinned", "top_ico_listopen" to "expand", "top_ico_listclose" to "collapse",
@@ -236,9 +234,6 @@ internal object KmeerSlots {
             "side_top_ico_set" to "drawer.settings", "side_top_ico_scan" to "drawer.scan",
             "side_top_re_ico" to "drawer.refresh", "side_slide_control_ico" to "drawer.expand")
 
-        for (key in listOf("mod", "set")) {
-            put("home_popmenu_ico_$key", Rule(Kind.OMIT, "icons.popup.*", "Kmeer popup action has no equivalent host plus-menu entry"))
-        }
         for (key in listOf("side_top_ico_lab", "side_bottom_ico_mod", "lab_top_bg_edit", "lab_top_ico_logo", "side_top_ico_mod",
             "setting_item_ico_lab")) {
             put(key, Rule(Kind.OMIT, "", "Kmeer-only entry or page"))

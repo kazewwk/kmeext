@@ -36,7 +36,7 @@
 | `home_head_ico_frame` | 主页头像框 | `icons.titleBar.avatarFrame` | ➕ |
 | `home_tab_ico_xx` / `_lxr` / `_kj` | 底栏消息、联系人、动态图标 | `icons.tab.message` / `tab.contacts` / `tab.discover` | ➕ |
 | `home_tab_ico_open` | 悬浮底栏展开按钮 | `icons.tab.expand` + `layout.main.floatingTabButton` | ➕ 原标签页控件仍接收点击 |
-| `home_popmenu_ico_xx/lxr/kj/scan/mod/set/open` | Kmeer 自有弹出菜单的图标 | `icons.popup.*`（映射到宿主加号菜单条目） | ➕（只覆盖宿主已有条目） |
+| `home_popmenu_ico_xx/lxr/kj/scan/mod/set/open` | Kmeer 芙兰菜单的图标 | `icons.tab.flan*`、`icons.tab.expandFlan`、`icons.popup.scan` | ✅（芙兰导航，扫码素材也供 QQ 加号菜单使用） |
 | `home_pop_menu_bg` / `_textcolor` | 弹出菜单底图与文字 | `components.popupMenu` | ➕ |
 | `home_msgbox_ico` / `home_msgbox_ico_unmsg` | 消息盒子图标、未读红点 | `icons.list.unreadDot` | ➕ |
 | `home_item_title_textcolor` / `_time_textcolor` / `_content_textcolor` / `_excontent_textcolor` | 会话标题、时间、摘要、高亮摘要文字色 | `components.listItem.titleColor` / `timeColor` / `contentColor` / `extraColor` | ➕ |

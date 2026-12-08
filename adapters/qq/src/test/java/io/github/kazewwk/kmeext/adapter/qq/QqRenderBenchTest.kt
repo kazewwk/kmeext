@@ -4,10 +4,14 @@ import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.Application
 import android.app.Instrumentation
+import android.content.ComponentName
+import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.drawable.BitmapDrawable
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
@@ -15,6 +19,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.ImageView
 import com.tencent.mobileqq.activity.MultiForwardActivity
 import com.tencent.mobileqq.activity.QPublicFragmentActivity
 import com.tencent.mobileqq.activity.SplashActivity
@@ -503,6 +508,106 @@ class QqRenderBenchTest {
         }
     }
 
+    @Test fun flanMenuCoordinatesOpenNativeAndManagerIntentsN4b() = withThemes { loaded ->
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.scarlet")
+        Host(temp.root, theme).use { host ->
+            val packageManager = shadowOf(host.activity.packageManager)
+            registerFlanActivities(host.activity)
+            val content = host.activity.findViewById<View>(android.R.id.content)
+            fun openMenu() {
+                host.show("home", false)
+                host.awaitArtwork()
+                tap(content, checkNotNull(content.control("展开快捷导航")))
+                host.awaitNavigation()
+            }
+            fun topRow(vararg labels: String): List<View> {
+                val cells = labels.map { checkNotNull(content.control("QQ $it")) }
+                val row = cells.first().parent as ViewGroup
+                assertEquals(cells, (0 until row.childCount).map(row::getChildAt))
+                assertTrue(cells.maxOf { it.width } - cells.minOf { it.width } <= 1)
+                return cells
+            }
+            for ((label, target) in flanActivities) {
+                openMenu()
+                topRow("扫码", "频道", "模块", "设置")
+                tap(content, checkNotNull(content.control("QQ $label")))
+                val intent = checkNotNull(shadowOf(host.activity).nextStartedActivity)
+                assertEquals(target, intent.component)
+                when (label) {
+                    "扫码" -> {
+                        assertEquals("Conversation", intent.getStringExtra("from"))
+                        assertTrue(intent.getLongExtra("start_time", 0) > 0)
+                    }
+                    "模块" -> assertTrue(intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+                    "设置" -> assertEquals("com.tencent.mobileqq.setting.main.MainSettingFragment",
+                        intent.getStringExtra("public_fragment_class"))
+                }
+            }
+            for ((label, target) in flanActivities) {
+                packageManager.removeActivity(target)
+                openMenu()
+                assertNull(content.control("QQ $label"))
+                topRow(*(listOf("扫码", "频道", "模块", "设置").filter {
+                    it == "频道" || content.control("QQ $it") != null
+                }.toTypedArray()))
+            }
+            val channel = checkNotNull(content.control("QQ 频道"))
+            val row = channel.parent as View
+            assertEquals(row.width - row.paddingLeft - row.paddingRight, channel.width)
+            tap(content, channel)
+            assertNull(shadowOf(host.activity).nextStartedActivity)
+            host.assertNoHostErrors("Flan activity shortcuts")
+        }
+    }
+
+    @Test fun railArtworkAndSelectionStayIndependentN4b() = withThemes { loaded ->
+        val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
+        Host(temp.root, resolver.resolve("kmeer.compat.usagi")).use { host ->
+            for (module in listOf("usagi", "amai", "breeze")) for (dark in listOf(false, true)) {
+                RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
+                host.publish(resolver.resolve("kmeer.compat.$module"))
+                val breeze = module == "breeze"
+                val fixture = host.show(if (breeze) "discover" else "home", dark)
+                host.awaitArtwork()
+                val content = host.activity.findViewById<View>(android.R.id.content)
+                val selected = checkNotNull(content.control(if (breeze) "动态" else "消息"))
+                val rail = selected.parents().drop(2).first()
+                val dot = rail.tree().single { it.tag == "qq-navigation-selected-dot" }
+                assertSame(selected.parent, dot.parent)
+                assertEquals(fixture.dp(6), dot.width)
+                assertEquals(dot.width, dot.height)
+                val image = selected.tree().filterIsInstance<ImageView>().single()
+                val drawable = image.drawable as BitmapDrawable
+                val slot = if (breeze) "kj" else "xx"
+                val original = BitmapFactory.decodeFile(themes.resolve(
+                    "kmeer.compat.$module/assets/kmeer/home_tab_ico_$slot.qhd.png").absolutePath)
+                try {
+                    assertTrue("$module $dark navigation must keep the supplied pigment", original.sameAs(drawable.bitmap))
+                } finally {
+                    original.recycle()
+                }
+                assertNull(drawable.colorFilter)
+                assertNull(image.colorFilter)
+                assertTrue("$module $dark rail selection contrast", navigationDotContrast(content, dot) >= 3.0)
+            }
+        }
+    }
+
+    private val flanActivities = linkedMapOf(
+        "扫码" to ComponentName("com.tencent.mobileqq", "com.tencent.mobileqq.qrscan.activity.ScannerActivity"),
+        "模块" to ComponentName("io.github.kazewwk.kmeext", "io.github.kazewwk.kmeext.ui.MainActivity"),
+        "设置" to ComponentName("com.tencent.mobileqq", "com.tencent.mobileqq.activity.QPublicFragmentActivity"),
+    )
+
+    private fun registerFlanActivities(activity: Activity) {
+        val manager = shadowOf(activity.packageManager)
+        for ((label, component) in flanActivities) {
+            val info = manager.addActivityIfNotPresent(component)
+            info.exported = label == "模块"
+            manager.addOrUpdateActivity(info)
+        }
+    }
+
     private fun tap(root: View, target: View, hold: Boolean = false) {
         val position = IntArray(2).also(target::getLocationInWindow)
         val origin = IntArray(2).also(root::getLocationInWindow)
@@ -879,12 +984,14 @@ class QqRenderBenchTest {
     }
 
     @Test fun captureBottomNavigationN4() {
-        assumeTrue("Run the N4 QQ navigation captures", phase == "after" && suffix == "qqnav")
+        val n4b = suffix == "qqnav-n4b"
+        assumeTrue("Run the QQ navigation captures", phase == "after" && (suffix == "qqnav" || n4b))
         val originals = KmeerReferenceAssets(File(checkNotNull(System.getProperty("kmeext.qq.referenceDir"))))
         val output = File(checkNotNull(System.getProperty("kmeext.qq.shotDirectory"))).apply { mkdirs() }
         withThemes { loaded ->
             val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
             Host(temp.root, resolver.resolve("kmeer.compat.hana")).use { host ->
+                if (n4b) registerFlanActivities(host.activity)
                 fun capture(module: String, dark: Boolean = false, expanded: Boolean = false) {
                     RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
                     val theme = resolver.resolve("kmeer.compat.$module")
@@ -921,26 +1028,61 @@ class QqRenderBenchTest {
                     val visibleRows = if (expanded) emptySequence() else fixture.rows.asSequence()
                     val labels = visibleRows.filter { insideAuditViewport(it.row, viewport, theme, dark) }
                         .flatMap { it.row.tree() }.filter { it.qqWindowY() >= content.qqWindowY() + top }
-                    val navigationLabels = if (expanded) listOf("消息", "联系人", "动态", "频道")
+                    val flanLabels = listOf("扫码", "频道", "模块", "设置", "消息", "联系人", "动态")
+                    val navigationLabels = if (expanded && module == "scarlet") flanLabels
                         .mapNotNull { content.control("QQ $it") }.asSequence().flatMap { it.tree() } else emptySequence()
                     val audit = output.resolve("audit").apply { mkdirs() }
                     auditQqText(audit.resolve("$key.tsv"), content, 540, (labels + navigationLabels).asIterable())
-                    val icons = when {
-                        expanded -> listOf("QQ 消息", "QQ 联系人", "QQ 动态", "QQ 频道", "收起快捷导航")
+                    val iconLabels = when {
+                        expanded && module == "scarlet" -> flanLabels.map { "QQ $it" } + "收起快捷导航"
+                        expanded -> listOf("消息", "联系人", "动态", "频道", "收起快捷导航")
                         module in expectedLauncher -> listOf("展开快捷导航")
                         module == "breeze" -> listOf("联系人", "动态")
                         else -> listOf("消息", "联系人", "动态")
-                    }.associateWith { label ->
+                    }
+                    val icons = iconLabels.filter { n4b || content.control(it) != null }.associateWith { label ->
                         checkNotNull(content.control(label)).tree().filterIsInstance<android.widget.ImageView>().first()
                     }
                     auditBottomIcons(audit.resolve("$key-icons.tsv"), content, icons)
-
+                    val dot = content.findViewWithTag<View>("qq-navigation-selected-dot")
+                    if (n4b && module in setOf("amai", "usagi")) checkNotNull(dot) { "$key rail indicator" }
+                    if (dot != null) {
+                        val contrast = navigationDotContrast(content, dot)
+                        audit.resolve("$key-indicator.tsv").writeText("contrast\n$contrast\n")
+                        assertTrue("$key rail indicator contrast", contrast >= 3.0)
+                    }
                     host.assertNoHostErrors(key)
                 }
                 for (module in bases) capture(module)
                 capture("scarlet", expanded = true)
-                capture("hana", dark = true)
+                if (n4b) {
+                    capture("scarlet", dark = true, expanded = true)
+                    capture("hana", expanded = true)
+                    capture("usagi", dark = true)
+                } else capture("hana", dark = true)
             }
+        }
+    }
+
+    private fun navigationDotContrast(pane: View, dot: View): Double {
+        val dotPosition = IntArray(2).also(dot::getLocationInWindow)
+        val panePosition = IntArray(2).also(pane::getLocationInWindow)
+        val x = dotPosition[0] - panePosition[0] + dot.width / 2
+        val y = dotPosition[1] - panePosition[1] + dot.height / 2
+        val pixel = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        fun sample(): ThemeColor {
+            val canvas = Canvas(pixel).apply { translate(-x.toFloat(), -y.toFloat()) }
+            pane.draw(canvas)
+            return ThemeColor(pixel.getPixel(0, 0))
+        }
+        return try {
+            val foreground = sample()
+            dot.alpha = 0f
+            pixel.eraseColor(Color.TRANSPARENT)
+            ColorContrast.ratio(foreground, sample())
+        } finally {
+            dot.alpha = 1f
+            pixel.recycle()
         }
     }
 
@@ -958,7 +1100,7 @@ class QqRenderBenchTest {
             }
             val origin = IntArray(2).also(pane::getLocationInWindow)
             file.bufferedWriter().use { writer ->
-                writer.appendLine("label\tpeakRatio")
+                writer.appendLine("label\tpeakRatio\tV2")
                 for ((label, image) in icons) {
                     val position = IntArray(2).also(image::getLocationInWindow)
                     val startX = position[0] - origin[0]
@@ -971,7 +1113,8 @@ class QqRenderBenchTest {
                             if (foreground != background) peak = maxOf(peak, ColorContrast.ratio(foreground, background))
                         }
                     }
-                    writer.appendLine("$label\t$peak")
+                    val artwork = if (label.endsWith("频道")) "pastel vector" else "original artwork exempt"
+                    writer.appendLine("$label\t$peak\t$artwork")
                 }
             }
         } finally {
@@ -998,7 +1141,8 @@ class QqRenderBenchTest {
 
     private fun save(file: File, kmeext: View, reference: View?, top: Int = 0) {
         val columns = if (reference == null) 1 else 2
-        val width = if (suffix in setOf("r3", "dark", "qq4", "qqnav")) 1080 / columns else if (reference == null) 620 else 600
+        val width = if (suffix in setOf("r3", "dark", "qq4", "qqnav", "qqnav-n4b")) 1080 / columns
+            else if (reference == null) 620 else 600
         val scale = width.toFloat() / kmeext.width
         val height = ((kmeext.height - top) * scale).toInt()
         val bitmap = Bitmap.createBitmap(width * columns, height + 32, Bitmap.Config.ARGB_8888)

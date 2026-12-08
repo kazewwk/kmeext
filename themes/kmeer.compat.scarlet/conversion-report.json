@@ -282,10 +282,9 @@
     {
       "id": "home_popmenu_ico_mod",
       "source": "resource",
-      "status": "ignored",
-      "reason": "Kmeer 管理器模块选择入口; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_management",
-      "target": "icons.popup.*"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.tab.flanModule"
     },
     {
       "id": "home_popmenu_ico_open",
@@ -305,10 +304,9 @@
     {
       "id": "home_popmenu_ico_set",
       "source": "resource",
-      "status": "ignored",
-      "reason": "官方 QQ 与微信首页加号菜单没有 Kmeer 自绘菜单的设置入口; original retained in kmeer-resources.json",
-      "reasonCode": "no_host_surface",
-      "target": "icons.popup.*"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.tab.flanSettings"
     },
     {
       "id": "home_popmenu_ico_xx",
