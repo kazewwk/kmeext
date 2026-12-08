@@ -1783,6 +1783,159 @@ class QqRenderBenchTest {
         KmeerReferenceAssets(File(checkNotNull(System.getProperty("kmeext.qq.referenceDir"))))
     }
 
+    @Test fun secondaryCaptionsStayTransparentAcrossKmeerBases() = withThemes { loaded ->
+        val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
+        Host(temp.root, resolver.resolve("kmeer.compat.hana")).use { host ->
+            for (module in bases) {
+                host.publish(resolver.resolve("kmeer.compat.$module"))
+                for (dark in listOf(false, true)) {
+                    RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
+                    for (screen in listOf("forward", "assistant")) {
+                        val fixture = host.show(screen, dark)
+                        val content = host.activity.findViewById<View>(android.R.id.content)
+                        if (screen == "forward") {
+                            val nav = checkNotNull(QqViewSignals(host.activity).secondaryNav)
+                            assertEquals("$module forward navigation height", fixture.dp(64), nav.height)
+                            tap(content, checkNotNull(nav.control("返回")))
+                            assertEquals("返回", fixture.lastClickedHostControl)
+                        }
+                        assertSecondaryCaptions(content, screen == "assistant")
+                        host.assertNoHostErrors("$module $screen dark=$dark")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun assertSecondaryCaptions(content: View, assistant: Boolean) {
+        val titles = if (assistant) setOf("群助手") else setOf("转发的聊天记录")
+        val labels = content.qqRenderedViews().filterIsInstance<TextView>().filter { it.text.isNotBlank() }.toList()
+        assertTrue("Visible secondary title", labels.any { it.text.toString() in titles })
+        assertTrue("Visible secondary entries", labels.any { it.text.toString() !in titles })
+        labels.forEach { label ->
+            val path = label.parents().takeWhile { view ->
+                view !== content && view !is androidx.recyclerview.widget.RecyclerView &&
+                    !(assistant && view.isType(QqFinders.SWIPE))
+            }
+            path.forEach { view ->
+                val background = view.background
+                if (background != null && !background.bounds.isEmpty) {
+                    val sample = Bitmap.createBitmap(128, 32, Bitmap.Config.ARGB_8888)
+                    try {
+                        val canvas = Canvas(sample)
+                        canvas.scale(sample.width.toFloat() / background.bounds.width(),
+                            sample.height.toFloat() / background.bounds.height())
+                        canvas.translate(-background.bounds.left.toFloat(), -background.bounds.top.toFloat())
+                        background.draw(canvas)
+                        val pixels = IntArray(sample.width * sample.height)
+                        sample.getPixels(pixels, 0, sample.width, 0, 0, sample.width, sample.height)
+                        assertTrue("${label.text} background on ${view.javaClass.simpleName}: ${background.javaClass.simpleName}",
+                            pixels.all { Color.alpha(it) == 0 })
+                    } finally { sample.recycle() }
+                }
+            }
+        }
+    }
+
+    @Test fun captureContactsAndSecondaryN12() {
+        assumeTrue("Run the N12 comparisons", phase == "after" && suffix == "qqnav-n12")
+        val originals = KmeerReferenceAssets(File(checkNotNull(System.getProperty("kmeext.qq.referenceDir"))))
+        val output = File(checkNotNull(System.getProperty("kmeext.qq.shotDirectory"))).apply { mkdirs() }
+        val prepared = File(checkNotNull(System.getProperty("kmeext.qq.samplesConverted")))
+        val cases = listOf(
+            Triple("forward", "hana", false), Triple("forward", "usagi", false), Triple("forward", "hana", true),
+            Triple("assistant", "usagi", false), Triple("assistant", "rrine", false),
+            Triple("contacts", "marisa", false), Triple("contacts", "miku", false), Triple("contacts", "hana", false),
+        )
+        val samples = listOf(Triple("miku", "hana", "无漂浮"), Triple("marisa", "scarlet", "静态"))
+            .associate { (name, module, marker) ->
+                val variants = checkNotNull(prepared.resolve(module).listFiles(File::isDirectory)).map { LoadedTheme.load(it.toPath()) }
+                val match = variants.single { marker in it.manifest.name.get() }
+                variants.filterNot { it === match }.forEach { it.source.close() }
+                name to match
+            }
+        val contrastIssues = mutableListOf<String>()
+        try {
+            withThemes { loaded ->
+                val resolver = ThemeResolver(InMemoryThemeRepository(loaded + samples.values))
+                Host(temp.root, resolver.resolve("kmeer.compat.hana")).use { host ->
+                    for ((screen, name, dark) in cases) {
+                        val sample = samples[name]
+                        val theme = if (sample == null) resolver.resolve("kmeer.compat.$name") else resolver.resolve(sample)
+                        val module = checkNotNull(theme.view(HostTarget.QQ).model.layout.getValue("main").kmeerModule)
+                        val source = originals.source(module, sample?.manifest?.name?.get(), qhd = true)
+                        val key = "$screen-$name-${if (dark) "dark" else "light"}"
+                        val qzs = screen != "contacts"
+                        RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
+                        if (screen == "forward") {
+                            host.publish(theme, KmeerLab(blur = KmeerLab.Blur(other = false)))
+                            host.show(screen, dark)
+                            host.awaitArtwork(480)
+                            captionRatios(host.activity.findViewById(android.R.id.content), "$key-sharp")
+                        }
+                        host.publish(theme, if (screen == "assistant") KmeerLab(blur = KmeerLab.Blur(other = true)) else KmeerLab())
+                        val fixture = host.show(screen, dark)
+                        host.awaitArtwork(480)
+                        val content = host.activity.findViewById<View>(android.R.id.content)
+                        val reference = host.newFixture(screen, false)
+                        KmeerRenderReference(theme, theme.view(HostTarget.QQ, dark), reference, source,
+                            if (qzs) mapOf("blur_bg_other" to "true") else emptyMap()).assemble(screen)
+                        host.layout(reference.root, content.width, content.height)
+                        val status = if (qzs) {
+                            val window = host.activity.window
+                            val liveInk = if (window.decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR != 0)
+                                Color.BLACK else Color.WHITE
+                            val sourceInk = if (source.setting("other_bar_font_color") == "1") Color.WHITE else Color.BLACK
+                            CapturedStatusBar(window.statusBarColor, liveInk) to
+                                CapturedStatusBar(if (sourceInk == Color.BLACK) Color.WHITE else Color.BLACK, sourceInk)
+                        } else null
+                        val file = output.resolve("$key.png")
+                        save(file, content, reference.root, statusBars = status)
+                        if (qzs) {
+                            assertSecondaryCaptions(content, screen == "assistant")
+                            contrastIssues += captionRatios(content, key)
+                                .filter { (_, ratio) -> (ratio.toDoubleOrNull() ?: 0.0) < 4.5 }
+                                .map { (label, ratio) -> "$key $label $ratio:1" }
+                        } else {
+                            assertContactRendering(host.activity, fixture, name)
+                            if (sample != null) assertSampleContactRows(file, content, fixture)
+                        }
+                        host.assertNoHostErrors(key)
+                    }
+                }
+            }
+        } finally { samples.values.forEach { it.source.close() } }
+        assertTrue(contrastIssues.joinToString("\n"), contrastIssues.isEmpty())
+    }
+
+    private fun captionRatios(content: View, key: String): List<Pair<String, String>> {
+        val audit = temp.root.resolve("$key.tsv")
+        auditQqText(audit, content, 540, content.qqRenderedViews().filter { view ->
+            val bounds = Rect()
+            view.getGlobalVisibleRect(bounds) && bounds.height() >= view.height
+        }.toList())
+        val ratios = audit.readLines().drop(1).map { it.split('\t') }.map { it[0] to it[3] }
+        println("$key minimum caption contrast ${ratios.mapNotNull { it.second.toDoubleOrNull() }.minOrNull()}")
+        return ratios
+    }
+
+    private fun assertSampleContactRows(file: File, content: View, fixture: QqRenderFixture) {
+        val image = ImageIO.read(file)
+        val width = image.width / 2
+        val scale = width.toFloat() / content.width
+        val top = image.height - (content.height * scale).toInt()
+        for (row in fixture.contactRows.filter { it.view.visibleOnScreen() }) {
+            val center = top + ((row.view.qqWindowY() - content.qqWindowY() + row.view.height / 2) * scale).roundToInt()
+            val ys = maxOf(top, center - 5) until minOf(image.height, center + 5)
+            // Both strips lie beyond the names and avatars on these two published wallpapers.
+            fun mean(from: Float, to: Float) = ys.flatMap { y ->
+                ((width * from).roundToInt() until (width * to).roundToInt()).map { x -> labLightness(image.getRGB(x, y)) }
+            }.average()
+            val delta = abs(mean(.37f, .47f) - mean(.713f, .813f))
+            assertTrue("${file.name} ${row.name.text} list backing ΔL*=$delta", delta <= 3.0)
+        }
+    }
+
     @Test fun captureMiniAppsChannelAndQzsStatusN8() {
         assumeTrue("Run only the N8 captures", phase == "after" && suffix == "qqnav" &&
             System.getProperty("kmeext.qq.shotCases") == "n8")
@@ -3320,13 +3473,13 @@ class QqRenderBenchTest {
         val columns = if (reference == null) 1 else 2
         val cleanContacts = suffix == "qqnav-n6b"
         val width = if (cleanContacts || suffix in setOf(
-                "r3", "dark", "qq4", "qqnav", "qqnav-n4b", "qqnav-n4c", "qqnav-n7b", "qqnav-n7c", "qqnav-n9", "qqnav-n10", "qqnav-n11",
+                "r3", "dark", "qq4", "qqnav", "qqnav-n4b", "qqnav-n4c", "qqnav-n7b", "qqnav-n7c", "qqnav-n9", "qqnav-n10", "qqnav-n11", "qqnav-n12",
             )) 1080 / columns
             else if (reference == null) 620 else 600
         val scale = width.toFloat() / kmeext.width
         val height = ((bottom - top) * scale).toInt()
         val captionHeight = if (cleanContacts) 0 else 32
-        val statusInContent = suffix in setOf("qqnav-n10", "qqnav-n11")
+        val statusInContent = suffix in setOf("qqnav-n10", "qqnav-n11", "qqnav-n12")
         val statusHeight = if (statusBars == null || statusInContent) 0 else 32
         val bitmap = Bitmap.createBitmap(width * columns, height + captionHeight + statusHeight, Bitmap.Config.ARGB_8888)
         try {
@@ -3348,7 +3501,7 @@ class QqRenderBenchTest {
                 if (statusBars != null && statusInContent) drawCapturedStatusBar(canvas, width, index, captionHeight,
                     if (index == 0) statusBars.first else statusBars.second)
             }
-            if (cleanContacts || suffix in setOf("qqnav-n7c", "qqnav-n9", "qqnav-n10", "qqnav-n11")) saveComparisonPng(file, bitmap)
+            if (cleanContacts || suffix in setOf("qqnav-n7c", "qqnav-n9", "qqnav-n10", "qqnav-n11", "qqnav-n12")) saveComparisonPng(file, bitmap)
             else file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         } finally { bitmap.recycle() }
     }

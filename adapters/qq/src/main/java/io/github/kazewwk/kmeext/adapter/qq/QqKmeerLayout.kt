@@ -195,12 +195,13 @@ internal fun ThemeView.qqQzsStatusBar(surface: SurfaceStyle): SurfaceStyle {
 
 internal fun SurfaceStyle.qqLabBlur(
     page: String, lab: KmeerLab.Blur?, qzsPage: Boolean = false, kmeer: Boolean = false,
+    defaultOtherBlur: Boolean? = null,
 ): SurfaceStyle {
     val enabled = when (page) {
         "main", "contacts" -> lab?.home
         "chat" -> lab?.chat
         "drawer" -> lab?.side
-        "secondary" -> if (qzsPage) lab?.other else false.takeIf { kmeer }
+        "secondary" -> if (qzsPage) lab?.other ?: defaultOtherBlur else false.takeIf { kmeer }
         // Old conversions stored the Kmeer "other" switch on the shared artwork.
         "other", "discover", "profile", "settings" -> false.takeIf { kmeer }
         else -> null

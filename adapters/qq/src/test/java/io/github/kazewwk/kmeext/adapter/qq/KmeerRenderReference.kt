@@ -26,6 +26,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.kazewwk.kmeext.render.InsetCardDrawable
 import io.github.kazewwk.kmeext.render.NinePatchFactory
+import io.github.kazewwk.kmeext.render.bitmap.StackBlur
 import io.github.kazewwk.kmeext.theme.ResolvedTheme
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Alignment
@@ -1352,7 +1353,13 @@ internal class KmeerRenderReference(
         val layer = (backup as? Background.Layers)?.layers?.filterIsInstance<Background.Image>()?.firstOrNull()
             ?: backup as? Background.Image
         val home = key == "home_main_bg_1"
-        val bitmap = original?.image(key) ?: layer?.src?.normal?.takeIf { home }?.let(::bitmap) ?: return null
+        val qzs = key == "other_main_bg_1"
+        val raw = original?.image(key) ?: layer?.src?.normal?.takeIf { home || qzs }?.let(::bitmap) ?: return null
+        // QzsBG.java:146–157 applies C1770 to the decoded Other bitmap before fitting it.
+        val bitmap = if (qzs && setting("blur_bg_other") in setOf("true", "1")) {
+            Bitmap.createScaledBitmap(raw, maxOf(1, raw.width / 8), maxOf(1, raw.height / 8), true)
+                .copy(Bitmap.Config.ARGB_8888, true).also { StackBlur().blur(it, 25) }
+        } else raw
         val module = model.layout["main"]?.kmeerModule
         val side = key == "side_main_bg_1"
         val defaultMode = when {

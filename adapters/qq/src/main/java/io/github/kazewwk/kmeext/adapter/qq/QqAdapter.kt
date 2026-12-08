@@ -60,13 +60,15 @@ class QqAdapter : HostAdapter, PageAvatarSource {
 
     override fun surface(activity: Activity, page: String, theme: ThemeView, conversation: String?): SurfaceStyle {
         if (usesNativePage(page, theme)) return SurfaceStyle()
-        val qzsPage = page == "secondary" && (activity.javaClass.name == QqPages.FORWARD_HISTORY ||
+        val forward = page == "secondary" && activity.javaClass.name == QqPages.FORWARD_HISTORY
+        val qzsPage = page == "secondary" && (forward ||
             (runtime?.isGroupAssistant(activity) ?: QqViewSignals(activity).isGroupAssistant))
+        val kmeer = theme.model.layout["main"]?.kmeerModule != null
         return theme.qqDefaultTransparency(page, when (page) {
             "contacts" -> theme.qqContactsSurface()
             "drawer" -> theme.qqKmeerDrawerSurface()
             "secondary" -> theme.qqSecondarySurface().let { surface ->
-                if (qzsPage && theme.model.layout["main"]?.kmeerModule != null)
+                if (qzsPage && kmeer)
                     theme.qqQzsStatusBar(surface) else surface
             }
             "login" -> {
@@ -81,7 +83,7 @@ class QqAdapter : HostAdapter, PageAvatarSource {
             else -> super.surface(activity, page, theme, conversation)
         }).let { theme.qqWallpaperGeometry(it, page) }.qqLabBlur(
             page, runtime?.ctx?.kmeerLab?.overrides?.blur, qzsPage,
-            kmeer = theme.model.layout["main"]?.kmeerModule != null,
+            kmeer = kmeer, defaultOtherBlur = true.takeIf { forward && kmeer },
         )
     }
 

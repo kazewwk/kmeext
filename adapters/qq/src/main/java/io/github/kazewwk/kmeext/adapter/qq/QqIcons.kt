@@ -136,7 +136,10 @@ internal object QqIcons {
                 }
             }
             "secondary" -> signals.secondaryNav?.let {
-                addAll(find(it, "secondary", labels("left" to "返回|back", "right" to "设置|群助手设置|更多|menu")))
+                val forward = kmeerModule != null && it.context.activity()?.javaClass?.name == QqPages.FORWARD_HISTORY
+                val targets = find(it, "secondary", labels("left" to "返回|back", "right" to "设置|群助手设置|更多|menu"))
+                // Kmeer hides the history navigation (C1943.java:63–65). Keep QQ's usable back glyph.
+                addAll(targets.filterNot { target -> forward && target.key == "secondary.left" })
             }
         }
     }.distinctBy { it.view to it.compound }

@@ -102,6 +102,13 @@ class WindowStylers internal constructor(
     fun text(view: TextView, color: io.github.kazewwk.kmeext.theme.model.StateValue<io.github.kazewwk.kmeext.theme.model.ThemeColor>) =
         visuals.text(view, color)
 
+    /** For bare text drawn directly over the page wallpaper. */
+    fun wallpaperText(view: TextView,
+                      color: io.github.kazewwk.kmeext.theme.model.StateValue<io.github.kazewwk.kmeext.theme.model.ThemeColor>,
+                      minimumRatio: Double,
+                      setter: (View, android.content.res.ColorStateList) -> Unit) =
+        visuals.customText(view, color, view.textColors, setter, minimumRatio, wallpaperOnly = true)
+
     var hasScene: Boolean = false
         internal set
     internal var wechatBackdrop: ViewGroup? = null

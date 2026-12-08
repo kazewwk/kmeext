@@ -8,8 +8,11 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
+import io.github.kazewwk.kmeext.engine.Feature
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.IconSpec
+import io.github.kazewwk.kmeext.theme.model.StateValue
+import io.github.kazewwk.kmeext.theme.model.ThemeColor
 import io.github.kazewwk.kmeext.theme.model.VisualState
 import java.util.WeakHashMap
 
@@ -19,7 +22,7 @@ internal const val QQ_GROUP_ASSISTANT_LIST_TOP_DP = 110
 internal class QqSecondaryHeader(private val runtime: QqRuntime) {
     private data class Mount(
         val root: FrameLayout, val native: View, val originalVisibility: Int,
-        val header: FrameLayout, val fold: ImageView, val theme: ThemeView,
+        val header: FrameLayout, val title: TextView, val fold: ImageView, val theme: ThemeView,
     )
     private val mounts = WeakHashMap<Activity, Mount>()
 
@@ -33,6 +36,8 @@ internal class QqSecondaryHeader(private val runtime: QqRuntime) {
         val preference = QqFoldPreference(runtime.ctx.app.getSharedPreferences("kmeext_qq_home_fold", 0),
             module, listOfNotNull("secondary", initial?.toString()).joinToString(":"))
         val folded = preference.folded(initial ?: true)
+        val titleInk = if (theme.dark) theme.model.color("textPrimary")?.argb ?: 0xfff3f1f6.toInt()
+            else 0xff666666.toInt()
         val mount = mounts[activity]?.takeIf { it.root === root && it.native === nav && it.theme === theme &&
             it.header.parent === root } ?: run {
             restore(activity)
@@ -83,9 +88,7 @@ internal class QqSecondaryHeader(private val runtime: QqRuntime) {
                 setSingleLine()
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                val ink = if (theme.dark) theme.model.color("textPrimary")?.argb ?: 0xfff3f1f6.toInt()
-                    else 0xff666666.toInt()
-                setTextColor(ink)
+                setTextColor(titleInk)
             }
             header.addView(title, FrameLayout.LayoutParams(-1, root.dp(60), Gravity.TOP or Gravity.START).apply {
                 marginStart = root.dp(75)
@@ -94,8 +97,9 @@ internal class QqSecondaryHeader(private val runtime: QqRuntime) {
             })
             root.addView(header, FrameLayout.LayoutParams(-1, root.dp(QQ_GROUP_ASSISTANT_LIST_TOP_DP)))
             nav.visibility = View.INVISIBLE
-            Mount(root, nav, original, header, fold, theme).also { mounts[activity] = it }
+            Mount(root, nav, original, header, title, fold, theme).also { mounts[activity] = it }
         }
+        runtime.ctx.style(activity, Feature.COMPONENTS) { it.qqSecondaryText(mount.title, StateValue(ThemeColor(titleInk))) }
         mount.fold.contentDescription = if (folded) "展开群助手" else "收起群助手"
         mount.fold.setOnClickListener {
             preference.setFolded(!folded)

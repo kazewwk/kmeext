@@ -107,8 +107,11 @@ internal class VisualStyles(
         }
     }
 
-    fun customText(view: View, color: StateValue<ThemeColor>?, original: ColorStateList, setter: (View, ColorStateList) -> Unit) {
-        applyText(view, color, original, "textColor") { host, next -> if (next != null) setter(host, next) }
+    fun customText(view: View, color: StateValue<ThemeColor>?, original: ColorStateList, setter: (View, ColorStateList) -> Unit,
+                   minimumRatio: Double? = null, wallpaperOnly: Boolean = false) {
+        applyText(view, color, original, "textColor", minimumRatio = minimumRatio, wallpaperOnly = wallpaperOnly) { host, next ->
+            if (next != null) setter(host, next)
+        }
     }
 
     fun link(view: TextView?, color: StateValue<ThemeColor>?) {
@@ -141,13 +144,15 @@ internal class VisualStyles(
     private fun applyText(
         view: View, color: StateValue<ThemeColor>?, original: ColorStateList?, key: String,
         tintedBackground: Int? = null, minimumRatio: Double? = null, sourceColor: ThemeColor? = null,
+        wallpaperOnly: Boolean = false,
         setter: (View, ColorStateList?) -> Unit,
     ) {
         color ?: return
         val changesForView = changes.getOrPut(view, ::linkedMapOf)
         changesForView.remove("$key.layout")?.invoke(view)
         val tint = tintedBackground?.let(::ColorDrawable)
-        fun resolve(host: View) = contrast.colors(host, color, original, key == "hintColor", minimumRatio, sourceColor) {
+        fun resolve(host: View) = contrast.colors(host, color, original, key == "hintColor",
+            minimumRatio = minimumRatio, sourceColor = sourceColor, wallpaperOnly = wallpaperOnly) {
             if (it === host && tint != null) tint else pendingGlass[it]
         } ?: original
         remember(view, key) { setter(it, original) }

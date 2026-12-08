@@ -33,6 +33,30 @@ internal fun QqRuntime.qqTitleSurfaceColor(bar: View, background: Background?, d
 internal fun WindowStylers.qqReadableText(view: TextView, requested: StateValue<ThemeColor>?, background: Int) =
     text(view, qqReadableStates(requested, view.currentTextColor, background))
 
+internal fun WindowStylers.qqForwardLabels(container: View, ink: StateValue<ThemeColor>?) {
+    val labels = container.tree().filterIsInstance<TextView>().filter { it.text.isNotBlank() }.toList()
+    (sequenceOf(container) + labels.asSequence().flatMap { it.parents().takeWhile { parent -> parent !== container } })
+        .distinct().filter { it.background != null }.forEach { background(it, Background.None) }
+    labels.forEach { qqSecondaryText(it, ink) }
+}
+
+internal fun WindowStylers.qqSecondaryText(label: TextView, ink: StateValue<ThemeColor>?) {
+    val radius = label.shadowRadius
+    val dx = label.shadowDx
+    val dy = label.shadowDy
+    val shadow = label.shadowColor
+    val density = label.resources.displayMetrics.density
+    onVisualRestore(label, "qq:secondaryShadow") { view ->
+        (view as TextView).setShadowLayer(radius, dx, dy, shadow)
+    }
+    wallpaperText(label, ink ?: StateValue(ThemeColor(label.currentTextColor)), minimumRatio = 6.0) { view, colors ->
+        val text = view as TextView
+        text.setTextColor(colors)
+        val inverse = text.currentTextColor.inv() and 0x00ffffff
+        text.setShadowLayer(2f * density, 0f, density, 0x66000000 or inverse)
+    }
+}
+
 internal fun qqReadableStates(requested: StateValue<ThemeColor>?, original: Int, background: Int): StateValue<ThemeColor> {
     fun protect(color: ThemeColor?) = color?.let { ThemeColor(qqReadableColor(it.argb, background)) }
     val state = requested ?: StateValue()

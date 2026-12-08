@@ -30,15 +30,21 @@ internal class TextContrast(private val wallpaper: () -> BackgroundLayerView?) {
 
     fun colors(
         view: View, requested: StateValue<ThemeColor>, original: ColorStateList?, hint: Boolean = false,
-        minimumRatio: Double? = null, sourceColor: ThemeColor? = null, pendingGlass: (View) -> Drawable? = { null },
+        minimumRatio: Double? = null, sourceColor: ThemeColor? = null, wallpaperOnly: Boolean = false,
+        pendingGlass: (View) -> Drawable? = { null },
     ): ColorStateList? {
-        val background = background(view, hint, pendingGlass)
+        val background = background(view, hint, pendingGlass, wallpaperOnly)
         val minimum = minimumRatio ?: minimum(view)
         if (sourceColor != null && ColorContrast.ratio(sourceColor, background) >= minimum) return original
+        fun readable(color: ThemeColor): ThemeColor? = protect(color, background, minimum) ?: if (wallpaperOnly) {
+            val dark = ColorContrast.lightness(color, 0.0)
+            val light = ColorContrast.lightness(color, 1.0)
+            if (ColorContrast.ratio(dark, background) >= ColorContrast.ratio(light, background)) dark else light
+        } else null
         fun adjust(color: ThemeColor?, vararg state: Int): ThemeColor? = color?.let {
-            protect(it, background, minimum) ?: original?.getColorForState(state, original.defaultColor)?.let(::ThemeColor)
+            readable(it) ?: original?.getColorForState(state, original.defaultColor)?.let(::ThemeColor)
         }
-        val normal = requested.normal?.let { protect(it, background, minimum) }
+        val normal = requested.normal?.let(::readable)
         if (normal == null && !requested.hasVariants) return original
         val transformed = StateValue(
             normal,
@@ -55,11 +61,12 @@ internal class TextContrast(private val wallpaper: () -> BackgroundLayerView?) {
     fun color(view: View, requested: Int, original: Int, pendingGlass: (View) -> Drawable? = { null }): Int =
         protect(ThemeColor(requested), background(view, false, pendingGlass), minimum(view))?.argb ?: original
 
-    private fun background(view: View, hint: Boolean, pendingGlass: (View) -> Drawable?): ThemeColor {
+    private fun background(view: View, hint: Boolean, pendingGlass: (View) -> Drawable?, wallpaperOnly: Boolean = false): ThemeColor {
         view.getLocationInWindow(targetPosition)
         val area = textArea(view, hint).also { it.offset(targetPosition[0].toFloat(), targetPosition[1].toFloat()) }
         var gathered = ThemeColor.TRANSPARENT
-        var current: View? = view
+        // The host window background sits behind the wallpaper itself.
+        var current: View? = view.takeUnless { wallpaperOnly }
         while (current != null) {
             val drawable = pendingGlass(current) ?: current.background
             if (drawable != null) {
