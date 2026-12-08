@@ -313,6 +313,8 @@ Kmeer 深色表面优先延用主题有色强调或标题的色相，再回落�
 ### 3.7 icons（图标）
 
 逐个替换宿主图标。值为图片、状态对象（`normal`/`pressed`/`selected`/`disabled`），或 `{ "tint": "#…" }` 只改着色；`"none"` 表示保留宿主原图。
+QQ 聊天的图片图标默认保留原色。单色资源可在图片分档对象声明 `{"qhd":"assets/icon.png","tintable":true}`，允许对比度校正。
+
 
 ```json
 "icons": {

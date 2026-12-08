@@ -221,6 +221,15 @@ class ModelValidatorTest {
         assertTrue(style.warnings.any { it.location.endsWith("tabBar.icons.bogus") })
     }
 
+    @Test fun `image tinting requires an explicit declaration`() {
+        val icons = model("""
+            {"icons":{"input.voice":{"qhd":"assets/voice.png","tintable":true},
+                      "input.album":{"qhd":"assets/album.png"}}}
+        """).icons
+        assertTrue(assertIs<IconSpec.Image>(icons["input.voice"]).tintable)
+        assertFalse(assertIs<IconSpec.Image>(icons["input.album"]).tintable)
+    }
+
     @Test fun `bubble patch state and ordinary-image inset requirements preserve fallbacks`() {
         val style = model("""
             {"components":{"bubble":{

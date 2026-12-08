@@ -70,19 +70,25 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
                 } else themeIcon
                 if (artwork == null) return@mapNotNull null
                 val bounds = nativeGlyphBounds(view)
-                Triple(view, artwork, minOf(bounds.width(), bounds.height()).takeIf { it > 0 }
-                    ?: minOf(view.width, view.height))
+                val size = minOf(bounds.width(), bounds.height()).takeIf { it > 0 } ?: minOf(view.width, view.height)
+                val tintable = artwork === themeIcon &&
+                    (icons[key]?.forState(VisualState.NORMAL) as? IconSpec.Image)?.tintable == true
+                InputGlyph(view, artwork, size, tintable)
             }
-            val glyphSize = replacements.minOfOrNull { it.third } ?: 0
+            val glyphSize = replacements.minOfOrNull { it.size } ?: 0
             if (glyphSize > 0) {
-                for ((view, artwork) in replacements) {
+                for ((view, artwork, _, tintable) in replacements) {
                     val originalTint = view.imageTintList
-                    if (module != null) view.imageTintList = null
-                    val correction = if (module == null) null else contrast.filter(view, artwork, styler)
+                    val originalFilter = view.colorFilter
+                    view.imageTintList = null
+                    view.clearColorFilter()
+                    val correction = if (tintable) contrast.filter(view, artwork, styler) else null
                     images.override(view, QqGlyphDrawable(artwork, glyphSize, correction = correction), image = true)
                     styler.onVisualRestore(view, "qq:inputIcon") {
                         images.restore(it)
-                        if (module != null) (it as ImageView).imageTintList = originalTint
+                        val icon = it as ImageView
+                        icon.imageTintList = originalTint
+                        icon.colorFilter = originalFilter
                     }
                 }
             }
@@ -90,14 +96,18 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
                 val tint = theme.model.components.inputBar?.iconTint
                 val colors = (tint as? Tint.Color)?.color ?: theme.model.tokens.colors["icon"]
                 if (tint != Tint.None && colors != null) {
-                    candidates.forEach { (icon, _, _) -> styler.readableIconTint(icon, colors) }
+                    candidates.filter { (icon, _, _) -> replacements.none { it.view === icon } }
+                        .forEach { (icon, _, _) ->
+                            if (icon.drawable?.isMonochrome() != false) styler.readableIconTint(icon, colors)
+                        }
                 }
             }
         }
 
         val send = signals.send as? TextView ?: return
         if (module == null && send.hasQqSendIcon()) return
-        val artwork = icons["input.send"]?.let { drawable(send, it, sendStates = true) }
+        val sendSpec = icons["input.send"]
+        val artwork = sendSpec?.let { drawable(send, it, sendStates = true) }
         if (artwork == null) {
             if (theme != null && module != null) {
                 val accent = theme.model.color("accent") ?: ThemeColor(0xfff57882.toInt())
@@ -116,7 +126,16 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
         val contentDescription = send.contentDescription
         val density = send.resources.displayMetrics.density
         val padding = if (module == "hana") 0 else (density * 3).roundToInt()
-        val correction = if (module == null) null else contrast.filter(send, artwork, styler, excludeBackground = true)
+        val tintable = sendSpec != null && VisualState.entries.all { state ->
+            when (val icon = sendSpec.forState(state)) {
+                is IconSpec.Image -> icon.tintable && runtime.image(send, icon.src)?.isMonochrome() == true
+                IconSpec.None, null -> true
+                else -> false
+            }
+        }
+        val correction = if (tintable) {
+            contrast.filter(send, artwork, styler, excludeBackground = true)
+        } else null
         val graphic = QqGlyphDrawable(artwork, 0, padding, square = module == "hana", correction = correction)
         val nativeTint = send.backgroundTintList
         send.backgroundTintList = null
@@ -173,6 +192,8 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
         styler.background(editor, Background.None)
     }
 
+    private data class InputGlyph(val view: ImageView, val artwork: Drawable, val size: Int, val tintable: Boolean)
+
     private fun builtIn(view: View, module: String, key: String): Drawable? {
         val slot = shortcuts[key] ?: return null
         val bitmap = defaults.getOrPut(module to slot) {
@@ -186,9 +207,7 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
         fun image(state: VisualState) = (spec.forState(state) as? IconSpec.Image)?.src?.let { runtime.image(view, it) }
         val normal = image(VisualState.NORMAL) ?: return null
         if (spec !is IconSpec.States && !sendStates) return normal
-        val disabled = image(VisualState.DISABLED)?.also {
-            if (sendStates && spec.forState(VisualState.DISABLED) == spec.forState(VisualState.NORMAL)) it.alpha = 120
-        }
+        val disabled = image(VisualState.DISABLED)
         return StateDrawableFactory.drawables(
             VisualStates(normal, image(VisualState.PRESSED), image(VisualState.SELECTED), disabled)
         )
@@ -201,6 +220,7 @@ internal class QqArtworkContrast {
     fun filter(
         view: View, drawable: Drawable, styler: WindowStylers, excludeBackground: Boolean = false,
     ): LightingColorFilter? {
+        if (!drawable.isMonochrome()) return null
         val background = styler.paintedColor(view, excluding = view.takeIf { excludeBackground })
         val originalBounds = drawable.copyBounds()
         val originalState = drawable.state
@@ -240,6 +260,31 @@ internal class QqArtworkContrast {
         return LightingColorFilter(Color.rgb(multiply, multiply, multiply), Color.rgb(add, add, add))
     }
 
+}
+
+/** An authored bitmap with multiple pigments keeps its entire palette. */
+internal fun Drawable.isMonochrome(): Boolean {
+    val bitmap = (current as? BitmapDrawable)?.bitmap ?: return true
+    val row = IntArray(bitmap.width)
+    var first: Int? = null
+    var grey = true
+    var uniform = true
+    for (y in 0 until bitmap.height) {
+        bitmap.getPixels(row, 0, bitmap.width, 0, y, bitmap.width, 1)
+        for (pixel in row) {
+            if (Color.alpha(pixel) < 128) continue
+            val r = Color.red(pixel)
+            val g = Color.green(pixel)
+            val b = Color.blue(pixel)
+            if (maxOf(r, g, b) - minOf(r, g, b) > 3) grey = false
+            val base = first
+            if (base == null) first = pixel
+            else if (maxOf(kotlin.math.abs(r - Color.red(base)), kotlin.math.abs(g - Color.green(base)),
+                    kotlin.math.abs(b - Color.blue(base))) > 5) uniform = false
+            if (!grey && !uniform) return false
+        }
+    }
+    return true
 }
 
 internal fun TextView.hasQqSendIcon(): Boolean =
