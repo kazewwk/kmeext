@@ -1128,14 +1128,18 @@ private class WechatWallpaperAssets(
         val path = crop.path
         val size = loader.bounds(path) ?: return Geometry(0)
         val sourceRows = DecodeMath.height(size)
-        if (sourceRows <= crop.minimumRows) return Geometry(size)
-        val sample = loader.decode(path, 48, 120, FitMode.FIT) ?: return Geometry(size)
-        val keep = try { artworkRows(sample) } finally { sample.recycle() }
-        if (keep == 1f) return Geometry(size)
+        if (sourceRows == crop.minimumRows) return Geometry(size)
+        val needsMatte = sourceRows < crop.minimumRows
+        val keep = if (needsMatte) 1f else {
+            val sample = loader.decode(path, 48, 120, FitMode.FIT) ?: return Geometry(size)
+            try { artworkRows(sample) } finally { sample.recycle() }
+        }
+        if (!needsMatte && keep == 1f) return Geometry(size)
         val bitmap = loader.decode(path, 0, 0, FitMode.NATIVE) ?: return Geometry(size)
         try {
             val rows = maxOf((bitmap.height * keep).roundToInt(), crop.minimumRows).coerceAtMost(bitmap.height)
-            val cropped = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, rows)
+            val cropped = if (needsMatte) extendWallpaperMatte(bitmap, crop.minimumRows)
+            else Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, rows)
             try {
                 val output = ByteArrayOutputStream()
                 if (!cropped.compress(Bitmap.CompressFormat.PNG, 100, output)) return Geometry(size)
@@ -1148,6 +1152,31 @@ private class WechatWallpaperAssets(
         } finally {
             bitmap.recycle()
         }
+    }
+
+    private fun extendWallpaperMatte(image: Bitmap, height: Int): Bitmap {
+        val result = Bitmap.createBitmap(image.width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(result)
+        val top = (height - image.height) / 2
+        val bottom = top + image.height
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        val width = image.width.toFloat()
+        canvas.drawBitmap(image, null, android.graphics.Rect(0, top, image.width, bottom), paint)
+        fun edge(row: Int, from: Int, to: Int, outer: Int, inner: Int) {
+            if (from >= to) return
+            val sample = android.graphics.Rect(0, row, image.width, row + 1)
+            val destination = android.graphics.Rect(0, from, image.width, to)
+            canvas.drawBitmap(image, sample, destination, null)
+            val color = image.getPixel(image.width / 2, row)
+            paint.shader = LinearGradient(0f, outer.toFloat(), 0f, inner.toFloat(),
+                color, color and 0x00ffffff, Shader.TileMode.CLAMP)
+            canvas.drawRect(0f, from.toFloat(), width, to.toFloat(), paint)
+            paint.shader = null
+        }
+        // Extend from the author's edge colors. Every original pixel still scales equally.
+        edge(0, 0, top, 0, top)
+        edge(image.height - 1, bottom, height, height, bottom)
+        return result
     }
 
     private fun artworkRows(bitmap: Bitmap): Float {

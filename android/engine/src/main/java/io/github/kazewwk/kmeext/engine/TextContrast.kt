@@ -89,6 +89,7 @@ internal class TextContrast(private val wallpaper: () -> BackgroundLayerView?) {
                 art.draw(it)
             }
         }
+        val hostPainter = if (layout == null) HostGlyphPainter.forView(view) else null
         val mask: ((Canvas) -> Unit)? = layout?.let { measured ->
             { canvas ->
                 val saved = canvas.save()
@@ -102,8 +103,12 @@ internal class TextContrast(private val wallpaper: () -> BackgroundLayerView?) {
                     canvas.restoreToCount(saved)
                 }
             }
-        } ?: { canvas -> drawAt(canvas, view, view::draw) }
-        val withoutInk: ((Canvas) -> Unit)? = if (layout == null && view.background != null) {
+        } ?: { canvas ->
+            drawAt(canvas, view) {
+                if (hostPainter != null) hostPainter.paint(view, it) else view.draw(it)
+            }
+        }
+        val withoutInk: ((Canvas) -> Unit)? = if (layout == null && hostPainter == null && view.background != null) {
             { canvas -> drawBackground(canvas, view) }
         } else null
         val scene = wallpaper()?.takeIf { it.isShown && it.width > 0 && it.height > 0 }

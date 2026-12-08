@@ -140,9 +140,12 @@ internal class KmeerStickerLayout(private val styles: VisualStyles) {
         val layout = textView?.layout
         val width = view.width
         val height = view.height
+        val hostPainter = if (layout == null) HostGlyphPainter.forView(view) else null
+        var inkOnly = layout != null
         val ink = glyph.read(width, height) { canvas ->
             if (layout == null) {
-                view.draw(canvas)
+                inkOnly = hostPainter?.paint(view, canvas) == true
+                if (!inkOnly) view.draw(canvas)
             } else {
                 val prior = layout.paint.color
                 try {
@@ -155,7 +158,7 @@ internal class KmeerStickerLayout(private val styles: VisualStyles) {
                 }
             }
         }
-        val fill = if (layout == null) view.background?.let { drawable -> backdrop.read(width, height, drawable::draw) }
+        val fill = if (!inkOnly) view.background?.let { drawable -> backdrop.read(width, height, drawable::draw) }
             else null
         val regions = ArrayList<Rect>()
         var line: Rect? = null
@@ -194,6 +197,31 @@ internal class KmeerStickerLayout(private val styles: VisualStyles) {
             if (pixels.size < width * height) pixels = IntArray(width * height)
             image.getPixels(pixels, 0, width, 0, 0, width, height)
             return pixels
+        }
+    }
+}
+
+/** Draw the custom text widget's ink on transparency without including its parent or bubble skin. */
+internal class HostGlyphPainter private constructor(private val draw: java.lang.reflect.Method) {
+    fun paint(view: View, canvas: Canvas): Boolean {
+        val save = canvas.save()
+        try {
+            canvas.translate(-view.scrollX.toFloat(), -view.scrollY.toFloat())
+            return runCatching { draw.invoke(view, canvas) }.isSuccess
+        } finally {
+            canvas.restoreToCount(save)
+        }
+    }
+
+    companion object {
+        private val methods = mutableMapOf<Class<*>, HostGlyphPainter?>()
+
+        fun forView(view: View): HostGlyphPainter? = methods.getOrPut(view.javaClass) {
+            generateSequence(view.javaClass as Class<*>) { it.superclass }.takeWhile { it != View::class.java }
+                .firstNotNullOfOrNull { type ->
+                    runCatching { type.getDeclaredMethod("onDraw", Canvas::class.java).apply { isAccessible = true } }
+                        .getOrNull()?.let(::HostGlyphPainter)
+                }
         }
     }
 }
