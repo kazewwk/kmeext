@@ -47,6 +47,7 @@ import io.github.kazewwk.kmeext.visuallint.SceneKey
 import io.github.kazewwk.kmeext.visuallint.VisualLint
 import io.github.kazewwk.kmeext.visuallint.VisualReport
 import io.github.kazewwk.kmeext.visuallint.VisualScene
+import io.github.kazewwk.kmeext.visuallint.WallpaperArea
 import io.github.kazewwk.kmeext.theme.model.Background
 import java.nio.file.Files
 import java.nio.file.Path
@@ -1266,6 +1267,37 @@ class WechatScreenshotTest {
         report.finish()
     }
 
+    @Test fun visualLintUsesSettledWallpaperBoundsAndStillRejectsASolidFill() {
+        scene("main", false) { scene, _, decor ->
+            val fill = View(decor.context).apply { setBackgroundColor(Color.WHITE) }
+            decor.addView(fill, ViewGroup.LayoutParams(-1, -1))
+            var ready = false
+            val gate = android.view.ViewTreeObserver.OnPreDrawListener { ready }
+            decor.viewTreeObserver.addOnPreDrawListener(gate)
+            val offset = scene.dp(12)
+            val before = scene.title.bottom
+            val finish = Runnable {
+                scene.title.translationY = offset.toFloat()
+                ready = true
+            }
+            decor.postDelayed(finish, 32)
+            try {
+                val measured = snapshot(decor, null) {
+                    assertTrue(ready)
+                    val top = scene.title.bottom + scene.title.translationY.toInt()
+                    scene.visualScene(decor).copy(wallpaper = WallpaperArea(Rect(0, top, decor.width, top + scene.dp(56))))
+                }
+                val finding = measured.findings.single { it.rule.name == "V14" }
+                assertEquals(before + offset, finding.box.top)
+                ready = false
+                org.junit.Assert.assertThrows(IllegalStateException::class.java) { frame(decor) }
+            } finally {
+                decor.removeCallbacks(finish)
+                decor.viewTreeObserver.removeOnPreDrawListener(gate)
+            }
+        }
+    }
+
     @Test fun visualLintLocalSamples() {
         phase()
         val report = VisualReport(project.toFile(), localSample = true)
@@ -1425,6 +1457,7 @@ class WechatScreenshotTest {
             decor.viewTreeObserver.dispatchOnGlobalLayout()
             // Match ViewRootImpl when a listener cancels drawing to request a new layout.
             if (!decor.viewTreeObserver.dispatchOnPreDraw()) return retries
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
         }
         error("Pre-draw did not settle after remeasuring the WeChat scene")
     }
@@ -1432,13 +1465,20 @@ class WechatScreenshotTest {
     internal fun snapshot(
         decor: ViewGroup, name: String?, scene: VisualScene,
         native: Map<String, io.github.kazewwk.kmeext.visuallint.NativeControl> = emptyMap(),
+    ): Frame = snapshot(decor, name, native) { scene }
+
+    internal fun snapshot(
+        decor: ViewGroup, name: String?,
+        native: Map<String, io.github.kazewwk.kmeext.visuallint.NativeControl> = emptyMap(),
+        scene: () -> VisualScene,
     ): Frame {
         settleArtwork(decor)
+        val finalScene = scene()
         val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
         try {
             decor.draw(Canvas(bitmap))
             if (name != null) WechatScreenshotPng.write(bitmap, output.resolve("$name.png"))
-            return VisualLint(scene, bitmap, native).inspect()
+            return VisualLint(finalScene, bitmap, native).inspect()
         } finally {
             bitmap.recycle()
         }

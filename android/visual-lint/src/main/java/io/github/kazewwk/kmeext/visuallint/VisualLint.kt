@@ -220,12 +220,16 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
             }
             val drawable = if (control.iconUsesBackground) icon.background else (icon as? ImageView)?.drawable
             val author = control.authorArtwork || drawable?.chain()?.any { it is io.github.kazewwk.kmeext.render.ArtworkDrawable } == true
-            val chromatic = author && mask?.hasChromaticStrokes() == true
-            val contrast = mask?.let { localContrast(pixels, it, box, 12) }
-            val chroma = if (chromatic) localContrast(pixels, mask, box, 12, ::chromaDistance) else null
+            val inset = mask?.strokesOnPlate()
+            val stroke = inset ?: mask
+            val plate: ((Int, Int) -> Boolean)? = if (mask == null || inset == null) null else { x, y -> mask.alpha(x, y) >= 224 }
+            val contrast = stroke?.let { localContrast(pixels, it, box, 12, eligible = plate) }
+            val chromatic = author && stroke?.hasChromaticStrokes() == true
+            val chroma = if (chromatic) localContrast(pixels, stroke, box, 12, ::chromaDistance, eligible = plate) else null
             val measured = buildString {
                 append(if (contrast == null) "no measurable icon strokes" else "${number(contrast)}:1 (minimum 3:1)")
                 if (chroma != null) append(", Δab ${number(chroma)} (minimum 30)")
+                if (inset != null) append(" against the icon plate")
             }
             measurements += Finding(Rule.V2, icon.path(), box, measured)
             if ((contrast == null || contrast < 3.0) && (chroma == null || chroma < 30.0)) {

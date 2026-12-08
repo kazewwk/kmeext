@@ -95,7 +95,19 @@ class VisualLintTest {
             }
         }
         root.background = android.graphics.drawable.BitmapDrawable(root.resources, backdrop)
-        inspect(scene).expect(Rule.V1, false)
+        val readable = inspect(scene)
+        readable.expect(Rule.V1, false)
+        val threshold = 3.0  // This fixture uses 28sp text.
+        val oldSample = checkNotNull(localContrast(readable.pixels, glyph, glyph.ink()))
+        assertTrue("neighbouring pixels give a false alarm: $oldSample", oldSample < threshold)
+        System.getenv("KMEEXT_VISUAL_LINT_REPRO")?.let { output ->
+            val file = java.io.File(output, "v1-before.png")
+            val issue = Finding(Rule.V1, "patterned text fixture", glyph.ink(), "${number(oldSample)}:1 < $threshold:1")
+            RedlinePng.write(readable.pixels, listOf(issue), file)
+            java.io.File(output, "v1-measurements.tsv").writeText(
+                "${issue.measured}\t${readable.measurements.single { it.rule == Rule.V1 }.measured}\n"
+            )
+        }
         text.setTextColor(Color.WHITE)
         inspect(scene).expect(Rule.V1, true)
     }
@@ -174,6 +186,23 @@ class VisualLintTest {
         inspect(scene).expect(Rule.V2, false)
         root.setBackgroundColor(ink)
         inspect(scene).expect(Rule.V2, true)
+    }
+
+    @Test fun v2MeasuresTheMarkInsideAFilledIcon() {
+        val root = root(Color.BLACK)
+        val icon = android.widget.ImageView(context)
+        root.place(icon, 12, 12, 130, 130)
+        val scene = VisualScene(root, controls = listOf(Control(icon, "add", icon)))
+        for ((mark, bad) in listOf(Color.BLACK to false, 0xffdddddd.toInt() to true)) {
+            val source = Bitmap.createBitmap(130, 130, Bitmap.Config.ARGB_8888).apply {
+                eraseColor(Color.WHITE)
+                setPixels(IntArray(15 * 60) { mark }, 0, 15, 56, 35, 15, 60)
+            }
+            icon.setImageDrawable(android.graphics.drawable.BitmapDrawable(root.resources, source))
+            val frame = inspect(scene)
+            frame.expect(Rule.V2, bad)
+            assertTrue(frame.measurements.single { it.rule == Rule.V2 }.measured.contains("icon plate"))
+        }
     }
 
     @Test fun v3UsesRealTypefaceAndRejectsMojibake() {

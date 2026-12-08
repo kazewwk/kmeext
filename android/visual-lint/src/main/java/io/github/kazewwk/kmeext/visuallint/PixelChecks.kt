@@ -71,6 +71,38 @@ internal class Mask(val bounds: Rect, private val pixels: IntArray) {
         return chromatic >= maxOf(3, opaque / 20)
     }
 
+    fun strokesOnPlate(): Mask? {
+        val perimeter = mutableMapOf<Int, Int>()
+        var rim = 0
+        var opaque = 0
+        for (y in bounds.top until bounds.bottom) for (x in bounds.left until bounds.right) {
+            val pixel = color(x, y)
+            if (Color.alpha(pixel) < 224) continue
+            opaque++
+            if (directions.any { (dx, dy) -> alpha(x + dx, y + dy) < 224 }) {
+                val swatch = pixel and 0x00fcfcfc
+                perimeter[swatch] = (perimeter[swatch] ?: 0) + 1
+                rim++
+            }
+        }
+        val backing = perimeter.maxByOrNull { it.value } ?: return null
+        if (backing.value * 4 < rim * 3) return null
+        val strokes = IntArray(pixels.size)
+        var marks = 0
+        for (i in pixels.indices) {
+            val pixel = pixels[i]
+            if (Color.alpha(pixel) >= 224 && (
+                    abs(Color.red(pixel) - Color.red(backing.key)) > 4 ||
+                    abs(Color.green(pixel) - Color.green(backing.key)) > 4 ||
+                    abs(Color.blue(pixel) - Color.blue(backing.key)) > 4)
+            ) {
+                strokes[i] = pixel
+                marks++
+            }
+        }
+        return if (marks in maxOf(4, opaque / 50)..(opaque / 2)) Mask(bounds, strokes) else null
+    }
+
     fun ink(box: Rect = bounds, minAlpha: Int = 1): Rect {
         var left = box.right
         var top = box.bottom
