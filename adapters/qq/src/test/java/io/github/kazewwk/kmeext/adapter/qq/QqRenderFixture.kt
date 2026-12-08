@@ -123,6 +123,8 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
         if (screen == "drawer") drawer(root)
     }
 
+    private class FixtureUnreadBadge(context: android.content.Context) : TextView(context)
+
     private fun conversations(page: FrameLayout, screen: String) {
         val area = TitleAreaHeadLayout(activity).apply { setBackgroundColor(paper) }
         val heading = text("消息", 22f).apply { gravity = Gravity.CENTER }
@@ -166,6 +168,17 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
             fill.put(text("09:${42 - index}", 11f, muted), 53, 22, gravity = Gravity.END, top = 12)
             if (index < 2) fill.put(text("置顶", 10f, accent), 32, 19, gravity = Gravity.END, top = 37, end = 12)
             if (index == 4) fill.put(text("会员", 10f, tint("#855116", "#F8CA81")), 32, 19, gravity = Gravity.END, top = 37, end = 12)
+            if (screen == "home-n5" && index in 0..1) {
+                val unread = FixtureUnreadBadge(activity).apply {
+                    text = if (index == 0) "12" else "3"
+                    textSize = 11f
+                    contentDescription = if (index == 0) "未读数" else "免打扰"
+                    setSingleLine()
+                    gravity = Gravity.CENTER
+                    setTextColor(ink)
+                }
+                fill.put(unread, 33, 20, gravity = Gravity.END, top = 43, end = 15)
+            }
             val divider = View(activity).apply { setBackgroundColor(tint("#ECEEF1", "#3F4149")) }
             fill.put(divider, height = 1, gravity = Gravity.BOTTOM, start = 74)
             stack.addView(row, LinearLayout.LayoutParams(-1, dp(72)))

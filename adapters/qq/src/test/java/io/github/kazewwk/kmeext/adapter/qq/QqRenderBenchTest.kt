@@ -466,24 +466,28 @@ class QqRenderBenchTest {
         }
     }
 
-    @Test fun retainedTabBoundsKeepTheFoldControlAtTheListEdgeN4() = withThemes { loaded ->
+    @Test fun retainedTabBoundsKeepTheFoldControlAtTheListEdgeN5() = withThemes { loaded ->
         val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.rrine")
         Host(temp.root, theme).use { host ->
             val fixture = host.show("home", false)
             val content = host.activity.findViewById<View>(android.R.id.content)
-            val unfold = content.tree().filterIsInstance<Button>().single { it.text == "展开会话" }
+            val unfold = checkNotNull(content.control("展开会话列表"))
+            assertTrue(unfold is android.widget.ImageView)
             val list = checkNotNull(fixture.list)
             val collapsed = list.height
             val buttonBounds = android.graphics.Rect()
             val listBounds = android.graphics.Rect()
-            assertTrue(unfold.height >= fixture.dp(48))
-            assertEquals(1, unfold.lineCount)
+            assertEquals(fixture.dp(100), unfold.width)
+            assertEquals(fixture.dp(30), unfold.height)
             assertTrue(unfold.getGlobalVisibleRect(buttonBounds))
             assertTrue(list.getGlobalVisibleRect(listBounds))
             assertTrue("Fold control must stay below the native rows", buttonBounds.top >= listBounds.bottom)
-            assertTrue(unfold.performClick())
-            host.awaitArtwork()
+            tap(content, unfold)
+            host.awaitNavigation()
             assertTrue("Fold control expands the native QQ list", list.height > collapsed)
+            tap(content, checkNotNull(content.control("折叠会话列表")))
+            host.awaitNavigation()
+            assertEquals("Fold control collapses the native QQ list again", collapsed, list.height)
         }
     }
 
@@ -704,8 +708,9 @@ class QqRenderBenchTest {
             host.publish(theme, KmeerLab(fold = KmeerLab.Fold(cutSize = 6, initialFold = true, secondaryFold = true),
                 topScale = 150))
             val tall = host.show("home", false)
-            assertTrue(tall.list!!.height > firstHeight)
+            assertTrue(tall.list!!.height < firstHeight)
             assertTrue(tall.list!!.qqWindowY() > firstTop)
+            assertNull(host.activity.findViewById<View>(android.R.id.content).control("展开会话列表"))
             val collapsed = host.show("assistant", false).list!!.height
             assertTrue(collapsed < expanded)
         }
@@ -983,6 +988,159 @@ class QqRenderBenchTest {
         }
     }
 
+    @Test
+    @Config(qualifiers = "w411dp-h1000dp-xxhdpi")
+    fun foldSizesAndNativeRowGeometryN5() = withThemes { loaded ->
+        val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
+        Host(temp.root, resolver.resolve("kmeer.compat.usagi")).use { host ->
+            host.heightDp = 1000
+            for (module in listOf("usagi", "ocha", "rrine", "hana", "scarlet", "amai", "breeze")) {
+                val theme = resolver.resolve("kmeer.compat.$module")
+                val folds = module in setOf("usagi", "ocha", "rrine")
+                val counts = if (folds) 3..6 else 5..5
+                for (count in counts) {
+                    host.publish(theme, KmeerLab(fold = KmeerLab.Fold(cutSize = count, initialFold = true)))
+                    val fixture = host.show("home", false)
+                    host.awaitArtwork(650)
+                    val content = host.activity.findViewById<View>(android.R.id.content)
+                    val list = checkNotNull(fixture.list)
+                    val first = fixture.rows.first()
+                    assertEquals("$module row height", fixture.dp(80), first.row.height)
+                    assertEquals("$module avatar width", fixture.dp(52), first.avatar.width)
+                    assertEquals("$module avatar height", fixture.dp(52), first.avatar.height)
+                    assertEquals(fixture.dp(14), first.avatar.qqWindowY() - first.row.qqWindowY())
+                    fun x(view: View) = IntArray(2).also(view::getLocationInWindow)[0]
+                    assertEquals("$module avatar left", fixture.dp(if (module == "breeze") 35 else 38),
+                        x(first.avatar) - x(first.row))
+                    assertEquals("$module text leading gap", fixture.dp(10),
+                        x(first.name) - x(first.avatar) - first.avatar.width)
+                    val open = content.control("展开会话列表")
+                    if (folds) {
+                        checkNotNull(open)
+                        val nativeSearch = checkNotNull(QqViewSignals(host.activity).homeSearch)
+                        assertEquals("$module cut $count", fixture.dp(7 + count * 80), list.height - nativeSearch.height)
+                        val collapsed = list.height
+                        tap(content, open)
+                        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(140))
+                        assertEquals("Expanding must honor the 330ms start delay", collapsed, list.height)
+                        host.awaitNavigation()
+                        assertTrue("$module expanded after 660ms", list.height > collapsed)
+                        val close = checkNotNull(content.control("折叠会话列表"))
+                        assertTrue("$module fold control is on screen", close.visibleOnScreen())
+                        tap(content, close)
+                        val stored = host.activity.getSharedPreferences("kmeext_qq_home_fold", 0)
+                        assertTrue("$module collapse must reach its handler", stored.getBoolean("$module:true", false))
+                        host.awaitNavigation()
+                        host.assertNoHostErrors("$module folding cut $count")
+                        assertEquals("$module cut $count collapsed after toggling", collapsed, list.height)
+                    } else assertNull(open)
+                    val labels = first.row.tree().filterIsInstance<android.widget.TextView>().toList()
+                    assertEquals(qqHomeTitleSp(module) * first.name.resources.displayMetrics.scaledDensity, first.name.textSize, 1f)
+                    val top = labels.singleOrNull { it.text == "TOP" }
+                    if (module == "hana") {
+                        assertTrue(checkNotNull(top).isShown)
+                        assertTrue(top.qqWindowY() > first.name.qqWindowY())
+                    } else if (module == "scarlet") {
+                        assertNull(top)
+                        assertTrue(labels.none { it.text == "置顶" && it.isShown })
+                    }
+                }
+            }
+        }
+    }
+
+    @Test fun lingMessageBoxBindsItsOwnRowBackgroundN5() = withThemes { loaded ->
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.rrine")
+        Host(temp.root, theme).use { host ->
+            val fixture = host.show("home", false)
+            host.awaitArtwork(650)
+            val row = fixture.rows[2]
+            fun patch(): IntArray {
+                val paint = checkNotNull(row.fill.background)
+                val bitmap = Bitmap.createBitmap(180, 80, Bitmap.Config.ARGB_8888)
+                return try {
+                    val bounds = android.graphics.Rect(paint.bounds)
+                    paint.setBounds(0, 0, 180, 80)
+                    paint.draw(Canvas(bitmap))
+                    paint.bounds = bounds
+                    IntArray(180 * 80).also { bitmap.getPixels(it, 0, 180, 0, 0, 180, 80) }
+                } finally { bitmap.recycle() }
+            }
+            val original = patch()
+            val title = row.name.text
+            row.name.text = "消息盒子"
+            host.bindConversation(row)
+            assertTrue("The native message-box row must use its dedicated patch", !original.contentEquals(patch()))
+            row.name.text = title
+            host.bindConversation(row)
+            assertTrue("Rebinding an ordinary native row restores the conversation patch", original.contentEquals(patch()))
+        }
+    }
+
+    @Test fun captureFoldAndRowsN5() {
+        assumeTrue("Run the N5 QQ navigation captures", phase == "after" && suffix == "qqnav")
+        val originals = KmeerReferenceAssets(File(checkNotNull(System.getProperty("kmeext.qq.referenceDir"))))
+        val output = File(checkNotNull(System.getProperty("kmeext.qq.shotDirectory"))).apply { mkdirs() }
+        withThemes { loaded ->
+            val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
+            Host(temp.root, resolver.resolve("kmeer.compat.usagi")).use { host ->
+                val lightGeometry = mutableMapOf<String, List<Int>>()
+                for (dark in listOf(false, true)) {
+                    RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
+                    for (module in listOf("usagi", "ocha", "hana")) {
+                        val theme = resolver.resolve("kmeer.compat.$module")
+                        host.publish(theme, KmeerLab(fold = KmeerLab.Fold(cutSize = 5, initialFold = true)))
+                        val fixture = host.show("home-n5", dark)
+                        host.awaitArtwork(650)
+                        val content = host.activity.findViewById<View>(android.R.id.content)
+                        val viewport = checkNotNull(fixture.list)
+                        fun render(folded: Boolean, state: String) {
+                            val row = fixture.rows.first()
+                            val avatar = IntArray(2).also(row.avatar::getLocationInWindow)
+                            val bounds = listOf(viewport.qqWindowY(), viewport.height, row.row.height,
+                                avatar[0], avatar[1], row.avatar.width, row.avatar.height)
+                            val scene = "$module-$state"
+                            if (dark) assertEquals("$scene light and dark geometry", lightGeometry.getValue(scene), bounds)
+                            else lightGeometry[scene] = bounds
+                            val mode = if (dark) "dark" else "light"
+                            val key = "home-$module-$state-$mode"
+                            val reference = host.newFixture("home-n5", dark)
+                            val source = originals.source(module, "Kmeer $module", qhd = true)
+                            KmeerRenderReference(theme, theme.view(HostTarget.QQ, dark), reference, source,
+                                mapOf("h_fold" to folded.toString(), "cut_size" to "5")).assemble("home")
+                            host.layout(reference.root, content.width, content.height)
+                            val top = if (module == "hana") (viewport.qqWindowY() - content.qqWindowY() -
+                                fixture.dp(15)).coerceAtLeast(0) else 0
+                            save(output.resolve("$key.png"), content, reference.root, top)
+                            val labels = fixture.rows.asSequence()
+                                .filter { insideAuditViewport(it.row, viewport, theme, dark) }.flatMap { it.row.tree() }
+                            val audit = output.resolve("audit").apply { mkdirs() }
+                            auditQqText(audit.resolve("$key.tsv"), content, 540, labels.asIterable())
+                            if (module != "hana") {
+                                val caption = if (folded) "展开会话列表" else "折叠会话列表"
+                                val icon = checkNotNull(content.control(caption)) as android.widget.ImageView
+                                auditBottomIcons(audit.resolve("$key-icons.tsv"), content, mapOf(caption to icon))
+                            }
+                            host.assertNoHostErrors(key)
+                        }
+                        if (module == "hana") render(false, "pinned")
+                        else {
+                            val expand = checkNotNull(content.control("展开会话列表")) { "$module fold control" }
+                            val previous = viewport.height
+                            render(true, "folded")
+                            tap(content, expand)
+                            host.awaitNavigation()
+                            assertTrue("$module expansion", viewport.height > previous)
+                            render(false, "expanded")
+                            tap(content, checkNotNull(content.control("折叠会话列表")))
+                            host.awaitNavigation()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     @Test fun captureBottomNavigationN4() {
         val n4b = suffix == "qqnav-n4b"
         assumeTrue("Run the QQ navigation captures", phase == "after" && (suffix == "qqnav" || n4b))
@@ -1173,6 +1331,7 @@ class QqRenderBenchTest {
         private var controller: org.robolectric.android.controller.ActivityController<out Activity> =
             Robolectric.buildActivity(SplashActivity::class.java)
         val activity: Activity get() = controller.get()
+        var heightDp = 891
         val labOverrides: KmeerLab get() = ctx.kmeerLab.overrides
         val homeLayout get() = ctx.theme(activity)?.model?.layout?.get("main")
 
@@ -1268,15 +1427,17 @@ class QqRenderBenchTest {
             }
             activity.setContentView(fixture.root)
             settle()
-            fixture.rows.forEach { row ->
-                backend.hooks.getValue(ROW_FILL).after!!.invoke(HookCall(null, arrayOf(Conversation(row.pinned), row.fill)), null)
-            }
+            fixture.rows.forEach(::bindConversation)
             fixture.messages.forEach { message ->
                 val hook = backend.hooks.getValue(BIND)
                 hook.after!!.invoke(HookCall(Binder(message.row, message.self), emptyArray()), null)
             }
             settle()
             return fixture
+        }
+
+        fun bindConversation(row: QqRenderFixture.HomeRow) {
+            backend.hooks.getValue(ROW_FILL).after!!.invoke(HookCall(null, arrayOf(Conversation(row.pinned), row.fill)), null)
         }
 
         fun assertNoHostErrors(scene: String) {
@@ -1304,7 +1465,7 @@ class QqRenderBenchTest {
             }
         }
 
-        fun layout(root: View, w: Int = pixels(411), h: Int = pixels(891)) {
+        fun layout(root: View, w: Int = pixels(411), h: Int = pixels(heightDp)) {
             root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
             root.layout(0, 0, w, h)

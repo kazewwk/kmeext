@@ -96,7 +96,7 @@ object IconKeys {
         "contacts.newFriend", "contacts.groupNotice", "contacts.arrow",
         "settings.arrow", "settings.avatarFrame", "secondary.left", "secondary.right", "dialog.close",
         "list.unpinned", "list.expand", "list.collapse", "list.expandBottom", "list.unreadDotActive",
-        "tab.expand", "drawer.expand", "drawer.refresh",
+        "tab.expand", "drawer.expand", "drawer.refresh", "homeHeader.fold",
         "drawer.helpArrow", "drawer.walletArrow", "drawer.groupsArrow", "drawer.favoritesArrow", "drawer.filesArrow",
     )
 

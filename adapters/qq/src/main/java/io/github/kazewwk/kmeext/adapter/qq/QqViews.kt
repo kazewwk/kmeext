@@ -38,6 +38,7 @@ internal object QqReflect {
                 method.parameterCount == args.size && method.parameterTypes.zip(args).all { (type, value) ->
                     value == null && !type.isPrimitive || value != null && (type.isInstance(value) ||
                         type == Int::class.javaPrimitiveType && value is Int ||
+                        type == Float::class.javaPrimitiveType && value is Float ||
                         type == Boolean::class.javaPrimitiveType && value is Boolean)
                 }
             }?.invoke(instance, *args)

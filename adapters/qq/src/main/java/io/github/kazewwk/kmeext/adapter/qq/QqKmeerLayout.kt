@@ -285,14 +285,24 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
             controls.removeFold(activity)
             return
         }
+        var kmeerHeight: Int? = null
         if (home != null) {
             val root = signals.content ?: activity.window.decorView
             val geometry = QqKmeerHomeGeometry(home, root.width.takeIf { it > 0 } ?: list.width, density,
                 root.qqStatusBarHeight(), lab.topScale, root.qqImeVisible())
             val binding = layouts.getOrPut(list) { QqViewGeometry(list) }
+            val module = home.kmeerModule
+            val bottom = root.height - geometry.bottomReserve
+            if (module.qqHasKmeerFold()) {
+                val rows = lab.fold?.cutSize ?: home.collapsedListHeight?.let { ((it - 5f) / 80f).toInt() } ?: 5
+                kmeerHeight = controls.kmeerFoldedHeight(activity, signals, checkNotNull(theme), checkNotNull(module),
+                    rows.coerceIn(3, 6), lab.fold?.initialFold ?: home.qqFoldedByDefault(), lab.fold?.initialFold,
+                    geometry.viewportTop, bottom)
+            } else controls.removeFold(activity)
+            val teaStrip = if (module == "ocha" && kmeerHeight != null) (40f * density).roundToInt() else 0
             if (signals.twoLevelOpen) binding.restoreViewport(list)
-            else if (binding.viewport(list, root.qqWindowY() + geometry.viewportTop,
-                    root.qqWindowY() + root.height - geometry.bottomReserve,
+            else if (binding.viewport(list, root.qqWindowY() + geometry.viewportTop + teaStrip,
+                    root.qqWindowY() + bottom,
                     ((home.listInset ?: 0f) * density).roundToInt())) {
                 homeOffsets.apply(list, geometry.firstItem, geometry.lastItem)
                 binding.fadeIn(list)
@@ -336,19 +346,15 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
                 spacer, top.roundToInt() - topInRoot, ((spec?.listInset ?: 0f) * density).roundToInt(),
             )
         }
-        val collapsedHeight = if (enabled && (page == "main" || secondary)) {
+        val collapsedHeight = if (home != null) kmeerHeight else if (enabled && (page == "main" || secondary)) {
             val themeHeight = typed?.let(::foldedHeightDp)?.let { (it * density).roundToInt() } ?: layout.collapsedHeightPx
-            val cutSize = lab.fold?.cutSize
             val height = if (secondary) {
-                (80f * density * (cutSize ?: KmeerLab.DEFAULTS.fold?.cutSize ?: 5)).roundToInt()
-            } else if (cutSize != null || lab.fold?.initialFold != null && themeHeight == null) {
-                val rows = cutSize ?: KmeerLab.DEFAULTS.fold?.cutSize ?: 5
-                kmeerCollapsedHeight(rows, density) + ((typed?.foldControlHeight ?: 0f) * density).roundToInt()
+                (80f * density * (lab.fold?.cutSize ?: KmeerLab.DEFAULTS.fold?.cutSize ?: 5)).roundToInt()
             } else themeHeight
-            val initial = if (secondary) lab.fold?.secondaryFold ?: true
-                else lab.fold?.initialFold ?: typed.qqFoldedByDefault()
+            val secondaryOverride = lab.fold?.secondaryFold.takeIf { secondary }
+            val initial = if (secondary) secondaryOverride ?: true else typed.qqFoldedByDefault()
             controls.foldedHeight(activity, signals, theme, height, initial,
-                initialOverride = if (secondary) lab.fold?.secondaryFold else lab.fold?.initialFold,
+                initialOverride = secondaryOverride,
                 secondary = secondary)
         } else {
             controls.removeFold(activity)
@@ -411,7 +417,7 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
 
 // Number of standard-height rows plus the folded container's tail.
 internal fun kmeerCollapsedHeight(rows: Int, density: Float): Int = (5f * density).roundToInt() +
-    rows * (80f * density).roundToInt()
+    rows * (80f * density).roundToInt() + (2f * density).roundToInt()
 
 /** Flan's two arrangements use either a screen-width offset or a fixed spacer. */
 internal fun kmeerHeaderSpace(preset: Int, page: String, width: Int, density: Float): Float =

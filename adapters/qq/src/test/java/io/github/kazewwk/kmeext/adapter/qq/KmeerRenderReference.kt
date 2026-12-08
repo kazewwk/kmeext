@@ -238,6 +238,7 @@ internal class KmeerRenderReference(
         val labels = fill.tree().filterIsInstance<TextView>().toList()
         val summary = labels[1].text.toString()
         val time = labels[2].text.toString()
+        val unread = labels.firstOrNull { it.contentDescription in setOf("未读数", "免打扰") }
         val item = model.components.listItem
         fill.removeAllViews()
         fill.background = null
@@ -248,7 +249,7 @@ internal class KmeerRenderReference(
             fill.place(View(page.activity).apply { this.background = background }, start = inset, end = inset)
         }
         fill.setPadding(0, 0, 0, 0)
-        val outer = if (module == "breeze") 0 else dp(18)
+        val outer = if (module == "breeze") dp(15) else dp(18)
         val avatarStart = outer + dp(20)
         val textStart = avatarStart + dp(52) + dp(10)
         row.avatar.foreground = null
@@ -289,10 +290,11 @@ internal class KmeerRenderReference(
         subtitle.addView(label(summary, 15f, summaryInk), LinearLayout.LayoutParams(0, -1, 1f).apply {
             rightMargin = dp(5)
         })
-        if (module in setOf("hana", "usagi") && row.pinned) {
+        if (module in setOf("hana", "usagi", "ocha", "amai") && row.pinned) {
             val explicit = setting("home_item_topico_bg")?.let(::parseColor)
             val pinned = TextView(page.activity).apply {
-                text = setting("home_item_topico_text")?.takeIf(String::isNotBlank) ?: "TOP"
+                text = setting("home_item_topico_text")?.takeIf(String::isNotBlank)
+                    ?: if (module == "ocha") "UP" else "TOP"
                 textSize = 10f
                 setTextColor(ink("home_item_topico_textcolor", Color.WHITE))
                 gravity = Gravity.CENTER
@@ -303,6 +305,15 @@ internal class KmeerRenderReference(
             subtitle.addView(pinned, LinearLayout.LayoutParams(-2, dp(28) - 2 * dp(4)).apply {
                 setMargins(dp(2), dp(4), dp(2), dp(4))
             })
+        }
+        unread?.let { badge ->
+            badge.apply {
+                val muted = contentDescription == "免打扰"
+                val slot = if (muted) "home_item_tipsbg_ql" else "home_item_tipsbg_sl"
+                background = page.rounded(ink(slot, if (muted) 0xffadc9ff.toInt() else 0xfff69090.toInt()), 9)
+                setTextColor(ink(if (muted) "home_item_tipstextcolor_ql" else "home_item_tipstextcolor_sl", Color.WHITE))
+            }
+            subtitle.addView(badge, LinearLayout.LayoutParams(dp(33), dp(20)).apply { leftMargin = dp(2) })
         }
         fill.place(subtitle, h = dp(28), start = textStart, top = dp(40), end = outer + dp(15))
         if (module == "rrine") {

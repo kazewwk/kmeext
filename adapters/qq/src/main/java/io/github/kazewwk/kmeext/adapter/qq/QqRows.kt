@@ -1,9 +1,11 @@
+// Ported from Kmeer (red.lolita.aoba) with the author's permission.
 package io.github.kazewwk.kmeext.adapter.qq
 
 import android.app.Activity
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.ColorFilter
@@ -11,9 +13,12 @@ import android.graphics.PixelFormat
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.RelativeLayout
 import android.widget.TextView
 import io.github.kazewwk.kmeext.engine.ConversationViews
 import io.github.kazewwk.kmeext.engine.Feature
@@ -23,6 +28,8 @@ import io.github.kazewwk.kmeext.render.VisualStates
 import io.github.kazewwk.kmeext.theme.model.AssetRef
 import io.github.kazewwk.kmeext.theme.model.AssetTier
 import io.github.kazewwk.kmeext.theme.model.Background
+import io.github.kazewwk.kmeext.theme.model.BadgeStyle
+import io.github.kazewwk.kmeext.theme.model.TagStyle
 import io.github.kazewwk.kmeext.theme.model.IconSpec
 import io.github.kazewwk.kmeext.theme.model.ThemeModel
 import io.github.kazewwk.kmeext.theme.model.StateValue
@@ -46,6 +53,11 @@ internal class QqRows(private val runtime: QqRuntime) {
     private val muted = WeakHashMap<View, Boolean>()
     private val installed = WeakHashMap<View, Boolean>()
     private val native = QqRowColors()
+    private val geometry = QqConversationRowGeometry()
+    private val summaryChips = WeakHashMap<View, TextView>()
+    private val nativeSizes = WeakHashMap<View, Float>()
+    private val titleDefault = StateValue(ThemeColor(0xff444444.toInt()))
+    private val secondaryDefault = StateValue(ThemeColor(0xff888888.toInt()))
     private val drawingTime = ThreadLocal<View?>()
     private val timeBacks = WeakHashMap<View, Drawable>()
     private val timeDividers = WeakHashMap<View, Drawable>()
@@ -152,8 +164,14 @@ internal class QqRows(private val runtime: QqRuntime) {
         })
         val theme = ctx.theme(activity) ?: return
         val model = theme.model
+        val module = model.layout["main"]?.kmeerModule
+        val kmeer = module != null
+        if (kmeer && !runtime.allowsWallpaper(activity)) {
+            restore(row)
+            return
+        }
         if (model.components.listItem == null && model.components.avatar == null && model.icons.isEmpty()) return
-        val children = row.tree().toList()
+        val children = row.tree().filter { it !== summaryChips[row] }.toList()
         val texts = children.filterIsInstance<TextView>()
         val nativeFill = fills[row]?.get()?.takeIf { it in children }
         val card = children.firstOrNull { it.idName() == "aua" } ?: nativeFill ?: row
@@ -172,23 +190,27 @@ internal class QqRows(private val runtime: QqRuntime) {
             it.label() in setOf("置顶", "Pinned") && it.parents().any { parent -> parent === card }
         } ?: pinnedLabels[row]?.get()?.takeIf { it in texts && it.parents().any { parent -> parent === card } }
         if (tag != null) pinnedLabels[row] = WeakReference(tag) else pinnedLabels.remove(row)
-        val badge = texts.firstOrNull { it.javaClass.simpleName.contains("Badge") }
-        val avatars = children.filter { it is ImageView && (it.javaClass.simpleName.contains("Avatar") ||
-            it.parents().any { p -> p.javaClass.simpleName.endsWith("RecentAvatarViewWrapper") }) }
+        val badgeView = children.firstOrNull { it.javaClass.simpleName.contains("Badge") }
+        val badge = badgeView as? TextView
+        val avatars = children.filterIsInstance<ImageView>().filter {
+            it.isQqAvatarImage() || it.javaClass.simpleName.contains("Avatar") ||
+                it.parents().any { p -> p.javaClass.simpleName.endsWith("RecentAvatarViewWrapper") }
+        }
         val legacyFlanTime = model.layout["main"]?.kmeerModule == "scarlet" &&
             (item?.timeBackground?.forState(VisualState.NORMAL) as? Background.Color)?.color?.argb == 0xfffde0a8.toInt()
         val themedTimeBackground = !legacyFlanTime && model.hasQqTimeBackground()
         val rowViews = ConversationViews(card, title = title, time = time.takeIf { themedTimeBackground },
             content = content, extra = highlight, badge = badge,
-            pinnedTag = tag, delete = texts.firstOrNull { it.label() in setOf("删除", "Delete") },
+            pinnedTag = tag.takeUnless { kmeer }, delete = texts.firstOrNull { it.label() in setOf("删除", "Delete") },
             markUnread = texts.firstOrNull { it.label() in setOf("标为未读", "标记未读", "未读", "Mark unread") },
             pin = texts.firstOrNull { it.label() in setOf("置顶", "取消置顶", "Pin", "Unpin") && it !== tag })
         val isPinned = pinned[row] ?: (tag?.isShown == true)
         removePin(card)
+        if (kmeer && tag != null) geometry.hide(tag)
         val hostPinIcon = children.filterIsInstance<ImageView>().any { it.label() in setOf("置顶", "Pinned") }
         val pinKey = if (isPinned) "list.pinned" else "list.unpinned"
         // Kmeer's ling row has a bound marker; do not synthesize that asset at the avatar edge.
-        val standaloneMark = model.layout["main"]?.kmeerModule != "rrine"
+        val standaloneMark = !kmeer
         val pinIcon = if (standaloneMark && isPinned && !hostPinIcon && ctx.features.allows(Feature.ICONS)) {
             (model.icons[pinKey]?.forState(VisualState.NORMAL) as? IconSpec.Image)?.src?.let { runtime.image(card, it) }
         } else null
@@ -200,7 +222,7 @@ internal class QqRows(private val runtime: QqRuntime) {
         val pageCard = if (model.layout["main"]?.kmeerModule in setOf("hana", "scarlet", "amai")) {
             runtime.homePageCard(card, theme)
         } else null
-        val replacement = if (pageCard != null) Background.None else rowBackground(item)
+        val replacement = if (module in setOf("hana", "scarlet", "amai")) Background.None else rowBackground(item)
         val darkFill = replacement?.forState(VisualState.NORMAL) as? Background.Color
         val lightItem = if (theme.dark && darkFill != null && model.layout["main"]?.kmeerModule != null) {
             runtime.assets()?.snapshot?.light?.model?.components?.listItem
@@ -211,7 +233,8 @@ internal class QqRows(private val runtime: QqRuntime) {
             val material = if (pageCard != null && theme.dark) model.color("surface")?.let { color -> Background.Color(color) } else it
             runtime.qqTitleSurfaceColor(card, material, theme.dark).also { color -> rowSurfaces[row] = color }
         }
-        if (rowSurface == null) rowSurfaces.remove(row)
+        val readableSurface = rowSurface ?: qqSurfaceColor(null, theme.dark).takeIf { kmeer }
+        if (readableSurface != null) rowSurfaces[row] = readableSurface else rowSurfaces.remove(row)
         ctx.style(activity, Feature.COMPONENTS) { styler ->
             styler.components.conversation(rowViews, badge != null && muted[badge] == true, isPinned)
             if (replacement != null) {
@@ -263,18 +286,41 @@ internal class QqRows(private val runtime: QqRuntime) {
                     (label as TextView).setTextColor(colors)
                 }
             }
-            if (tag != null && isPinned) {
+            if (tag != null && isPinned && !kmeer) {
                 val tagSurface = runtime.qqTitleSurfaceColor(tag, item?.tag?.background, theme.dark)
                 styler.qqReadableText(tag, item?.tag?.textColor, tagSurface)
             }
-            if (rowSurface != null) {
-                title?.let { styler.qqReadableText(it, item?.titleColor, rowSurface) }
-                content?.let { styler.qqReadableText(it, item?.contentColor, rowSurface) }
-                highlight?.let { styler.qqReadableText(it, item?.extraColor, rowSurface) }
-                time?.takeUnless { themedTimeBackground }?.let { styler.qqReadableText(it, timeInk, rowSurface) }
+            if (readableSurface != null) {
+                title?.let { styler.qqReadableText(it, item?.titleColor ?: titleDefault.takeIf { kmeer }, readableSurface) }
+                val secondary = secondaryInk(theme.dark, readableSurface).takeIf { kmeer }
+                content?.let { styler.qqReadableText(it, item?.contentColor ?: secondary, readableSurface) }
+                highlight?.let { styler.qqReadableText(it, item?.extraColor ?: secondary, readableSurface) }
+                time?.takeUnless { themedTimeBackground }?.let { styler.qqReadableText(it, timeInk ?: secondary, readableSurface) }
+            }
+            if (module in setOf("hana", "usagi", "ocha", "amai") && isPinned) {
+                val summaryView = content ?: children.firstOrNull { it.isType(QqFinders.SINGLE_LINE) && it.inQqSummary() }
+                val defaultLabel = if (module == "ocha") "UP" else "TOP"
+                val chip = attachSummaryChip(row, card, summaryView, badgeView, item?.tag?.text?.get() ?: defaultLabel)
+                if (chip != null) {
+                    val fill = item?.tag?.background ?: Background.Color(ThemeColor(0xffffc3b2.toInt()))
+                    val surface = runtime.qqTitleSurfaceColor(chip, fill, theme.dark)
+                    styler.background(chip, fill, if (item?.tag?.background == null) 9f else 16f)
+                    // Nine-patch content insets never change the caption's usable width.
+                    chip.setPadding(chip.dp(9), 0, chip.dp(9), 0)
+                    styler.qqReadableText(chip, item?.tag?.textColor
+                        ?: StateValue(ThemeColor(Color.WHITE)), surface)
+                }
+            } else summaryChips.remove(row)?.let { (it.parent as? ViewGroup)?.removeView(it) }
+            if (kmeer && badge != null) {
+                val (badgeSurface, badgeText) = badgePigment(badge, item?.badge ?: model.components.badge,
+                    badgeIsQuiet(badge), kmeer = true)
+                if (badgeSurface != null && badgeText != null) {
+                    styler.background(badge, Background.Color(ThemeColor(badgeSurface)), 9f)
+                    styler.qqReadableText(badge, StateValue(ThemeColor(badgeText)), badgeSurface)
+                }
             }
             if (time != null && themedTimeBackground) slots.bind(styler, time, "time-divider", styler.drawable(time, item?.timeDivider), QqSlotEdge.TEXT_START)
-            if (tag == null && (isPinned || pinIcon != null)) {
+            if (!kmeer && tag == null && (isPinned || pinIcon != null)) {
                 val spec = item?.tag.takeIf { isPinned }
                 val label = spec?.text?.get() ?: if (spec != null) {
                     if (card.resources.configuration.locales[0].language == "zh") "置顶" else "Pinned"
@@ -290,6 +336,7 @@ internal class QqRows(private val runtime: QqRuntime) {
                 }
             }
             children.filter { it.isType(QqFinders.SINGLE_LINE) }.forEach { single ->
+                if (kmeer && ctx.features.allows(Feature.LAYOUT)) applySingleSize(single, module)
                 applySingle(single)
                 for (index in 0..1) applyTime(single, index)
                 val bg = if (themedTimeBackground) styler.components.timeBackgroundDrawable(single) else null
@@ -298,7 +345,12 @@ internal class QqRows(private val runtime: QqRuntime) {
                 if (divider == null) timeDividers.remove(single) else timeDividers[single] = divider
             }
         }
-        ctx.style(activity, Feature.AVATAR) { styler -> avatars.forEach(styler.avatar::qqAvatar) }
+        if (kmeer && ctx.features.allows(Feature.LAYOUT)) {
+            geometry.apply(row, card, checkNotNull(module), avatars.firstOrNull(), title, content, time)
+        }
+        ctx.style(activity, Feature.AVATAR) { styler ->
+            if (kmeer) avatars.forEach(styler.avatar::restore) else avatars.forEach(styler.avatar::qqAvatar)
+        }
         ctx.style(activity, Feature.ICONS) { styler ->
             for (image in children.filterIsInstance<ImageView>()) {
                 val key = when (image.label()) {
@@ -311,6 +363,81 @@ internal class QqRows(private val runtime: QqRuntime) {
                 key?.let { image.icon(it) }?.let { styler.icons.apply(it, model.icons) }
             }
         }
+    }
+
+    private fun attachSummaryChip(row: View, card: View, summary: View?, badge: View?, label: String): TextView? {
+        val parent = (card as? ViewGroup)?.takeIf { it is FrameLayout || it is RelativeLayout }
+            ?: summary?.parents()?.drop(1)?.takeWhile { it !== row }
+                ?.filterIsInstance<ViewGroup>()?.lastOrNull { it is FrameLayout || it is RelativeLayout }
+            ?: return null
+        val chip = summaryChips[row]?.takeIf { it.parent === parent } ?: TextView(row.context).apply {
+            setSingleLine()
+            textSize = 10f
+            gravity = Gravity.CENTER
+            layoutDirection = row.layoutDirection
+        }.also {
+            summaryChips.put(row, it)?.let { old -> (old.parent as? ViewGroup)?.removeView(old) }
+            parent.addView(it, when (parent) {
+                is FrameLayout -> FrameLayout.LayoutParams(-2, row.dp(20), Gravity.TOP or Gravity.END)
+                else -> RelativeLayout.LayoutParams(-2, row.dp(20)).apply {
+                    addRule(RelativeLayout.ALIGN_PARENT_END)
+                    addRule(RelativeLayout.ALIGN_PARENT_TOP)
+                }
+            })
+        }
+        if (chip.text.toString() != label) chip.text = label
+        val trailing = row.dp(17) + (badge?.width?.coerceAtLeast(row.dp(18))?.plus(row.dp(5))
+            ?.takeIf { badge.isShown } ?: 0)
+        val params = chip.layoutParams as ViewGroup.MarginLayoutParams
+        if (params.marginEnd != trailing || params.topMargin != row.dp(44)) {
+            params.marginEnd = trailing
+            params.topMargin = row.dp(44)
+            chip.layoutParams = params
+        }
+        val chipWidth = kotlin.math.ceil(chip.paint.measureText(label)).toInt() + row.dp(18)
+        summary?.let { geometry.reserveSummary(it, trailing + chipWidth + row.dp(5)) }
+        return chip
+    }
+
+    private fun secondaryInk(dark: Boolean, surface: Int?): StateValue<ThemeColor> {
+        if (surface == null) return secondaryDefault
+        val default = checkNotNull(secondaryDefault.normal).argb
+        val shade = when {
+            qqReadableColor(default, surface) == default -> default
+            dark -> 0xffc9c4d2.toInt()
+            else -> 0xff626262.toInt()
+        }
+        return StateValue(ThemeColor(shade))
+    }
+
+    private fun applySingleSize(view: View, module: String?) {
+        val defaultPx = (QqReflect.call(view, "getTextSize") as? Number)?.toFloat()
+            ?: (QqReflect.read(view, "mTextPaint") as? Paint)?.textSize ?: return
+        nativeSizes.putIfAbsent(view, defaultPx)
+        val sp = if (view.inQqSummary()) 15f else qqHomeTitleSp(module)
+        val target = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, sp,
+            view.resources.displayMetrics)
+        if (defaultPx != target) QqReflect.call(view, "setTextSize", sp)
+        if (!view.inQqSummary()) {
+            for (index in 0..1) applyExtendSize(view, index, qqHomeTimeSp(module))
+        }
+    }
+
+    private val extendSizes = WeakHashMap<View, MutableMap<Int, Float>>()
+
+    private fun applyExtendSize(view: View, index: Int, sp: Float) {
+        val extend = (QqReflect.read(view, "mExtendTexts") as? Array<*>)?.getOrNull(index) ?: return
+        val paint = QqReflect.read(extend, "mTextPaint") as? Paint ?: return
+        extendSizes.getOrPut(view, ::mutableMapOf).putIfAbsent(index, paint.textSize)
+        val size = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, sp,
+            view.resources.displayMetrics)
+        if (paint.textSize != size) QqReflect.call(view, "setExtendTextSize", sp, index)
+    }
+
+    private fun restoreSizes(view: View) {
+        val spacing = view.resources.displayMetrics.scaledDensity
+        nativeSizes.remove(view)?.let { QqReflect.call(view, "setTextSize", it / spacing) }
+        extendSizes.remove(view)?.forEach { (index, size) -> QqReflect.call(view, "setExtendTextSize", size / spacing, index) }
     }
 
     private fun legacyFlanCard(view: View, background: Background): Drawable? {
@@ -349,9 +476,12 @@ internal class QqRows(private val runtime: QqRuntime) {
     private fun restore(row: View) {
         pinnedLabels.remove(row)
         rowSurfaces.remove(row)
+        summaryChips.remove(row)?.let { (it.parent as? ViewGroup)?.removeView(it) }
         val host = row.context.activity()
         row.tree().forEach { view ->
             native.restore(view)
+            geometry.restore(view)
+            restoreSizes(view)
             timeBacks.remove(view)
             timeDividers.remove(view)
             activeBadges.remove(view)
@@ -366,6 +496,11 @@ internal class QqRows(private val runtime: QqRuntime) {
 
     fun restoreCustom(activity: Activity) {
         native.restore(activity)
+        geometry.restore(activity)
+        nativeSizes.keys.toList().filter { it.context.activity() === activity }.forEach(::restoreSizes)
+        summaryChips.keys.toList().filter { it.context.activity() === activity }.forEach { row ->
+            summaryChips.remove(row)?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        }
         timeBacks.keys.toList().filter { it.context.activity() === activity }.forEach(timeBacks::remove)
         timeDividers.keys.toList().filter { it.context.activity() === activity }.forEach(timeDividers::remove)
         pinOverlays.keys.toList().filter { it.context.activity() === activity }.forEach(::removePin)
@@ -378,7 +513,8 @@ internal class QqRows(private val runtime: QqRuntime) {
     }
 
     private fun applySingle(view: View) {
-        val spec = runtime.theme(view.context)?.model?.components?.listItem ?: return
+        val theme = runtime.theme(view.context) ?: return
+        val spec = theme.model.components.listItem ?: return
         val text = QqReflect.call(view, "getText") as? CharSequence
         val summary = view.inQqSummary()
         val color = when {
@@ -388,7 +524,10 @@ internal class QqRows(private val runtime: QqRuntime) {
         }
         val current = QqReflect.call(view, "getTextColor") as? ColorStateList ?: return
         val rowSurface = rowOf(view)?.let(rowSurfaces::get)
-        val states = if (rowSurface == null) color else qqReadableStates(color, current.defaultColor, rowSurface)
+        val fallback = if (theme.model.layout["main"]?.kmeerModule == null) null
+            else if (summary) secondaryInk(theme.dark, rowSurface) else titleDefault
+        val value = color ?: fallback
+        val states = if (rowSurface == null) value else qqReadableStates(value, current.defaultColor, rowSurface)
         native.override(view, -1, current, states?.stateColors(current.defaultColor))
     }
 
@@ -401,7 +540,8 @@ internal class QqRows(private val runtime: QqRuntime) {
             !theme.model.hasQqTimeBackground())
             theme.model.tokens.colors["textPrimary"] ?: spec.timeColor
         else spec.timeColor
-        val states = if (base == null) ink else qqReadableStates(ink, current.defaultColor, base)
+        val value = ink ?: secondaryInk(theme.dark, base).takeIf { theme.model.layout["main"]?.kmeerModule != null }
+        val states = if (base == null) value else qqReadableStates(value, current.defaultColor, base)
         native.override(view, index, current, states?.stateColors(current.defaultColor))
     }
 
@@ -424,13 +564,24 @@ internal class QqRows(private val runtime: QqRuntime) {
 
     private fun drawBadge(view: View, next: () -> Any?): Any? {
         val model = runtime.theme(view.context)?.model ?: return next()
-        val style = model.components.listItem?.badge ?: model.components.badge ?: return next()
-        val quiet = muted[view] == true
-        val bg = if (quiet) style.mutedColor ?: style.color else style.color
-        val fg = if (quiet) style.mutedTextColor ?: style.textColor else style.textColor
+        val style = model.components.listItem?.badge ?: model.components.badge
+        val kmeer = model.layout["main"]?.kmeerModule != null
+        if (style == null && !kmeer) return next()
+        val quiet = badgeIsQuiet(view)
+        val (background, textColor) = badgePigment(view, style, quiet, kmeer)
         val paint = QqReflect.read(view, "mBgPaint") as? Paint
         val text = QqReflect.read(view, "mTextPaint") as? Paint
-        return withPaintColors(paint, bg?.colorFor(view), text, fg?.colorFor(view), next)
+        return withPaintColors(paint, background, text, textColor, next)
+    }
+
+    private fun badgeIsQuiet(view: View) = muted[view] ?: (view.label() in setOf("免打扰", "Muted"))
+
+    private fun badgePigment(view: View, style: BadgeStyle?, quiet: Boolean, kmeer: Boolean): Pair<Int?, Int?> {
+        val main = style?.color
+        val bg = (if (quiet) style?.mutedColor ?: main else main)?.colorFor(view)
+            ?: (if (quiet) 0xffadc9ff.toInt() else 0xfff69090.toInt()).takeIf { kmeer }
+        val ink = (if (quiet) style?.mutedTextColor ?: style?.textColor else style?.textColor)?.colorFor(view)
+        return bg to if (bg != null && kmeer) qqReadableColor(ink ?: Color.WHITE, bg) else ink
     }
 
     private data class PinOverlay(val chip: PinnedChip, val listener: View.OnLayoutChangeListener)

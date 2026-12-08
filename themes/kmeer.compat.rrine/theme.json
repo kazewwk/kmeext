@@ -571,6 +571,11 @@
             "qhd": "assets/kmeer/home_item_time_cutline.qhd.png",
             "preferred": "qhd"
           },
+          "messageBoxBackground": {
+            "hd": "assets/kmeer/home_msgbox_bg.hd.9.png",
+            "fhd": "assets/kmeer/home_msgbox_bg.fhd.9.png",
+            "qhd": "assets/kmeer/home_msgbox_bg.qhd.9.png"
+          },
           "pinnedBackground": {
             "hd": "assets/kmeer/home_item_bg_top.hd.9.png",
             "fhd": "assets/kmeer/home_item_bg_top.fhd.9.png",
@@ -894,7 +899,8 @@
             "subtitleColor": "@color/textSecondary",
             "contentColor": "@color/textSecondary",
             "timeColor": "@color/textTertiary",
-            "pinnedBackground": "@color/surface"
+            "pinnedBackground": "@color/surface",
+            "messageBoxBackground": "@color/surface"
           },
           "bubble": {
             "peer": {

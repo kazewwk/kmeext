@@ -1,25 +1,34 @@
 // Ported from Kmeer (red.lolita.aoba) with the author's permission.
 package io.github.kazewwk.kmeext.adapter.qq
 
+import android.animation.TimeInterpolator
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.SharedPreferences
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.ImageView
+import android.view.animation.AnticipateInterpolator
+import android.view.animation.OvershootInterpolator
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.IconSpec
 import io.github.kazewwk.kmeext.theme.model.LayoutSpec
 import io.github.kazewwk.kmeext.theme.model.VisualState
 import java.util.WeakHashMap
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 internal class QqFoldPreference(prefs: SharedPreferences, module: String?, scope: String? = null) {
@@ -38,7 +47,184 @@ internal fun foldedHeightDp(layout: LayoutSpec): Float? = layout.collapsedListHe
 internal fun LayoutSpec?.qqFoldedByDefault(): Boolean =
     this?.foldedByDefault ?: (this?.kmeerModule in setOf("usagi", "ocha", "rrine"))
 
+internal fun String?.qqHasKmeerFold() = this in setOf("usagi", "ocha", "rrine")
+
 internal class QqHomeControls(private val runtime: QqRuntime) {
+    private class HomeFold(
+        val control: ImageView, val host: FrameLayout, val list: View, val module: String,
+    ) {
+        var folded = true
+        var icon: IconSpec? = null
+        var theme: ThemeView? = null
+        var artwork: Drawable? = null
+        var motion: FoldMotion? = null
+    }
+
+    private class FoldMotion(val start: Int, val end: Int, val beginsAt: Long, val easing: TimeInterpolator) {
+        val finishesAt = beginsAt + 330
+        fun height(now: Long): Int {
+            val progress = ((now - beginsAt) / 330f).coerceIn(0f, 1f)
+            return (start + (end - start) * easing.getInterpolation(progress)).roundToInt()
+        }
+    }
+
+    private val homeFolds = WeakHashMap<Activity, HomeFold>()
+
+    fun kmeerFoldedHeight(
+        activity: Activity, signals: QqViewSignals, theme: ThemeView, module: String, rows: Int,
+        initial: Boolean, initialOverride: Boolean?, viewportTop: Int, viewportBottom: Int,
+    ): Int? {
+        val host = signals.content as? FrameLayout ?: return null
+        val list = signals.homeList ?: return null
+        removeLegacyFold(activity)
+        if (!runtime.allowsWallpaper(activity) || signals.twoLevelOpen || !list.isShown ||
+            viewportBottom <= viewportTop || host.width == 0) {
+            removeHomeFold(activity)
+            return null
+        }
+        fun dp(value: Int) = dp(host, value.toFloat())
+        val preference = QqFoldPreference(runtime.ctx.app.getSharedPreferences("kmeext_qq_home_fold", 0),
+            module, initialOverride?.toString())
+        val folded = preference.folded(initial)
+        val icons = theme.model.icons
+        val icon = when (module) {
+            "ocha" -> icons[if (folded) "list.expand" else "list.collapse"]
+            "rrine" -> icons["list.expandBottom"]
+            else -> icons["homeHeader.fold"]
+        }
+        val existing = homeFolds[activity]
+        val matches = existing?.let { it.host === host && it.list === list && it.module == module } == true
+        val artwork = if (matches && existing.icon == icon && existing.theme == theme) existing.artwork
+            else asset(host, icon)?.let { if (theme.dark) it else readableFoldArt(host, it) }
+        if (artwork == null) {
+            removeHomeFold(activity)
+            return null
+        }
+
+        val fold = if (matches) checkNotNull(existing) else {
+            removeHomeFold(activity)
+            HomeFold(ImageView(host.context).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                isFocusable = true
+                tag = "kmeext.qq.home.fold"
+            }, host, list, module).also {
+                host.addView(it.control, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.LEFT))
+                homeFolds[activity] = it
+            }
+        }
+        fold.folded = folded
+        if (fold.artwork !== artwork) {
+            fold.control.setImageDrawable(artwork)
+            fold.icon = icon
+            fold.theme = theme
+            fold.artwork = artwork
+        }
+        fold.control.contentDescription = if (folded) "展开会话列表" else "折叠会话列表"
+        val height = dp(when (module) { "ocha" -> 40; "rrine" -> 30; else -> 60 })
+        val width = when (module) {
+            "ocha" -> (height * artwork.intrinsicWidth.toFloat() / artwork.intrinsicHeight.coerceAtLeast(1))
+                .roundToInt().coerceIn(dp(42), dp(130))
+            "rrine" -> dp(100)
+            else -> dp(60)
+        }
+        val strip = if (module == "ocha") height else 0
+        val reserved = if (module == "rrine") height + dp(16) else 0
+        val expanded = (viewportBottom - viewportTop - strip - reserved).coerceAtLeast(1)
+        // Some QQ layouts put the retained search control inside the scrolling child.
+        val inlineSearch = signals.homeSearch?.takeIf { it.parents().any { parent -> parent === list } }
+            ?.height ?: 0
+        val collapsed = minOf(kmeerCollapsedHeight(rows, host.resources.displayMetrics.density) + inlineSearch, expanded)
+        val liveHeight = fold.motion?.height(SystemClock.uptimeMillis())?.coerceIn(1, expanded)
+            ?: if (folded) collapsed else expanded
+        val inset = ((theme.model.layout["main"]?.listInset ?: 0f) * host.resources.displayMetrics.density).roundToInt()
+        val left = when (module) {
+            "ocha" -> host.width - width - dp(15) - inset
+            "rrine" -> (host.width - width) / 2
+            else -> host.width - width - dp(75)
+        }
+        val top = when (module) {
+            "ocha" -> viewportTop
+            "rrine" -> {
+                val planned = viewportTop + liveHeight
+                if (list.height > 0) minOf(planned, list.qqWindowY() - host.qqWindowY() + list.height) else planned
+            }
+            else -> host.qqStatusBarHeight() + dp(10)
+        }
+        val placement = fold.control.layoutParams
+        if (placement.width != width || placement.height != height) {
+            placement.width = width
+            placement.height = height
+            fold.control.layoutParams = placement
+        }
+        fold.control.translationX = left.toFloat()
+        fold.control.translationY = top.toFloat()
+        // Ling's switch moves below the list. Keep its hit target above the home
+        // and navigation overlays while the viewport is being resized.
+        if (module == "rrine" && host.getChildAt(host.childCount - 1) !== fold.control) fold.control.bringToFront()
+        fold.control.setOnClickListener {
+            if (fold.motion != null) return@setOnClickListener
+            val next = !fold.folded
+            preference.setFolded(next)
+            val end = if (next) collapsed else expanded
+            if (ValueAnimator.areAnimatorsEnabled() && liveHeight != end) animate(activity, fold, liveHeight, end, next)
+            runtime.schedule(activity)
+        }
+        return liveHeight
+    }
+
+    private fun animate(activity: Activity, fold: HomeFold, start: Int, end: Int, closing: Boolean) {
+        val motion = FoldMotion(start, end, SystemClock.uptimeMillis() + 330,
+            if (closing) OvershootInterpolator() else AnticipateInterpolator())
+        fold.motion = motion
+        fold.control.postDelayed(object : Runnable {
+            override fun run() {
+                if (fold.motion !== motion) return
+                val left = motion.finishesAt - SystemClock.uptimeMillis()
+                if (left <= 0) fold.motion = null
+                runtime.schedule(activity)
+                if (left > 0) fold.control.postDelayed(this, minOf(left, 16))
+            }
+        }, 330)
+    }
+
+    /** Keep the authored alpha and near-neutral paper, with legible colored marks on light pages. */
+    private fun readableFoldArt(view: View, drawable: Drawable): Drawable {
+        if (drawable !is BitmapDrawable) return drawable
+        val bitmap = drawable.bitmap
+        val scale = minOf(1f, 400f / maxOf(bitmap.width, bitmap.height))
+        val width = (bitmap.width * scale).roundToInt().coerceAtLeast(1)
+        val height = (bitmap.height * scale).roundToInt().coerceAtLeast(1)
+        val image = Bitmap.createScaledBitmap(bitmap, width, height, true)
+        val pixels = IntArray(width * height)
+        image.getPixels(pixels, 0, width, 0, 0, width, height)
+        if (image !== bitmap) image.recycle()
+        var changed = false
+        for (index in pixels.indices) {
+            val color = pixels[index]
+            val alpha = Color.alpha(color)
+            val red = Color.red(color)
+            val green = Color.green(color)
+            val blue = Color.blue(color)
+            if (alpha == 0 || maxOf(red, green, blue) - minOf(red, green, blue) < 24) continue
+            val luminance = Color.luminance(color)
+            if (luminance <= .20f) continue
+            val gain = (.20f / luminance).pow(1f / 2.2f)
+            pixels[index] = Color.argb(alpha, (red * gain).roundToInt(), (green * gain).roundToInt(),
+                (blue * gain).roundToInt())
+            changed = true
+        }
+        if (!changed) return drawable
+        val painted = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+        painted.density = bitmap.density
+        return BitmapDrawable(view.resources, painted)
+    }
+
+    private fun removeHomeFold(activity: Activity) {
+        homeFolds.remove(activity)?.let {
+            it.motion = null
+            it.host.removeView(it.control)
+        }
+    }
     private class Fold(val button: Button, val host: FrameLayout, val list: View, val centered: Boolean)
     private data class CapsuleStyle(val surface: Int, val accent: Int, val folded: Boolean, val icon: IconSpec?)
     private data class RowBounds(val top: Int, val bottom: Int)
@@ -48,6 +234,7 @@ internal class QqHomeControls(private val runtime: QqRuntime) {
         activity: Activity, signals: QqViewSignals, theme: ThemeView, height: Int?, initial: Boolean,
         initialOverride: Boolean?, secondary: Boolean,
     ): Int? {
+        removeHomeFold(activity)
         val host = signals.content as? FrameLayout
         val list = if (secondary) signals.secondaryList else signals.homeList
         if (host == null || list == null || height == null || height <= 0) {
@@ -159,6 +346,11 @@ internal class QqHomeControls(private val runtime: QqRuntime) {
         javaClass.simpleName.endsWith("RecentContactItemLayout")
 
     fun removeFold(activity: Activity) {
+        removeHomeFold(activity)
+        removeLegacyFold(activity)
+    }
+
+    private fun removeLegacyFold(activity: Activity) {
         folds.remove(activity)?.let { it.host.removeView(it.button) }
     }
 
