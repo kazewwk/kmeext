@@ -24,6 +24,7 @@ import androidx.core.graphics.ColorUtils
 import com.tencent.mm.ui.LauncherUI
 import io.github.kazewwk.kmeext.engine.EngineSettings
 import io.github.kazewwk.kmeext.kmeer.KmeerConverter
+import io.github.kazewwk.kmeext.render.KmeerBubbleDrawable
 import io.github.kazewwk.kmeext.render.RenderThreads
 import io.github.kazewwk.kmeext.render.WallpaperDarkening
 import io.github.kazewwk.kmeext.render.wallpaperTailRow
@@ -83,7 +84,9 @@ class WechatScreenshotTest {
         ShadowChoreographer.setPaused(true)
         val phase = System.getenv("KMEEXT_WECHAT_SHOT_PHASE")
         assumeNotNull(phase)
-        return requireNotNull(phase).also { require(it in setOf("before", "after", "after-r2", "after-r3", "after-r4", "after-r6", "after-r7", "after-r8")) }
+        return requireNotNull(phase).also {
+            require(it in setOf("before", "after", "after-r2", "after-r3", "after-r4", "after-r6", "after-r7", "after-r8", "after-r9"))
+        }
     }
 
     @Test fun sakura() = render("sakura", "kmeext.sub.sakura")
@@ -491,6 +494,64 @@ class WechatScreenshotTest {
                 } finally {
                     bitmap.recycle()
                 }
+            }
+        }
+    }
+
+    @Config(shadows = [VisualNinePatchShadow::class, WechatWallpaperFdShadow::class])
+    @Test fun r9LongBubbleText() {
+        assumeTrue(phase() == "after-r9")
+        val directory = mikuDirectory()
+        val theme = bundle(directory.fileName.toString(), "miku-r9-chat", directory, pressure = true)
+        for (dark in listOf(false, true)) scene("chat", dark, geometryChat = true, audit = true) { scene, window, decor ->
+            val shortBubbles = scene.messageLabels.take(2).associateWith { it.parent as View }
+            val nativeHeights = shortBubbles.values.associateWith(View::getHeight)
+            val file = requireNotNull(scene.fileSize).parent as View
+            val fileBackground = file.background
+            window.publish(theme)
+            val retries = settleArtwork(decor)
+            assertTrue("Sticker padding must cancel drawing until the new layout", retries > 0)
+            assertTrue("At least one short message must grow to clear its sticker", shortBubbles.values.any {
+                it.height > nativeHeights.getValue(it)
+            })
+            shortBubbles.forEach { (label, bubble) ->
+                assertEquals("Measure the message again with the new padding",
+                    bubble.paddingTop + label.height + bubble.paddingBottom, bubble.height)
+            }
+
+            val face = window.pressureTypeface()
+            scene.root.tree().filterIsInstance<TextView>().forEach { it.setTypeface(face, it.typeface?.style ?: 0) }
+            scene.messageLabels.forEach { it.setPressureTypeface(face) }
+            window.refresh()
+            settleArtwork(decor)
+            assertSame(fileBackground, file.background)
+            val paragraph = scene.messageLabels.single { it.sampleText.startsWith("The gallery opens on Friday.") }
+            val multiline = scene.messageLabels.last()
+            assertTrue(requireNotNull(paragraph.lines).lineCount >= 4)
+            assertTrue(requireNotNull(multiline.lines).lineCount >= 22)
+            for ((row, _) in scene.messages) {
+                val content = (row.tag as Wechat3220Scene.BubbleHolder).getMainContainerView()
+                for (label in content.tree().filter { it in scene.messageLabels || it is TextView }) {
+                    val skin = label.takeIf { it.background is KmeerBubbleDrawable }
+                    WechatChatRenderCheck.lastLineFits(label, skin ?: content)
+                }
+            }
+
+            val (lastRow, lastIsSelf) = scene.messages.last()
+            multiline.sampleText = multiline.sampleText.lineSequence().take(3).joinToString("\n")
+            multiline.requestLayout()
+            window.bind(lastRow, lastIsSelf)
+            settleArtwork(decor)
+            val viewport = requireNotNull(scene.auditViewport)
+            val footerTop = windowTop(requireNotNull(scene.auditFooter))
+            val scroll = (windowTop(lastRow) + lastRow.height + scene.dp(10) - footerTop).coerceAtLeast(0)
+            viewport.scrollTo(0, scroll)
+            snapshot(decor, "chat-miku-${mode(dark)}", subdirectory = "r9")
+            val titleBottom = windowTop(scene.title) + scene.title.height
+            for (label in listOf(paragraph, multiline)) {
+                val at = windowTop(label)
+                assertTrue("Show the entire message in the screenshot", at >= titleBottom && at + label.height <= footerTop)
+                WechatChatRenderCheck.lastLineFits(label, label.parent as View)
             }
         }
     }
@@ -1165,22 +1226,27 @@ class WechatScreenshotTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(160))
     }
 
-    internal fun frame(decor: ViewGroup) {
+    internal fun frame(decor: ViewGroup): Int {
         val density = decor.resources.displayMetrics.density
         fun measure(dp: Int) = View.MeasureSpec.makeMeasureSpec((density * dp).toInt(), View.MeasureSpec.EXACTLY)
-        decor.measure(measure(411), measure(891))
-        decor.layout(0, 0, decor.measuredWidth, decor.measuredHeight)
-        decor.viewTreeObserver.dispatchOnGlobalLayout()
-        decor.viewTreeObserver.dispatchOnPreDraw()
+        repeat(12) { retries ->
+            decor.measure(measure(411), measure(891))
+            decor.layout(0, 0, decor.measuredWidth, decor.measuredHeight)
+            decor.viewTreeObserver.dispatchOnGlobalLayout()
+            // Match ViewRootImpl when a listener cancels drawing to request a new layout.
+            if (!decor.viewTreeObserver.dispatchOnPreDraw()) return retries
+        }
+        error("Pre-draw did not settle after remeasuring the WeChat scene")
     }
 
-    private fun settleArtwork(decor: ViewGroup) {
-        frame(decor)
+    private fun settleArtwork(decor: ViewGroup): Int {
+        var retries = frame(decor)
         repeat(3) {
             RenderThreads.io.submit {}.get(30, TimeUnit.SECONDS)
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(350))
-            frame(decor)
+            retries += frame(decor)
         }
+        return retries
     }
 
     private fun snapshot(

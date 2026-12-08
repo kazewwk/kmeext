@@ -97,6 +97,39 @@ internal object WechatChatRenderCheck {
     fun navigationIcon(decor: View, view: ImageView) =
         verifyPaintedContrast(decor, listOf(view), minimum = 3.0)
 
+    fun lastLineFits(label: View, content: View) {
+        val layout = requireNotNull(label.textLayout())
+        val last = layout.lineCount - 1
+        assertEquals(layout.text.length, layout.getLineEnd(last))
+        val lineTop = layout.getLineTop(last)
+        val extra = ceil(layout.paint.textSize).toInt()
+        // Give the raster room past the reported line bottom to catch clipped descenders.
+        val glyphs = Bitmap.createBitmap(layout.width, layout.height - lineTop + extra, Bitmap.Config.ARGB_8888)
+        val color = layout.paint.color
+        val inkBottom = try {
+            layout.paint.color = Color.WHITE
+            val canvas = Canvas(glyphs)
+            canvas.translate(0f, -lineTop.toFloat())
+            layout.draw(canvas)
+            (glyphs.height - 1 downTo 0).first { y ->
+                (0 until glyphs.width).any { x -> Color.alpha(glyphs.getPixel(x, y)) >= 96 }
+            } + 1 + lineTop
+        } finally {
+            layout.paint.color = color
+            glyphs.recycle()
+        }
+        val at = windowPosition(label)[1]
+        val bottom = at + label.textTop() - label.scrollY + inkBottom
+        val skin = content.background as? KmeerBubbleDrawable
+        val paddedBottom = content.height - content.paddingBottom
+        val available = windowPosition(content)[1] + minOf(paddedBottom, skin?.paintBounds?.bottom ?: paddedBottom)
+        val snippet = layout.text.subSequence(layout.getLineStart(last), layout.getLineEnd(last))
+        println("Last line '$snippet' ink ends at $bottom, label ends at ${at + label.height}, " +
+            "bubble content ends at $available, layout ${layout.height}, padding ${label.paddingTop}/${label.paddingBottom}")
+        assertTrue("Last line '$snippet' ends at $bottom outside its label and bubble content ending at $available",
+            bottom <= at + label.height && bottom <= available)
+    }
+
     fun darkWallpaper(decor: View) {
         val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
         try {

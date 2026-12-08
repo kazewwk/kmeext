@@ -27,6 +27,8 @@ class MMNeat7extView(context: Context) : View(context) {
         lines = StaticLayout.Builder.obtain(sampleText, 0, sampleText.length, paint, content)
             .setAlignment(Layout.Alignment.ALIGN_NORMAL)
             .setIncludePad(true)
+            // W5 supplies a partial theme font, so glyphs may have taller fallback metrics.
+            .setUseLineSpacingFromFallbacks(true)
             .build()
         setMeasuredDimension(width, resolveSize(checkNotNull(lines).height + paddingTop + paddingBottom, heightMeasureSpec))
     }
