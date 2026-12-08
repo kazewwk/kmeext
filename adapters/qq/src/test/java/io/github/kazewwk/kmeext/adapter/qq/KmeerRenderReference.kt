@@ -303,18 +303,23 @@ internal class KmeerRenderReference(
             }
             val field = original?.setting("chat_edit_bg")?.let(::parseColor)
                 ?.let { drawable(Background.Color(io.github.kazewwk.kmeext.theme.model.ThemeColor(it)), 20f) }
-                ?: rawDrawable("chat_edit_bg") ?: drawable(model.components.inputField?.background ?: input?.fieldBackground)
-                ?: drawable(Background.Color(io.github.kazewwk.kmeext.theme.model.ThemeColor(default)), 20f)
-            if (field != null && module in setOf("hana", "amai")) {
+                ?: rawDrawable("chat_edit_bg") ?: if (original == null) {
+                    drawable(model.components.inputField?.background ?: input?.fieldBackground, 20f)
+                } else null
+            val editBackground = field ?: drawable(Background.Color(io.github.kazewwk.kmeext.theme.model.ThemeColor(default)), 20f)
+            if (editBackground != null && module in setOf("hana", "amai")) {
                 page.composer?.apply {
-                    background = InsetDrawable(field, page.dp(16), page.dp(7), page.dp(16), page.dp(6))
+                    background = InsetDrawable(editBackground, page.dp(16), page.dp(7), page.dp(16), page.dp(6))
                     setPadding(0, 0, 0, 0)
                 }
                 editor.background = null
-            } else if (field != null) {
-                editor.background = field
+            } else {
+                editor.background = editBackground
             }
-            editor.setPadding(page.dp(13), 0, page.dp(12), 0)
+            val side = page.dp(if (module == "rrine") 12 else 16)
+            editor.setPadding(side, page.dp(6), side, page.dp(6))
+            editor.setTextColor(original?.setting("chat_edit_text_color")?.let(::parseColor) ?: 0xff444444.toInt())
+            editor.setHintTextColor(original?.setting("chat_edit_hint_text_color")?.let(::parseColor) ?: 0x88444444.toInt())
             original?.setting("chat_edit_hint_text")?.let { editor.hint = it }
         }
         page.shortcuts?.background = rawDrawable("chat_input_ico_menu_bg")

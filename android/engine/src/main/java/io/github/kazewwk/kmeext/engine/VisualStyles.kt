@@ -133,10 +133,10 @@ internal class VisualStyles(
     }
 
     fun kmeerText(view: TextView, color: StateValue<ThemeColor>, hint: Boolean, onBubble: Boolean = false,
-                  contrastHalo: Boolean = false) {
+                  contrastHalo: Boolean = false, minimumRatio: Double? = null) {
         val original = if (hint) view.hintTextColors else view.textColors
         applyText(view, color, original, if (hint) "hintColor" else "textColor", textured = true, onBubble = onBubble,
-            contrastHalo = contrastHalo) { host, next ->
+            contrastHalo = contrastHalo, minimumRatio = minimumRatio) { host, next ->
             val label = host as TextView
             if (hint) label.setHintTextColor(next) else if (next != null) label.setTextColor(next)
         }
@@ -199,7 +199,7 @@ internal class VisualStyles(
         val hint = key == "hintColor"
         fun resolve(host: View): ColorStateList? {
             if (textured && host is TextView) {
-                return contrast.texturedColors(host, color, original, hint, onBubble, pendingGlass::get) { ink ->
+                return contrast.texturedColors(host, color, original, hint, onBubble, minimumRatio, pendingGlass::get) { ink ->
                     if (contrastHalo && !hint && host !is android.widget.EditText) {
                         captionOutline(host)
                     } else if (host !is android.widget.EditText || hint == host.text.isNullOrEmpty()) {

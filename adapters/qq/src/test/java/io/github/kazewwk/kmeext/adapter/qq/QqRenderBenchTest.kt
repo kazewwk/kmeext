@@ -1001,6 +1001,153 @@ class QqRenderBenchTest {
         }
     }
 
+    @Test fun captureChatInputFidelity() {
+        assumeTrue("Use -PqqShotSuffix=fidelity7 for this capture", suffix == "fidelity7")
+        captureKmeerChatFidelity(null)
+    }
+
+    private fun captureChatInput(
+        host: Host, fixture: QqRenderFixture, content: ViewGroup, theme: ResolvedTheme, source: KmeerReferenceAssets.Source,
+        sample: String, module: String, destination: File,
+    ) {
+        val mode = if (fixture.dark) "dark" else "light"
+        val editor = checkNotNull(fixture.editor)
+        host.awaitArtwork(animationMillis = 1150)
+        host.awaitArtwork()
+        for ((state, text) in listOf("text" to "明天见", "hint" to "")) {
+            host.typeChat(editor, text)
+            host.awaitArtwork()
+            val ratio = minimumEditorContrast(content, editor, hint = text.isEmpty())
+            println("CHAT_INPUT|$sample|$mode|$state|$ratio")
+            assertTrue("$sample $mode $state contrast $ratio:1", ratio >= 4.5)
+        }
+        host.typeChat(editor, "@沐雨")
+        host.awaitArtwork()
+        val reference = host.newFixture("chat-enabled", false, fidelity = true).also {
+            val refEditor = checkNotNull(it.editor)
+            refEditor.setText("@沐雨")
+            refEditor.isCursorVisible = false
+            KmeerRenderReference(theme, theme.view(HostTarget.QQ), it, source).assemble("chat-enabled")
+            host.layout(it.root, content.width, content.height)
+        }
+        assertChatInputGeometry(fixture, reference, module, "$sample-$mode")
+
+        val composer = checkNotNull(fixture.composer)
+        val crop = Rect(0, 0, composer.width, composer.height)
+        content.offsetDescendantRectToMyCoords(composer, crop)
+        if (!fixture.dark) {
+            save(destination.resolve("$sample-input-light.png"), content, reference.root, sample,
+                cropTop = (crop.top - fixture.dp(22)).coerceAtLeast(0))
+        }
+        if (sample == "marisa") save(destination.resolve("marisa-default-$mode.png"), content, reference.root, "marisa · $mode")
+    }
+
+    private fun assertChatInputGeometry(actual: QqRenderFixture, reference: QqRenderFixture, module: String, scene: String) {
+        val editor = checkNotNull(actual.editor)
+        val original = checkNotNull(reference.editor)
+        fun padding(view: View) = Rect(view.paddingLeft, view.paddingTop, view.paddingRight, view.paddingBottom)
+        fun bounds(root: ViewGroup, view: View) = Rect(0, 0, view.width, view.height).also {
+            root.offsetDescendantRectToMyCoords(view, it)
+        }
+        assertEquals("$scene text padding", padding(original), padding(editor))
+        assertEquals("$scene editor bounds", bounds(reference.root, original), bounds(actual.root, editor))
+        assertEquals("$scene composer bounds", bounds(reference.root, checkNotNull(reference.composer)),
+            bounds(actual.root, checkNotNull(actual.composer)))
+
+        val sharedField = module == "hana" || module == "amai"
+        fun fieldMask(fixture: QqRenderFixture): Bitmap {
+            val layer = checkNotNull(if (sharedField) fixture.composer else fixture.editor)
+            val bitmap = Bitmap.createBitmap(layer.width, layer.height, Bitmap.Config.ARGB_8888)
+            val background = layer.background
+            if (background != null) {
+                val old = background.copyBounds()
+                try {
+                    background.setBounds(0, 0, layer.width, layer.height)
+                    background.draw(Canvas(bitmap))
+                } finally {
+                    background.bounds = old
+                }
+            }
+            return bitmap
+        }
+
+        fun paintedBounds(bitmap: Bitmap): Rect {
+            val bounds = Rect(bitmap.width, bitmap.height, 0, 0)
+            for (y in 0 until bitmap.height) for (x in 0 until bitmap.width) {
+                if (Color.alpha(bitmap.getPixel(x, y)) >= 128) {
+                    bounds.set(minOf(bounds.left, x), minOf(bounds.top, y), maxOf(bounds.right, x + 1), maxOf(bounds.bottom, y + 1))
+                }
+            }
+            return if (bounds.isEmpty) Rect() else bounds
+        }
+        val applied = fieldMask(actual)
+        val expected = fieldMask(reference)
+        try {
+            val ink = paintedBounds(applied)
+            val raw = paintedBounds(expected)
+            assertEquals("$scene field visibility", raw.isEmpty, ink.isEmpty)
+            assertEquals("$scene field outline bounds", raw, ink)
+            if (!raw.isEmpty && !actual.dark) {
+                if (!scene.startsWith("miku-")) {
+                    assertTrue("$scene field must preserve the source shape and color", expected.sameAs(applied))
+                }
+            }
+        } finally {
+            applied.recycle()
+            expected.recycle()
+        }
+    }
+
+    private fun minimumEditorContrast(content: ViewGroup, editor: TextView, hint: Boolean): Double {
+        val place = Rect(0, 0, editor.width, editor.height).also { content.offsetDescendantRectToMyCoords(editor, it) }
+        val composed = Bitmap.createBitmap(place.width(), place.height(), Bitmap.Config.ARGB_8888)
+        val behind = Bitmap.createBitmap(place.width(), place.height(), Bitmap.Config.ARGB_8888)
+        val mask = Bitmap.createBitmap(place.width(), place.height(), Bitmap.Config.ARGB_8888)
+        val textColors = editor.textColors
+        val hintColors = editor.hintTextColors
+        val shadowRadius = editor.shadowRadius
+        val shadowDx = editor.shadowDx
+        val shadowDy = editor.shadowDy
+        val shadowColor = editor.shadowColor
+        val background = editor.background
+        val padding = Rect(editor.paddingLeft, editor.paddingTop, editor.paddingRight, editor.paddingBottom)
+        fun draw(target: Bitmap) = content.draw(Canvas(target).apply { translate(-place.left.toFloat(), -place.top.toFloat()) })
+        try {
+            draw(composed)
+            editor.setShadowLayer(0f, 0f, 0f, 0)
+            editor.background = null
+            editor.setPadding(padding.left, padding.top, padding.right, padding.bottom)
+            editor.setTextColor(Color.WHITE)
+            editor.setHintTextColor(Color.WHITE)
+            editor.draw(Canvas(mask))
+            editor.background = background
+            editor.setPadding(padding.left, padding.top, padding.right, padding.bottom)
+            editor.setTextColor(Color.TRANSPARENT)
+            editor.setHintTextColor(Color.TRANSPARENT)
+            draw(behind)
+            var minimum = Double.POSITIVE_INFINITY
+            for (y in 0 until place.height()) for (x in 0 until place.width()) {
+                if (Color.alpha(mask.getPixel(x, y)) < 253) continue
+                val ink = ThemeColor(composed.getPixel(x, y))
+                val backdrop = ThemeColor(behind.getPixel(x, y))
+                minimum = minOf(minimum, ColorContrast.ratio(ink, backdrop))
+            }
+            check(minimum.isFinite()) { "Missing editor glyphs (hint=$hint)" }
+            return minimum
+        } finally {
+            if (editor.background !== background) {
+                editor.background = background
+                editor.setPadding(padding.left, padding.top, padding.right, padding.bottom)
+            }
+            editor.setTextColor(textColors)
+            editor.setHintTextColor(hintColors)
+            editor.setShadowLayer(shadowRadius, shadowDx, shadowDy, shadowColor)
+            composed.recycle()
+            behind.recycle()
+            mask.recycle()
+        }
+    }
+
     private fun sixthShotArtworkIsVisible(content: View, fixture: QqRenderFixture, sample: String): Boolean {
         val base = wallpaperPixel(content, fixture.dp(6), fixture.dp(238))
         return when {
@@ -1071,6 +1218,7 @@ class QqRenderBenchTest {
                 )
                 val filter = System.getProperty("kmeext.qq.shotThemes").orEmpty().split(',').filter(String::isNotBlank)
                 val sixth = suffix == "fidelity6"
+                val seventh = suffix == "fidelity7"
                 val active = matrix.filter { (id, _) -> (selected == null || id == selected) &&
                     (filter.isEmpty() || id in filter) && (!sixth || id in setOf("usagi", "ocha", "miku")) }
                 assumeTrue(active.isNotEmpty())
@@ -1092,6 +1240,7 @@ class QqRenderBenchTest {
                         val source = references.source(module, manifest.name.get(), qhd = false, tier = "fhd")
                         var lightStickers: List<BubbleSample> = emptyList()
                         val modes = when {
+                            seventh && sampleId != "marisa" -> listOf(false)
                             sixth && sampleId == "miku" -> listOf(true)
                             sixth && sampleId == "usagi" -> listOf(false)
                             suffix == "fidelity3" && sampleId != "miku" || fifth && sampleId == "miku" -> listOf(false)
@@ -1104,7 +1253,11 @@ class QqRenderBenchTest {
                             val fixture = host.show("chat-enabled", dark, fidelity = true, fullMatrix = fullMatrix)
                             val editor = checkNotNull(fixture.editor)
                             editor.isCursorVisible = false
-                            val content = host.activity.findViewById<View>(android.R.id.content)
+                            val content = host.activity.findViewById<ViewGroup>(android.R.id.content)
+                            if (seventh) {
+                                captureChatInput(host, fixture, content, theme, source, sampleId, module, checkNotNull(destination))
+                                continue
+                            }
                             fun capture(name: String, lab: KmeerLab, input: String = "@沐雨", writeShot: Boolean = true) {
                                 if (requestedCases.isNotEmpty() && name !in requestedCases) return
                                 if (sixth && name == "default") awaitSixthShotArtwork(host, content, fixture, sampleId)
@@ -1723,11 +1876,11 @@ class QqRenderBenchTest {
         }
     }
 
-    private fun save(file: File, kmeext: View, reference: View?, caption: String? = phase) {
+    private fun save(file: File, kmeext: View, reference: View?, caption: String? = phase, cropTop: Int = 0) {
         val columns = if (reference == null) 1 else 2
-        val width = if (suffix in setOf("r3", "dark", "qq4", "fidelity2", "fidelity3", "qqchat-all", "fidelity5", "fidelity6")) 1080 / columns else if (reference == null) 620 else 600
+        val width = if (suffix in setOf("r3", "dark", "qq4", "fidelity2", "fidelity3", "qqchat-all", "fidelity5", "fidelity6", "fidelity7")) 1080 / columns else if (reference == null) 620 else 600
         val scale = width.toFloat() / kmeext.width
-        val height = (kmeext.height * scale).toInt()
+        val height = ((kmeext.height - cropTop) * scale).toInt()
         val bitmap = Bitmap.createBitmap(width * columns, height + 32, Bitmap.Config.ARGB_8888)
         try {
             val canvas = Canvas(bitmap)
@@ -1738,6 +1891,8 @@ class QqRenderBenchTest {
                 canvas.save()
                 canvas.translate((width * index).toFloat(), 32f)
                 canvas.scale(scale, scale)
+                canvas.clipRect(0, 0, content.width, content.height - cropTop)
+                canvas.translate(0f, -cropTop.toFloat())
                 content.draw(canvas)
                 canvas.restore()
             }
