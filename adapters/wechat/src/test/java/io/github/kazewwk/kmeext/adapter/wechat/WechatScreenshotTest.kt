@@ -21,6 +21,8 @@ import com.tencent.mm.ui.LauncherUI
 import io.github.kazewwk.kmeext.engine.EngineSettings
 import io.github.kazewwk.kmeext.kmeer.KmeerConverter
 import io.github.kazewwk.kmeext.render.RenderThreads
+import io.github.kazewwk.kmeext.render.WallpaperDarkening
+import io.github.kazewwk.kmeext.render.BackgroundLayerView
 import io.github.kazewwk.kmeext.engine.TransparencyController
 import io.github.kazewwk.kmeext.engine.BarStyler
 import java.util.concurrent.TimeUnit
@@ -150,6 +152,46 @@ class WechatScreenshotTest {
             WechatChatRenderCheck.title(scene, decor)
             tap(decor, scene.title.tree().first { it.contentDescription == "Back" })
             assertTrue(scene.backClicked)
+        }
+    }
+
+    @Test fun r4DarkWallpaper() {
+        assumeTrue(phase() == "after-r4")
+        val directory = mikuDirectory()
+        val theme = bundle(directory.fileName.toString(), "miku-r4-dark-wallpaper", directory)
+        scene("main", dark = true) { scene, window, decor ->
+            window.publish(theme)
+            val list = requireNotNull(WechatViews { null }.pageList(decor, "main"))
+            val last = list.getChildAt(list.childCount - 1)
+            snapshot(decor, "main-miku-dark", r4 = true)
+            val wallpaper = requireNotNull(window.wallpaper() as? BackgroundLayerView)
+            val frame = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+            try {
+                val canvas = Canvas(frame)
+                canvas.drawColor(Color.BLACK)
+                wallpaper.drawForContrast(canvas)
+                fun measure(top: Int, bottom: Int): WallpaperDarkening.Lightness {
+                    val pixels = ArrayList<Int>()
+                    for (y in top until bottom step 4) for (x in 0 until frame.width step 4) {
+                        pixels.add(frame.getPixel(x, y))
+                    }
+                    return WallpaperDarkening.measure(pixels.toIntArray())
+                }
+                val all = measure(0, frame.height)
+                canvas.drawColor(Color.BLACK)
+                decor.draw(canvas)
+                val top = windowTop(last) + last.height + scene.dp(2)
+                val bottom = windowTop(scene.tabs) - scene.dp(4)
+                assertTrue("Fixture must expose a wallpaper region below the list", bottom - top > frame.height / 50)
+                val below = measure(top, bottom)
+                println("Miku wallpaper L*: whole=$all belowList=$below")
+                assertTrue("Wallpaper sampling drew no image", all.mean > 0)
+                assertTrue("Wallpaper exceeds mean L* 30", all.mean <= 30)
+                assertTrue("A wallpaper area exceeds L* 50", all.brightestArea <= 50)
+                assertTrue("Visible wallpaper below the list is too bright", below.mean <= 30 && below.brightestArea <= 50)
+            } finally {
+                frame.recycle()
+            }
         }
     }
 
@@ -732,7 +774,9 @@ class WechatScreenshotTest {
         decor.viewTreeObserver.dispatchOnPreDraw()
     }
 
-    private fun snapshot(decor: ViewGroup, name: String, height: Int? = null, bottomOnly: Boolean = false) {
+    private fun snapshot(
+        decor: ViewGroup, name: String, height: Int? = null, bottomOnly: Boolean = false, r4: Boolean = false,
+    ) {
         frame(decor)
         repeat(3) {
             // Image surfaces and particle sprites decode on the renderer's single FIFO worker.
@@ -745,7 +789,8 @@ class WechatScreenshotTest {
             val canvas = Canvas(bitmap)
             if (bottomOnly) canvas.translate(0f, (bitmap.height - decor.height).toFloat())
             decor.draw(canvas)
-            WechatScreenshotPng.write(bitmap, output.resolve("$name.png"))
+            val folder = if (r4) Files.createDirectories(output.resolve("r4")) else output
+            WechatScreenshotPng.write(bitmap, folder.resolve("$name.png"))
         } finally {
             bitmap.recycle()
         }

@@ -311,6 +311,7 @@ class WindowDecorator internal constructor(
     private val layoutListener = ViewTreeObserver.OnGlobalLayoutListener {
         safe.isolate("window") {
             refreshDecorations()
+            activeScene?.view?.refreshDarkeningOpening()
             updateVisibility(prioritize = true)
         }
         scanFonts()
@@ -739,13 +740,15 @@ class WindowDecorator internal constructor(
         return wx.place(layer, pictures, width, height, kmeer)
     }
 
-    private fun resolvedWallpaperDim(dim: Float?): Float =
-        if (wechat && theme?.dark == true) maxOf(.60f, dim ?: 0f) else dim ?: 0f
+    private fun BackgroundLayer.withWallpaperDim(dim: Float?): BackgroundLayer {
+        val adaptive = wechat && theme?.dark == true
+        return copy(wallpaperDim = if (adaptive) 0f else dim ?: 0f, adaptiveDarkening = adaptive)
+    }
 
     private fun scene(key: String, value: Background?, dim: Float?, overlay: Boolean): Scene? {
         val mapped = pageWallpaper(value)
         if (mapped.spec == BackgroundSpec.None) return null
-        val layer = mapped.copy(wallpaperDim = resolvedWallpaperDim(dim))
+        val layer = mapped.withWallpaperDim(dim)
         val previous = scenes[key]
         if (previous != null && previous.spec == layer && previous.overlay == overlay) return previous
         previous?.let(::dispose)
@@ -764,6 +767,7 @@ class WindowDecorator internal constructor(
         init {
             view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             view.setBackgroundLayer(spec)
+            if (spec.adaptiveDarkening && page.key == "main") view.setDarkeningList(signals.listContainer)
             view.setScrollProgress(progress)
             val host = if (overlay) overlayBackground else back
             host.addView(view, index.coerceAtMost(host.childCount), full())
@@ -858,7 +862,7 @@ class WindowDecorator internal constructor(
             val overlay = mode == TransparencyController.Mode.OVERLAY
             val host = if (overlay) overlayBackground else back
             val index = maxOf(host.indexOfChild(activeScene?.view), host.indexOfChild(wallpaper)) + 1
-            Scene(layer.copy(timing = fade, wallpaperDim = resolvedWallpaperDim(it.dim)), overlay, index)
+            Scene(layer.withWallpaperDim(it.dim).copy(timing = fade), overlay, index)
         }
         if (old != null) {
             old.visibility(false, 0)
