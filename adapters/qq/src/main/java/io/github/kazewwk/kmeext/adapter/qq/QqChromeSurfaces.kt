@@ -160,37 +160,34 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
         launcher.visibility = View.VISIBLE
     }
 
-    private val chatActionContrast = QqArtworkContrast()
-
     fun chatActions(styler: WindowStylers, bar: ViewGroup, theme: ThemeView) {
-        val module = theme.model.layout["main"]?.kmeerModule ?: return
+        val module = theme.model.layout["chat"]?.kmeerModule ?: theme.model.layout["main"]?.kmeerModule ?: return
         val tint = (theme.model.components.titleBar?.iconTint as? io.github.kazewwk.kmeext.theme.model.Tint.Color)
             ?.color?.normal ?: theme.model.color("textPrimary")
         for (view in bar.tree()) {
             val key = QqIcons.chatAction(view) ?: continue
-            val surface = styler.paintedColor(view).argb
-            val ink = qqReadableColor(tint?.argb ?: qqDefaultForeground(theme.dark), surface, minimum = 3.0)
+            val icon = theme.model.icons[key]?.forState(VisualState.NORMAL) as? IconSpec.Image
             val image = view as? ImageView
             if (image == null) {
-                if (view is TextView && view.compoundDrawables.filterNotNull().let { it.isNotEmpty() && it.all { icon -> icon.isMonochrome() } }) {
-                    styler.tint(view, ColorStateList.valueOf(ink))
-                }
+                val target = view.icon(key)
+                if (icon != null && target != null &&
+                    styler.icons.apply(target, theme.model.icons, preserveArtworkColors = true)) continue
+                if (view is TextView && view.compoundDrawables.filterNotNull().let {
+                    it.isNotEmpty() && it.all { drawable -> drawable.isMonochrome() }
+                }) styleNativeChatAction(styler, view, theme.dark, tint)
                 continue
             }
             titleImages.restore(image)
-            val icon = theme.model.icons[key]?.forState(VisualState.NORMAL) as? IconSpec.Image
             val themed = icon?.src?.let { runtime.image(image, it)?.bitmap }
             val visible = themed?.takeUnless { module == "hana" && isLegacyFlowerGlyph(it) }?.visibleGlyph()
             val bounds = nativeGlyphBounds(image)
             if (visible != null && !bounds.isEmpty) {
                 val artwork = BitmapDrawable(image.resources, visible)
-                val correction = if (icon?.tintable == true) chatActionContrast.filter(image, artwork, styler) else null
                 val originalTint = image.imageTintList
                 val originalFilter = image.colorFilter
                 image.imageTintList = null
                 image.clearColorFilter()
-                titleImages.override(image, QqGlyphDrawable(artwork, minOf(bounds.width(), bounds.height()),
-                    correction = correction), true)
+                titleImages.override(image, QqGlyphDrawable(artwork, minOf(bounds.width(), bounds.height())), true)
                 styler.onVisualRestore(image, "qq:chat-action") {
                     titleImages.restore(it)
                     val restored = it as ImageView
@@ -198,9 +195,15 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
                     restored.colorFilter = originalFilter
                 }
             } else if (image.drawable?.isMonochrome() == true) {
-                styler.tint(image, ColorStateList.valueOf(ink))
+                styleNativeChatAction(styler, image, theme.dark, tint)
             }
         }
+    }
+
+    private fun styleNativeChatAction(styler: WindowStylers, view: View, dark: Boolean, tint: ThemeColor?) {
+        val surface = styler.paintedColor(view).argb
+        val ink = qqReadableColor(tint?.argb ?: qqDefaultForeground(dark), surface, minimum = 3.0)
+        styler.tint(view, ColorStateList.valueOf(ink))
     }
 
     private fun Bitmap.visibleGlyph(): Bitmap? {

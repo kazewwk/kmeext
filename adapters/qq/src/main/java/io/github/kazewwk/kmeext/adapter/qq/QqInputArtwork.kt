@@ -9,12 +9,9 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LightingColorFilter
-import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
-import android.graphics.drawable.DrawableWrapper
 import android.graphics.drawable.InsetDrawable
 import android.view.View
 import android.view.ViewTreeObserver
@@ -23,10 +20,10 @@ import android.widget.TextView
 import io.github.kazewwk.kmeext.engine.Feature
 import io.github.kazewwk.kmeext.engine.HookCallbacks
 import io.github.kazewwk.kmeext.engine.WindowStylers
+import io.github.kazewwk.kmeext.render.ArtworkDrawable
 import io.github.kazewwk.kmeext.render.StateDrawableFactory
 import io.github.kazewwk.kmeext.render.VisualStates
 import io.github.kazewwk.kmeext.theme.model.Background
-import io.github.kazewwk.kmeext.theme.model.ColorContrast
 import io.github.kazewwk.kmeext.theme.model.ThemeColor
 import io.github.kazewwk.kmeext.theme.model.IconSpec
 import io.github.kazewwk.kmeext.theme.model.StateValue
@@ -38,7 +35,6 @@ import kotlin.math.roundToInt
 internal class QqInputArtwork(private val runtime: QqRuntime) {
     private val images = QqDrawableOverrides()
     private val defaults = mutableMapOf<Pair<String, String>, Bitmap?>()
-    private val contrast = QqArtworkContrast()
     private val shortcuts = mapOf(
         "input.voice" to "yy", "input.album" to "xc", "input.camera" to "xj",
         "input.redPacket" to "hb", "input.emoji" to "bq", "input.more" to "gd",
@@ -71,19 +67,16 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
                 if (artwork == null) return@mapNotNull null
                 val bounds = nativeGlyphBounds(view)
                 val size = minOf(bounds.width(), bounds.height()).takeIf { it > 0 } ?: minOf(view.width, view.height)
-                val tintable = artwork === themeIcon &&
-                    (icons[key]?.forState(VisualState.NORMAL) as? IconSpec.Image)?.tintable == true
-                InputGlyph(view, artwork, size, tintable)
+                InputGlyph(view, artwork, size)
             }
             val glyphSize = replacements.minOfOrNull { it.size } ?: 0
             if (glyphSize > 0) {
-                for ((view, artwork, _, tintable) in replacements) {
+                for ((view, artwork) in replacements) {
                     val originalTint = view.imageTintList
                     val originalFilter = view.colorFilter
                     view.imageTintList = null
                     view.clearColorFilter()
-                    val correction = if (tintable) contrast.filter(view, artwork, styler) else null
-                    images.override(view, QqGlyphDrawable(artwork, glyphSize, correction = correction), image = true)
+                    images.override(view, QqGlyphDrawable(artwork, glyphSize), image = true)
                     styler.onVisualRestore(view, "qq:inputIcon") {
                         images.restore(it)
                         val icon = it as ImageView
@@ -126,17 +119,7 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
         val contentDescription = send.contentDescription
         val density = send.resources.displayMetrics.density
         val padding = if (module == "hana") 0 else (density * 3).roundToInt()
-        val tintable = sendSpec != null && VisualState.entries.all { state ->
-            when (val icon = sendSpec.forState(state)) {
-                is IconSpec.Image -> icon.tintable && runtime.image(send, icon.src)?.isMonochrome() == true
-                IconSpec.None, null -> true
-                else -> false
-            }
-        }
-        val correction = if (tintable) {
-            contrast.filter(send, artwork, styler, excludeBackground = true)
-        } else null
-        val graphic = QqGlyphDrawable(artwork, 0, padding, square = module == "hana", correction = correction)
+        val graphic = QqGlyphDrawable(artwork, 0, padding, square = module == "hana")
         val nativeTint = send.backgroundTintList
         send.backgroundTintList = null
         styler.onVisualRestore(send, "qq:sendBackgroundTint") { it.backgroundTintList = nativeTint }
@@ -192,7 +175,7 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
         styler.background(editor, Background.None)
     }
 
-    private data class InputGlyph(val view: ImageView, val artwork: Drawable, val size: Int, val tintable: Boolean)
+    private data class InputGlyph(val view: ImageView, val artwork: Drawable, val size: Int)
 
     private fun builtIn(view: View, module: String, key: String): Drawable? {
         val slot = shortcuts[key] ?: return null
@@ -212,54 +195,6 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
             VisualStates(normal, image(VisualState.PRESSED), image(VisualState.SELECTED), disabled)
         )
     }
-}
-
-internal class QqArtworkContrast {
-    private val iconTile by lazy { Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888) }
-
-    fun filter(
-        view: View, drawable: Drawable, styler: WindowStylers, excludeBackground: Boolean = false,
-    ): LightingColorFilter? {
-        if (!drawable.isMonochrome()) return null
-        val background = styler.paintedColor(view, excluding = view.takeIf { excludeBackground })
-        val originalBounds = drawable.copyBounds()
-        val originalState = drawable.state
-        iconTile.eraseColor(Color.TRANSPARENT)
-        try {
-            drawable.state = view.drawableState
-            drawable.setBounds(0, 0, iconTile.width, iconTile.height)
-            drawable.draw(Canvas(iconTile))
-        } finally {
-            drawable.bounds = originalBounds
-            drawable.state = originalState
-        }
-        val pixels = buildList {
-            for (y in 0 until iconTile.height) for (x in 0 until iconTile.width) {
-                val ink = ThemeColor(iconTile.getPixel(x, y))
-                if (ink.alpha >= 192) add(ink)
-            }
-        }
-        if (pixels.isEmpty()) return null
-        val target = if (ColorContrast.ratio(ThemeColor.BLACK, background) >=
-            ColorContrast.ratio(ThemeColor.WHITE, background)) 0 else 255
-        fun readable(amount: Int, ratio: Double): Boolean = pixels.count { ink ->
-            fun adjust(channel: Int) = (channel * (255 - amount) + target * amount + 127) / 255
-            val color = ThemeColor.argb(ink.alpha, adjust(ink.red), adjust(ink.green), adjust(ink.blue))
-            ColorContrast.ratio(color, background) >= ratio
-        } * 5 >= pixels.size * 4
-        if (readable(0, 3.4)) return null
-        // Blend toward the closer readable endpoint without tinting away the authored hue.
-        var low = 0
-        var high = 255
-        while (high - low > 1) {
-            val middle = (low + high) / 2
-            if (readable(middle, 3.6)) high = middle else low = middle
-        }
-        val multiply = 255 - high
-        val add = if (target == 255) high else 0
-        return LightingColorFilter(Color.rgb(multiply, multiply, multiply), Color.rgb(add, add, add))
-    }
-
 }
 
 /** An authored bitmap with multiple pigments keeps its entire palette. */
@@ -316,9 +251,7 @@ internal fun nativeGlyphBounds(view: ImageView): Rect {
 
 /** Ignores the replacement file's intrinsic dimensions when QQ uses CENTER or CENTER_INSIDE. */
 internal class QqGlyphDrawable(private val artwork: Drawable, private val glyphSize: Int, private val inset: Int = 0,
-                               private val square: Boolean = false, correction: LightingColorFilter? = null) :
-    DrawableWrapper(artwork) {
-    private val contrastPaint = correction?.let { filter -> Paint().apply { colorFilter = filter } }
+                               private val square: Boolean = false) : ArtworkDrawable(artwork) {
     override fun getIntrinsicWidth() = glyphSize.takeIf { it > 0 } ?: -1
     override fun getIntrinsicHeight() = intrinsicWidth
     override fun getMinimumWidth() = glyphSize
@@ -338,13 +271,7 @@ internal class QqGlyphDrawable(private val artwork: Drawable, private val glyphS
         val top = bounds.exactCenterY() - height * scale / 2
         artwork.setBounds(left.roundToInt(), top.roundToInt(),
             (left + width * scale).roundToInt(), (top + height * scale).roundToInt())
-        val paint = contrastPaint
-        if (paint == null) super.draw(canvas) else {
-            val saved = canvas.saveLayer(bounds.left.toFloat(), bounds.top.toFloat(),
-                bounds.right.toFloat(), bounds.bottom.toFloat(), paint)
-            super.draw(canvas)
-            canvas.restoreToCount(saved)
-        }
+        super.draw(canvas)
     }
 }
 

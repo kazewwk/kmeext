@@ -494,7 +494,7 @@ class WindowDecorator internal constructor(
             val icons = IconStyler.mapping(model)
             signals.icons.forEach { target ->
                 safe.run(Feature.ICONS) {
-                    if (!stylers!!.icons.apply(target, icons) && icons[target.key] != null &&
+                    if (!stylers!!.icons.apply(target, icons, preserveArtworkColors = !wechat && page.key == "chat") && icons[target.key] != null &&
                         icons[target.key] != io.github.kazewwk.kmeext.theme.model.IconSpec.None) {
                         log("Kmeext icon target unavailable: ${target.key}")
                     }

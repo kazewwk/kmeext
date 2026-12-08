@@ -426,7 +426,7 @@ internal class QqBubbles(private val runtime: QqRuntime) {
         val icon = view.tree().filterIsInstance<android.widget.ImageView>().firstOrNull() ?: return
         val key = if (unread) "chatTips.unread" else "chatTips.newMessage"
         val icons = ctx.theme(activity)?.model?.icons ?: return
-        ctx.style(activity, Feature.ICONS) { it.icons.apply(io.github.kazewwk.kmeext.engine.IconTarget(key, icon), icons) }
+        ctx.style(activity, Feature.ICONS) { it.icons.apply(io.github.kazewwk.kmeext.engine.IconTarget(key, icon), icons, preserveArtworkColors = true) }
     }
 
     private fun rendered(view: TextView, self: Boolean) {

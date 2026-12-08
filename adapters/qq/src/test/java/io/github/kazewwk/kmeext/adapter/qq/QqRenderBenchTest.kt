@@ -3,10 +3,12 @@ package io.github.kazewwk.kmeext.adapter.qq
 import android.app.Application
 import android.app.Instrumentation
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Insets
 import android.graphics.Paint
+import android.graphics.PorterDuff
 import android.graphics.Rect
 import android.os.Looper
 import android.os.ParcelFileDescriptor
@@ -19,6 +21,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.TextView
 import com.tencent.mobileqq.activity.SplashActivity
 import io.github.kazewwk.kmeext.engine.AdaptationCache
@@ -48,7 +51,9 @@ import io.github.kazewwk.kmeext.theme.LoadedTheme
 import io.github.kazewwk.kmeext.theme.ResolvedTheme
 import io.github.kazewwk.kmeext.theme.ThemeResolver
 import io.github.kazewwk.kmeext.theme.model.ColorContrast
+import io.github.kazewwk.kmeext.theme.model.IconSpec
 import io.github.kazewwk.kmeext.theme.model.ThemeColor
+import io.github.kazewwk.kmeext.theme.model.VisualState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -276,6 +281,76 @@ class QqRenderBenchTest {
             return bitmap
         } finally {
             drawable.bounds = previous
+        }
+    }
+
+    @Test fun rabbitChatArtworkKeepsSourceHueAndSaturation() = withThemes { loaded ->
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.usagi")
+        Host(temp.root, theme).use { host ->
+            for (dark in listOf(false, true)) {
+                RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
+                host.publish(theme)
+                val fixture = host.show("chat-enabled", dark, fidelity = true)
+                host.awaitArtwork()
+                val title = checkNotNull(fixture.title).parent as ViewGroup
+                val actions = title.tree().filterIsInstance<ImageView>()
+                    .mapNotNull { view -> QqIcons.chatAction(view)?.let { it to view } }.toList()
+                val tools = QqIcons.inputTargets(fixture.shortcuts, emptyList()).map { it.key to it.view as ImageView }
+                assertEquals(2, actions.size)
+                assertEquals(6, tools.size)
+                for ((key, view) in actions + tools) {
+                    val glyph = view.drawable as QqGlyphDrawable
+                    view.setColorFilter(Color.BLACK, PorterDuff.Mode.SRC_IN)
+                    view.imageTintList = android.content.res.ColorStateList.valueOf(Color.BLACK)
+                    assertArtworkColor(theme, fixture, key, glyph)
+                }
+                val send = checkNotNull(fixture.send)
+                send.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.BLACK)
+                val sendGlyph = send.background as QqGlyphDrawable
+                sendGlyph.setColorFilter(android.graphics.LightingColorFilter(0xff808080.toInt(), 0))
+                assertArtworkColor(theme, fixture, "input.send", sendGlyph)
+                send.isEnabled = false
+                assertArtworkColor(theme, fixture, "input.send", sendGlyph, VisualState.DISABLED)
+            }
+        }
+    }
+
+    private fun assertArtworkColor(
+        theme: ResolvedTheme, fixture: QqRenderFixture, key: String, glyph: QqGlyphDrawable,
+        state: VisualState = VisualState.NORMAL,
+    ) {
+        val icon = theme.view(HostTarget.QQ).model.icons.getValue(key).forState(state) as IconSpec.Image
+        val bytes = checkNotNull(theme.asset(checkNotNull(icon.src.select(fixture.activity.resources.displayMetrics.widthPixels)))).read()
+        val bitmap = checkNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+        val shown = (glyph.current as android.graphics.drawable.BitmapDrawable).bitmap
+        // The centered title artwork trims a fully transparent outer border.
+        val source = Bitmap.createBitmap(bitmap, (bitmap.width - shown.width) / 2,
+            (bitmap.height - shown.height) / 2, shown.width, shown.height)
+        val expected = drawBubble(QqGlyphDrawable(android.graphics.drawable.BitmapDrawable(fixture.activity.resources, source),
+            glyph.intrinsicWidth, inset = if (key == "input.send") fixture.dp(3) else 0))
+        val actual = drawBubble(glyph)
+        try {
+            var count = 0
+            val from = FloatArray(3)
+            val to = FloatArray(3)
+            for (y in 0 until expected.height) for (x in 0 until expected.width) {
+                val pixel = expected.getPixel(x, y)
+                if (Color.alpha(pixel) < 250) continue
+                val rendered = actual.getPixel(x, y)
+                Color.colorToHSV(pixel, from)
+                Color.colorToHSV(rendered, to)
+                val difference = kotlin.math.abs(from[0] - to[0])
+                assertTrue("$key ($state) source hue, saturation and value at $x,$y",
+                    Color.alpha(rendered) >= 242 && (from[1] < .03f || minOf(difference, 360 - difference) <= 10.8f) &&
+                        kotlin.math.abs(from[1] - to[1]) <= .03f && kotlin.math.abs(from[2] - to[2]) <= .03f)
+                count++
+            }
+            assertTrue("$key ($state) must paint opaque source pixels", count > 0)
+        } finally {
+            expected.recycle()
+            actual.recycle()
+            if (source !== bitmap) source.recycle()
+            bitmap.recycle()
         }
     }
 
