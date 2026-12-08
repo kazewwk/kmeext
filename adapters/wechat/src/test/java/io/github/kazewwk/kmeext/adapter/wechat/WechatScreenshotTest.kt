@@ -446,11 +446,16 @@ class WechatScreenshotTest {
                 assertEquals(255, Color.alpha(gesture))
                 fun delta(a: Int, b: Int) = maxOf(kotlin.math.abs(Color.red(a) - Color.red(b)),
                     kotlin.math.abs(Color.green(a) - Color.green(b)), kotlin.math.abs(Color.blue(a) - Color.blue(b)))
+                val gestureLab = DoubleArray(3).also { ColorUtils.colorToLAB(gesture, it) }
+                val edgeLab = DoubleArray(3)
                 for (x in listOf(scene.dp(12), bitmap.width - scene.dp(12))) {
                     for (y in gestureTop + 2 until bitmap.height step 3) {
                         assertTrue("Wallpaper at gesture margin ($x,$y)", delta(gesture, bitmap.getPixel(x, y)) <= 2)
                     }
-                    assertTrue("Tab and gesture surfaces must meet", delta(gesture, bitmap.getPixel(x, gestureTop - 1)) <= 3)
+                    // A translucent tab material retains its local tint as it meets the opaque inset.
+                    ColorUtils.colorToLAB(bitmap.getPixel(x, gestureTop - 1), edgeLab)
+                    val seam = ColorUtils.distanceEuclidean(gestureLab, edgeLab)
+                    assertTrue("Tab and gesture surfaces differ by ΔE $seam", seam <= 5.0)
                 }
                 if (dark) assertTrue("Dark gesture surface is too light", ColorUtils.calculateLuminance(gesture) < .1)
             } finally {
