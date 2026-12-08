@@ -35,7 +35,7 @@ internal class TextContrast(
         view: View, requested: StateValue<ThemeColor>, original: ColorStateList?, hint: Boolean = false,
         minimumRatio: Double? = null, pendingGlass: (View) -> Drawable? = { null },
     ): ColorStateList? {
-        val background = background(view, hint, pendingGlass)
+        val background = background(view, hint, pendingGlass = pendingGlass)
         val minimum = minimumRatio ?: minimum(view)
         fun adjust(color: ThemeColor?, vararg state: Int): ThemeColor? = color?.let {
             protect(it, background, minimum) ?: original?.getColorForState(state, original.defaultColor)?.let(::ThemeColor)
@@ -55,11 +55,13 @@ internal class TextContrast(
     }
 
     fun color(view: View, requested: Int, original: Int, pendingGlass: (View) -> Drawable? = { null }): Int =
-        protect(ThemeColor(requested), background(view, false, pendingGlass), minimum(view))?.argb ?: original
+        protect(ThemeColor(requested), background(view, false, pendingGlass = pendingGlass), minimum(view))?.argb ?: original
 
-    fun paintedColor(view: View): ThemeColor = background(view, false) { null }
+    fun paintedColor(view: View, excluding: View? = null): ThemeColor = background(view, false, excluding) { null }
 
-    private fun background(view: View, hint: Boolean, pendingGlass: (View) -> Drawable?): ThemeColor {
+    private fun background(
+        view: View, hint: Boolean, excluding: View? = null, pendingGlass: (View) -> Drawable?,
+    ): ThemeColor {
         view.getLocationInWindow(targetPosition)
         val area = textArea(view, hint).also { it.offset(targetPosition[0].toFloat(), targetPosition[1].toFloat()) }
         val painted = paintedBackdrop()?.takeIf { it.width > 0 && it.height > 0 }
@@ -82,7 +84,7 @@ internal class TextContrast(
                 underlay(painted, true)?.let { gathered = ColorContrast.composite(gathered, it) }
                 if (gathered.alpha == 255) return gathered
             }
-            val drawable = pendingGlass(current) ?: current.background
+            val drawable = if (current === excluding) null else pendingGlass(current) ?: current.background
             if (drawable != null) {
                 val source = current
                 val color = solid(source, drawable) ?: run {

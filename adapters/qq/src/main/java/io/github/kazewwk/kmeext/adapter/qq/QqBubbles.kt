@@ -284,22 +284,11 @@ internal class QqBubbles(private val runtime: QqRuntime) {
                 val paintMargins = Insets(margins.left!!.toFloat(), margins.top!!.toFloat(),
                     margins.right!!.toFloat(), margins.bottom!!.toFloat())
                 val targets = set.applyTo ?: BubbleSetStyle.APPLY_TARGETS
-                fun bindSkin(fallback: Int? = null): Boolean? {
-                    stylers.bubble.restore(owner, nativeOwner, text, reply)
-                    if (!stylers.bubble.applyKmeer(owner, self, paintMargins, fallback)) return null
-                    stylers.symmetricQqPadding(nativeOwner, self)
-                    val messageReadable = text == null || "text" !in targets ||
-                        stylers.bubble.readableKmeerText(owner, text, spec.textColor)
-                    val replyReadable = reply == null || "reply" !in targets ||
-                        stylers.bubble.readableKmeerText(owner, reply, spec.textColor)
-                    return messageReadable && replyReadable
-                }
-                val fallback = if (theme.dark) 0xff2b2630.toInt() else 0xe6ffebeb.toInt()
-                val readable = bindSkin() ?: return@style
-                if (!readable && bindSkin(fallback) != true) {
-                    stylers.bubble.restore(owner, nativeOwner, text, reply)
-                    return@style
-                }
+                stylers.bubble.restore(owner, nativeOwner, text, reply)
+                if (!stylers.bubble.applyKmeer(owner, self, paintMargins)) return@style
+                stylers.symmetricQqPadding(nativeOwner, self)
+                if (text != null && "text" in targets) stylers.bubble.readableKmeerText(owner, text, spec.textColor)
+                if (reply != null && "reply" in targets) stylers.bubble.readableKmeerText(owner, reply, spec.textColor)
                 if (text != null && "link" in targets) {
                     stylers.linkSpans(text, spec.linkColor?.normal?.argb ?: 0xfff57882.toInt())
                 }

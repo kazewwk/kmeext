@@ -95,14 +95,14 @@ tasks.withType<Test>().configureEach {
 
 val qqShotPhase = providers.gradleProperty("qqShotPhase")
 tasks.withType<Test>().configureEach {
+    providers.gradleProperty("qqKmeerReferenceDir").orNull?.let {
+        systemProperty("kmeext.qq.referenceDir", file(it).absolutePath)
+    }
     if (qqShotPhase.isPresent) {
         val phase = qqShotPhase.get()
         require(phase == "before" || phase == "after")
         val directory = providers.gradleProperty("qqShotDirectory").orNull?.let(::file)
             ?: rootProject.layout.projectDirectory.dir(".collab/shots/qq").asFile
-        providers.gradleProperty("qqKmeerReferenceDir").orNull?.let {
-            systemProperty("kmeext.qq.referenceDir", file(it).absolutePath)
-        }
         val themes = providers.gradleProperty("qqShotThemes").orElse("").get()
         systemProperty("kmeext.qq.shotThemes", themes)
         systemProperty("kmeext.qq.shotPages", providers.gradleProperty("qqShotPages").orElse("").get())

@@ -50,36 +50,36 @@ class BubbleStyler internal constructor(private val styles: VisualStyles, privat
         if ("link" in targets) styles.link(links, bubble.linkColor)
     }
 
-    fun applyKmeer(view: View, self: Boolean, margins: Insets, solidFallback: Int? = null): Boolean {
+    fun applyKmeer(view: View, self: Boolean, margins: Insets): Boolean {
         val set = theme.components.bubble ?: return false
         val skin = (if (self) set.self else set.peer) ?: return false
         val budget = styles.budget ?: return false
         val spec = styles.mapper.bubble(skin, budget) ?: return false
-        val fill = solidFallback?.let { io.github.kazewwk.kmeext.render.BubbleFill.Color(it) } ?: spec.fill
-        return styles.bubble(view, spec.copy(fill = fill, kmeerMargin = styles.mapper.insets(margins), pressed = null),
+        return styles.bubble(view, spec.copy(kmeerMargin = styles.mapper.insets(margins), pressed = null),
             imageDim = skin.imageDim, preserveHostPadding = true)
     }
 
     private val kmeerSamples = BackgroundColorSample()
 
-    fun readableKmeerText(bubbleView: View, text: TextView, color: StateValue<ThemeColor>?): Boolean {
+    fun readableKmeerText(bubbleView: View, text: TextView, color: StateValue<ThemeColor>?) {
         val requested = color ?: StateValue(ThemeColor(text.currentTextColor))
-        val patch = bubbleView.background ?: return false
+        val patch = bubbleView.background ?: return
         val bounds = patch.copyBounds().takeUnless { it.isEmpty } ?: Rect(0, 0, bubbleView.width, bubbleView.height)
         val layout = text.layout
         if (bounds.isEmpty || layout == null) {
             this.text(text, requested)
-            return true
+            return
         }
         val bubbleXY = IntArray(2).also(bubbleView::getLocationInWindow)
         val textXY = IntArray(2).also(text::getLocationInWindow)
         val x = (textXY[0] - bubbleXY[0] + text.compoundPaddingLeft).toFloat()
         val y = (textXY[1] - bubbleXY[1] + text.totalPaddingTop).toFloat()
         val lines = 0 until layout.lineCount
-        if (lines.isEmpty()) return true
+        if (lines.isEmpty()) return
         val area = RectF(x + lines.minOf(layout::getLineLeft), y,
             x + lines.maxOf(layout::getLineRight), y + layout.height)
-        val range = kmeerSamples.drawableRange(patch, bounds, area) { canvas ->
+        val backdrop = styles.paintedColor(text, excluding = bubbleView)
+        val range = kmeerSamples.drawableRange(patch, bounds, area, backdrop.argb) { canvas ->
             val saved = canvas.save()
             val ink = layout.paint.color
             try {
@@ -93,7 +93,7 @@ class BubbleStyler internal constructor(private val styles: VisualStyles, privat
         }
         if (range == null) {
             this.text(text, requested)
-            return true
+            return
         }
         val darkest = ThemeColor(range.first)
         val brightest = ThemeColor(range.second)
@@ -108,11 +108,20 @@ class BubbleStyler internal constructor(private val styles: VisualStyles, privat
                 ColorContrast.adjust(foreground, brightest, 4.5), ThemeColor.BLACK, ThemeColor.WHITE)
                 .filterNotNull().firstOrNull(::passes)
         }
-        val normal = readable(requested.normal ?: ThemeColor(text.currentTextColor)) ?: return false
-        this.text(text, StateValue(normal, readable(requested.pressed), readable(requested.selected),
-            readable(requested.disabled), readable(requested.focused), readable(requested.windowFocused),
-            readable(requested.enabledFocused)))
-        return true
+        val preferred = requested.normal ?: ThemeColor(text.currentTextColor)
+        val matched = readable(preferred)
+        if (matched == null) {
+            // The artwork spans both light and dark behind these glyphs.
+            val surface = styles.paintedColor(text)
+            val normal = ColorContrast.adjust(preferred, surface, 4.5)
+                ?: ColorContrast.adjust(ThemeColor(preferred.argb or 0xff000000.toInt()), surface, 4.5) ?: preferred
+            styles.kmeerTextShadow(text, normal)
+            this.text(text, requested.copy(normal = normal))
+        } else {
+            this.text(text, StateValue(matched, readable(requested.pressed), readable(requested.selected),
+                readable(requested.disabled), readable(requested.focused), readable(requested.windowFocused),
+                readable(requested.enabledFocused)))
+        }
     }
 
     private val hostLayout by lazy {

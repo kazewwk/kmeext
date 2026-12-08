@@ -208,6 +208,68 @@ class QqRenderBenchTest {
         }
     }
 
+    @Test fun kmeerBubbleArtworkMatchesSixVariantsAndSevenBases() {
+        val folder = System.getProperty("kmeext.qq.samplesConverted")?.let(::File)
+        val sourceDir = System.getProperty("kmeext.qq.referenceDir")?.let(::File)
+        assumeTrue("Set KMEEXT_KMEER_SAMPLES and -PqqKmeerReferenceDir", folder != null && sourceDir != null)
+        val references = KmeerReferenceAssets(checkNotNull(sourceDir))
+        withThemes { loaded ->
+            val builtIns = loaded.filter { it.id.startsWith("kmeer.compat.") }
+            val variants = bases.flatMap { module ->
+                checkNotNull(folder).resolve(module).listFiles(File::isDirectory).orEmpty().map {
+                    module to LoadedTheme.load(it.toPath())
+                }
+            }
+            try {
+                assertEquals(7, builtIns.size)
+                assertEquals(6, variants.size)
+                val resolver = ThemeResolver(InMemoryThemeRepository(loaded + variants.map { it.second }))
+                RuntimeEnvironment.setQualifiers("+notnight")
+                Host(temp.root, resolver.resolve(builtIns.first())).use { host ->
+                    for ((module, item) in builtIns.map { it.id.substringAfterLast('.') to it } + variants) {
+                        val theme = resolver.resolve(item)
+                        val name = item.manifest.name.get()
+                        host.publish(theme)
+                        val actual = host.show("chat-enabled", false, fidelity = true)
+                        val reference = host.newFixture("chat-enabled", false, fidelity = true)
+                        val source = references.source(module, name, qhd = false, tier = "fhd")
+                        KmeerRenderReference(theme, theme.view(HostTarget.QQ), reference, source).assemble("chat-enabled")
+                        for (self in listOf(false, true)) {
+                            val side = if (self) "bubble_my" else "bubble"
+                            val skin = actual.messages.first { it.self == self && it.nativeSkin }.bubble.background
+                            val expected = reference.messages.first { it.self == self && it.nativeSkin }.bubble.background
+                            assertTrue("$name/$side installed the Kmeer skin",
+                                skin is io.github.kazewwk.kmeext.render.KmeerBubbleDrawable)
+                            val actualPixels = drawBubble(skin)
+                            val expectedPixels = drawBubble(expected)
+                            try {
+                                assertTrue("$name/$side matches the Kmeer artwork", actualPixels.sameAs(expectedPixels))
+                            } finally {
+                                actualPixels.recycle()
+                                expectedPixels.recycle()
+                            }
+                        }
+                        println("$name ($module): bubble and bubble_my match")
+                    }
+                }
+            } finally {
+                variants.forEach { it.second.source.close() }
+            }
+        }
+    }
+
+    private fun drawBubble(drawable: android.graphics.drawable.Drawable): Bitmap {
+        val bitmap = Bitmap.createBitmap(420, 180, Bitmap.Config.ARGB_8888)
+        val previous = drawable.copyBounds()
+        try {
+            drawable.setBounds(0, 0, bitmap.width, bitmap.height)
+            drawable.draw(Canvas(bitmap))
+            return bitmap
+        } finally {
+            drawable.bounds = previous
+        }
+    }
+
     @Test fun sakuraSendRendersArtworkWithoutTheNativeLabel() = withThemes { loaded ->
         val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeext.sub.sakura")
         Host(temp.root, theme).use { host ->

@@ -41,7 +41,7 @@ class BackgroundColorSample {
 
     /** Bounds luminance under the actual glyphs, including translucent artwork over wallpaper. */
     fun drawableRange(
-        drawable: Drawable, bounds: Rect, region: RectF, drawInk: (Canvas) -> Unit,
+        drawable: Drawable, bounds: Rect, region: RectF, backdrop: Int, drawInk: (Canvas) -> Unit,
     ): Pair<Int, Int>? {
         if (region.isEmpty || bounds.isEmpty) return null
         fun capture(target: Bitmap, output: IntArray, draw: (Canvas) -> Unit) {
@@ -59,8 +59,9 @@ class BackgroundColorSample {
             capture(skinTile, skinPixels, drawable::draw)
             fun composite(color: Int, background: Int): Int {
                 val alpha = Color.alpha(color)
-                fun channel(value: Int) = (value * alpha + background * (255 - alpha) + 127) / 255
-                return Color.rgb(channel(Color.red(color)), channel(Color.green(color)), channel(Color.blue(color)))
+                fun channel(value: Int, behind: Int) = (value * alpha + behind * (255 - alpha) + 127) / 255
+                return Color.rgb(channel(Color.red(color), Color.red(background)),
+                    channel(Color.green(color), Color.green(background)), channel(Color.blue(color), Color.blue(background)))
             }
             var darkest = Color.WHITE
             var darkLuminance = 1f
@@ -70,17 +71,15 @@ class BackgroundColorSample {
             for (i in inkPixels.indices) {
                 if (Color.alpha(inkPixels[i]) < 96) continue
                 found = true
-                val dark = composite(skinPixels[i], 0)
-                val light = composite(skinPixels[i], 255)
-                val low = Color.luminance(dark)
-                val high = Color.luminance(light)
-                if (low < darkLuminance) {
-                    darkLuminance = low
-                    darkest = dark
+                val pixel = composite(skinPixels[i], backdrop)
+                val luminance = Color.luminance(pixel)
+                if (luminance < darkLuminance) {
+                    darkLuminance = luminance
+                    darkest = pixel
                 }
-                if (high > lightLuminance) {
-                    lightLuminance = high
-                    brightest = light
+                if (luminance > lightLuminance) {
+                    lightLuminance = luminance
+                    brightest = pixel
                 }
             }
             return if (found) darkest to brightest else null

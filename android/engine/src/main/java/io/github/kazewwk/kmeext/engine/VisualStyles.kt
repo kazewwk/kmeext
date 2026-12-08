@@ -25,6 +25,7 @@ import io.github.kazewwk.kmeext.render.RenderBudget
 import io.github.kazewwk.kmeext.render.StateDrawableFactory
 import io.github.kazewwk.kmeext.render.VisualStates
 import io.github.kazewwk.kmeext.theme.model.Background
+import io.github.kazewwk.kmeext.theme.model.ColorContrast
 import io.github.kazewwk.kmeext.theme.model.Insets
 import io.github.kazewwk.kmeext.theme.model.StateValue
 import io.github.kazewwk.kmeext.theme.model.ThemeColor
@@ -98,7 +99,7 @@ internal class VisualStyles(
         contrast.themeSurface = color
     }
 
-    fun paintedColor(view: View): ThemeColor = contrast.paintedColor(view)
+    fun paintedColor(view: View, excluding: View? = null): ThemeColor = contrast.paintedColor(view, excluding)
 
     fun readableColor(view: View, color: Int, original: Int): Int =
         contrast.color(view, color, original, pendingGlass::get)
@@ -108,6 +109,17 @@ internal class VisualStyles(
         applyText(view, color, view.textColors, "textColor", tintedBackground) { host, next ->
             if (next != null) (host as TextView).setTextColor(next)
         }
+    }
+
+    fun kmeerTextShadow(view: TextView, ink: ThemeColor) {
+        val radius = view.shadowRadius
+        val dx = view.shadowDx
+        val dy = view.shadowDy
+        val color = view.shadowColor
+        remember(view, "kmeerShadow") { (it as TextView).setShadowLayer(radius, dx, dy, color) }
+        val density = view.resources.displayMetrics.density
+        val inverse = if (ColorContrast.luminance(ink) < .179) 0x66ffffff else 0x66000000
+        view.setShadowLayer(2f * density, 0f, density, inverse)
     }
 
     fun customText(view: View, color: StateValue<ThemeColor>?, original: ColorStateList, setter: (View, ColorStateList) -> Unit) {
