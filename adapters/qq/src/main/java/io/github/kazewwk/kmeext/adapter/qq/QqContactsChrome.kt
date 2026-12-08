@@ -109,9 +109,9 @@ internal class QqContactsChrome(private val runtime: QqRuntime) {
                 }
             }
             cards.addView(card, LinearLayout.LayoutParams(-1, card.dp(70)))
-            val tint = if (theme.dark && artwork is Background.Image) styler.qqTintedShape(card, artwork, paper.argb) else null
+            val tint = if (theme.dark && artwork is Background.Image) styler.qqTintedShape(card, artwork, paper.argb, fitFixedRegions = true) else null
             val fill = if (theme.dark && artwork is Background.Image) Background.Color(paper) else style?.background
-            card.background = tint ?: styler.drawable(card, fill)
+            card.background = tint ?: styler.drawable(card, fill, fitFixedRegions = true)
             card.setPadding(card.dp(20), 0, card.dp(20), 0)
             card.addView(icon(card, theme, entry.art), LinearLayout.LayoutParams(card.dp(40), card.dp(40)))
             val caption = TextView(card.context).apply {

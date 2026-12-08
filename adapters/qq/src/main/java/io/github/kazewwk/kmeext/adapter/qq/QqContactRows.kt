@@ -46,12 +46,12 @@ internal fun QqRuntime.styleKmeerContactRow(
     val tinted = if (theme.dark && entry && light != null) {
         val pigment = (card?.forState(VisualState.NORMAL) as? Background.Color)?.color
             ?: theme.model.color("surface") ?: ThemeColor(0xff2b2528.toInt())
-        styler.qqTintedShape(row, light, pigment.argb)?.let { drawable ->
+        styler.qqTintedShape(row, light, pigment.argb, fitFixedRegions = true)?.let { drawable ->
             io.github.kazewwk.kmeext.render.InsetCardDrawable(drawable, Rect(row.dp(30), 0, row.dp(30), 0))
         }
     } else null
     if (tinted != null) styler.backgroundDrawable(row, tinted)
-    else styler.background(row, card ?: Background.None, insets = inset.takeIf { card != null })
+    else styler.background(row, card ?: Background.None, insets = inset.takeIf { card != null }, fitFixedRegions = true)
 
     if (ctx.features.allows(io.github.kazewwk.kmeext.engine.Feature.LAYOUT)) {
         when (kind) {

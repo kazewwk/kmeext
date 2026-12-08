@@ -300,7 +300,7 @@ internal class QqRows(private val runtime: QqRuntime) {
                 } ?: replacement
                 val rawCard = if (model.layout["main"]?.kmeerModule == "scarlet") legacyFlanCard(card, replacement) else null
                 val darkCard = if (darkFill != null && lightShape != null) {
-                    fun colored(color: Int) = styler.qqTintedShape(card, lightShape, color)
+                    fun colored(color: Int) = styler.qqTintedShape(card, lightShape, color, fitFixedRegions = true)
                     colored(raised ?: darkFill.color.argb)?.let { normal ->
                         StateDrawableFactory.drawables(VisualStates(normal,
                             item?.pressedColor?.normal?.argb?.let(::colored)))
@@ -317,7 +317,7 @@ internal class QqRows(private val runtime: QqRuntime) {
                     styler.backgroundDrawable(card, if (inset != null) io.github.kazewwk.kmeext.render.InsetCardDrawable(
                         artwork, Rect((inset.left * density).roundToInt(), (inset.top * density).roundToInt(),
                             (inset.right * density).roundToInt(), (inset.bottom * density).roundToInt())) else artwork)
-                } else styler.background(card, fill, model.tokens.radius["card"] ?: 0f, inset)
+                } else styler.background(card, fill, model.tokens.radius["card"] ?: 0f, inset, fitFixedRegions = kmeer)
                 val themedDarkDivider = theme.dark && item?.divider?.color != null && lightShape == null
                 if (pageCard != null || replacement != Background.None && item?.card?.background != null && !themedDarkDivider) {
                     for (divider in children.filter { it.isQqRowDivider(card) }) {

@@ -28,6 +28,32 @@ class NinePatchFactoryTest {
             if (contentY) for (y in 2..5) setPixel(11, y, Color.BLACK)
         }
 
+    @Test fun fittedArtworkKeepsFixedCornersSquareWhenTheSlotIsShort() {
+        val source = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888).apply {
+            density = Bitmap.DENSITY_NONE
+            eraseColor(Color.MAGENTA)
+            for (y in 0 until 12) for (x in 0 until 12) setPixel(x, y, Color.CYAN)
+        }
+        val patch = checkNotNull(NinePatchFactory.createFitted(source, insets = Rect(18, 18, 18, 18)))
+        val output = Bitmap.createBitmap(96, 48, Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = Canvas(output)
+            patch.setBounds(0, 0, 96, 18)
+            patch.draw(canvas)
+            assertEquals(6, (0 until 96).count { output.getPixel(it, 1) == Color.CYAN })
+            assertEquals(6, (0 until 18).count { output.getPixel(1, it) == Color.CYAN })
+            assertEquals(Color.MAGENTA, output.getPixel(95, 17))
+            output.eraseColor(Color.TRANSPARENT)
+            patch.setBounds(0, 0, 96, 48)
+            patch.draw(canvas)
+            assertEquals(12, (0 until 96).count { output.getPixel(it, 1) == Color.CYAN })
+            assertEquals(12, (0 until 48).count { output.getPixel(1, it) == Color.CYAN })
+        } finally {
+            output.recycle()
+            source.recycle()
+        }
+    }
+
     @Test fun darkBodyRecolorsConnectedArtworkWithoutPaintingOverTheOrnament() {
         val image = Bitmap.createBitmap(12, 12, Bitmap.Config.ARGB_8888)
         image.eraseColor(0x99e6eff8.toInt())

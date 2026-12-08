@@ -1,11 +1,15 @@
 package io.github.kazewwk.kmeext.render
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.NinePatch
 import android.graphics.Rect
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.DrawableWrapper
 import android.graphics.drawable.NinePatchDrawable
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.ceil
 
 /** Stretch guides are alternating inclusive starts and exclusive ends in the borderless bitmap. */
 data class NinePatchGuides(val xDivs: IntArray, val yDivs: IntArray, val padding: Rect)
@@ -17,6 +21,67 @@ object NinePatchFactory {
         bitmap: Bitmap, uncompiled: Boolean = false, insets: Rect? = null, autoNinePatch: Boolean = false,
         recolor: ((Bitmap, NinePatchGuides) -> Bitmap)? = null,
     ): NinePatchDrawable? = createPatch(bitmap, uncompiled, insets, autoNinePatch, 1f, false, recolor)
+
+    /** Fit fixed artwork uniformly when a chrome slot is smaller than either fixed axis. */
+    fun createFitted(
+        bitmap: Bitmap, uncompiled: Boolean = false, insets: Rect? = null, autoNinePatch: Boolean = false,
+        recolor: ((Bitmap, NinePatchGuides) -> Bitmap)? = null,
+    ): Drawable? {
+        var fixedWidth = 0
+        var fixedHeight = 0
+        var sourceWidth = 0
+        var sourceHeight = 0
+        val patch = createPatch(bitmap, uncompiled, insets, autoNinePatch, 1f, false, recolor) { image, guides ->
+            fun fixed(size: Int, divs: IntArray) =
+                size - divs.indices.step(2).sumOf { divs[it + 1] - divs[it] }
+            sourceWidth = image.width
+            sourceHeight = image.height
+            fixedWidth = fixed(sourceWidth, guides.xDivs)
+            fixedHeight = fixed(sourceHeight, guides.yDivs)
+            null
+        } ?: return null
+        if (sourceWidth <= 0 || fixedWidth == 0 && fixedHeight == 0) return patch
+        val nominalWidth = ceil(fixedWidth * patch.intrinsicWidth.toFloat() / sourceWidth)
+        val nominalHeight = ceil(fixedHeight * patch.intrinsicHeight.toFloat() / sourceHeight)
+        return FittedNinePatch(patch, nominalWidth, nominalHeight)
+    }
+
+    private class FittedNinePatch(
+        patch: NinePatchDrawable,
+        private val fixedWidth: Float,
+        private val fixedHeight: Float,
+    ) : DrawableWrapper(patch) {
+        private var scale = 1f
+
+        override fun onBoundsChange(bounds: Rect) {
+            scale = if (bounds.isEmpty) 1f else
+                minOf(1f, bounds.width() / fixedWidth, bounds.height() / fixedHeight)
+            if (scale == 1f) {
+                super.onBoundsChange(bounds)
+            } else {
+                drawable?.setBounds(0, 0, ceil(bounds.width() / scale).toInt(), ceil(bounds.height() / scale).toInt())
+            }
+        }
+
+        override fun draw(canvas: Canvas) {
+            if (scale == 1f) {
+                super.draw(canvas)
+                return
+            }
+            val save = canvas.save()
+            try {
+                canvas.clipRect(bounds)
+                canvas.translate(bounds.left.toFloat(), bounds.top.toFloat())
+                canvas.scale(scale, scale)
+                super.draw(canvas)
+            } finally {
+                canvas.restoreToCount(save)
+            }
+        }
+
+        // Each installation tracks its own bounds and scale.
+        override fun getConstantState(): ConstantState? = null
+    }
 
     /** Build the same artwork while keeping the bitmap's content hints out of host measurement. */
     fun createKmeer(

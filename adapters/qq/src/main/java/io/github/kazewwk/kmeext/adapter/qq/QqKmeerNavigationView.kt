@@ -298,7 +298,7 @@ internal class QqKmeerNavigationView(
         if (width - 2 * padding < stock.size * size || width + side > fullWidth) return false
         val railSurface = if (sweet) {
             asset("tab.sweetBackground")?.let { drawable ->
-                (drawable as? BitmapDrawable)?.bitmap?.let { NinePatchFactory.create(it, autoNinePatch = true) } ?: drawable
+                (drawable as? BitmapDrawable)?.bitmap?.let { NinePatchFactory.createFitted(it, autoNinePatch = true) } ?: drawable
             } ?: rounded(if (dark) paper else theme.model.color("qqSweetTabSurface")?.argb ?: 0xeffff5f6.toInt(), 30)
         } else {
             val background = theme.model.components.tabBar?.background?.forState(VisualState.NORMAL)
@@ -524,7 +524,7 @@ internal class QqKmeerNavigationView(
         val bitmap = assets.render.source.open(path)?.use {
             BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inScaled = false })
         } ?: return null
-        return NinePatchFactory.create(bitmap, autoNinePatch = true) ?: BitmapDrawable(resources, bitmap)
+        return NinePatchFactory.createFitted(bitmap, autoNinePatch = true) ?: BitmapDrawable(resources, bitmap)
     }
 
     private data class RailArtwork(val bottom: Int, val pigment: ThemeColor?)

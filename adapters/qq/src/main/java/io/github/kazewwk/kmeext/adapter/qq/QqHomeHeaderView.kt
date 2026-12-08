@@ -319,7 +319,7 @@ internal class QqHomeHeaderView(
 
     private fun patch(art: Drawable?, darkPlate: Boolean, darkColor: Int? = null): Drawable? {
         val bitmap = (art as? BitmapDrawable)?.bitmap ?: return art
-        return (io.github.kazewwk.kmeext.render.NinePatchFactory.create(bitmap, autoNinePatch = true) ?: art)?.apply {
+        return (io.github.kazewwk.kmeext.render.NinePatchFactory.createFitted(bitmap, autoNinePatch = true) ?: art)?.apply {
             if (theme.dark && darkPlate) colorFilter = if (darkColor != null) {
                 PorterDuffColorFilter(darkColor, PorterDuff.Mode.SRC_IN)
             } else LightingColorFilter(plate, 0)

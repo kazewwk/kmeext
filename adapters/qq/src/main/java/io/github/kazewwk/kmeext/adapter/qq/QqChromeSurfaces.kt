@@ -342,8 +342,10 @@ internal fun ViewGroup.qqNativeTabBacking() = (parent as? ViewGroup)?.let { host
     }
 }
 
-internal fun WindowStylers.qqTintedShape(view: View, shape: Background.Image, color: Int): Drawable? =
-    drawable(view, shape)?.mutate()?.apply {
+internal fun WindowStylers.qqTintedShape(
+    view: View, shape: Background.Image, color: Int, fitFixedRegions: Boolean = false,
+): Drawable? =
+    drawable(view, shape, fitFixedRegions = fitFixedRegions)?.mutate()?.apply {
         setTint(color)
         setTintMode(PorterDuff.Mode.SRC_IN)
     }

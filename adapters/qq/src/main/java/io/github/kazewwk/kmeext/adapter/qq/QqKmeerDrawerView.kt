@@ -836,7 +836,7 @@ internal class QqKmeerDrawerView(
         val prefix = "/kmeext-qq-drawer/$module/side_$slot.qhd"
         javaClass.getResourceAsStream("$prefix.9.png")?.use { input ->
             val bitmap = BitmapFactory.decodeStream(input)
-            if (bitmap != null) return NinePatchFactory.create(bitmap, autoNinePatch = true)
+            if (bitmap != null) return NinePatchFactory.createFitted(bitmap, autoNinePatch = true)
                 ?: BitmapDrawable(resources, bitmap)
         }
         return sequenceOf("png", "webp").firstNotNullOfOrNull { ext ->
@@ -858,8 +858,11 @@ internal class QqKmeerDrawerView(
     ): Drawable? {
         val fill = value?.forState(VisualState.NORMAL)
         if (fill is Background.Color) return rounded(panelColor(fill.color.argb, raised), radius)
-        val shape = styler.drawable(this, value) ?: slot?.let(::raw)
+        val artwork = styler.drawable(this, value, fitFixedRegions = true) ?: slot?.let(::raw)
             ?: return fallbackColor?.let { rounded(panelColor(it, raised), radius) }
+        val shape = if (module == "ocha" && slot?.startsWith("bar_card_") == true && artwork is BitmapDrawable) {
+            QqGlyphDrawable(artwork, glyphSize = 1)
+        } else artwork
         if (!dark) return shape
         val shade = if (raised) {
             val sample = panelSample.drawable(shape, Rect(0, 0, 96, 96), RectF(32f, 32f, 64f, 64f))
