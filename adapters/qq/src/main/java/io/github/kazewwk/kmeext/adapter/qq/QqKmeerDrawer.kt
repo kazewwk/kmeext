@@ -2,7 +2,6 @@
 package io.github.kazewwk.kmeext.adapter.qq
 
 import android.app.Activity
-import android.content.Intent
 import android.graphics.Color
 import android.view.View
 import android.view.ViewGroup
@@ -180,31 +179,15 @@ internal data class QqDrawerTargets(
     private val frame: View?,
 ) {
     fun open(role: String): Boolean = runCatching {
-        when (role) {
-            "mod", "help" -> {
-                activity.startActivity(managerIntent(role))
+        val target = native[role]
+        when {
+            target != null -> target.openDrawerTarget()
+            role == "close" && frame != null -> {
+                frame.javaClass.getMethod("b").invoke(frame)
                 true
             }
-            "lab", "refresh" -> {
-                val target = native[role]
-                if (target != null) target.openDrawerTarget()
-                else {
-                    activity.startActivity(managerIntent("lab"))
-                    true
-                }
-            }
-            else -> {
-                val target = native[role]
-                when {
-                    target != null -> target.openDrawerTarget()
-                    role == "close" && frame != null -> {
-                        frame.javaClass.getMethod("b").invoke(frame)
-                        true
-                    }
-                    role in routes -> activity.openDrawerRoute(role)
-                    else -> false
-                }
-            }
+            role in routes -> activity.openDrawerRoute(role)
+            else -> false
         }
     }.getOrDefault(false)
 
@@ -228,7 +211,8 @@ internal data class QqDrawerTargets(
             "favorites" to setOf("我的收藏", "消息收藏", "收藏"),
             "settings" to setOf("设置", "QQ设置", "Settings"),
             "close" to setOf("关闭侧栏", "收起侧栏", "返回", "关闭"),
-            "refresh" to setOf("刷新", "刷新侧栏"),
+            "mod" to setOf("个性装扮", "装扮"),
+            "help" to setOf("帮助", "QQ 帮助", "帮助与反馈", "查看帮助"),
             "lab" to setOf("QQ实验室", "实验室"),
         )
         private val required = setOf("profile", "checkIn", "scan", "groups", "wallet", "files", "favorites", "settings", "close", "account")
@@ -316,7 +300,3 @@ private fun Activity.openDrawerRoute(role: String): Boolean {
         is QqNavigationAction.Native -> route.target.openDrawerTarget()
     }
 }
-
-private fun managerIntent(role: String) = Intent()
-    .setClassName("io.github.kazewwk.kmeext", "io.github.kazewwk.kmeext.ui.MainActivity")
-    .putExtra("io.github.kazewwk.kmeext.drawer.destination", role)

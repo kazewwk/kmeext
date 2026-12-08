@@ -832,7 +832,7 @@ class QqRenderBenchTest {
             val panel = checkNotNull(fixture.panel)
             assertEquals(View.VISIBLE, panel.visibility)
             val label = panel.tree().filterIsInstance<TextView>().first { it.text == "天气" }
-            for (view in label.parents().takeWhile { it !== panel }) {
+            for (view in label.parents().drop(1).takeWhile { it !== panel }) {
                 val fill = view.background
                 val color = when (fill) {
                     is ColorDrawable -> fill.color
@@ -910,11 +910,10 @@ class QqRenderBenchTest {
         }
     }
 
-    @Test fun drawerCoordinatesDispatchThroughQqAndManager() = withThemes { loaded ->
+    @Test fun drawerCoordinatesDispatchThroughQqWithoutManager() = withThemes { loaded ->
         val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
         val theme = resolver.resolve("kmeer.compat.hana")
         Host(temp.root, theme).use { host ->
-            registerFlanActivities(host.activity)
             val fixture = host.show("drawer", false)
             val content = host.activity.findViewById<View>(android.R.id.content)
             val layer = checkNotNull(content.findViewWithTag<QqKmeerDrawerView>("kmeext-drawer"))
@@ -934,15 +933,13 @@ class QqRenderBenchTest {
                 assertEquals("qq.fixture.drawer.$label", next.action)
                 assertEquals(host.activity.packageName, next.`package`)
             }
-            for (role in listOf("mod", "help", "lab")) {
+            for ((role, destination) in mapOf("mod" to "个性装扮", "help" to "帮助", "lab" to "切换账号")) {
                 click(role)
-                val next = checkNotNull(intents.nextStartedActivity)
-                assertEquals(flanActivities.getValue("模块"), next.component)
-                assertEquals(role, next.getStringExtra("io.github.kazewwk.kmeext.drawer.destination"))
+                assertEquals("qq.fixture.drawer.$destination", intents.nextStartedActivity.action)
             }
             tap(content, checkNotNull(layer.control("头像")), hold = true)
             assertEquals("qq.fixture.drawer.切换账号", intents.nextStartedActivity.action)
-            for (item in listOf("个性装扮", "我的会员", "群聊", "QQ 帮助")) {
+            for (item in listOf("我的会员", "群聊")) {
                 click("more")
                 tap(content, checkNotNull(layer.findViewWithTag<View>("kmeext-drawer-extra:$item")))
                 assertEquals("qq.fixture.drawer.${item.removePrefix("QQ ")}", intents.nextStartedActivity.action)
@@ -971,7 +968,6 @@ class QqRenderBenchTest {
         val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
         val initial = resolver.resolve("kmeer.compat.hana")
         Host(temp.root, initial).use { host ->
-            registerFlanActivities(host.activity)
             val nativeLabels = mapOf(
                 "profile" to "个人资料", "signature" to "编辑签名", "checkIn" to "打卡", "scan" to "扫一扫",
                 "groups" to "发起群聊", "wallet" to "QQ钱包", "files" to "文件", "favorites" to "收藏", "settings" to "设置",
@@ -1013,21 +1009,26 @@ class QqRenderBenchTest {
                     val next = checkNotNull(intents.nextStartedActivity) { "$module $role" }
                     assertEquals("$module $role", "qq.fixture.drawer.$label", next.action)
                 }
-                for (role in listOf("mod", "help", "lab", "refresh")) {
+                for ((role, destination) in mapOf("mod" to "个性装扮", "help" to "帮助", "lab" to "切换账号")) {
                     val direct = drawer.findViewWithTag<View>("kmeext-drawer:$role")
                     if (direct != null) press(direct)
                     else if (role == "help") pressExtra(appendixTitles.getValue(role))
                     else continue
                     val next = checkNotNull(intents.nextStartedActivity) { "$module $role" }
-                    assertEquals(flanActivities.getValue("模块"), next.component)
-                    assertEquals(if (role == "refresh") "lab" else role,
-                        next.getStringExtra("io.github.kazewwk.kmeext.drawer.destination"))
+                    assertEquals("$module $role", "qq.fixture.drawer.$destination", next.action)
+                }
+                drawer.findViewWithTag<View>("kmeext-drawer:refresh")?.let { refresh ->
+                    val illustration = checkNotNull(drawer.findViewWithTag<View>("kmeext-drawer-illustration"))
+                    val before = illustration.background
+                    press(refresh)
+                    assertTrue(before !== illustration.background)
+                    assertNull(intents.nextStartedActivity)
                 }
                 val avatar = checkNotNull(drawer.findViewWithTag<View>("kmeext-drawer-avatar"))
                 avatar.requestRectangleOnScreen(Rect(0, 0, avatar.width, avatar.height), true)
                 tap(root, avatar, hold = true)
                 assertEquals("qq.fixture.drawer.切换账号", intents.nextStartedActivity.action)
-                for (item in listOf("个性装扮", "我的会员", "群聊", "QQ 帮助")) {
+                for (item in listOf("我的会员", "群聊")) {
                     pressExtra(item)
                     assertEquals("qq.fixture.drawer.${item.removePrefix("QQ ")}", intents.nextStartedActivity.action)
                 }

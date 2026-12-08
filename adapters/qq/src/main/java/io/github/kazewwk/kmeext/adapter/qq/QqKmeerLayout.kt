@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.ColorFilter
+import android.graphics.ComposeShader
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PorterDuff
@@ -432,7 +433,7 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
         val module = theme?.model?.layout?.get("main")?.kmeerModule
         if (kmeerContacts && theme?.dark == false && module in setOf("hana", "amai", "scarlet", "ocha") &&
             theme.qqContactsSurface().background?.let { it != Background.None } == true) {
-            val wash = contactWashes.getOrPut(list) { ContactWallpaperWash(list.dp(14), list.dp(50)) }
+            val wash = contactWashes.getOrPut(list) { ContactWallpaperWash(list.dp(32), list.dp(76)) }
             if (list.background !== wash) runtime.ctx.style(activity, Feature.BACKGROUND) {
                 it.backgroundDrawable(list, wash)
             }
@@ -504,10 +505,14 @@ private class ContactWallpaperWash(private val ramp: Int, private val bottomSpac
         val height = bounds.height().coerceAtLeast(1)
         val top = (ramp.toFloat() / height).coerceIn(0.01f, .45f)
         val bottom = (1f - bottomSpace.toFloat() / height).coerceIn(.55f, .99f)
-        val light = 0xc9ffffff.toInt()
-        paint.shader = LinearGradient(0f, bounds.top.toFloat(), 0f, (bounds.top + height).toFloat(),
-            intArrayOf(Color.TRANSPARENT, light, light, Color.TRANSPARENT),
+        if (bounds.width() <= 0) return
+        val across = LinearGradient(bounds.left.toFloat(), 0f, bounds.right.toFloat(), 0f,
+            intArrayOf(0xc9ffffff.toInt(), 0xc9ffffff.toInt(), Color.TRANSPARENT),
+            floatArrayOf(0f, .52f, 1f), Shader.TileMode.CLAMP)
+        val fromEdges = LinearGradient(0f, bounds.top.toFloat(), 0f, bounds.bottom.toFloat(),
+            intArrayOf(Color.TRANSPARENT, Color.WHITE, Color.WHITE, Color.TRANSPARENT),
             floatArrayOf(0f, top, bottom, 1f), Shader.TileMode.CLAMP)
+        paint.shader = ComposeShader(across, fromEdges, PorterDuff.Mode.DST_IN)
     }
 
     override fun draw(canvas: Canvas) = canvas.drawRect(bounds, paint)

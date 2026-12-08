@@ -24,6 +24,7 @@ import android.widget.TextView
 import io.github.kazewwk.kmeext.engine.WindowStylers
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Background
+import io.github.kazewwk.kmeext.theme.model.ColorContrast
 import io.github.kazewwk.kmeext.theme.model.IconSpec
 import io.github.kazewwk.kmeext.theme.model.Insets
 import io.github.kazewwk.kmeext.theme.model.MaterialType
@@ -145,7 +146,7 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
         labels.forEach { label ->
             val card = label.parents().any { it in cards }
             val caption = label.label()
-            if (caption in pullHints || !kmeer && caption in captions) styler.qqWallpaperCaption(label, ink, theme)
+            if (caption in captions || kmeer && signals.twoLevelOpen) styler.qqWallpaperCaption(label, ink, theme)
             else styler.qqReadableText(label, ink, if (!kmeer && card) cardBase else wallpaper)
         }
     }
@@ -316,10 +317,13 @@ internal fun WindowStylers.qqWallpaperCaption(
 ) {
     val fill = qqChromeTint(theme) or 0xff000000.toInt()
     backgroundDrawable(label, QqCaptionSurface(label, fill))
-    qqReadableText(label, ink, fill)
+    val requested = ink?.normal ?: ThemeColor(label.currentTextColor)
+    val readable = ColorContrast.adjust(requested, ThemeColor(fill), 4.8)
+        ?: ThemeColor(qqReadableColor(requested.argb, fill))
+    qqReadableText(label, (ink ?: StateValue()).copy(normal = readable), fill)
 }
 
-private class QqCaptionSurface(private val label: TextView, color: Int) : Drawable() {
+internal class QqCaptionSurface(private val label: TextView, color: Int) : Drawable() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
     private val area = RectF()
 

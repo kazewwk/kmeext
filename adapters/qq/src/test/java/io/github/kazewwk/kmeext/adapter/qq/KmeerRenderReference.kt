@@ -9,13 +9,14 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
+import android.graphics.Rect
 import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
-import android.graphics.drawable.InsetDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -23,6 +24,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import io.github.kazewwk.kmeext.render.InsetCardDrawable
 import io.github.kazewwk.kmeext.render.NinePatchFactory
 import io.github.kazewwk.kmeext.theme.ResolvedTheme
 import io.github.kazewwk.kmeext.theme.ThemeView
@@ -184,11 +186,13 @@ internal class KmeerRenderReference(
         page.root.setBackgroundColor(Color.WHITE)
         panel.tree().filterIsInstance<ViewGroup>().forEach { it.background = null }
         page.list?.parents()?.firstOrNull { it.isType(QqPages.HONG_BAO_REFRESH) }?.background = null
-        page.list?.background = null
+        page.list?.visibility = View.INVISIBLE
         val background = model.surface("main").background
         (rawWall("home_main_bg_1", background) ?: wall(background))?.let {
             page.root.addView(it, 0, FrameLayout.LayoutParams(-1, -1))
         }
+        page.title?.parents()?.firstOrNull { it.isType(QqPages.TOP_TITLE) }?.visibility = View.INVISIBLE
+        homeBottom(expanded = false)
     }
 
     private fun home(scrolled: Boolean) {
@@ -766,7 +770,7 @@ internal class KmeerRenderReference(
         val inset = dp(if (geometry.module == "breeze") 15 else 18)
         rows.forEach { row ->
             val fill = rawDrawable("qzs_item_bg") ?: drawable(model.components.secondary?.itemBackground)
-            row.background = fill?.let { InsetDrawable(it, inset, 0, inset, 0) }
+            row.background = fill?.let { InsetCardDrawable(it, Rect(inset, 0, inset, 0)) }
             row.setPadding(inset, 0, inset, 0)
             row.layoutParams = row.layoutParams.apply { height = dp(80) }
             val avatar = (row as ViewGroup).tree().filterIsInstance<ImageView>().firstOrNull()

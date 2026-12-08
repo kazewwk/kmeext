@@ -73,11 +73,28 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime, private val heade
     private data class Plan(
         val host: FrameLayout, val bar: ViewGroup, val theme: ThemeView, val module: String, val page: String,
         val targets: Map<QqTabDestination, View>, val width: Int, val height: Int,
-        val search: View?, val canOpenSearch: Boolean, val add: View?,
+        val search: View?, val canOpenSearch: Boolean, val add: View?, val miniAppsUnderlay: List<View>,
+        val contactPage: View?,
     )
+
+    private class ContactSpace(private val view: View, private val params: FrameLayout.LayoutParams) {
+        private val inset = params.bottomMargin
+
+        fun reclaim() {
+            params.bottomMargin = 0
+            view.layoutParams = params
+        }
+
+        fun restore() {
+            if (view.layoutParams !== params || params.bottomMargin != 0) return
+            params.bottomMargin = inset
+            view.layoutParams = params
+        }
+    }
 
     private inner class Binding(
         val plan: Plan, val layer: QqKmeerNavigationView, val native: List<NativeVisibility>,
+        private val contactSpace: ContactSpace?,
     ) {
         private val observer = layer.viewTreeObserver
         private val refresh = ViewTreeObserver.OnPreDrawListener {
@@ -93,6 +110,7 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime, private val heade
         fun release() {
             if (observer.isAlive) observer.removeOnPreDrawListener(refresh)
             native.forEach(NativeVisibility::restore)
+            contactSpace?.restore()
             QqRetainedTabs.release(plan.bar)
             plan.host.removeView(layer)
         }
@@ -111,7 +129,7 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime, private val heade
         }
         custom.remove(activity)
         // Keep the QQ strip on the channel page so its original navigation stays available.
-        if (page !in setOf("main", "contacts", "discover") || signals.twoLevelOpen || signals.drawer != null ||
+        if (page !in setOf("main", "contacts", "discover") || signals.drawer != null ||
             !runtime.allowsWallpaper(activity) || !runtime.ctx.features.allows(Feature.LAYOUT) ||
             !runtime.ctx.features.allows(Feature.BAR)) {
             removeKmeer(activity)
@@ -136,11 +154,17 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime, private val heade
         }
 
         val headerSearch = module == "rrine" && header.hasSearch(activity)
-        val search = signals.homeSearch?.takeIf { module == "rrine" && !headerSearch }
+        val search = signals.homeSearch?.takeIf { module == "rrine" && !headerSearch && !signals.twoLevelOpen }
             ?.qqNativeAction { it === signals.homeSearch || it.label() == "搜索" }
         val searchRoute = if (module == "rrine" && !headerSearch && search == null) activity.qqSearchRoute() else null
+        val contactPage = signals.contactsPager?.takeIf { page == "contacts" }?.parents()?.firstOrNull {
+            it.parent === bar.parent
+        }
+        val underlay = if (signals.twoLevelOpen) listOfNotNull(signals.homeTitle, signals.homeList).filter { candidate ->
+            signals.twoLevel?.parents()?.none { it === candidate } == true
+        } else emptyList()
         val plan = Plan(host, bar, theme, module, page, targets, host.width, host.height,
-            search, headerSearch || search != null || searchRoute != null, add)
+            search, headerSearch || search != null || searchRoute != null, add, underlay, contactPage)
         val existing = bindings[activity]
         if (existing?.plan == plan) {
             existing.native.filter { it.view.visibility == View.VISIBLE }.forEach(NativeVisibility::hide)
@@ -172,17 +196,25 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime, private val heade
                 })
             check(view.build()) { "navigation artwork or bounds" }
             pending = view
-            val originals = listOfNotNull(bar, bar.qqNativeTabBacking()).distinct().map { NativeVisibility(it) }
+            val originals = (listOfNotNull(bar, bar.qqNativeTabBacking()) + plan.miniAppsUnderlay)
+                .distinct().map { NativeVisibility(it) }
+            // QQ still lays out its hidden tabs. Reclaim only the adjacent contacts pane's matching tab inset.
+            val contactSpace = plan.contactPage?.let { pane ->
+                (pane.layoutParams as? FrameLayout.LayoutParams)?.takeIf {
+                    it.height == ViewGroup.LayoutParams.MATCH_PARENT && it.bottomMargin == bar.height
+                }?.let { ContactSpace(pane, it) }
+            }
             host.addView(view, FrameLayout.LayoutParams(-1, -1))
             view.measure(View.MeasureSpec.makeMeasureSpec(plan.width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(plan.height, View.MeasureSpec.EXACTLY))
             view.layout(0, 0, plan.width, plan.height)
             check(view.isAttachedToWindow && view.width == plan.width && view.height == plan.height)
-            val binding = Binding(plan, view, originals)
+            val binding = Binding(plan, view, originals, contactSpace)
             bindings[activity] = binding
             pending = null
             QqRetainedTabs.retain(bar)
             originals.forEach(NativeVisibility::hide)
+            contactSpace?.reclaim()
             binding.watchUnread()
         }.onFailure {
             pending?.takeIf { it.parent === host }?.let(host::removeView)

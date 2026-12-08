@@ -109,6 +109,7 @@ internal class QqContactsSwitch {
         private val hostParent = wrapper.parent as? ViewGroup
         private val hostIndex = hostParent?.indexOfChild(wrapper) ?: -1
         private val hostLayout = wrapper.layoutParams
+        private var hiddenOnScroll = false
         private val floatingLayout = FrameLayout.LayoutParams(MATCH_PARENT, bar.dp(32))
         private val barLayout = bar.layoutParams
         private val rowLayout = row.layoutParams
@@ -147,8 +148,15 @@ internal class QqContactsSwitch {
             ) return
             val top = card.qqWindowY() - root.qqWindowY() - bar.dp(40)
             if (top < root.qqStatusBarHeight() || top + floatingLayout.height > root.height) {
-                restorePlacement()
+                if (wrapper.parent === root && wrapper.visibility == View.VISIBLE) {
+                    wrapper.visibility = View.INVISIBLE
+                    hiddenOnScroll = true
+                }
                 return
+            }
+            if (hiddenOnScroll) {
+                wrapper.visibility = View.VISIBLE
+                hiddenOnScroll = false
             }
             if (wrapper.parent === hostParent) {
                 hostParent.removeView(wrapper)
@@ -164,6 +172,8 @@ internal class QqContactsSwitch {
             if (wrapper.layoutParams !== floatingLayout || hostParent == null) return
             (wrapper.parent as? ViewGroup)?.removeView(wrapper)
             hostParent.addView(wrapper, hostIndex.coerceIn(0, hostParent.childCount), hostLayout)
+            if (hiddenOnScroll) wrapper.visibility = View.VISIBLE
+            hiddenOnScroll = false
         }
 
         fun sync(): Boolean {

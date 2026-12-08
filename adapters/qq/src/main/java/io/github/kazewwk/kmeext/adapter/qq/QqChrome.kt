@@ -6,9 +6,9 @@ import android.app.Dialog
 import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.PorterDuff
 import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.Drawable
 import android.os.SystemClock
 import android.view.View
@@ -19,6 +19,7 @@ import android.widget.TextView
 import io.github.kazewwk.kmeext.engine.Feature
 import io.github.kazewwk.kmeext.engine.HookCallbacks
 import io.github.kazewwk.kmeext.engine.WindowStylers
+import io.github.kazewwk.kmeext.render.InsetCardDrawable
 import io.github.kazewwk.kmeext.render.StateDrawableFactory
 import io.github.kazewwk.kmeext.render.VisualStates
 import io.github.kazewwk.kmeext.theme.model.AssetRef
@@ -385,6 +386,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
                 val backdrop = theme?.takeIf { page == "secondary" }?.qqSecondarySurface()?.background
                 val itemBackground = theme?.model?.components?.secondary?.itemBackground
                 val kmeer = theme?.model?.layout?.get("main")?.kmeerModule != null
+                val forward = kmeer && activity.javaClass.name == QqPages.FORWARD_HISTORY
                 val qzsModule = theme?.model?.layout?.get("main")?.kmeerModule.takeIf {
                     page == "secondary" && signals.isGroupAssistant && runtime.allowsWallpaper(activity)
                 }
@@ -398,7 +400,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
                         val base = runtime.qqTitleSurfaceColor(nav, backdrop, theme.dark)
                         nav.tree().filterIsInstance<TextView>().forEach {
                             val ink = theme.model.tokens.colors["textPrimary"]
-                            if (kmeer && activity.javaClass.name == QqPages.FORWARD_HISTORY) styler.qqWallpaperCaption(it, ink, theme)
+                            if (forward) styler.qqWallpaperCaption(it, ink, theme)
                             else styler.qqReadableText(it, ink, base)
                         }
                     }
@@ -408,14 +410,20 @@ internal class QqChrome(private val runtime: QqRuntime) {
                     if (page == "secondary" && !row.isType(QqFinders.SWIPE) &&
                         !row.javaClass.simpleName.endsWith("RecentContactItemLayout")) continue
                     style(row) {
-                        if (page == "settings") it.components.settingsItem(row) else {
+                        if (page == "settings") it.components.settingsItem(row)
+                        else if (forward && theme != null) {
+                            it.background(row, Background.None)
+                            val ink = theme.model.tokens.colors["textPrimary"]
+                            row.tree().filterIsInstance<TextView>().filter { label -> label.text.isNotBlank() }
+                                .forEach { label -> it.qqWallpaperCaption(label, ink, theme) }
+                        } else {
                             val shape = if (lightShape != null && darkFill != null) {
                                 it.qqTintedShape(row, lightShape, darkFill.color.argb)
                             } else null
                             val qzsInset = if (qzsModule == null) 0 else row.dp(if (qzsModule == "breeze") 15 else 18)
-                            val qzsShape = shape ?: itemBackground?.let { background -> it.drawable(row, background) }
+                            val qzsShape = if (qzsModule == null) null else shape ?: it.drawable(row, itemBackground)
                             if (qzsModule != null && qzsShape != null) {
-                                it.backgroundDrawable(row, InsetDrawable(qzsShape, qzsInset, 0, qzsInset, 0))
+                                it.backgroundDrawable(row, InsetCardDrawable(qzsShape, Rect(qzsInset, 0, qzsInset, 0)))
                             } else if (shape == null) it.components.secondaryItem(row)
                             else it.backgroundDrawable(row, shape)
                             if (qzsModule != null && ctx.features.allows(Feature.LAYOUT)) {
