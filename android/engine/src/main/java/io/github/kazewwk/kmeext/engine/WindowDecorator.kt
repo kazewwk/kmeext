@@ -608,7 +608,9 @@ class WindowDecorator internal constructor(
                     val chatBack = qqChatModule != null && layer == ParticleLayer.BACK
                     specs.filterNotNull().mapNotNull {
                         if (chatBack && it.widthDp == null && it.heightDp == null) {
-                            val dim = if (theme?.dark == true) maxOf(.40f, model.surface("chat").dim ?: 0f) else 0f
+                            val dim = if (theme?.dark == true) {
+                                maxOf(.40f, model.surface("chat").dim ?: 0f, activeScene?.spec?.wallpaperDim ?: 0f)
+                            } else 0f
                             // ChatFG:95. Older Breeze bundles omitted the parent margins.
                             val inset = if (qqChatModule == "breeze" && it.insetDp == io.github.kazewwk.kmeext.render.Insets()) {
                                 io.github.kazewwk.kmeext.render.Insets(7f, 0f, 7f, 70f)

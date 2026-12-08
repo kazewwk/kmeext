@@ -318,6 +318,19 @@ class QqRenderBenchTest {
                             if ("静态" in item.manifest.name.get()) assertScarletTitleIsTransparent(fixture, dark)
                             val strip = checkNotNull(fixture.shortcuts).tree().filterIsInstance<android.widget.ImageView>()
                                 .map { it.drawable }.toList()
+                            for (glyph in strip) {
+                                assertTrue(glyph is QqGlyphDrawable)
+                                val source = glyph.current as android.graphics.drawable.BitmapDrawable
+                                val raw = android.graphics.drawable.BitmapDrawable(fixture.activity.resources, source.bitmap)
+                                val expected = drawBubble(QqGlyphDrawable(raw, glyph.intrinsicWidth))
+                                val painted = drawBubble(glyph)
+                                try {
+                                    assertTrue("${item.id} tool colors must remain the authored pixels", expected.sameAs(painted))
+                                } finally {
+                                    expected.recycle()
+                                    painted.recycle()
+                                }
+                            }
                             assertEquals(6, strip.size)
                             (strip + send.background).map { glyph ->
                                 assertTrue("${item.id} ($dark) decorates the native QQ control", glyph is QqGlyphDrawable)
@@ -838,6 +851,7 @@ class QqRenderBenchTest {
                 val active = matrix.filter { (id, _) -> (selected == null || id == selected) && (filter.isEmpty() || id in filter) }
                 assumeTrue(active.isNotEmpty())
                 val fullMatrix = suffix == "qqchat-all"
+                val fifth = suffix == "fidelity5"
                 val stickerMatrix = suffix == "fidelity3" || fullMatrix
                 val requestedCases = System.getProperty("kmeext.qq.shotCases").orEmpty().split(',').filter(String::isNotBlank)
                 val references = KmeerReferenceAssets(checkNotNull(sourceDir))
@@ -853,7 +867,9 @@ class QqRenderBenchTest {
                         val module = when (sampleId) { "miku" -> "hana"; "marisa" -> "scarlet"; else -> sampleId }
                         val source = references.source(module, manifest.name.get(), qhd = false, tier = "fhd")
                         var lightStickers: List<BubbleSample> = emptyList()
-                        val modes = if (suffix == "fidelity3" && sampleId != "miku") listOf(false) else listOf(false, true)
+                        val modes = if (suffix == "fidelity3" && sampleId != "miku" || fifth && sampleId == "miku") {
+                            listOf(false)
+                        } else listOf(false, true)
                         for (dark in modes) {
                             RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
                             val mode = if (dark) "dark" else "light"
@@ -862,7 +878,7 @@ class QqRenderBenchTest {
                             val editor = checkNotNull(fixture.editor)
                             editor.isCursorVisible = false
                             val content = host.activity.findViewById<View>(android.R.id.content)
-                            fun capture(name: String, lab: KmeerLab, input: String = "@沐雨") {
+                            fun capture(name: String, lab: KmeerLab, input: String = "@沐雨", writeShot: Boolean = true) {
                                 if (requestedCases.isNotEmpty() && name !in requestedCases) return
                                 host.publish(theme, lab)
                                 host.typeChat(editor, input)
@@ -870,11 +886,11 @@ class QqRenderBenchTest {
                                 host.awaitArtwork(animationMillis = 1150)
                                 checkNotNull(host.chatSurface().background) { "Missing themed chat wallpaper for $sampleId-$name-$mode" }
                                 val ratio = runCatching {
-                                    minimumPaintedBodyContrast(content, fixture, strict = stickerMatrix)
+                                    minimumPaintedBodyContrast(content, fixture, strict = stickerMatrix || fifth)
                                 }.onFailure {
                                     save(File(destination, "../.$sampleId-$name-$mode-incomplete.png"), content, null, name)
                                 }.getOrElse { if (fullMatrix) 0.0 else throw it }
-                                val metric = if (stickerMatrix) "minimum core pixels" else "20th percentile of core pixels"
+                                val metric = if (stickerMatrix || fifth) "minimum core pixels" else "20th percentile of core pixels"
                                 println("$sampleId-$name-$mode body contrast ($metric) %.2f:1".format(java.util.Locale.ROOT, ratio))
                                 checkFidelityRows(fixture)
                                 val reference = host.newFixture("chat-enabled", false, fidelity = true, fullMatrix = fullMatrix).also {
@@ -904,11 +920,16 @@ class QqRenderBenchTest {
                                 } else if (sampleId == "hana") {
                                     compareBubbleEdges("$sampleId-$name-$mode", fixture, reference)
                                 }
+                                if (fifth) {
+                                    if (name == "default") reportToolContrast(content, fixture, "$sampleId-$mode")
+                                    if (sampleId == "marisa") assertNicknameContrast(content, fixture, mode)
+                                    if (sampleId == "miku") assertMarginClearance(fixture, lab.bubbleMargin?.top ?: 3)
+                                }
                                 if (ratio < 4.5) {
                                     save(File(destination, "../.$sampleId-$name-$mode-failed.png"), content, reference.root, name)
                                 }
                                 if (!fullMatrix) assertTrue("$sampleId-$name-$mode body contrast $ratio:1", ratio >= 4.5)
-                                save(checkNotNull(destination).resolve("$sampleId-$name-$mode.png"), content, reference.root,
+                                if (writeShot) save(checkNotNull(destination).resolve("$sampleId-$name-$mode.png"), content, reference.root,
                                     if (fullMatrix) "$sampleId · $mode" else name)
                             }
                             capture("default", KmeerLab())
@@ -916,13 +937,15 @@ class QqRenderBenchTest {
                             val short = fixture.messages.first()
                             val originalWidth = short.bubble.width
                             val originalBodyHeight = short.bubble.height - short.bubble.paddingTop - short.bubble.paddingBottom
-                            for (margin in listOf(-5, 0, 5)) {
+                            for (margin in if (fifth) listOf(-5, 0, 3, 5) else listOf(-5, 0, 5)) {
                                 if (requestedCases.isNotEmpty() && "margin-$margin" !in requestedCases) continue
-                                capture("margin-$margin", KmeerLab(bubbleMargin = KmeerLab.BubbleMargin(margin, margin, margin, margin)))
+                                capture("margin-$margin", KmeerLab(bubbleMargin = KmeerLab.BubbleMargin(margin, margin, margin, margin)),
+                                    writeShot = !fifth || margin == 5)
                                 assertEquals(originalWidth, short.bubble.width)
                                 assertEquals(originalBodyHeight,
                                     short.bubble.height - short.bubble.paddingTop - short.bubble.paddingBottom)
                             }
+                            if (fifth) continue
                             if ((!stickerMatrix || !dark) && (requestedCases.isEmpty() || "avatars-hidden" in requestedCases)) {
                                 capture("avatars-hidden", KmeerLab(chat = KmeerLab.Chat(
                                     hidePeerAvatar = true, hideSelfAvatar = true, inputHint = "写下想说的话")), "")
@@ -954,6 +977,135 @@ class QqRenderBenchTest {
                 }
                 assertTrue(failures.joinToString("\n"), failures.isEmpty())
             } finally { samples.forEach { it.source.close() } }
+        }
+    }
+
+    private fun assertMarginClearance(fixture: QqRenderFixture, margin: Int) {
+        for (row in fixture.messages.filter { it.nativeSkin }) {
+            val art = row.bubble.background as KmeerBubbleDrawable
+            val saved = art.copyBounds()
+            art.setBounds(0, 0, row.bubble.width, row.bubble.height)
+            try {
+                val density = fixture.activity.resources.displayMetrics.density
+                fun px(dp: Float) = (dp * density).toInt()
+                val horizontal = px(margin.toFloat()) - px(.5f)
+                val vertical = px(margin.toFloat()) + px(1.6f)
+                val requested = Rect(horizontal, vertical, row.bubble.width - horizontal, row.bubble.height - vertical)
+                if (margin <= 3) {
+                    assertEquals("Kmeer margin $margin must have 0dp relief", requested, art.paintBounds)
+                } else {
+                    val footprint = bubbleInkBounds(row.bubble)
+                    val gap = kotlin.math.ceil(2 * density).toInt()
+                    val metrics = Rect(footprint).apply { inset(gap, gap) }
+                    val outside = paintOutside(row.bubble, metrics)
+                    println("MARGIN_CHECK|$margin|${row.text.text}|${art.paintBounds}|${outside.joinToString(",")}")
+                    assertTrue("${row.text.text}: $gap px margin clearance, overflow $outside", outside.all { it == 0 })
+                }
+            } finally {
+                art.bounds = saved
+            }
+        }
+    }
+
+    private fun assertNicknameContrast(content: View, fixture: QqRenderFixture, mode: String) {
+        val labels = fixture.root.tree().filterIsInstance<TextView>()
+            .filter { it.javaClass.simpleName == "AIONickTextView" }.toList()
+        val image = Bitmap.createBitmap(content.width, content.height, Bitmap.Config.ARGB_8888)
+        try {
+            content.draw(Canvas(image))
+            assertEquals("Expected three peer nicknames", 3, labels.size)
+            for (label in labels) {
+                val halo = label.shadowRadius > 0f && Color.alpha(label.shadowColor) != 0
+                if (halo) {
+                    val density = label.resources.displayMetrics.density
+                    assertEquals(2f * density, label.shadowRadius)
+                    assertEquals(0f, label.shadowDx)
+                    assertEquals(density, label.shadowDy)
+                    assertEquals(0x66, Color.alpha(label.shadowColor))
+                }
+                val score = nicknameContrast(image, content as ViewGroup, label, halo)
+                println("NICKNAME_CONTRAST|$mode|${label.text}|$score")
+                assertTrue("$mode ${label.text} contrast $score:1", score >= 4.5)
+            }
+        } finally {
+            image.recycle()
+        }
+    }
+
+    private fun nicknameContrast(image: Bitmap, parent: ViewGroup, label: TextView, useHalo: Boolean): Double {
+        val mask = Bitmap.createBitmap(label.width, label.height, Bitmap.Config.ARGB_8888)
+        val halo = if (useHalo) Bitmap.createBitmap(label.width, label.height, Bitmap.Config.ARGB_8888) else null
+        try {
+            drawGlyphMask(label, Canvas(mask))
+            halo?.let { drawGlyphMask(label, Canvas(it), includeShadow = true) }
+            val offset = Rect().also { parent.offsetDescendantRectToMyCoords(label, it) }
+            fun alpha(bitmap: Bitmap, x: Int, y: Int) =
+                if (x in 0 until bitmap.width && y in 0 until bitmap.height) Color.alpha(bitmap.getPixel(x, y)) else 0
+            val reach = if (useHalo) kotlin.math.ceil(label.shadowRadius * 3 +
+                maxOf(kotlin.math.abs(label.shadowDx), kotlin.math.abs(label.shadowDy))).toInt() + 6 else 6
+            val directions = listOf(-1 to 0, 1 to 0, 0 to -1, 0 to 1)
+            val ratios = ArrayList<Double>()
+            for (y in 0 until mask.height) for (x in 0 until mask.width) {
+                if (alpha(mask, x, y) < 208) continue
+                val ink = ThemeColor(image.getPixel(x + offset.left, y + offset.top))
+                val neighbors = ArrayList<Double>(4)
+                for ((dx, dy) in directions) for (distance in 1..reach) {
+                    val bx = x + dx * distance
+                    val by = y + dy * distance
+                    val ix = bx + offset.left
+                    val iy = by + offset.top
+                    if (ix !in 0 until image.width || iy !in 0 until image.height) break
+                    if (alpha(mask, bx, by) != 0) continue
+                    if (halo == null || alpha(halo, bx, by) >= 4) {
+                        neighbors += ColorContrast.ratio(ink, ThemeColor(image.getPixel(ix, iy)))
+                    }
+                    break
+                }
+                if (neighbors.isNotEmpty()) {
+                    neighbors.sort()
+                    ratios += neighbors[neighbors.size / 2]
+                }
+            }
+            if (ratios.isEmpty() && halo != null) return nicknameContrast(image, parent, label, useHalo = false)
+            check(ratios.isNotEmpty()) { "Missing nickname glyphs" }
+            ratios.sort()
+            return ratios[ratios.size / 5]
+        } finally {
+            halo?.recycle()
+            mask.recycle()
+        }
+    }
+
+    private fun reportToolContrast(content: View, fixture: QqRenderFixture, scene: String) {
+        val tools = checkNotNull(fixture.shortcuts).tree().filterIsInstance<android.widget.ImageView>().toList()
+        val actual = Bitmap.createBitmap(content.width, content.height, Bitmap.Config.ARGB_8888)
+        val backdrop = Bitmap.createBitmap(content.width, content.height, Bitmap.Config.ARGB_8888)
+        try {
+            content.draw(Canvas(actual))
+            val original = tools.associateWith { it.alpha }
+            try {
+                tools.forEach { it.alpha = 0f }
+                content.draw(Canvas(backdrop))
+            } finally {
+                original.forEach { (tool, alpha) -> tool.alpha = alpha }
+            }
+            for (tool in tools) {
+                val origin = Rect().also { (content as ViewGroup).offsetDescendantRectToMyCoords(tool, it) }
+                val ratios = ArrayList<Double>()
+                for (dy in 0 until tool.height) for (dx in 0 until tool.width) {
+                    val x = origin.left + dx
+                    val y = origin.top + dy
+                    val ink = actual.getPixel(x, y)
+                    val back = backdrop.getPixel(x, y)
+                    if (ink != back) ratios += ColorContrast.ratio(ThemeColor(ink), ThemeColor(back))
+                }
+                check(ratios.isNotEmpty()) { "Missing theme tool artwork" }
+                ratios.sort()
+                println("ARTWORK_CONTRAST|$scene|${tool.contentDescription}|${ratios[ratios.size / 5]}")
+            }
+        } finally {
+            actual.recycle()
+            backdrop.recycle()
         }
     }
 
@@ -1036,12 +1188,14 @@ class QqRenderBenchTest {
         }
     }
 
-    private fun drawGlyphMask(label: TextView, canvas: Canvas) {
+    private fun drawGlyphMask(label: TextView, canvas: Canvas, includeShadow: Boolean = false) {
         val layout = checkNotNull(label.layout)
         val prior = Paint(layout.paint)
         try {
             layout.paint.color = Color.WHITE
-            layout.paint.clearShadowLayer()
+            if (includeShadow) layout.paint.setShadowLayer(label.shadowRadius, label.shadowDx, label.shadowDy,
+                (label.shadowColor and 0xff000000.toInt()) or 0x00ffffff)
+            else layout.paint.clearShadowLayer()
             canvas.translate((label.compoundPaddingLeft - label.scrollX).toFloat(),
                 (label.totalPaddingTop - label.scrollY).toFloat())
             layout.draw(canvas)
@@ -1339,7 +1493,7 @@ class QqRenderBenchTest {
 
     private fun save(file: File, kmeext: View, reference: View?, caption: String? = phase) {
         val columns = if (reference == null) 1 else 2
-        val width = if (suffix in setOf("r3", "dark", "qq4", "fidelity2", "fidelity3", "qqchat-all")) 1080 / columns else if (reference == null) 620 else 600
+        val width = if (suffix in setOf("r3", "dark", "qq4", "fidelity2", "fidelity3", "qqchat-all", "fidelity5")) 1080 / columns else if (reference == null) 620 else 600
         val scale = width.toFloat() / kmeext.width
         val height = (kmeext.height * scale).toInt()
         val bitmap = Bitmap.createBitmap(width * columns, height + 32, Bitmap.Config.ARGB_8888)

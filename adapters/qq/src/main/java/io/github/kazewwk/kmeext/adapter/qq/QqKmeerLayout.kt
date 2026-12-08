@@ -49,18 +49,20 @@ internal fun ThemeView.qqLayoutPreset(page: String): Int? {
 
 /** The standalone compatibility bases omit transparency flags. Respect explicit page or global values. */
 internal fun SurfaceStyle.qqChatBackground(theme: ThemeView, lab: KmeerLab): SurfaceStyle {
-    val kmeer = (theme.model.layout["chat"]?.kmeerModule ?: theme.model.layout["main"]?.kmeerModule) != null
+    val module = theme.model.layout["chat"]?.kmeerModule ?: theme.model.layout["main"]?.kmeerModule
     val pages = theme.json["surfaces"] as? JsonObject
     val chat = pages?.get("chat") as? JsonObject
     val themeOff = (chat?.get("backgroundVisible") as? JsonPrimitive)?.booleanOrNull == false
-    val source = if (kmeer && themeOff && pages != null && chat != null) {
+    val source = if (module != null && themeOff) {
         val visible = JsonObject(pages + ("chat" to JsonObject(chat - "backgroundVisible")))
         ThemeModel.parse(JsonObject(mapOf("surfaces" to visible))).surface("chat")
     } else this
     val display = lab.display ?: KmeerLab.Display()
-    return source.withKmeerChatBackground(lab.copy(display = display.copy(
+    // A small uniform dim gives Scarlet's white captions enough contrast over the brightest wallpaper details.
+    val backdrop = if (theme.dark && module == "scarlet") source.copy(dim = maxOf(source.dim ?: 0f, .41f)) else source
+    return backdrop.withKmeerChatBackground(lab.copy(display = display.copy(
         chatBackground = display.chatBackground ?: !themeOff,
-    )), kmeer)
+    )), module != null)
 }
 
 internal fun ThemeView.qqDefaultTransparency(page: String, surface: SurfaceStyle): SurfaceStyle {

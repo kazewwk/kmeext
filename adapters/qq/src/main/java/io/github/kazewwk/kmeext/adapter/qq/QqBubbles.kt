@@ -241,8 +241,10 @@ internal class QqBubbles(private val runtime: QqRuntime) {
         if (nickname != null || extra != null) ctx.style(activity, Feature.COMPONENTS) { styler ->
             val theme = ctx.theme(activity) ?: return@style
             val skin = theme.model.components.chatTitle
-            if (theme.model.layout["chat"]?.kmeerModule != null || theme.model.layout["main"]?.kmeerModule != null) {
-                nickname?.let { styler.kmeerText(it, skin?.nickname ?: kmeerNickname, contrastHalo = true) }
+            val module = theme.model.layout["chat"]?.kmeerModule ?: theme.model.layout["main"]?.kmeerModule
+            if (module != null) {
+                // Scarlet uses the soft shadow only after the nickname's own color has been corrected.
+                nickname?.let { styler.kmeerText(it, skin?.nickname ?: kmeerNickname, contrastHalo = module != "scarlet") }
             } else styler.components.chatTitle(null, nickname, extra)
         }
         ctx.style(activity, Feature.AVATAR) { styler ->
