@@ -328,7 +328,9 @@ class KmeerInteropTest {
 
     @Test
     fun realThemesRetainEveryOriginalIdAndAssetThroughSdk() = runBlocking {
-        val sampleDir = InstrumentationRegistry.getArguments().getString("interopSamples")
+        val args = InstrumentationRegistry.getArguments()
+        val sampleDir = args.getString("interopSamples")
+        val exportDir = args.getString("interopCopyExports")?.let(::File)?.apply { mkdirs() }
         assumeTrue("Pass interopSamples with the six original .cmo.png files", sampleDir != null)
         val samples = File(requireNotNull(sampleDir)).listFiles { file -> file.name.endsWith(".cmo.png") }
             .orEmpty().sortedBy { it.name }
@@ -350,6 +352,7 @@ class KmeerInteropTest {
             assertEquals(expected.settings.keys, checklist.settingIds)
             assertEquals(expected, signature(KmeerTheme.read(output.toPath(), File(directory, "readback").toPath())))
             sdkReopensExport(output, File(directory, "reopened.realm"), expected)
+            exportDir?.let { output.copyTo(File(it, sample.name), overwrite = true) }
             println("${sample.name}: ${checklist.resourceIds.size} resources, ${checklist.settingIds.size} settings")
         }
     }
