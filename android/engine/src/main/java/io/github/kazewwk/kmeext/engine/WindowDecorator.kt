@@ -119,9 +119,9 @@ class WindowStylers internal constructor(
         visuals.text(view, color)
 
     fun kmeerText(view: TextView, color: io.github.kazewwk.kmeext.theme.model.StateValue<io.github.kazewwk.kmeext.theme.model.ThemeColor>,
-                  hint: Boolean = false, onBubble: Boolean = false, contrastHalo: Boolean = false,
+                  hint: Boolean = false, onBubble: Boolean = false,
                   minimumRatio: Double? = null) =
-        visuals.kmeerText(view, color, hint, onBubble, contrastHalo, minimumRatio)
+        visuals.kmeerText(view, color, hint, onBubble, minimumRatio)
 
     /** For bare text drawn directly over the page wallpaper. */
     fun wallpaperText(view: TextView,

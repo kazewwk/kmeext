@@ -90,11 +90,6 @@ internal fun QqRuntime.styleKmeerContactRow(
             StateValue(ThemeColor(readable))
         } else itemInk
         when {
-            view is TextView && inactiveLabel -> {
-                val plate = ThemeColor(qqChromeTint(theme) or Color.BLACK)
-                styler.background(view, Background.Color(plate), 14f)
-                styler.qqReadableText(view, ink, plate.argb)
-            }
             view is TextView -> styler.qqReadableText(view, ink, surface)
             view.isType(QqFinders.SINGLE_LINE) -> {
                 val current = QqReflect.call(view, "getTextColor") as? android.content.res.ColorStateList ?: continue

@@ -245,7 +245,7 @@ internal class QqBubbles(private val runtime: QqRuntime) {
             val module = theme.model.layout["chat"]?.kmeerModule ?: theme.model.layout["main"]?.kmeerModule
             if (module != null) {
                 // Scarlet uses the soft shadow only after the nickname's own color has been corrected.
-                nickname?.let { styler.kmeerText(it, skin?.nickname ?: kmeerNickname, contrastHalo = module != "scarlet") }
+                nickname?.let { styler.kmeerText(it, skin?.nickname ?: kmeerNickname) }
             } else styler.components.chatTitle(null, nickname, extra)
         }
         ctx.style(activity, Feature.AVATAR) { styler ->
@@ -381,7 +381,7 @@ internal class QqBubbles(private val runtime: QqRuntime) {
             val style = theme.model.components.chatTitle
             val color = style?.nickname ?: kmeerNickname
             if ((theme.model.layout["chat"]?.kmeerModule ?: theme.model.layout["main"]?.kmeerModule) != null) {
-                styler.kmeerText(label, color, contrastHalo = true)
+                styler.kmeerText(label, color)
             } else styler.text(label, color)
             styler.linkSpans(label, style?.linkColor?.normal?.argb ?: 0xfff57882.toInt())
             val params = view.layoutParams as? ViewGroup.MarginLayoutParams ?: return@style

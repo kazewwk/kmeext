@@ -12,7 +12,6 @@ import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.Rect
-import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.view.Gravity
@@ -145,13 +144,15 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
         cards.forEach { styler.background(it, if (kmeer) Background.None else fill, if (kmeer) 0f else radius) }
         val wallpaper = runtime.qqTitleSurfaceColor(panel, theme.model.surface("main").background, theme.dark)
         val pullHints = setOf("下滑查看全部", "下滑查看更多")
-        val captions = setOf("最近使用", "Recently Used")
         labels.forEach { label ->
             val card = label.parents().any { it in cards }
             val caption = label.label()
             when {
                 caption in pullHints -> styler.qqMiniAppsPullHint(label, ink)
-                caption in captions || kmeer && signals.twoLevelOpen -> styler.qqWallpaperCaption(label, ink, theme)
+                kmeer && signals.twoLevelOpen -> {
+                    styler.background(label, Background.None)
+                    styler.qqWallpaperTextWithShadow(label, ink)
+                }
                 else -> styler.qqReadableText(label, ink, if (!kmeer && card) cardBase else wallpaper)
             }
         }
@@ -342,51 +343,6 @@ internal fun ViewGroup.qqNativeTabBacking() = (parent as? ViewGroup)?.let { host
         it.isType(QqFinders.BLUR) && (it.idName() == "kmr" ||
             width > 0 && it.width == width && it.height == height && it.bottom == bottom)
     }
-}
-
-internal fun WindowStylers.qqWallpaperCaption(
-    label: TextView, ink: StateValue<ThemeColor>?, theme: ThemeView,
-) {
-    val fill = qqChromeTint(theme) or 0xff000000.toInt()
-    backgroundDrawable(label, QqCaptionSurface(label, fill))
-    val requested = ink?.normal ?: ThemeColor(label.currentTextColor)
-    val readable = ColorContrast.adjust(requested, ThemeColor(fill), 4.8)
-        ?: ThemeColor(qqReadableColor(requested.argb, fill))
-    qqReadableText(label, (ink ?: StateValue()).copy(normal = readable), fill)
-}
-
-internal class QqCaptionSurface(private val label: TextView, color: Int) : Drawable() {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
-    private val area = RectF()
-
-    override fun draw(canvas: Canvas) {
-        val layout = label.layout ?: return
-        val density = label.resources.displayMetrics.density
-        val slack = (bounds.height() - label.extendedPaddingTop - label.extendedPaddingBottom - layout.height).coerceAtLeast(0)
-        val offset = when (label.gravity and Gravity.VERTICAL_GRAVITY_MASK) {
-            Gravity.BOTTOM -> slack
-            Gravity.CENTER_VERTICAL -> slack / 2f
-            else -> 0f
-        }.toFloat()
-        val x = bounds.left + label.compoundPaddingLeft - label.scrollX
-        val y = bounds.top + label.extendedPaddingTop + offset - label.scrollY
-        val lines = 0 until layout.lineCount
-        if (lines.isEmpty()) return
-        area.set(
-            x + lines.minOf(layout::getLineLeft) - 6f * density,
-            y - 2f * density,
-            x + lines.maxOf(layout::getLineRight) + 6f * density,
-            y + layout.height + 2f * density,
-        )
-        if (area.intersect(bounds.left.toFloat(), bounds.top.toFloat(), bounds.right.toFloat(), bounds.bottom.toFloat())) {
-            canvas.drawRoundRect(area, 6f * density, 6f * density, paint)
-        }
-    }
-
-    override fun setAlpha(alpha: Int) { paint.alpha = alpha }
-    override fun setColorFilter(filter: ColorFilter?) { paint.colorFilter = filter }
-    @Deprecated("Android drawable opacity")
-    override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
 
 internal fun WindowStylers.qqTintedShape(view: View, shape: Background.Image, color: Int): Drawable? =
