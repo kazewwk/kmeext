@@ -95,8 +95,8 @@ internal object WechatChatRenderCheck {
         verifyPaintedContrast(decor, controls)
     }
 
-    fun notice(scene: Wechat3220Scene, decor: View) =
-        verifyPaintedContrast(decor, listOfNotNull(scene.timestamp))
+    fun notices(decor: View, labels: List<TextView>) =
+        verifyPaintedContrast(decor, labels)
 
     fun navigationIcon(decor: View, view: ImageView) =
         verifyPaintedContrast(decor, listOf(view), minimum = 3.0)
@@ -105,15 +105,17 @@ internal object WechatChatRenderCheck {
         val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
         try {
             decor.draw(Canvas(bitmap))
-            var bright = 0
-            var count = 0
-            for (y in bitmap.height * 3 / 5 until bitmap.height step 4) {
-                for (x in 0 until bitmap.width step 4) {
-                    if (ColorUtils.calculateLuminance(bitmap.getPixel(x, y)) > .66) bright++
-                    count++
+            for (band in 0 until 5) {
+                var bright = 0
+                var count = 0
+                for (y in bitmap.height * band / 5 until bitmap.height * (band + 1) / 5 step 4) {
+                    for (x in 0 until bitmap.width step 4) {
+                        if (ColorUtils.calculateLuminance(bitmap.getPixel(x, y)) > .66) bright++
+                        count++
+                    }
                 }
+                assertTrue("Large pale region in dark wallpaper band $band: $bright of $count samples", bright < count * .02)
             }
-            assertTrue("Large pale region in dark wallpaper: $bright of $count samples", bright < count * .02)
         } finally {
             bitmap.recycle()
         }

@@ -7,10 +7,12 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Looper
 import android.os.SystemClock
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import com.tencent.mm.ui.LauncherUI
 import io.github.kazewwk.kmeext.engine.EngineSettings
@@ -38,6 +40,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeNotNull
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -83,6 +86,66 @@ class WechatScreenshotTest {
             render("miku", theme.id, directory)
         } finally {
             theme.source.close()
+        }
+    }
+
+    @Test fun r3P0() {
+        val phase = phase()
+        assumeTrue(phase == "after-r3")
+        val directory = mikuDirectory()
+        val source = LoadedTheme.load(directory)
+        source.source.use {
+            assertEquals("初音未来1.0[无漂浮]", source.manifest.name())
+            assertEquals("bilibili@暝决", source.manifest.author?.name)
+            assertTrue(source.manifest.description().orEmpty().contains("自由纯净"))
+        }
+        val bundle = bundle(directory.fileName.toString(), "miku-r3-p0", directory)
+        scene("main", dark = true) { scene, window, decor ->
+            window.publish(bundle)
+            snapshot(decor, "main-miku-dark-p0-$phase")
+            WechatChatRenderCheck.darkWallpaper(decor)
+            val panel = scene.PullDown()
+            drag(scene, 320)
+            frame(decor)
+            WechatChatRenderCheck.darkWallpaper(decor)
+            panel.remove()
+        }
+        scene("main", dark = false) { scene, window, decor ->
+            window.publish(bundle)
+            frame(decor)
+            val panel = scene.PullDown()
+            val nativeFilter = panel.back.colorFilter
+            val appDrawables = panel.appIcons.map { it.drawable }
+            drag(scene, 320)
+            snapshot(decor, "pull-down-miku-half-light-p0-$phase")
+            WechatChatRenderCheck.navigationIcon(decor, panel.back)
+            appDrawables.zip(panel.appIcons).forEach { (drawable, icon) -> assertSame(drawable, icon.drawable) }
+            tap(panel.container, panel.appIcons.first())
+            assertEquals("Station", panel.clickedApp)
+            assertTrue(panel.appOpen)
+            tap(panel.container, panel.back)
+            assertTrue(!panel.appOpen)
+            drag(scene, -320)
+            frame(decor)
+            assertSame(nativeFilter, panel.back.colorFilter)
+            panel.remove()
+        }
+        scene("chat", dark = false) { scene, window, decor ->
+            val timestamp = requireNotNull(scene.timestamp)
+            val systemNotice = TextView(decor.context).apply {
+                text = "A message was recalled"
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setTextColor(0xff929292.toInt())
+            }
+            (timestamp.parent as ViewGroup).addView(systemNotice, 1,
+                ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, scene.dp(36)))
+            window.publish(bundle)
+            snapshot(decor, "chat-miku-top-light-p0-$phase", height = scene.dp(355))
+            WechatChatRenderCheck.notices(decor, listOf(timestamp, systemNotice))
+            WechatChatRenderCheck.title(scene, decor)
+            tap(decor, scene.title.tree().first { it.contentDescription == "Back" })
+            assertTrue(scene.backClicked)
         }
     }
 
@@ -498,7 +561,7 @@ class WechatScreenshotTest {
         decor.viewTreeObserver.dispatchOnPreDraw()
     }
 
-    private fun snapshot(decor: ViewGroup, name: String) {
+    private fun snapshot(decor: ViewGroup, name: String, height: Int? = null) {
         frame(decor)
         repeat(3) {
             // Image surfaces and particle sprites decode on the renderer's single FIFO worker.
@@ -506,7 +569,7 @@ class WechatScreenshotTest {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(350))
             frame(decor)
         }
-        val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(decor.width, height ?: decor.height, Bitmap.Config.ARGB_8888)
         try {
             decor.draw(Canvas(bitmap))
             WechatScreenshotPng.write(bitmap, output.resolve("$name.png"))
