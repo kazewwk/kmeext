@@ -577,7 +577,7 @@ class WechatScreenshotTest {
         }
     }
 
-    @Config(qualifiers = "w411dp-h960dp-xxhdpi", shadows = [VisualNinePatchShadow::class, WechatWallpaperFdShadow::class])
+    @Config(qualifiers = "w411dp-h1280dp-xxhdpi", shadows = [VisualNinePatchShadow::class, WechatWallpaperFdShadow::class])
     @Test fun integratedKmeerBubbleClearance() {
         assumeTrue(phase() == "after-integ3a")
         val folder = checkNotNull(convertedSamples)

@@ -13,6 +13,7 @@ import android.widget.EditText
 import android.widget.ImageView
 import android.widget.TextView
 import java.util.Locale
+import io.github.kazewwk.kmeext.render.KmeerBubbleDrawable
 import kotlin.math.abs
 
 // The Visual QA list plus reproducible charset round trips, e.g. "测试" UTF-8 as GBK
@@ -333,6 +334,11 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
             val view = bubble.view
             if (g.visible(view).isEmpty) continue
             val drawable = view.background
+            val kmeer = drawable as? KmeerBubbleDrawable
+            if (scene.checkNativePadding && kmeer != null && kmeer.stickerPaddingLimit() == null && bubble.role == "text") {
+                val difference = abs(view.paddingLeft - view.paddingRight) / density.toDouble()
+                if (difference > 2) fail(Rule.V8, view, "host horizontal padding Δ ${number(difference)}dp")
+            }
             val full = g.box(view)
             val author = drawable?.authorPatch()
             val art = if (author != null) paintedBackground(view, g, drawable) else null

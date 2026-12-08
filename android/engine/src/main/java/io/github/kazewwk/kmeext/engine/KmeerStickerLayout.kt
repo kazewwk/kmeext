@@ -16,7 +16,8 @@ import kotlin.math.ceil
 internal class KmeerStickerLayout(private val styles: VisualStyles) {
     private data class Padding(
         val original: Rect, val added: Rect = Rect(), var measured: Rect? = null,
-        var remaining: Rect? = null, val lastGrowth: Rect = Rect(), var lastArea: Rect? = null,
+        var remaining: Rect? = null,
+        var availableInkWidth: Int? = null, val lastGrowth: Rect = Rect(), var lastArea: Rect? = null,
     )
     private val padding = WeakHashMap<View, Padding>()
     private val ornament = PixelBuffer()
@@ -26,7 +27,7 @@ internal class KmeerStickerLayout(private val styles: VisualStyles) {
     private val origin = IntArray(2)
     private val position = IntArray(2)
 
-    fun avoid(bubble: View, labels: List<View>, owner: View): Boolean {
+    fun avoid(bubble: View, labels: List<View>, owner: View, remeasureInk: Boolean): Boolean {
         val skin = bubble.background as? KmeerBubbleDrawable ?: return false
         if (bubble.width <= 0 || bubble.height <= 0 || bubble.isLayoutRequested) return false
         if (skin.bounds.width() != bubble.width || skin.bounds.height() != bubble.height) {
@@ -43,7 +44,7 @@ internal class KmeerStickerLayout(private val styles: VisualStyles) {
             }
             Padding(original)
         }
-        if (pad.measured == area) return false
+        if (!remeasureInk && pad.measured == area) return false
         pad.measured = area
         val text = textBounds(bubble, labels)
         val density = bubble.resources.displayMetrics.density
@@ -52,14 +53,19 @@ internal class KmeerStickerLayout(private val styles: VisualStyles) {
         pad.remaining = room
         val previous = pad.lastArea
         pad.lastArea = area
-        val widened = previous != null && area.width() > previous.width()
+        val inkWidth = labels.sumOf { (it.width - it.paddingLeft - it.paddingRight).coerceAtLeast(0) }
+        val previousInkWidth = pad.availableInkWidth
+        pad.availableInkWidth = inkWidth
+        // A fixed-width host bubble can still reflow text as the inner width shrinks.
+        val horizontalProgress = (previous != null && area.width() > previous.width()) ||
+            (previousInkWidth != null && inkWidth in 1 until previousInkWidth)
         val heightened = previous != null && area.height() > previous.height()
         // Newly stretched cap pixels may round one pixel differently after remeasurement.
         // Stop retrying a stalled edge only when the host could not grow along that axis.
         fun attainable(needed: Int, prior: Int?, growth: Int, sizeChanged: Boolean): Int =
             if (!sizeChanged && growth > 0 && prior != null && needed >= prior) 0 else needed
-        val left = attainable(room.left, last?.left, pad.lastGrowth.left, widened)
-        val right = attainable(room.right, last?.right, pad.lastGrowth.right, widened)
+        val left = attainable(room.left, last?.left, pad.lastGrowth.left, horizontalProgress)
+        val right = attainable(room.right, last?.right, pad.lastGrowth.right, horizontalProgress)
         var top = attainable(room.top, last?.top, pad.lastGrowth.top, heightened)
         var bottom = attainable(room.bottom, last?.bottom, pad.lastGrowth.bottom, heightened)
         val stickerLimit = skin.stickerPaddingLimit()

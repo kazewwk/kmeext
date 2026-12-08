@@ -140,8 +140,8 @@ class BubbleStyler @JvmOverloads internal constructor(
      * sticker. Call after layout. True requests remeasurement before drawing the new padding.
      */
     fun avoidKmeerSticker(
-        bubble: View, labels: List<View>, paddingOwner: View = bubble,
-    ): Boolean = stickerLayout.avoid(bubble, labels, paddingOwner)
+        bubble: View, labels: List<View>, paddingOwner: View = bubble, remeasureInk: Boolean = false,
+    ): Boolean = stickerLayout.avoid(bubble, labels, paddingOwner, remeasureInk)
 
     fun paintedBubbleColors(view: View, requested: StateValue<ThemeColor>, original: ColorStateList, siblingSkin: View? = null) =
         styles.bubbleColors(view, requested, original, siblingSkin)

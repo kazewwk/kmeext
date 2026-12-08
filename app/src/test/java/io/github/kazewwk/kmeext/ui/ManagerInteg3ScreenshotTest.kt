@@ -2,6 +2,7 @@ package io.github.kazewwk.kmeext.ui
 
 import android.net.Uri
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import io.github.kazewwk.kmeext.manager.api.KmeerScanEntry
 import io.github.kazewwk.kmeext.ui.library.ScanContent
@@ -16,6 +17,9 @@ class ManagerInteg3ScreenshotTest : KmeerManagerCapture() {
         capture("manager-about", false)
         click("第三方许可")
         compose.onNodeWithText("第三方许可").assertIsDisplayed()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Realm Java").fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("Realm Java").assertIsDisplayed()
         compose.onNodeWithText("Realm Core").assertIsDisplayed()
         compose.onNodeWithText("OpenSSL").assertIsDisplayed()

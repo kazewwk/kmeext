@@ -241,11 +241,22 @@ internal class WechatBubbles(
             return
         }
         val duration = (labels.firstOrNull() as? TextView)?.takeIf { voice.isNotEmpty() }
-        val syncWave = duration?.let { voiceInk(bubble, voice, it, styler) }
         val padding = styler.symmetricKmeerPadding(shared ?: bubble, binding.self)
         if (shared != null) {
             styler.symmetricKmeerPadding(bubble, binding.self)
             styler.releaseSharedBubbleFill(shared)
+        }
+        val syncWave = duration?.let { voiceInk(bubble, voice, it, styler) }
+        val alignVoice = duration?.takeIf { bubble in voice }?.let { label ->
+            // The duration is a sibling of the waveform control. Keep their native separation
+            // as the shared clearance moves the compound drawable in from its anchored edge.
+            val originalX = label.translationX
+            fun waveformPadding() = if (binding.self) bubble.paddingRight else bubble.paddingLeft
+            val originalPadding = waveformPadding()
+            styler.restoreWechatBubbleGeometry(label) { it.translationX = originalX }
+            val direction = if (binding.self) -1 else 1
+            val align: () -> Unit = { label.translationX = originalX + direction * (waveformPadding() - originalPadding) }
+            align
         }
         fun includeNativePadding(skin: KmeerBubbleDrawable) {
             if (shared != null) skin.includeHostPadding(padding)
@@ -284,8 +295,8 @@ internal class WechatBubbles(
             } else null
         } + listOfNotNull(syncWave)
         syncWave?.invoke()
-        if (guard.isNotEmpty() || align != null) {
-            protectPaintedText(row, bubble, drawable, labels + voice, guard, align, styler)
+        if (margin != null || guard.isNotEmpty() || align != null) {
+            protectPaintedText(row, bubble, drawable, labels + voice, guard, align, alignVoice, styler)
         }
         if ("link" in targets) labels.firstOrNull()?.let { links(it, spec.linkColor, styler) }
     }
@@ -334,7 +345,7 @@ internal class WechatBubbles(
 
     private fun protectPaintedText(
         row: View, bubble: View, drawable: Drawable, labels: List<View>, apply: List<() -> Unit>,
-        align: (() -> Unit)?, styler: BubbleStyler,
+        align: (() -> Unit)?, alignVoice: (() -> Unit)?, styler: BubbleStyler,
     ) {
         val observer = row.viewTreeObserver
         val location = IntArray(2)
@@ -346,20 +357,20 @@ internal class WechatBubbles(
         labels.forEach { it.addOnLayoutChangeListener(inkLayout) }
         val listener = ViewTreeObserver.OnPreDrawListener {
             if (bubble.background === drawable && bubble.isLaidOut && bubble.isShownWithin(row)) {
-                if (styler.avoidKmeerSticker(bubble, labels)) {
-                    return@OnPreDrawListener false
-                }
+                alignVoice?.invoke()
                 bubble.getLocationInWindow(location)
                 val bounds = Rect(location[0], location[1], location[0] + bubble.width, location[1] + bubble.height)
                 val state = drawable.state.contentHashCode()
                 val backdrop = styler.bubbleBackdropStamp()
-                if (inkLayoutChanged || bounds != previous || state != previousState || backdrop != previousBackdrop) {
+                val changed = inkLayoutChanged || bounds != previous || state != previousState || backdrop != previousBackdrop
+                if (changed) {
                     inkLayoutChanged = false
                     previous = bounds
                     previousState = state
                     previousBackdrop = backdrop
                     apply.forEach { it() }
                 }
+                if (styler.avoidKmeerSticker(bubble, labels, remeasureInk = changed)) return@OnPreDrawListener false
                 align?.invoke()
             }
             true
