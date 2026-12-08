@@ -30,6 +30,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.PathParser
 import io.github.kazewwk.kmeext.adapter.qq.QqTabDestination.CHANNEL
 import io.github.kazewwk.kmeext.adapter.qq.QqTabDestination.CONTACTS
@@ -308,14 +309,16 @@ internal class QqKmeerNavigationView(
             }
             cell.addView(control, LayoutParams(size, size, Gravity.CENTER))
             if (control.isSelected) {
-                val art = (control.getChildAt(0) as ImageView).drawable
+                val artwork = railArtwork((control.getChildAt(0) as ImageView).drawable, size)
                 val dotSize = dp(6)
-                val requestedTop = (height - size) / 2 + artworkBottom(art, size) + dp(6)
+                val requestedTop = (height - size) / 2 + artwork.bottom + dp(6)
                 val dotTop = minOf(requestedTop, height - dotSize)
                 control.translationY = (dotTop - requestedTop).toFloat()
                 val x = padding + ((width - 2 * padding) * (index + .5f) / stock.size).toInt()
-                val surface = railSurface.colorAt(width, height, x, dotTop + dotSize / 2)
-                val color = checkNotNull(ColorContrast.adjust(primary, surface, 3.0))
+                // Measure translucent rails over the backing that gives the dot the least contrast in this mode.
+                val surface = railSurface.colorAt(width, height, x, dotTop + dotSize / 2,
+                    if (dark) Color.WHITE else Color.BLACK)
+                val color = railDotColor(artwork.pigment ?: primary, surface)
                 cell.addView(View(context).apply {
                     tag = "qq-navigation-selected-dot"
                     background = rounded(color.argb, 3)
@@ -501,8 +504,9 @@ internal class QqKmeerNavigationView(
         return NinePatchFactory.create(bitmap, autoNinePatch = true) ?: BitmapDrawable(resources, bitmap)
     }
 
-    // The Kmeer bitmaps include transparent margins. Measure the gap from the visible art.
-    private fun artworkBottom(drawable: Drawable, size: Int): Int {
+    private data class RailArtwork(val bottom: Int, val pigment: ThemeColor?)
+
+    private fun railArtwork(drawable: Drawable, size: Int): RailArtwork {
         val image = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val width = drawable.intrinsicWidth.coerceAtLeast(1)
         val height = drawable.intrinsicHeight.coerceAtLeast(1)
@@ -512,17 +516,47 @@ internal class QqKmeerNavigationView(
         return try {
             drawable.paintAt(Canvas(image), Rect(left, top, size - left, size - top))
             val row = IntArray(size)
-            for (y in size - 1 downTo 0) {
+            val pigments = mutableMapOf<Int, Int>()
+            var bottom = 0
+            for (y in 0 until size) {
                 image.getPixels(row, 0, size, 0, y, size, 1)
-                if (row.any { Color.alpha(it) >= 128 }) return y + 1
+                for (pixel in row) {
+                    val alpha = Color.alpha(pixel)
+                    if (alpha >= 128) bottom = y + 1
+                    if (alpha < 220) continue
+                    val red = Color.red(pixel)
+                    val green = Color.green(pixel)
+                    val blue = Color.blue(pixel)
+                    if (maxOf(red, green, blue) - minOf(red, green, blue) < 16) continue
+                    // Ignore nearly neutral plates and shadows when choosing the icon's pigment.
+                    val opaque = pixel or Color.BLACK
+                    pigments[opaque] = (pigments[opaque] ?: 0) + 1
+                }
             }
-            size
+            RailArtwork(if (bottom == 0) size else bottom, pigments.maxByOrNull { it.value }?.key?.let(::ThemeColor))
         } finally {
             image.recycle()
         }
     }
 
-    private fun Drawable.colorAt(width: Int, height: Int, x: Int, y: Int, underlay: Int = paper): ThemeColor {
+    private fun railDotColor(pigment: ThemeColor, surface: ThemeColor): ThemeColor {
+        val minimum = 3.0
+        if (ColorContrast.ratio(pigment, surface) >= minimum) return pigment
+        val preferred = if (dark) Color.WHITE else Color.BLACK
+        val endpoint = if (ColorContrast.ratio(ThemeColor(preferred), surface) >= minimum) preferred
+            else if (dark) Color.BLACK else Color.WHITE
+        var low = 0f
+        var high = 1f
+        repeat(12) {
+            val fraction = (low + high) / 2f
+            val candidate = ThemeColor(ColorUtils.blendARGB(pigment.argb, endpoint, fraction))
+            if (ColorContrast.ratio(candidate, surface) >= minimum) high = fraction else low = fraction
+        }
+        // Blending with black or white shifts brightness while preserving the pigment's hue.
+        return ThemeColor(ColorUtils.blendARGB(pigment.argb, endpoint, high))
+    }
+
+    private fun Drawable.colorAt(width: Int, height: Int, x: Int, y: Int, underlay: Int): ThemeColor {
         val sample = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
         return try {
             sample.eraseColor(underlay)

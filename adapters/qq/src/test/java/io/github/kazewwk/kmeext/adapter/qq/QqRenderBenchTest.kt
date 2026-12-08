@@ -12,6 +12,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.GradientDrawable
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
@@ -632,6 +633,7 @@ class QqRenderBenchTest {
                 val slot = if (breeze) "kj" else "xx"
                 val original = BitmapFactory.decodeFile(themes.resolve(
                     "kmeer.compat.$module/assets/kmeer/home_tab_ico_$slot.qhd.png").absolutePath)
+                val pigment = original.getPixel(original.width / 2, original.height / 2)
                 try {
                     assertTrue("$module $dark navigation must keep the supplied pigment", original.sameAs(drawable.bitmap))
                 } finally {
@@ -640,6 +642,12 @@ class QqRenderBenchTest {
                 assertNull(drawable.colorFilter)
                 assertNull(image.colorFilter)
                 assertTrue("$module $dark rail selection contrast", navigationDotContrast(content, dot) >= 3.0)
+                val dotColor = checkNotNull((dot.background as GradientDrawable).color).defaultColor
+                val sourceHsv = FloatArray(3).also { Color.colorToHSV(pigment, it) }
+                val dotHsv = FloatArray(3).also { Color.colorToHSV(dotColor, it) }
+                val hueDistance = kotlin.math.abs(sourceHsv[0] - dotHsv[0])
+                assertTrue("$module $dark dot hue matches the selected icon", minOf(hueDistance, 360f - hueDistance) < 2f)
+                assertTrue("$module $dark dot brightness", if (dark) dotHsv[2] >= sourceHsv[2] else dotHsv[2] < sourceHsv[2])
             }
         }
     }
@@ -1190,7 +1198,8 @@ class QqRenderBenchTest {
 
     @Test fun captureBottomNavigationN4() {
         val n4b = suffix == "qqnav-n4b"
-        assumeTrue("Run the QQ navigation captures", phase == "after" && (suffix == "qqnav" || n4b))
+        val n4c = suffix == "qqnav-n4c"
+        assumeTrue("Run the QQ navigation captures", phase == "after" && (suffix == "qqnav" || n4b || n4c))
         val originals = KmeerReferenceAssets(File(checkNotNull(System.getProperty("kmeext.qq.referenceDir"))))
         val output = File(checkNotNull(System.getProperty("kmeext.qq.shotDirectory"))).apply { mkdirs() }
         withThemes { loaded ->
@@ -1226,7 +1235,11 @@ class QqRenderBenchTest {
                     val mode = if (dark) "dark" else "light"
                     val key = "bottom-$module" + (if (expanded) "-expanded" else "") + "-$mode"
                     // Keep the crop edge between complete text rows in both panes.
-                    val cropDepth = if (module in setOf("amai", "scarlet")) 206 else 250
+                    val cropDepth = when {
+                        n4c && module == "amai" -> 120
+                        module in setOf("amai", "scarlet") -> 206
+                        else -> 250
+                    }
                     val top = if (expanded) 0 else content.height - fixture.dp(cropDepth)
                     save(output.resolve("$key.png"), content, reference.root, top)
                     val viewport = checkNotNull(fixture.list)
@@ -1245,12 +1258,12 @@ class QqRenderBenchTest {
                         module == "breeze" -> listOf("联系人", "动态")
                         else -> listOf("消息", "联系人", "动态")
                     }
-                    val icons = iconLabels.filter { n4b || content.control(it) != null }.associateWith { label ->
+                    val icons = iconLabels.filter { n4b || n4c || content.control(it) != null }.associateWith { label ->
                         checkNotNull(content.control(label)).tree().filterIsInstance<android.widget.ImageView>().first()
                     }
                     auditBottomIcons(audit.resolve("$key-icons.tsv"), content, icons)
                     val dot = content.findViewWithTag<View>("qq-navigation-selected-dot")
-                    if (n4b && module in setOf("amai", "usagi")) checkNotNull(dot) { "$key rail indicator" }
+                    if ((n4b || n4c) && module in setOf("amai", "usagi")) checkNotNull(dot) { "$key rail indicator" }
                     if (dot != null) {
                         val contrast = navigationDotContrast(content, dot)
                         audit.resolve("$key-indicator.tsv").writeText("contrast\n$contrast\n")
@@ -1258,13 +1271,22 @@ class QqRenderBenchTest {
                     }
                     host.assertNoHostErrors(key)
                 }
-                for (module in bases) capture(module)
-                capture("scarlet", expanded = true)
-                if (n4b) {
-                    capture("scarlet", dark = true, expanded = true)
+                if (n4c) {
                     capture("hana", expanded = true)
+                    capture("hana", dark = true, expanded = true)
+                    capture("ocha", expanded = true)
+                    capture("usagi")
                     capture("usagi", dark = true)
-                } else capture("hana", dark = true)
+                    capture("amai")
+                } else {
+                    for (module in bases) capture(module)
+                    capture("scarlet", expanded = true)
+                    if (n4b) {
+                        capture("scarlet", dark = true, expanded = true)
+                        capture("hana", expanded = true)
+                        capture("usagi", dark = true)
+                    } else capture("hana", dark = true)
+                }
             }
         }
     }
@@ -1346,7 +1368,7 @@ class QqRenderBenchTest {
 
     private fun save(file: File, kmeext: View, reference: View?, top: Int = 0) {
         val columns = if (reference == null) 1 else 2
-        val width = if (suffix in setOf("r3", "dark", "qq4", "qqnav", "qqnav-n4b")) 1080 / columns
+        val width = if (suffix in setOf("r3", "dark", "qq4", "qqnav", "qqnav-n4b", "qqnav-n4c")) 1080 / columns
             else if (reference == null) 620 else 600
         val scale = width.toFloat() / kmeext.width
         val height = ((kmeext.height - top) * scale).toInt()
