@@ -211,9 +211,11 @@ internal class QqRows(private val runtime: QqRuntime) {
             ?: texts.firstOrNull { it !== summary && it !== highlight && it !== time &&
                 it.text.isNotBlank() && it.textSize >= 15f * it.resources.displayMetrics.density }
         val content = summary ?: texts.firstOrNull { it !== title && it !== time && it.text.isNotBlank() }
-        val tag = texts.firstOrNull {
-            it.label() in setOf("置顶", "Pinned") && it.parents().any { parent -> parent === card }
-        } ?: pinnedLabels[row]?.get()?.takeIf { it in texts && it.parents().any { parent -> parent === card } }
+        val tags = texts.filter {
+            it.text.toString().trim() in nativePinLabels && it.parents().any { parent -> parent === card }
+        }
+        val tag = tags.firstOrNull() ?: pinnedLabels[row]?.get()?.takeIf { it in texts &&
+            it.parents().any { parent -> parent === card } }
         if (tag != null) pinnedLabels[row] = WeakReference(tag) else pinnedLabels.remove(row)
         val badgeView = children.firstOrNull { it.javaClass.simpleName.contains("Badge") }
         val badge = badgeView as? TextView
@@ -230,10 +232,10 @@ internal class QqRows(private val runtime: QqRuntime) {
             pinnedTag = tag.takeUnless { kmeer }, delete = texts.firstOrNull { it.label() in setOf("删除", "Delete") },
             markUnread = texts.firstOrNull { it.label() in setOf("标为未读", "标记未读", "未读", "Mark unread") },
             pin = texts.firstOrNull { it.label() in setOf("置顶", "取消置顶", "Pin", "Unpin") && it !== tag })
-        val isPinned = pinned[row] ?: (tag?.isShown == true)
+        val isPinned = pinned[row] ?: (tag?.let { it.isShown || geometry.wasVisible(it) } == true)
         removePin(card)
         if (kmeer) {
-            tag?.let(geometry::hide)
+            (tags + listOfNotNull(tag)).distinct().forEach(geometry::hide)
             children.filter { it !== title && it !== time && it !== content && it !== highlight && it !== badge &&
                 it !in avatars && it.isQqMembershipBadge() }.forEach(geometry::hide)
         }
@@ -788,8 +790,11 @@ internal class QqRows(private val runtime: QqRuntime) {
     }
 }
 
+private val nativePinLabels = setOf("置顶", "Pinned")
+private val membershipLabels = setOf("会员", "qq会员", "超级会员", "qq超级会员", "vip", "svip", "大会员")
+
 private fun View.isQqMembershipBadge(): Boolean = when {
-    label().lowercase() in setOf("会员", "qq会员", "超级会员", "qq超级会员", "vip", "svip", "大会员") -> true
+    label().lowercase() in membershipLabels || (this as? TextView)?.text?.toString()?.trim()?.lowercase() in membershipLabels -> true
     else -> idName()?.lowercase()?.let {
         (it.contains("vip") || it.contains("svip")) && (it.contains("badge") || it.contains("icon") || it.contains("mark"))
     } == true || javaClass.simpleName.contains("VipIcon", ignoreCase = true)

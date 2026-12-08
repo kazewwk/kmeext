@@ -1516,7 +1516,11 @@ class QqRenderBenchTest {
                 val list = checkNotNull(fixture.list)
                 val search = checkNotNull(list.tree().firstOrNull { it.isType(QqFinders.SEARCH_BAR) })
                 assertEquals("$module retains the search listener", true, search.hasOnClickListeners())
-                assertEquals("$module collapses the original list search", 0, search.height)
+                assertEquals("$module removes the search item from layout", View.GONE, search.visibility)
+                assertEquals("$module collapses the original list search", 0, search.layoutParams.height)
+                val row = fixture.rows.first().row
+                assertTrue("$module search consumes no list space",
+                    row.qqWindowY() - list.qqWindowY() <= fixture.dp(10))
                 val nativeTitle = checkNotNull(QqViewSignals(host.activity).homeTitle)
                 assertEquals(View.INVISIBLE, nativeTitle.visibility)
                 val actions = listOf("头像" to "QQ侧栏", "搜索" to "搜索",

@@ -22,8 +22,9 @@ internal class QqHomeHeader(private val runtime: QqRuntime) {
     ) {
         private val params = view.layoutParams
         private val height = params?.height
+        private val hidden = if (collapse) View.GONE else View.INVISIBLE
         fun hide() {
-            view.visibility = View.INVISIBLE
+            view.visibility = hidden
             view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             if (collapse && params != null && view.layoutParams === params && params.height != 0) {
                 params.height = 0
@@ -31,7 +32,7 @@ internal class QqHomeHeader(private val runtime: QqRuntime) {
             }
         }
         fun restore() {
-            if (view.visibility == View.INVISIBLE) view.visibility = visibility
+            if (view.visibility == hidden) view.visibility = visibility
             if (view.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS) {
                 view.importantForAccessibility = accessibility
             }
@@ -47,7 +48,7 @@ internal class QqHomeHeader(private val runtime: QqRuntime) {
         val friends: View?, val space: View?, val requests: View?, val contactsTab: View?, val tabs: View?,
     )
     private data class Plan(
-        val host: FrameLayout, val titleRoots: List<View>, val nativeSearch: View?, val theme: ThemeView,
+        val host: FrameLayout, val titleRoots: List<View>, val listSearch: View?, val theme: ThemeView,
         val targets: Targets, val width: Int, val status: Int, val spacer: Int, val nickname: String,
         val avatarImage: ImageView?, val avatar: Drawable?, val canFold: Boolean,
     )
@@ -94,11 +95,14 @@ internal class QqHomeHeader(private val runtime: QqRuntime) {
             ?: return failOpen(activity, "avatar action")
         if (addAction == null) return failOpen(activity, "add action")
         if (!menuMounted) return remove(activity)
-        val search = signals.homeSearch ?: installed[activity]?.plan?.nativeSearch
-            ?.takeIf { it.isAttachedToWindow && it.parents().any { parent -> parent === host } }
-        val searchAction = titleRoots.firstNotNullOfOrNull { it.qqHeaderTarget(::looksLikeSearch) } ?: search?.qqHeaderTarget {
-            it === search || looksLikeSearch(it)
+        val previous = installed[activity]
+        val list = signals.homeList
+        val search = list?.tree()?.firstOrNull {
+            it.isType(QqFinders.SEARCH_BAR) && (it.isShown || it === previous?.plan?.listSearch)
         }
+        val searchAction = titleRoots.firstNotNullOfOrNull { it.qqHeaderTarget(::looksLikeSearch) }
+            ?: search?.qqHeaderTarget { it === search || looksLikeSearch(it) }
+            ?: signals.homeSearch?.qqHeaderTarget(::looksLikeSearch)
         val searchRoute = if (searchAction == null) activity.qqSearchRoute() else null
         if (searchAction == null && searchRoute == null) return failOpen(activity, "search action")
         val boxAction = titleRoots.firstNotNullOfOrNull { it.qqHeaderTarget(View::isQqMessageBox) }

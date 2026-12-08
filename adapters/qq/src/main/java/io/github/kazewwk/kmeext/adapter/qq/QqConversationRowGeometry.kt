@@ -139,6 +139,8 @@ internal class QqConversationRowGeometry {
         view.setPaddingRelative(start, top, end, bottom)
     }
 
+    fun wasVisible(view: View): Boolean = originals[view]?.visibility == View.VISIBLE
+
     fun hide(tag: View) {
         remember(tag)?.hidesView = true
         tag.visibility = View.GONE
