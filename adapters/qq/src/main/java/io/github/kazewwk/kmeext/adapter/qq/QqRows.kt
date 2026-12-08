@@ -13,6 +13,8 @@ import android.graphics.PixelFormat
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -23,6 +25,7 @@ import android.widget.TextView
 import io.github.kazewwk.kmeext.engine.ConversationViews
 import io.github.kazewwk.kmeext.engine.Feature
 import io.github.kazewwk.kmeext.engine.HookCallbacks
+import io.github.kazewwk.kmeext.engine.WindowStylers
 import io.github.kazewwk.kmeext.render.StateDrawableFactory
 import io.github.kazewwk.kmeext.render.VisualStates
 import io.github.kazewwk.kmeext.theme.model.AssetRef
@@ -62,6 +65,10 @@ internal class QqRows(private val runtime: QqRuntime) {
     private val drawingTime = ThreadLocal<View?>()
     private val timeBacks = WeakHashMap<View, Drawable>()
     private val timeDividers = WeakHashMap<View, Drawable>()
+    private val flanClocks = WeakHashMap<View, FlanClock>()
+    private val extendPaddings = WeakHashMap<View, MutableMap<Int, Int>>()
+
+    private data class FlanClock(val background: Drawable, val pinnedIcon: Drawable?)
     private val timeLabel = Regex("[0-9]{1,2}:[0-9]{2}")
     private val pinOverlays = WeakHashMap<View, PinOverlay>()
 
@@ -136,6 +143,23 @@ internal class QqRows(private val runtime: QqRuntime) {
             }
         }
         installTimeDraw()
+        installMembershipFilter()
+    }
+
+    private fun installMembershipFilter() {
+        val processor = QqReflect.load(ctx.hostClassLoader, QqFinders.MOBILE + ".vas.vipicon.RecentVipIconProcessor")
+            ?: return
+        val method = QqReflect.methods(processor, "updateTitle").singleOrNull {
+            it.declaringClass == processor && it.parameterCount == 2 && it.returnType == Void.TYPE &&
+                View::class.java.isAssignableFrom(it.parameterTypes[1])
+        } ?: return
+        runtime.hook(method, Feature.COMPONENTS, HookCallbacks(replace = { call, next ->
+            val title = call.args.getOrNull(1) as? View
+            val host = title?.context?.activity()
+            if (title != null && host != null && rowOf(title) != null && ctx.pages.page(host).key == "main" &&
+                runtime.allowsWallpaper(host) && ctx.theme(host)?.model?.layout?.get("main")?.kmeerModule != null) null
+            else next()
+        }))
     }
 
     private fun updatePinned(row: View, data: Any?) {
@@ -197,9 +221,10 @@ internal class QqRows(private val runtime: QqRuntime) {
             it.isQqAvatarImage() || it.javaClass.simpleName.contains("Avatar") ||
                 it.parents().any { p -> p.javaClass.simpleName.endsWith("RecentAvatarViewWrapper") }
         }
-        val legacyFlanTime = model.layout["main"]?.kmeerModule == "scarlet" &&
-            (item?.timeBackground?.forState(VisualState.NORMAL) as? Background.Color)?.color?.argb == 0xfffde0a8.toInt()
-        val themedTimeBackground = !legacyFlanTime && model.hasQqTimeBackground()
+        val flan = module == "scarlet"
+        val ling = module == "rrine"
+        val customTime = flan || ling
+        val themedTimeBackground = !customTime && model.hasQqTimeBackground()
         val rowViews = ConversationViews(card, title = title, time = time.takeIf { themedTimeBackground },
             content = content, extra = highlight, badge = badge,
             pinnedTag = tag.takeUnless { kmeer }, delete = texts.firstOrNull { it.label() in setOf("删除", "Delete") },
@@ -207,7 +232,12 @@ internal class QqRows(private val runtime: QqRuntime) {
             pin = texts.firstOrNull { it.label() in setOf("置顶", "取消置顶", "Pin", "Unpin") && it !== tag })
         val isPinned = pinned[row] ?: (tag?.isShown == true)
         removePin(card)
-        if (kmeer && tag != null) geometry.hide(tag)
+        if (kmeer) {
+            tag?.let(geometry::hide)
+            children.filter { it !== title && it !== time && it !== content && it !== highlight && it !== badge &&
+                it !in avatars && it.isQqMembershipBadge() }.forEach(geometry::hide)
+        }
+        val rowTitle = title ?: children.firstOrNull { it.isType(QqFinders.SINGLE_LINE) && !it.inQqSummary() }
         val hostPinIcon = children.filterIsInstance<ImageView>().any { it.label() in setOf("置顶", "Pinned") }
         val pinKey = if (isPinned) "list.pinned" else "list.unpinned"
         // Kmeer's ling row has a bound marker; do not synthesize that asset at the avatar edge.
@@ -286,7 +316,7 @@ internal class QqRows(private val runtime: QqRuntime) {
             else item?.timeColor
             if (time != null && !themedTimeBackground) {
                 styler.components.restore(time)
-                if (legacyFlanTime) styler.background(time, Background.None)
+                if (ling) styler.background(time, Background.None)
                 styler.components.customText(time, timeInk, time.textColors) { label, colors ->
                     (label as TextView).setTextColor(colors)
                 }
@@ -301,6 +331,41 @@ internal class QqRows(private val runtime: QqRuntime) {
                 content?.let { styler.qqReadableText(it, item?.contentColor ?: secondary, readableSurface) }
                 highlight?.let { styler.qqReadableText(it, item?.extraColor ?: secondary, readableSurface) }
                 time?.takeUnless { themedTimeBackground }?.let { styler.qqReadableText(it, timeInk ?: secondary, readableSurface) }
+            }
+            if (ling && rowTitle != null) {
+                val key = if (isPinned) "list.pinned" else "list.unpinned"
+                val mark = rowIcon(rowTitle, model, key)
+                if (mark != null) {
+                    geometry.prependIcon(rowTitle, rowTitle.dp(14))
+                    slots.bind(styler, rowTitle, "ling-row-mark", mark) { label, art ->
+                        val size = label.dp(14)
+                        val y = (label.height - size) / 2
+                        val x = if (label.layoutDirection == View.LAYOUT_DIRECTION_RTL) {
+                            label.width - label.paddingRight
+                        } else label.paddingLeft - size
+                        art.setBounds(x, y, x + size, y + size)
+                    }
+                }
+            }
+            if (flan) {
+                val mark = if (isPinned) rowIcon(card, model, "list.pinned") else null
+                val fill = flanTimeBackground(model)
+                if (time != null) {
+                    val background = flanTimeDrawable(styler, time, fill)
+                    val leading = if (mark != null) time.dp(24) else 0
+                    styler.backgroundDrawable(time, InsetDrawable(background, leading, 0, 0, 0))
+                    geometry.timeCapsule(time, leading)
+                    styler.qqReadableText(time, item?.timeColor ?: titleDefault,
+                        runtime.qqTitleSurfaceColor(time, fill, theme.dark))
+                    slots.bind(styler, time, "flan-time-mark", mark) { label, art ->
+                        val side = label.dp(20)
+                        val y = (label.height - side) / 2
+                        art.setBounds(0, y, side, y + side)
+                    }
+                } else if (rowTitle != null) {
+                    flanClocks[rowTitle] = FlanClock(flanTimeDrawable(styler, rowTitle, fill), mark)
+                    reserveFlanTime(rowTitle, mark != null)
+                }
             }
             if (module in setOf("hana", "usagi", "ocha", "amai") && isPinned) {
                 val summaryView = content ?: children.firstOrNull { it.isType(QqFinders.SINGLE_LINE) && it.inQqSummary() }
@@ -489,6 +554,8 @@ internal class QqRows(private val runtime: QqRuntime) {
             restoreSizes(view)
             timeBacks.remove(view)
             timeDividers.remove(view)
+            flanClocks.remove(view)
+            restoreExtendPadding(view)
             activeBadges.remove(view)
             removePin(view)
             if (host != null) ctx.style(host, Feature.COMPONENTS) {
@@ -508,6 +575,8 @@ internal class QqRows(private val runtime: QqRuntime) {
         }
         timeBacks.keys.toList().filter { it.context.activity() === activity }.forEach(timeBacks::remove)
         timeDividers.keys.toList().filter { it.context.activity() === activity }.forEach(timeDividers::remove)
+        flanClocks.keys.toList().filter { it.context.activity() === activity }.forEach(flanClocks::remove)
+        extendPaddings.keys.toList().filter { it.context.activity() === activity }.forEach(::restoreExtendPadding)
         pinOverlays.keys.toList().filter { it.context.activity() === activity }.forEach(::removePin)
     }
 
@@ -540,8 +609,11 @@ internal class QqRows(private val runtime: QqRuntime) {
         val theme = runtime.theme(view.context) ?: return
         val spec = theme.model.components.listItem ?: return
         val current = QqReflect.call(view, "getExtendTextColor", index) as? ColorStateList ?: return
-        val base = rowOf(view)?.let(rowSurfaces::get)
-        val ink = if (theme.dark && base != null && theme.model.layout["main"]?.kmeerModule != null &&
+        val flan = theme.model.layout["main"]?.kmeerModule == "scarlet" && !view.inQqSummary()
+        val base = if (flan) runtime.qqTitleSurfaceColor(view, flanTimeBackground(theme.model), theme.dark)
+            else rowOf(view)?.let(rowSurfaces::get)
+        val ink = if (flan) spec.timeColor ?: titleDefault
+        else if (theme.dark && base != null && theme.model.layout["main"]?.kmeerModule != null &&
             !theme.model.hasQqTimeBackground())
             theme.model.tokens.colors["textPrimary"] ?: spec.timeColor
         else spec.timeColor
@@ -626,10 +698,45 @@ internal class QqRows(private val runtime: QqRuntime) {
         override fun getOpacity() = PixelFormat.TRANSLUCENT
     }
 
+    private fun rowIcon(view: View, model: ThemeModel, key: String): Drawable? =
+        (model.icons[key]?.forState(VisualState.NORMAL) as? IconSpec.Image)?.src?.let { runtime.image(view, it) }
+
+    private fun flanTimeBackground(model: ThemeModel): Background =
+        model.components.listItem?.timeBackground?.forState(VisualState.NORMAL)
+            ?.takeUnless { it == Background.None } ?: Background.Color(ThemeColor(0xfff0f0f0.toInt()))
+
+    private fun flanTimeDrawable(styler: WindowStylers, view: View, fill: Background): Drawable {
+        if (fill !is Background.Color) styler.drawable(view, fill)?.let { return it }
+        return GradientDrawable().apply {
+            setColor((fill as? Background.Color)?.color?.argb ?: 0xfff0f0f0.toInt())
+            cornerRadius = view.dp(12).toFloat()
+        }
+    }
+
+    private fun reserveFlanTime(view: View, pinned: Boolean) {
+        val extents = QqReflect.read(view, "mExtendTexts") as? Array<*> ?: return
+        for (index in 0..1) {
+            val extent = extents.getOrNull(index) ?: continue
+            val padding = QqReflect.read(extent, "mPadding") as? Int ?: continue
+            val original = extendPaddings.getOrPut(view, ::mutableMapOf).getOrPut(index) { padding }
+            val target = original + view.dp(if (pinned) 48 else 24)
+            if (padding != target) {
+                QqReflect.call(view, "setExtendTextPadding", target, index)
+                view.requestLayout()
+            }
+        }
+    }
+
+    private fun restoreExtendPadding(view: View) {
+        extendPaddings.remove(view)?.forEach { (index, padding) ->
+            QqReflect.call(view, "setExtendTextPadding", padding, index)
+        }
+    }
+
     private fun installTimeDraw() {
         runtime.hook(runtime.named(QqFinders.SINGLE_LINE, "drawText", Canvas::class.java), Feature.COMPONENTS,
             HookCallbacks(replace = { call, next ->
-                val view = (call.receiver as? View)?.takeIf { it in timeBacks || it in timeDividers }
+                val view = (call.receiver as? View)?.takeIf { it in timeBacks || it in timeDividers || it in flanClocks }
                 val previous = drawingTime.get()
                 drawingTime.set(view)
                 try { next() } finally { if (previous == null) drawingTime.remove() else drawingTime.set(previous) }
@@ -648,16 +755,27 @@ internal class QqRows(private val runtime: QqRuntime) {
                 val paint = QqReflect.read(call.receiver, "mTextPaint") as? Paint ?: return@HookCallbacks
                 val x = call.args[2] as Float
                 val y = call.args[3] as Float
-                val pad = view.resources.displayMetrics.density * 2f
+                val flan = flanClocks[view]
+                val pad = view.dp(if (flan == null) 2 else 12).toFloat()
                 val metrics = paint.fontMetrics
                 val start = floor(x - pad).toInt()
                 val top = floor(y + metrics.ascent).toInt()
                 val bottom = ceil(y + metrics.descent).toInt()
                 val canvas = call.args[0] as Canvas
-                timeBacks[view]?.let { bg ->
-                    bg.setBounds(start, top, ceil(x + paint.measureText(text) + pad).toInt(), bottom)
+                (flan?.background ?: timeBacks[view])?.let { bg ->
+                    val width = ceil(paint.measureText(text) + 2 * pad).toInt()
+                    val left = start.coerceAtLeast(0).coerceAtMost((view.width - width).coerceAtLeast(0))
+                    val topInset = if (flan == null) 0 else view.dp(2)
+                    bg.setBounds(left, top - topInset, left + width, bottom + topInset)
                     bg.state = view.drawableState
                     bg.draw(canvas)
+                    flan?.pinnedIcon?.let { art ->
+                        val size = view.dp(20)
+                        val end = left - view.dp(4)
+                        val cy = (top + bottom) / 2
+                        art.setBounds(end - size, cy - size / 2, end, cy + size / 2)
+                        art.draw(canvas)
+                    }
                 }
                 timeDividers[view]?.let { divider ->
                     val width = pad.roundToInt().coerceAtLeast(1)
@@ -668,6 +786,13 @@ internal class QqRows(private val runtime: QqRuntime) {
             }))
         }
     }
+}
+
+private fun View.isQqMembershipBadge(): Boolean = when {
+    label().lowercase() in setOf("会员", "qq会员", "超级会员", "qq超级会员", "vip", "svip", "大会员") -> true
+    else -> idName()?.lowercase()?.let {
+        (it.contains("vip") || it.contains("svip")) && (it.contains("badge") || it.contains("icon") || it.contains("mark"))
+    } == true || javaClass.simpleName.contains("VipIcon", ignoreCase = true)
 }
 
 private fun View.isQqRowDivider(card: View): Boolean {

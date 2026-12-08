@@ -44,6 +44,7 @@ import io.github.kazewwk.kmeext.theme.model.IconSpec
 import io.github.kazewwk.kmeext.theme.model.ThemeColor
 import io.github.kazewwk.kmeext.theme.model.VisualState
 import org.xmlpull.v1.XmlPullParser
+import java.util.WeakHashMap
 import kotlin.math.roundToInt
 
 internal class QqKmeerNavigationView(
@@ -57,6 +58,7 @@ internal class QqKmeerNavigationView(
     private val canSearch: Boolean,
     private val select: (QqTabDestination) -> Unit,
     private val openSearch: () -> Unit,
+    private val openAdd: (() -> Unit)?,
 ) : FrameLayout(context), QqNavigationLayer {
     private val density = resources.displayMetrics.density
     private val dark = theme.dark
@@ -65,7 +67,7 @@ internal class QqKmeerNavigationView(
         ?: theme.model.color("primary"))?.argb ?: 0xff943650.toInt()
     private val primary = ThemeColor((theme.model.color("primary")?.argb ?: accent) or Color.BLACK)
     private val iris = qqReadableColor(accent, paper)
-    private val messageBadges = mutableListOf<TextView>()
+    private val unreadTargets = WeakHashMap<View, Pair<QqTabDestination, String>>()
     private val flying = mutableListOf<View>()
     private var launcher: View? = null
     private var railPicker: View? = null
@@ -73,7 +75,7 @@ internal class QqKmeerNavigationView(
     private var flanBackdrop: View? = null
     private val flanItems = mutableListOf<View>()
     private var expanded = false
-    private var unread = -1
+    private var unread = emptyMap<QqTabDestination, Int>()
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -93,15 +95,20 @@ internal class QqKmeerNavigationView(
         }
     }
 
-    fun setUnread(count: Int) {
-        if (unread == count) return
-        unread = count
-        messageBadges.forEach(::updateBadge)
+    fun setUnread(counts: Map<QqTabDestination, Int>) {
+        if (unread == counts) return
+        unread = counts
+        unreadTargets.forEach { (view, label) -> updateUnreadLabel(view, label.first, label.second) }
     }
 
-    private fun updateBadge(badge: TextView) {
-        badge.text = if (unread >= 100) "99+" else unread.coerceAtLeast(0).toString()
-        badge.visibility = if (unread > 0) VISIBLE else GONE
+    private fun bindUnreadLabel(view: View, destination: QqTabDestination, label: String) {
+        unreadTargets[view] = destination to label
+        updateUnreadLabel(view, destination, label)
+    }
+
+    private fun updateUnreadLabel(view: View, destination: QqTabDestination, label: String) {
+        val description = qqUnreadDescription(label, unread[destination] ?: 0)
+        if (view.contentDescription != description) view.contentDescription = description
     }
 
     private fun floating(): Boolean {
@@ -115,7 +122,7 @@ internal class QqKmeerNavigationView(
         val innerSize = size - 2 * padding
         val gap = dp(8)
         val neededWidth = side + size * (if (ling) 3 else 1)
-        val neededHeight = bottom + if (ling) size * 2 else size * (stack.size + 1) + gap
+        val neededHeight = bottom + if (ling) size * 2 else size * (stack.size + if (openAdd == null) 1 else 2) + gap
         if (innerSize <= 0 || fullWidth < neededWidth || fullHeight < neededHeight) return false
         val opener = asset("tab.expand") ?: return false
         launcher = icon(opener).apply {
@@ -149,11 +156,13 @@ internal class QqKmeerNavigationView(
             // Rrine's original discs occupy a smaller fraction of their bitmap than Hana/Ocha's.
             val channelSize = (innerSize * .75f / .792f).roundToInt()
             entry(button(CHANNEL, channelDiscSize = channelSize), side + size * 2, 0)
+            addControl(channelSize, onDisc = true)?.let { entry(it, side + size * 2, size) }
         } else {
             stack.forEachIndexed { index, item ->
                 val control = if (item == CHANNEL) button(CHANNEL, channelDiscSize = innerSize) else button(item)
                 entry(control, side, size * (stack.size - index) + gap)
             }
+            addControl(innerSize, onDisc = true)?.let { entry(it, side, size * (stack.size + 1) + gap) }
         }
         return true
     }
@@ -231,7 +240,9 @@ internal class QqKmeerNavigationView(
                     isFocusable = true
                     isSelected = entry.selected
                     setOnClickListener { entry.open() }
-                    contentDescription = "QQ ${entry.label}"
+                    val label = "QQ ${entry.label}"
+                    if (entry.destination == null) contentDescription = label
+                    else bindUnreadLabel(this, entry.destination, label)
                 }
                 val params = if (equalWidth) LinearLayout.LayoutParams(0, dp(buttonHeight), 1f)
                     else LinearLayout.LayoutParams(dp(50), dp(buttonHeight))
@@ -242,7 +253,7 @@ internal class QqKmeerNavigationView(
         }
         fun tab(destination: QqTabDestination) = FlanItem(destination.label,
             if (destination == SPACE) "空间" else destination.label, button(destination), destination.page == page,
-            open = { deliver(destination) })
+            destination = destination, open = { deliver(destination) })
         fun shortcut(kind: QqFlanShortcut): FlanItem? {
             val activity = context as? Activity ?: return null
             val route = kind.route(activity) ?: return null
@@ -257,12 +268,17 @@ internal class QqKmeerNavigationView(
         menuRow(290, 120, 90,
             listOfNotNull(shortcut(QqFlanShortcut.SCAN), tab(CHANNEL), shortcut(QqFlanShortcut.MODULE),
                 shortcut(QqFlanShortcut.SETTINGS)), equalWidth = true)
-        menuRow(10, 280, 80, listOf(MESSAGE, CONTACTS, SPACE).map(::tab), equalWidth = false)
+        val bottom = listOf(MESSAGE, CONTACTS, SPACE).map(::tab)
+        val add = addControl(dp(50), onDisc = false)?.let { control ->
+            FlanItem("添加", "添加", control, selected = false, open = ::deliverAdd)
+        }
+        menuRow(10, 280, 80, bottom + listOfNotNull(add), equalWidth = false)
         return sheet
     }
 
     private data class FlanItem(
-        val label: String, val caption: String, val art: View, val selected: Boolean, val open: () -> Unit,
+        val label: String, val caption: String, val art: View, val selected: Boolean,
+        val destination: QqTabDestination? = null, val open: () -> Unit,
     )
 
     private fun rail(): Boolean {
@@ -301,7 +317,7 @@ internal class QqKmeerNavigationView(
             val cell = FrameLayout(context)
             bar.addView(cell, LinearLayout.LayoutParams(0, -1, 1f))
             val control = button(destination).apply {
-                tooltipText = "长按显示 QQ 标签"
+                tooltipText = if (openAdd == null) "长按显示 QQ 标签" else "长按显示 QQ 标签与快捷入口"
                 setOnLongClickListener {
                     togglePicker(height + bottom)
                     true
@@ -345,21 +361,40 @@ internal class QqKmeerNavigationView(
         val size = dp(48)
         for (destination in QqTabDestination.entries) {
             val entry = button(destination).apply {
-                contentDescription = "QQ 标签：${destination.label}"
+                bindUnreadLabel(this, destination, "QQ 标签：${destination.label}")
             }
             row.addView(entry, LinearLayout.LayoutParams(size, size))
         }
-        addView(row, LayoutParams(4 * size + dp(16), dp(56), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+        addControl(size, onDisc = false)?.let { row.addView(it, LinearLayout.LayoutParams(size, size)) }
+        addView(row, LayoutParams(row.childCount * size + dp(16), dp(56), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
             bottomMargin = baseline + dp(6)
         })
         railPicker = row
     }
 
-    private fun deliver(destination: QqTabDestination) {
+    private fun closeMenu() {
         setExpanded(false)
         railPicker?.let(::removeView)
         railPicker = null
+    }
+
+    private fun deliver(destination: QqTabDestination) {
+        closeMenu()
         select(destination)
+    }
+
+    private fun deliverAdd() {
+        closeMenu()
+        openAdd?.invoke()
+    }
+
+    private fun addControl(size: Int, onDisc: Boolean): ImageView? = openAdd?.let {
+        icon(qqHomeAddIcon(size, onDisc, flan = module == "scarlet")).apply {
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            contentDescription = "添加"
+            isFocusable = true
+            setOnClickListener { deliverAdd() }
+        }
     }
 
     private fun setExpanded(open: Boolean) {
@@ -373,7 +408,8 @@ internal class QqKmeerNavigationView(
         val source = launcher ?: return
         flying.forEachIndexed { index, entry ->
             entry.animate().cancel()
-            val direction = if (module == "rrine" && index < flying.lastIndex) -1 else 1
+            val channel = entry.contentDescription?.toString()?.substringBefore('，') == CHANNEL.label
+            val direction = if (module == "rrine" && !channel) -1 else 1
             val deltaX = direction * ((source.left + source.width / 2f) - (entry.left + entry.width / 2f))
             val deltaY = direction * ((source.top + source.height / 2f) - (entry.top + entry.height / 2f))
             if (open && entry.visibility != VISIBLE) {
@@ -452,27 +488,10 @@ internal class QqKmeerNavigationView(
             if (destination == CHANNEL) scaleType = ImageView.ScaleType.CENTER_INSIDE
         }
         return FrameLayout(context).apply {
-            contentDescription = destination.label
+            bindUnreadLabel(this, destination, destination.label)
             isFocusable = true
             isSelected = selected
             addView(art, LayoutParams(-1, -1))
-            if (destination == MESSAGE) {
-                val palette = theme.model.components.listItem?.badge ?: theme.model.components.badge
-                val tint = (palette?.color?.normal?.argb ?: accent) or 0xff000000.toInt()
-                val badge = TextView(context).apply {
-                    textSize = 10f
-                    gravity = Gravity.CENTER
-                    maxLines = 1
-                    background = rounded(tint, 9)
-                    setTextColor(qqReadableColor(palette?.textColor?.normal?.argb ?: Color.WHITE, tint))
-                    minWidth = dp(16)
-                    setPadding(dp(3), 0, dp(3), 0)
-                    visibility = GONE
-                }
-                addView(badge, LayoutParams(-2, dp(16), Gravity.TOP or Gravity.END))
-                messageBadges += badge
-                updateBadge(badge)
-            }
             setOnClickListener { deliver(destination) }
         }
     }
@@ -642,7 +661,29 @@ private val qqChannelPaths: List<Pair<Path, Int>> by lazy {
     }
 }
 
-internal fun qqChannelIcon(size: Int, onDisc: Boolean = false): Drawable = object : Drawable() {
+internal fun qqChannelIcon(size: Int, onDisc: Boolean = false): Drawable =
+    navigationGlyph(size, onDisc, qqChannelPaths)
+
+private val qqHomeAddPaths = listOf(
+    checkNotNull(PathParser.createPathFromPathData(
+        "M22 12 Q22 10 25 10 Q28 10 28 12 V22 H38 Q40 22 40 25 Q40 28 38 28 H28 V38 Q28 40 25 40 Q22 40 22 38 V28 H12 Q10 28 10 25 Q10 22 12 22 H22 Z"
+    )) to 0xffed9ab4.toInt(),
+)
+
+private val qqFlanAddPaths: List<Pair<Path, Int>> by lazy {
+    val background = checkNotNull(PathParser.createPathFromPathData(
+        "M16 8 Q13 8 11 11 L5 21 Q3 25 5 29 L11 39 Q13 42 16 42 H34 Q37 42 39 39 L45 29 Q47 25 45 21 L39 11 Q37 8 34 8 Z"
+    ))
+    val mark = Path(qqHomeAddPaths.single().first).apply {
+        transform(android.graphics.Matrix().apply { setScale(.65f, .65f, 25f, 25f) })
+    }
+    listOf(background to 0xffed9ab4.toInt(), mark to Color.WHITE)
+}
+
+private fun qqHomeAddIcon(size: Int, onDisc: Boolean, flan: Boolean): Drawable =
+    navigationGlyph(size, onDisc, if (flan) qqFlanAddPaths else qqHomeAddPaths)
+
+private fun navigationGlyph(size: Int, onDisc: Boolean, paths: List<Pair<Path, Int>>): Drawable = object : Drawable() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     // The floating tab bitmaps have a white disc and a soft black shadow inside their transparent margins.
     private val discShadow = if (onDisc) Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -666,7 +707,7 @@ internal fun qqChannelIcon(size: Int, onDisc: Boolean = false): Drawable = objec
             canvas.drawCircle(25f, 25f, 19.8f, paint)
             canvas.scale(.54f, .54f, 25f, 25f)
         }
-        for ((path, color) in qqChannelPaths) {
+        for ((path, color) in paths) {
             paint.color = color
             paint.alpha = opacity
             canvas.drawPath(path, paint)

@@ -212,8 +212,11 @@ internal class QqChrome(private val runtime: QqRuntime) {
         homeMisc.apply(activity, signals.content, signals.homeList, page == "main" && !signals.twoLevelOpen &&
             kmeerHomeEnabled(activity))
         val theme = runtime.theme(activity).takeIf { ctx.features.allows(Feature.ICONS) }
-        header.bind(activity, page, signals, theme, homeTitleArea(activity))
-        shortcuts.bind(activity, page, signals, theme)
+        val area = homeTitleArea(activity)
+        val add = if (page == "main" && theme?.model?.layout?.get("main")?.kmeerModule != null)
+            header.findAdd(activity, signals, area) else null
+        shortcuts.bind(activity, page, signals, theme, add)
+        header.bind(activity, page, signals, theme, area, add, shortcuts.hasHomeMenu(activity))
     }
 
     fun syncHomeHeader(activity: Activity) = header.syncUnread(activity)

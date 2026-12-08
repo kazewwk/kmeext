@@ -268,8 +268,8 @@ internal class KmeerRenderReference(
         fill.place(headline, h = dp(28), start = textStart, top = dp(12), end = outer)
         headline.addView(row.name, LinearLayout.LayoutParams(0, -1, 1f))
         val flan = module == "scarlet"
-        if (flan && row.pinned && original?.image("home_item_ico_top") != null) {
-            headline.addView(art("home_item_ico_top"), LinearLayout.LayoutParams(dp(20), dp(20)))
+        if (flan && row.pinned) {
+            headline.addView(art("home_item_ico_top", fallback = "list.pinned"), LinearLayout.LayoutParams(dp(20), dp(20)))
         }
         val clock = label(time, if (flan) 11f else if (module == "breeze") 15f else 13f, timeInk).apply {
             if (flan) {
@@ -321,9 +321,10 @@ internal class KmeerRenderReference(
         fill.place(subtitle, h = dp(28), start = textStart, top = dp(40), end = outer + dp(15))
         if (module == "rrine") {
             val mark = rawDrawable(if (row.pinned) "home_item_ico_top" else "home_item_ico_untop")
+                ?: icon(if (row.pinned) "list.pinned" else "list.unpinned", VisualState.NORMAL)
             mark?.setBounds(0, 0, dp(14), dp(14))
             row.name.setCompoundDrawablesRelative(mark, null, null, null)
-            row.name.compoundDrawablePadding = dp(2)
+            row.name.compoundDrawablePadding = 0
         }
         row.row.tag = "kmeer-conversation-row"
     }
@@ -333,6 +334,10 @@ internal class KmeerRenderReference(
         val header = FrameLayout(page.activity).apply { tag = "kmeer-home-header" }
         val avatar = (page.title?.parent as? View)?.tree()?.filterIsInstance<ImageView>()
             ?.firstOrNull { it.contentDescription?.startsWith("头像") == true }
+        fun View.action(role: String) = apply { tag = "kmeer-head-$role" }
+        fun search() = art("home_top_ico_search", fallback = "titleBar.search", label = "搜索").action("search")
+        fun avatarControl(size: Int, foreground: String? = null) =
+            avatarFrame(avatar, size, foreground).action("avatar")
         when (module) {
             "scarlet" -> {
                 val actions = LinearLayout(page.activity).apply {
@@ -340,7 +345,7 @@ internal class KmeerRenderReference(
                     setPadding(dp(25), 0, dp(28), 0)
                 }
                 page.root.place(actions, h = dp(120), top = geometry.statusBar)
-                for (action in listOf(art("home_top_ico_search", label = "搜索"), messageBox())) {
+                for (action in listOf(search(), messageBox())) {
                     actions.addView(action, LinearLayout.LayoutParams(dp(50), dp(50)).apply {
                         setMargins(dp(3), dp(3), dp(3), dp(3))
                     })
@@ -350,15 +355,15 @@ internal class KmeerRenderReference(
                     top = geometry.flanHeaderTop)
                 if (large) {
                     header.place(art("home_top_bg_card", stretch = true))
-                    header.place(art("home_top_ico_logo"), w = -2, h = width / 10, start = width / 8,
+                    header.place(art("home_top_ico_logo", fallback = "titleBar.logo").action("logo"), w = -2, h = width / 10, start = width / 8,
                         top = (width / 7.2f).toInt())
                     val size = (width / 4.9655f).toInt()
-                    header.place(avatarFrame(avatar, (width / 6.5454f).toInt()), size, size,
+                    header.place(avatarControl((width / 6.5454f).toInt()), size, size,
                         start = (width / 1.5157f).toInt(), top = (width / 19.2f).toInt())
                 } else {
-                    header.place(art("home_top_ico_logo"), w = -2, h = dp(44), start = dp(45),
+                    header.place(art("home_top_ico_logo", fallback = "titleBar.logo").action("logo"), w = -2, h = dp(44), start = dp(45),
                         gravity = Gravity.START or Gravity.CENTER_VERTICAL)
-                    header.place(avatarFrame(avatar, dp(42)), dp(44), dp(44), end = dp(48),
+                    header.place(avatarControl(dp(42)), dp(44), dp(44), end = dp(48),
                         gravity = Gravity.END or Gravity.CENTER_VERTICAL)
                 }
             }
@@ -366,7 +371,7 @@ internal class KmeerRenderReference(
                 page.root.place(header, h = dp(80), start = dp(15), end = dp(15), top = geometry.statusBar)
                 val line = LinearLayout(page.activity).apply { gravity = Gravity.CENTER_VERTICAL }
                 header.place(line)
-                line.addView(avatarFrame(avatar, dp(40)), LinearLayout.LayoutParams(dp(60), dp(60)))
+                line.addView(avatarControl(dp(40)), LinearLayout.LayoutParams(dp(60), dp(60)))
                 val search = LinearLayout(page.activity).apply { tag = "kmeer-rabbit-search" }
                 line.addView(search, LinearLayout.LayoutParams(0, dp(60), 1f))
                 search.addView(art("home_search_bg_left", stretch = true), LinearLayout.LayoutParams(dp(35), -1))
@@ -376,7 +381,7 @@ internal class KmeerRenderReference(
                 center.place(label(setting("home_search_text")?.takeIf(String::isNotBlank) ?: "搜索一下",
                     16f, ink("home_search_textcolor", 0xff666666.toInt())).apply { gravity = Gravity.CENTER })
                 search.addView(art("home_search_bg_right", stretch = true), LinearLayout.LayoutParams(dp(35), -1))
-                line.addView(art("home_menubtn_ico", label = "折叠").apply { tag = "kmeer-rabbit-fold" },
+                line.addView(art("home_menubtn_ico", fallback = "homeHeader.fold", label = "折叠").apply { tag = "kmeer-rabbit-fold" },
                     LinearLayout.LayoutParams(dp(60), dp(60)))
                 line.addView(messageBox(), LinearLayout.LayoutParams(dp(60), dp(60)))
             }
@@ -386,11 +391,11 @@ internal class KmeerRenderReference(
                 header.place(line)
                 val profile = card("home_top_card_bg")
                 line.addView(profile, LinearLayout.LayoutParams(0, dp(110), 1f))
-                profile.place(avatarFrame(avatar, dp(60), foreground = "home_head_fg"), dp(80), dp(80),
-                    start = dp(10), gravity = Gravity.CENTER_VERTICAL or Gravity.START)
+                profile.place(avatarControl(dp(60), foreground = "home_head_fg"), dp(80), dp(80),
+                    start = dp(13), gravity = Gravity.CENTER_VERTICAL or Gravity.START)
                 profile.place(label(qqHomeGreeting(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)),
-                    18f, ink("home_time_greet_text_color", 0xff888888.toInt())), h = dp(28), start = dp(90), top = dp(26))
-                profile.place(label("南星", 21f, ink("home_name_text_color", 0xff444444.toInt())), h = dp(32), start = dp(90), top = dp(54))
+                    18f, ink("home_time_greet_text_color", 0xff888888.toInt())), h = dp(28), start = dp(98), top = dp(26))
+                profile.place(label("南星", 21f, ink("home_name_text_color", 0xff444444.toInt())), h = dp(32), start = dp(98), top = dp(54))
                 line.addView(messageBox().apply { background = rawDrawable("home_msgbox_bg") },
                     LinearLayout.LayoutParams(dp(110), dp(110)))
             }
@@ -398,22 +403,22 @@ internal class KmeerRenderReference(
                 page.root.place(header, h = dp(80), start = dp(20), end = dp(25), top = geometry.statusBar)
                 val line = LinearLayout(page.activity).apply { gravity = Gravity.CENTER_VERTICAL }
                 header.place(line)
-                line.addView(art("home_top_ico_logo"), LinearLayout.LayoutParams(-2, dp(50)))
+                line.addView(art("home_top_ico_logo", fallback = "titleBar.logo").action("logo"), LinearLayout.LayoutParams(-2, dp(50)))
                 line.addView(View(page.activity), LinearLayout.LayoutParams(0, 1, 1f))
                 line.addView(messageBox(), LinearLayout.LayoutParams(dp(50), dp(50)))
-                line.addView(art("home_top_ico_search", label = "搜索"), LinearLayout.LayoutParams(dp(50), dp(50)))
+                line.addView(search(), LinearLayout.LayoutParams(dp(50), dp(50)))
                 line.addView(View(page.activity), LinearLayout.LayoutParams(dp(5), 1))
-                line.addView(avatarFrame(avatar, dp(50)), LinearLayout.LayoutParams(dp(60), dp(60)))
+                line.addView(avatarControl(dp(50)), LinearLayout.LayoutParams(dp(60), dp(60)))
             }
             "breeze" -> {
                 page.root.place(header, h = dp(82), top = geometry.statusBar, start = dp(15), end = dp(15))
                 val buttons = card("home_topmenu_bg_ccon")
                 setting("home_topmenu_bg_ccon")?.let(::parseColor)?.let { buttons.background = page.rounded(it, 40) }
                 header.place(buttons, w = dp(168), h = dp(82))
-                buttons.place(art("home_top_ico_search", label = "搜索"), dp(50), dp(50), start = dp(32),
+                buttons.place(search(), dp(50), dp(50), start = dp(32),
                     gravity = Gravity.CENTER_VERTICAL or Gravity.START)
                 buttons.place(messageBox(), dp(50), dp(50), end = dp(32), gravity = Gravity.CENTER_VERTICAL or Gravity.END)
-                header.place(avatarFrame(avatar, dp(60)), dp(80), dp(80), gravity = Gravity.CENTER_VERTICAL or Gravity.END)
+                header.place(avatarControl(dp(60)), dp(80), dp(80), gravity = Gravity.CENTER_VERTICAL or Gravity.END)
                 if (geometry.spacer >= dp(100)) {
                     val banner = LinearLayout(page.activity).apply {
                         gravity = Gravity.CENTER_VERTICAL
@@ -442,13 +447,15 @@ internal class KmeerRenderReference(
                 val top = geometry.statusBar + if (hana) 0 else geometry.spacer + dp(12)
                 page.root.place(header, h = dp(if (hana) 120 else 80), top = top, start = side, end = side)
                 header.place(line)
-                line.addView(art("home_top_ico_logo"), LinearLayout.LayoutParams(-2, dp(50)).apply {
+                val logo = art("home_top_ico_logo", fallback = "titleBar.logo")
+                logo.action(if (hana) "logo" else "avatar")
+                line.addView(logo, LinearLayout.LayoutParams(-2, dp(50)).apply {
                     setMargins(dp(5), dp(5), dp(5), dp(5))
                 })
                 line.addView(View(page.activity), LinearLayout.LayoutParams(0, 1, 1f))
-                val search = art("home_top_ico_search", label = "搜索")
-                val actions = if (hana) listOf(search, art("home_top_ico_user", label = "个人资料"), messageBox())
-                    else listOf(search, messageBox())
+                val actions = if (hana) listOf(search(),
+                    art("home_top_ico_user", fallback = "titleBar.user", label = "个人资料").action("avatar"), messageBox())
+                    else listOf(search(), messageBox())
                 actions.forEach { action ->
                     line.addView(action, LinearLayout.LayoutParams(dp(50), dp(50)).apply {
                         setMargins(dp(3), dp(3), dp(3), dp(3))
@@ -460,6 +467,7 @@ internal class KmeerRenderReference(
 
     private fun messageBox(): View = FrameLayout(page.activity).apply {
         contentDescription = "消息盒子"
+        tag = "kmeer-head-messageBox"
         place(art("home_msgbox_ico", fallback = "homeHeader.messageBox"))
         val unread = page.tabButtons.firstOrNull()?.contentDescription?.toString().orEmpty()
         if (Regex("[1-9][0-9]*条未读").containsMatchIn(unread)) {
@@ -469,11 +477,11 @@ internal class KmeerRenderReference(
 
     private fun avatarFrame(avatar: ImageView?, size: Int, foreground: String? = null): FrameLayout =
         FrameLayout(page.activity).apply {
-            place(art("home_head_ico_frame"))
+            place(art("home_head_ico_frame", fallback = "homeHeader.avatarFrame"))
             place(ImageView(page.activity).apply {
                 setImageDrawable(avatar?.drawable?.constantState?.newDrawable() ?: avatar?.drawable)
             }, size, size, gravity = Gravity.CENTER)
-            foreground?.let { place(art(it)) }
+            foreground?.let { place(art(it, fallback = "homeHeader.avatarForeground")) }
         }
 
     // QQTabLayout is 0×0; the settled Kmeer menu is drawn independently of the host's bar.
@@ -975,6 +983,8 @@ internal class KmeerRenderReference(
         val bytes = theme.asset(path)?.read() ?: return null
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
     }
+
+    fun bundledIcon(key: String): Bitmap? = (icon(key, VisualState.NORMAL) as? BitmapDrawable)?.bitmap
 
     private fun icon(key: String, state: VisualState): Drawable? =
         (model.icons[key]?.forState(state) as? IconSpec.Image)?.src?.let(::bitmap)

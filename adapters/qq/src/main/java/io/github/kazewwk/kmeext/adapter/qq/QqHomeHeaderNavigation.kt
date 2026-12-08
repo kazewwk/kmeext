@@ -95,3 +95,6 @@ internal fun Activity.qqShowHomeMessageBox(friends: View, space: View?, requests
         actions[which].second()
     }.show()
 }
+
+internal fun qqUnreadDescription(label: String, unread: Int): String =
+    if (unread <= 0) label else "$label，${if (unread >= 100) "99+" else unread}条未读"

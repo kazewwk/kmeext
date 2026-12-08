@@ -499,24 +499,25 @@ class QqRenderBenchTest {
         }
     }
 
-    @Test fun retainedQqUnreadIsShownInTheFlanMenuN4() = withThemes { loaded ->
+    @Test fun unreadIsAccessibleWithoutVisibleNavigationBadgesN3c() = withThemes { loaded ->
         val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.scarlet")
         Host(temp.root, theme).use { host ->
             val fixture = host.show("home", false)
-            val content = host.activity.findViewById<View>(android.R.id.content)
+            val content = host.activity.findViewById<ViewGroup>(android.R.id.content)
             fixture.tabButtons[0].contentDescription = "消息，未读 83 条"
             fixture.tabButtons[2].contentDescription = "联系人，未读 24 条"
             host.awaitNavigation()
             assertEquals(View.INVISIBLE, fixture.tab.visibility)
+            val box = checkNotNull(content.homeHeader().control("消息盒子，99+条未读"))
+            assertTrue(box.tree().filterIsInstance<ImageView>().count { it.visibleOnScreen() } >= 2)
+            assertTrue(box.tree().none { it is android.widget.TextView })
             tap(content, checkNotNull(content.control("展开快捷导航")))
             host.awaitNavigation()
-            val message = checkNotNull(content.control("QQ 消息"))
-            val badge = message.tree().filterIsInstance<android.widget.TextView>().single { it.text == "99+" }
-            assertTrue(badge.visibleOnScreen())
+            val message = checkNotNull(content.control("QQ 消息，83条未读"))
+            assertEquals(listOf("消息"), message.tree().filterIsInstance<android.widget.TextView>().map { it.text.toString() }.toList())
             fixture.tabButtons[0].contentDescription = "消息，未读 2 条"
             host.awaitNavigation()
-            assertEquals("26", badge.text.toString())
-            assertTrue(badge.visibleOnScreen())
+            assertEquals("QQ 消息，2条未读", message.contentDescription)
         }
     }
 
@@ -995,51 +996,38 @@ class QqRenderBenchTest {
 
     @Test fun homeHeaderCoordinatesReachTheNativeAvatarSearchBoxAndAdd() = withThemes { loaded ->
         val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
-        val modules = n3bModules.map { resolver.resolve("kmeer.compat.$it") }
-        Host(temp.root, modules.first()).use { host ->
-            for (theme in modules) {
-                host.publish(theme)
+        Host(temp.root, resolver.resolve("kmeer.compat.hana")).use { host ->
+            for (module in n3bModules) {
+                host.publish(resolver.resolve("kmeer.compat.$module"))
                 val fixture = host.show("home-header-native", false)
                 host.awaitArtwork(650)
                 val content = host.activity.findViewById<ViewGroup>(android.R.id.content)
                 val header = content.homeHeader()
-                val module = theme.view(HostTarget.QQ).model.layout["main"]?.kmeerModule
                 val list = checkNotNull(fixture.list)
-                val inlineSearch = checkNotNull(list.tree().firstOrNull { it.isType(QqFinders.SEARCH_BAR) })
-                assertEquals("$module retains the search listener", true, inlineSearch.hasOnClickListeners())
-                assertEquals("$module collapses the original list search", 0, inlineSearch.height)
-                assertEquals(View.INVISIBLE, inlineSearch.visibility)
+                val search = checkNotNull(list.tree().firstOrNull { it.isType(QqFinders.SEARCH_BAR) })
+                assertEquals("$module retains the search listener", true, search.hasOnClickListeners())
+                assertEquals("$module collapses the original list search", 0, search.height)
                 val nativeTitle = checkNotNull(QqViewSignals(host.activity).homeTitle)
                 assertEquals(View.INVISIBLE, nativeTitle.visibility)
-                assertTrue("The native title retains its popup anchor", nativeTitle.isAttachedToWindow && nativeTitle.height > 0)
                 val actions = listOf("头像" to "QQ侧栏", "搜索" to "搜索",
                     "消息盒子，5条未读" to "QQ消息盒子", "添加" to "QQ加号菜单")
                 for ((caption, destination) in actions) {
-                    val target = checkNotNull(header.control(caption)) { "No clickable $caption in ${theme.sources.last().id}" }
-                    if (caption.startsWith("消息盒子")) {
-                        val artwork = (target as ViewGroup).getChildAt(0) as ViewGroup
-                        val glyph = artwork.getChildAt(0) as android.widget.ImageView
-                        assertTrue("$module resolves its Kmeer message box icon", glyph.drawable is BitmapDrawable)
-                    }
-                    val sideDp = when {
-                        module == "usagi" && caption != "添加" -> 60
-                        module == "rrine" && caption == "头像" -> 80
-                        module == "rrine" && caption.startsWith("消息盒子") -> 110
-                        module == "ocha" && caption == "头像" -> 60
-                        module == "breeze" && caption == "头像" -> 80
-                        module == "scarlet" && caption == "头像" ->
-                            44
-                        else -> 50
-                    }
-                    val size = if (module == "scarlet" && caption == "头像" && host.homeLayout?.preset != 1)
-                        (content.width / 4.9655f).toInt() else fixture.dp(sideDp)
-                    assertEquals("$module $caption", size, target.height)
-                    if (!(module == "usagi" && caption == "搜索")) {
-                        assertEquals("$module $caption", size, target.width)
-                    }
                     fixture.lastClickedHostControl = null
-                    tap(content, target, verifyPress = caption == "添加")
-                    assertEquals(caption, destination, fixture.lastClickedHostControl)
+                    val target = when {
+                        caption == "添加" -> {
+                            assertNull("$module keeps its extra action in the menu", header.control(caption))
+                            openHomeActions(content, module, host)
+                            checkNotNull(content.control(if (module == "scarlet") "QQ 添加" else caption))
+                        }
+                        module == "rrine" && caption == "搜索" -> {
+                            assertNull(header.control(caption))
+                            openHomeActions(content, module, host)
+                            checkNotNull(content.control(caption, exclude = header))
+                        }
+                        else -> checkNotNull(header.control(caption)) { "$module $caption is missing" }
+                    }
+                    tap(content, target, verifyPress = caption.startsWith("消息盒子"))
+                    assertEquals("$module $caption", destination, fixture.lastClickedHostControl)
                     assertEquals(View.INVISIBLE, nativeTitle.visibility)
                 }
                 if (module == "usagi") {
@@ -1049,9 +1037,10 @@ class QqRenderBenchTest {
                     host.awaitNavigation()
                     assertTrue("Rabbit fold stays reachable with the header mounted", list.height > collapsed)
                 }
-                fixture.tabButtons[0].contentDescription = null
+                val tab = fixture.tabButtons[0] as ViewGroup
+                tab.contentDescription = null
                 val badge = View(host.activity).apply { contentDescription = "12" }
-                (fixture.tabButtons[0] as ViewGroup).addView(badge, 1, 1)
+                tab.addView(badge, 1, 1)
                 host.awaitArtwork()
                 assertNotNull(header.control("消息盒子，12条未读"))
                 badge.contentDescription = ""
@@ -1059,6 +1048,14 @@ class QqRenderBenchTest {
                 assertNotNull(header.control("消息盒子，99+条未读"))
             }
         }
+    }
+
+    private fun openHomeActions(content: View, module: String, host: Host) {
+        if (module in setOf("usagi", "amai", "breeze")) {
+            val rail = if (module == "breeze") "联系人" else "消息"
+            tap(content, checkNotNull(content.control(rail)), hold = true)
+        } else tap(content, checkNotNull(content.control("展开快捷导航")))
+        host.awaitNavigation()
     }
 
     @Test fun homeHeaderMessageChooserHandsFriendMessagesBackToQQ() = withThemes { loaded ->
@@ -1096,17 +1093,41 @@ class QqRenderBenchTest {
             assertEquals(1, host.headerFallbacks)
             add.setOnClickListener { fixture.lastClickedHostControl = "QQ加号菜单" }
             host.awaitArtwork()
-            tap(content, checkNotNull(content.homeHeader().control("添加")))
+            openHomeActions(content, "hana", host)
+            tap(content, checkNotNull(content.control("添加")))
             assertEquals("QQ加号菜单", fixture.lastClickedHostControl)
+        }
+    }
+
+    @Test fun flanTimeCapsuleUsesTheImportedAuthorColorN3c() {
+        val folder = System.getProperty("kmeext.qq.samplesConverted")?.let(::File)?.resolve("scarlet")
+        assumeTrue("Set KMEEXT_KMEER_SAMPLES to exercise the imported Flan capsule", folder != null)
+        withThemes { loaded ->
+            val samples = checkNotNull(folder).listFiles(File::isDirectory).orEmpty().map { LoadedTheme.load(it.toPath()) }
+            try {
+                val imported = samples.single { "[动态3]" in it.manifest.name.get() }
+                val theme = ThemeResolver(InMemoryThemeRepository(loaded + imported)).resolve(imported)
+                Host(temp.root, theme).use { host ->
+                    val fixture = host.show("home", false)
+                    host.awaitArtwork(650)
+                    val time = fixture.rows.first().fill.tree().filterIsInstance<android.widget.TextView>()
+                        .single { it.text.toString() == "09:42" }
+                    val capsule = (time.background as android.graphics.drawable.InsetDrawable).drawable as android.graphics.drawable.GradientDrawable
+                    assertEquals(0xfffde0a8.toInt(), capsule.color?.defaultColor)
+                    assertEquals(fixture.dp(12).toFloat(), capsule.cornerRadius)
+                }
+            } finally { samples.forEach { it.source.close() } }
         }
     }
 
     private val n3bModules = listOf("hana", "usagi", "scarlet", "amai", "rrine", "ocha", "breeze")
 
+    @Config(qualifiers = "w411dp-h1000dp-xxhdpi")
     @Test fun homeHeaderGeometryMatchesReferenceForAllSevenBases() = compareHomeHeaders()
 
-    @Test fun captureN3bHomeHeaders() {
-        assumeTrue("Run the N3b header captures", phase == "after" && suffix == "qqnav")
+    @Config(qualifiers = "w411dp-h1000dp-xxhdpi")
+    @Test fun captureN3cHomeHeaders() {
+        assumeTrue("Run the N3c header captures", phase == "after" && suffix == "qqnav")
         val originals = KmeerReferenceAssets(File(checkNotNull(System.getProperty("kmeext.qq.referenceDir"))))
         val output = File(checkNotNull(System.getProperty("kmeext.qq.shotDirectory")))
         compareHomeHeaders(originals, output)
@@ -1117,6 +1138,7 @@ class QqRenderBenchTest {
         val audits = output?.resolve("audit")?.apply { mkdirs() }
         val differences = mutableListOf<String>()
         Host(temp.root, resolver.resolve("kmeer.compat.hana")).use { host ->
+            host.heightDp = 1000
             for (module in n3bModules) {
                 val theme = resolver.resolve("kmeer.compat.$module")
                 val source = originals?.source(module, "Kmeer $module", qhd = true)
@@ -1134,39 +1156,162 @@ class QqRenderBenchTest {
                     val reference = host.newFixture("home", dark)
                     val key = "home-header-$module-${if (dark) "dark" else "light"}"
                     val view = theme.view(HostTarget.QQ, dark)
-                    KmeerRenderReference(theme, view, reference, source, mapOf("h_fold" to "true")).assemble("home")
+                    val renderer = KmeerRenderReference(theme, view, reference, source, mapOf("h_fold" to "true"))
+                    renderer.assemble("home")
                     host.layout(reference.root, content.width, content.height)
                     val headerContents = (0 until header.childCount).flatMap { header.getChildAt(it).tree().toList() }
-                    val box = headerContents.single { it.isClickable && it.contentDescription?.startsWith("消息盒子") == true }
-                    val referenceBox = reference.root.tree().single { it.contentDescription == "消息盒子" }
-                    val referenceFirst = reference.rows.first().row
-                    val liveFirst = fixture.rows.first().row
-                    fun checkY(label: String, live: View, peer: View) {
-                        val liveY = live.qqWindowY() - content.qqWindowY()
-                        val refY = peer.parents().takeWhile { it !== reference.root }.sumOf { it.top }
-                        val delta = kotlin.math.abs(liveY - refY)
-                        measurements += "$key	$label	$liveY	$refY	$delta"
-                        if (delta > fixture.dp(4)) differences += "$key $label y: $liveY vs $refY"
-                        if (!dark) lightPositions[label] = liveY
-                        else if (kotlin.math.abs(lightPositions.getValue(label) - liveY) > fixture.dp(1)) {
+                    val expectedRoles = if (module == "rrine") setOf("头像", "消息盒子") else setOf("头像", "搜索", "消息盒子")
+                    val headControls = headerContents.filter { it.isClickable }.associateBy {
+                        it.contentDescription?.toString()?.substringBefore('，')
+                    }
+                    assertEquals("$key Kmeer author controls only", expectedRoles, headControls.keys)
+                    val referenceFold = reference.root.findViewWithTag<View>("kmeer-rabbit-fold")
+                    val box = headControls.getValue("消息盒子")
+                    val boxMark = box.tree().filterIsInstance<ImageView>().last()
+                    assertEquals("$key unread art is visible", View.VISIBLE, boxMark.visibility)
+                    assertTrue("$key unread is not painted as digits", box.tree().none { it is android.widget.TextView })
+
+                    fun bounds(live: View, peer: View, label: String, compareWidth: Boolean = true) {
+                        val loc = IntArray(2).also(live::getLocationInWindow)
+                        val origin = IntArray(2).also(content::getLocationInWindow)
+                        val actual = listOf(loc[0] - origin[0], loc[1] - origin[1], live.width, live.height)
+                        val parents = peer.parents().takeWhile { it !== reference.root }.toList()
+                        val expected = listOf(parents.sumOf { it.left }, parents.sumOf { it.top }, peer.width, peer.height)
+                        val deltas = actual.zip(expected).map { (left, right) -> kotlin.math.abs(left - right) }
+                        measurements += listOf(key, label, actual.joinToString(","), expected.joinToString(","), deltas.joinToString(","))
+                            .joinToString("\t")
+                        if (deltas.withIndex().any { (index, delta) ->
+                                (compareWidth || index != 2) && delta > fixture.dp(4)
+                            }) differences += "$key $label bounds $actual vs $expected"
+                        if (!dark) lightPositions[label] = actual[1]
+                        else if (kotlin.math.abs(lightPositions.getValue(label) - actual[1]) > fixture.dp(1)) {
                             differences += "$key $label moved between light and dark"
                         }
                     }
-                    checkY("message box", box, referenceBox)
-                    checkY("first row", liveFirst, referenceFirst)
+
+                    val slots = mapOf("头像" to "avatar", "搜索" to "search", "消息盒子" to "messageBox")
+                    for ((label, role) in slots) {
+                        val live = headControls[label] ?: continue
+                        val peer = checkNotNull(reference.root.findViewWithTag<View>(
+                            if (module == "usagi" && role == "search") "kmeer-rabbit-search" else "kmeer-head-$role")) {
+                            "$key missing source $role"
+                        }
+                        bounds(live, peer, role)
+                        val liveImages = live.tree().filterIsInstance<ImageView>().toList()
+                        val sourceImages = peer.tree().filterIsInstance<ImageView>().toList()
+                        when (role) {
+                            "avatar" -> sourceImages.firstOrNull()?.let { original ->
+                                (original.drawable as? BitmapDrawable)?.let { assertAuthorColor(liveImages.first(), it.bitmap) }
+                            }
+                            else -> liveImages.zip(sourceImages).forEach { (drawn, original) ->
+                                (original.drawable as? BitmapDrawable)?.let { assertAuthorColor(drawn, it.bitmap) }
+                            }
+                        }
+                    }
+                    if (module in setOf("hana", "scarlet", "ocha")) {
+                        val logo = checkNotNull(header.findViewWithTag<ImageView>("qq-home-logo"))
+                        val original = checkNotNull(reference.root.findViewWithTag<ImageView>("kmeer-head-logo"))
+                        assertAuthorColor(logo, (original.drawable as BitmapDrawable).bitmap)
+                    }
+                    if (referenceFold != null) {
+                        val runtimeFold = checkNotNull(content.control("展开会话列表")) as ImageView
+                        bounds(runtimeFold, referenceFold, "rabbit fold")
+                        assertAuthorColor(runtimeFold, ((referenceFold as ImageView).drawable as BitmapDrawable).bitmap)
+                    }
+                    bounds(fixture.rows.first().row, reference.rows.first().row, "first row", compareWidth = false)
+                    for (row in fixture.rows.take(5)) {
+                        val visible = android.graphics.Rect()
+                        assertTrue("$key shows the first five rows", row.row.getGlobalVisibleRect(visible))
+                        assertEquals("$key shows the entire row", row.row.height, visible.height())
+                    }
+                    val bonus = fixture.rows.flatMap { it.row.tree().toList() }.first { it.label() == "会员" }
+                    assertEquals("$key hides QQ membership decoration", View.GONE, bonus.visibility)
+                    val time = fixture.rows.first().fill.tree().filterIsInstance<android.widget.TextView>().first {
+                        it.text.toString() == "09:42"
+                    }
+                    if (module == "scarlet") {
+                        assertTrue(time.background is android.graphics.drawable.InsetDrawable)
+                        assertEquals(fixture.dp(36), time.paddingStart)
+                    }
+                    if (module == "rrine") assertEquals(fixture.dp(14), fixture.rows.first().name.paddingStart)
+                    fun checkNavigationArt(label: String, vararg assets: String) {
+                        val target = checkNotNull(content.control(label, exclude = header)) { "$key $label" }
+                        val drawn = target.tree().filterIsInstance<ImageView>().first()
+                        val asset = checkNotNull(assets.firstNotNullOfOrNull(renderer::bundledIcon)) { "$key $label artwork" }
+                        assertAuthorColor(drawn, asset)
+                    }
+                    if (module in setOf("hana", "ocha", "rrine", "scarlet")) {
+                        if (module == "scarlet") checkNavigationArt("展开快捷导航", "tab.expandFlan", "tab.expand")
+                        else checkNavigationArt("展开快捷导航", "tab.expand")
+                    } else {
+                        if (module != "breeze") checkNavigationArt("消息", "tab.message")
+                        checkNavigationArt("联系人", "tab.contacts")
+                        checkNavigationArt("动态", "tab.discover")
+                    }
                     if (output != null && audits != null) {
                         save(output.resolve("$key.png"), content, reference.root)
                         val rows = fixture.rows.filter { insideAuditViewport(it.row, list, theme, dark) }
                             .flatMap { it.row.tree().toList() }
                         auditQqText(audits.resolve("$key.tsv"), content, 540, headerContents + rows)
                     }
+                    if (!dark && module in setOf("hana", "rrine", "ocha", "scarlet")) {
+                        openHomeActions(content, module, host)
+                        when (module) {
+                            "scarlet" -> {
+                                checkNavigationArt("QQ 消息", "tab.flanMessage", "tab.message")
+                                checkNavigationArt("QQ 联系人", "tab.flanContacts", "tab.contacts")
+                                checkNavigationArt("QQ 动态", "tab.flanDiscover", "tab.discover")
+                            }
+                            "rrine" -> {
+                                checkNavigationArt("联系人", "tab.contacts")
+                                checkNavigationArt("搜索", "tab.search", "titleBar.search")
+                                checkNavigationArt("动态", "tab.discover")
+                            }
+                            else -> {
+                                checkNavigationArt("消息", "tab.message")
+                                checkNavigationArt("联系人", "tab.contacts")
+                                checkNavigationArt("动态", "tab.discover")
+                            }
+                        }
+                        if (output != null && module in setOf("hana", "rrine")) {
+                            val menuReference = host.newFixture("home", false)
+                            KmeerRenderReference(theme, view, menuReference, source, mapOf("h_fold" to "true")).assemble("home-menu")
+                            host.layout(menuReference.root, content.width, content.height)
+                            save(output.resolve("home-menu-$module-light.png"), content, menuReference.root)
+                        }
+                    }
                     host.assertNoHostErrors(key)
                 }
                 audits?.resolve("$module-geometry.tsv")?.writeText(
-                    (listOf("scene\telement\tKmeextPx\tKmeerPx\tdeltaPx") + measurements).joinToString("\n", postfix = "\n"))
+                    (listOf("scene\telement\tKmeextXYWH\tKmeerXYWH\tdeltas") + measurements).joinToString("\n", postfix = "\n"))
             }
         }
         assertTrue(differences.joinToString("\n"), differences.isEmpty())
+    }
+
+    private fun assertAuthorColor(view: ImageView, original: Bitmap) {
+        val art = checkNotNull(view.drawable as? BitmapDrawable)
+        assertNull(art.colorFilter)
+        assertNull(view.colorFilter)
+        assertNull(view.imageTintList)
+        val output = art.bitmap
+        val sourceColor = FloatArray(3)
+        val actualColor = FloatArray(3)
+        for (y in 0 until original.height step maxOf(1, original.height / 32)) {
+            for (x in 0 until original.width step maxOf(1, original.width / 32)) {
+                val source = original.getPixel(x, y)
+                if (Color.alpha(source) < 240) continue
+                val actual = output.getPixel(x * output.width / original.width, y * output.height / original.height)
+                Color.colorToHSV(source, sourceColor)
+                Color.colorToHSV(actual, actualColor)
+                assertEquals("Asset saturation", sourceColor[1], actualColor[1], .03f)
+                assertEquals("Asset value", sourceColor[2], actualColor[2], .03f)
+                if (sourceColor[1] > .12f) {
+                    val distance = kotlin.math.abs(sourceColor[0] - actualColor[0])
+                    assertTrue("Asset hue", minOf(distance, 360f - distance) <= 360f * .03f)
+                }
+            }
+        }
     }
 
     private fun ViewGroup.homeHeader(): QqHomeHeaderView = checkNotNull(
@@ -1744,7 +1889,8 @@ class QqRenderBenchTest {
 
     private fun View.control(label: String, exclude: View? = null): View? {
         if (this === exclude || visibility != View.VISIBLE) return null
-        if (contentDescription == label && isClickable) return this
+        val description = contentDescription?.toString()
+        if (isClickable && (description == label || description?.substringBefore('，') == label)) return this
         if (this !is ViewGroup) return null
         return (0 until childCount).firstNotNullOfOrNull { getChildAt(it).control(label, exclude) }
     }

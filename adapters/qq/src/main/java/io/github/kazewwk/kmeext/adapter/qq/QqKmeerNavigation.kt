@@ -73,7 +73,7 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime, private val heade
     private data class Plan(
         val host: FrameLayout, val bar: ViewGroup, val theme: ThemeView, val module: String, val page: String,
         val targets: Map<QqTabDestination, View>, val width: Int, val height: Int,
-        val search: View?, val usesHeaderSearch: Boolean, val canOpenSearch: Boolean,
+        val search: View?, val canOpenSearch: Boolean, val add: View?,
     )
 
     private inner class Binding(
@@ -102,7 +102,7 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime, private val heade
     private val bindings = WeakHashMap<Activity, Binding>()
     private val logged = WeakHashMap<Activity, Boolean>()
 
-    fun bind(activity: Activity, page: String, signals: QqViewSignals, theme: ThemeView?) {
+    fun bind(activity: Activity, page: String, signals: QqViewSignals, theme: ThemeView?, add: View?) {
         val module = theme?.model?.layout?.get("main")?.kmeerModule
         if (theme == null || module == null) {
             removeKmeer(activity)
@@ -140,7 +140,7 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime, private val heade
             ?.qqNativeAction { it === signals.homeSearch || it.label() == "搜索" }
         val searchRoute = if (module == "rrine" && !headerSearch && search == null) activity.qqSearchRoute() else null
         val plan = Plan(host, bar, theme, module, page, targets, host.width, host.height,
-            search, headerSearch, headerSearch || search != null || searchRoute != null)
+            search, headerSearch || search != null || searchRoute != null, add)
         val existing = bindings[activity]
         if (existing?.plan == plan) {
             existing.native.filter { it.view.visibility == View.VISIBLE }.forEach(NativeVisibility::hide)
@@ -161,9 +161,12 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime, private val heade
                         } else failOpen(activity, "QQ tab click")
                     }
                 }, openSearch = {
-                    if (headerSearch && header.openSearch(activity)) return@QqKmeerNavigationView
-                    if (search != null) QqNavigationAction.Native(search).open(activity)
-                    else searchRoute?.open(activity)
+                    if (!header.openSearch(activity)) {
+                        if (search != null) QqNavigationAction.Native(search).open(activity)
+                        else (searchRoute ?: activity.qqSearchRoute())?.open(activity)
+                    }
+                }, openAdd = add?.let { target ->
+                    { if (!header.openAdd(activity)) QqNavigationAction.Native(target).open(activity) }
                 })
             check(view.build()) { "navigation artwork or bounds" }
             pending = view
@@ -185,6 +188,10 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime, private val heade
         }
     }
 
+    fun hasHomeMenu(activity: Activity): Boolean = bindings[activity]?.plan?.let {
+        it.add != null && (it.module != "rrine" || it.canOpenSearch)
+    } == true
+
     fun remove(activity: Activity) {
         removeKmeer(activity)
         custom.remove(activity)
@@ -196,17 +203,17 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime, private val heade
 
     private fun failOpen(activity: Activity, reason: String) {
         removeKmeer(activity)
+        header.remove(activity)
         if (logged.put(activity, true) != true) {
             runtime.ctx.backend.log("Kmeext QQ navigation kept the native tabs ($reason)")
         }
     }
 
     private fun refreshUnread(binding: Binding) {
-        val sources = listOf(QqTabDestination.MESSAGE, QqTabDestination.CONTACTS, QqTabDestination.SPACE)
-        val count = sources.sumOf { destination ->
-            binding.plan.targets.getValue(destination).retainedTabUnread(binding.plan.bar, destination)
-        }.coerceAtMost(100)
-        binding.layer.setUnread(count)
+        val counts = binding.plan.targets.mapValues { (destination, target) ->
+            target.retainedTabUnread(binding.plan.bar, destination)
+        }
+        binding.layer.setUnread(counts)
     }
 }
 

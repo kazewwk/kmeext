@@ -117,6 +117,28 @@ internal class QqConversationRowGeometry {
         if (label.textSize != px) label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px)
     }
 
+    fun prependIcon(view: View, width: Int) {
+        val original = remember(view) ?: return
+        updatePadding(view, original, original.padding[0] + width, original.padding[1],
+            original.padding[2], original.padding[3])
+    }
+
+    fun timeCapsule(view: TextView, marker: Int) {
+        val original = remember(view) ?: return
+        updatePadding(view, original, view.dp(12) + marker, view.dp(2), view.dp(12), view.dp(2))
+        change(view) { params ->
+            if (params.width == ViewGroup.LayoutParams.WRAP_CONTENT) return@change false
+            params.width = ViewGroup.LayoutParams.WRAP_CONTENT
+            true
+        }
+    }
+
+    private fun updatePadding(view: View, original: Layout, start: Int, top: Int, end: Int, bottom: Int) {
+        if (view.paddingStart == start && view.paddingTop == top && view.paddingEnd == end && view.paddingBottom == bottom) return
+        original.setsPadding = true
+        view.setPaddingRelative(start, top, end, bottom)
+    }
+
     fun hide(tag: View) {
         remember(tag)?.hidesView = true
         tag.visibility = View.GONE

@@ -5,13 +5,11 @@ import android.animation.TimeInterpolator
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.SharedPreferences
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.PixelFormat
-import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.SystemClock
@@ -28,7 +26,6 @@ import io.github.kazewwk.kmeext.theme.model.IconSpec
 import io.github.kazewwk.kmeext.theme.model.LayoutSpec
 import io.github.kazewwk.kmeext.theme.model.VisualState
 import java.util.WeakHashMap
-import kotlin.math.pow
 import kotlin.math.roundToInt
 
 internal class QqFoldPreference(prefs: SharedPreferences, module: String?, scope: String? = null) {
@@ -95,7 +92,7 @@ internal class QqHomeControls(private val runtime: QqRuntime) {
         val existing = homeFolds[activity]
         val matches = existing?.let { it.host === host && it.list === list && it.module == module } == true
         val artwork = if (matches && existing.icon == icon && existing.theme == theme) existing.artwork
-            else asset(host, icon)?.let { if (theme.dark) it else readableFoldArt(host, it) }
+            else asset(host, icon)
         if (artwork == null) {
             removeHomeFold(activity)
             return null
@@ -120,7 +117,7 @@ internal class QqHomeControls(private val runtime: QqRuntime) {
             fold.artwork = artwork
         }
         fold.control.contentDescription = if (folded) "展开会话列表" else "折叠会话列表"
-        val height = dp(when (module) { "ocha" -> 40; "rrine" -> 30; else -> qqRabbitFoldWidth(host.width / host.resources.displayMetrics.density) })
+        val height = dp(when (module) { "ocha" -> 40; "rrine" -> 30; else -> 60 })
         val width = when (module) {
             "ocha" -> (height * artwork.intrinsicWidth.toFloat() / artwork.intrinsicHeight.coerceAtLeast(1))
                 .roundToInt().coerceIn(dp(42), dp(130))
@@ -140,7 +137,7 @@ internal class QqHomeControls(private val runtime: QqRuntime) {
         val left = when (module) {
             "ocha" -> host.width - width - dp(15) - inset
             "rrine" -> (host.width - width) / 2
-            else -> host.width - width - dp(15) - dp(50) - 2 * dp(3) - dp(60)
+            else -> host.width - width - dp(15) - dp(60)
         }
         val top = when (module) {
             "ocha" -> viewportTop
@@ -194,38 +191,6 @@ internal class QqHomeControls(private val runtime: QqRuntime) {
                 if (left > 0) fold.control.postDelayed(this, minOf(left, 16))
             }
         }, 330)
-    }
-
-    /** Keep the authored alpha and near-neutral paper, with legible colored marks on light pages. */
-    private fun readableFoldArt(view: View, drawable: Drawable): Drawable {
-        if (drawable !is BitmapDrawable) return drawable
-        val bitmap = drawable.bitmap
-        val scale = minOf(1f, 400f / maxOf(bitmap.width, bitmap.height))
-        val width = (bitmap.width * scale).roundToInt().coerceAtLeast(1)
-        val height = (bitmap.height * scale).roundToInt().coerceAtLeast(1)
-        val image = Bitmap.createScaledBitmap(bitmap, width, height, true)
-        val pixels = IntArray(width * height)
-        image.getPixels(pixels, 0, width, 0, 0, width, height)
-        if (image !== bitmap) image.recycle()
-        var changed = false
-        for (index in pixels.indices) {
-            val color = pixels[index]
-            val alpha = Color.alpha(color)
-            val red = Color.red(color)
-            val green = Color.green(color)
-            val blue = Color.blue(color)
-            if (alpha == 0 || maxOf(red, green, blue) - minOf(red, green, blue) < 24) continue
-            val luminance = Color.luminance(color)
-            if (luminance <= .20f) continue
-            val gain = (.20f / luminance).pow(1f / 2.2f)
-            pixels[index] = Color.argb(alpha, (red * gain).roundToInt(), (green * gain).roundToInt(),
-                (blue * gain).roundToInt())
-            changed = true
-        }
-        if (!changed) return drawable
-        val painted = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
-        painted.density = bitmap.density
-        return BitmapDrawable(view.resources, painted)
     }
 
     private fun removeHomeFold(activity: Activity) {

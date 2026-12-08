@@ -59,7 +59,9 @@ internal class QqHomeHeader(private val runtime: QqRuntime) {
     private val installed = WeakHashMap<Activity, Binding>()
     private val logged = WeakHashMap<Activity, Boolean>()
 
-    fun bind(activity: Activity, page: String, signals: QqViewSignals, theme: ThemeView?, titleArea: View?) {
+    fun bind(activity: Activity, page: String, signals: QqViewSignals, theme: ThemeView?, titleArea: View?,
+        addAction: View?, menuMounted: Boolean,
+    ) {
         val layout = theme?.model?.layout?.get("main")
         if (page != "main" || theme == null || layout?.kmeerModule == null ||
             signals.twoLevelOpen || signals.drawer != null || !runtime.allowsWallpaper(activity) ||
@@ -90,14 +92,8 @@ internal class QqHomeHeader(private val runtime: QqRuntime) {
         val avatarAction = nativeTitle.qqHeaderTarget(::looksLikeAvatarAction)
             ?: nativeTitle.qqHeaderTarget { it === nativeAvatar }
             ?: return failOpen(activity, "avatar action")
-        val addAction = titleRoots.firstNotNullOfOrNull { it.qqHeaderTarget(::looksLikeAdd) }
-            ?: installed[activity]?.plan?.targets?.add?.takeIf { candidate ->
-                candidate.isAttachedToWindow && candidate.hasOnClickListeners() && candidate.isEnabled &&
-                    candidate.parents().any { it === host }
-            }
-            ?: host.qqHeaderTarget { it.isShown && looksLikeAdd(it) &&
-                it.parents().none { node -> node === signals.homeList || node === signals.tab } }
-            ?: return failOpen(activity, "add action")
+        if (addAction == null) return failOpen(activity, "add action")
+        if (!menuMounted) return remove(activity)
         val search = signals.homeSearch ?: installed[activity]?.plan?.nativeSearch
             ?.takeIf { it.isAttachedToWindow && it.parents().any { parent -> parent === host } }
         val searchAction = titleRoots.firstNotNullOfOrNull { it.qqHeaderTarget(::looksLikeSearch) } ?: search?.qqHeaderTarget {
@@ -159,6 +155,25 @@ internal class QqHomeHeader(private val runtime: QqRuntime) {
             mounting?.takeIf { it.parent === host }?.let(host::removeView)
             failOpen(activity, it.message ?: "header install")
         }
+    }
+
+    fun findAdd(activity: Activity, signals: QqViewSignals, titleArea: View?): View? {
+        val host = signals.content ?: return null
+        val bar = titleArea?.takeIf { candidate ->
+            candidate !== host && candidate.parents().any { it === host } &&
+                signals.homeList?.parents()?.none { it === candidate } != false &&
+                signals.tab?.parents()?.none { it === candidate } != false
+        }
+        return listOfNotNull(bar, signals.homeTitle).firstNotNullOfOrNull { it.qqHeaderTarget(::looksLikeAdd) }
+            ?: installed[activity]?.plan?.targets?.add?.takeIf { it.isUsable() && it.parents().any { node -> node === host } }
+            ?: host.qqHeaderTarget { it.isShown && looksLikeAdd(it) &&
+                it.parents().none { node -> node === signals.homeList || node === signals.tab } }
+    }
+
+    fun openAdd(activity: Activity): Boolean {
+        val binding = installed[activity] ?: return false
+        invoke(activity, binding, "add")
+        return true
     }
 
     fun hasSearch(activity: Activity) = installed.containsKey(activity)

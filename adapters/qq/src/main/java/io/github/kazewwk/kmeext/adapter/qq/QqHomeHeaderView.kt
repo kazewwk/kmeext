@@ -2,17 +2,12 @@
 package io.github.kazewwk.kmeext.adapter.qq
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
 import android.graphics.LightingColorFilter
 import android.graphics.Paint
 import android.graphics.PixelFormat
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffColorFilter
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -31,9 +26,6 @@ import io.github.kazewwk.kmeext.theme.model.VisualState
 import kotlinx.serialization.json.JsonPrimitive
 import java.util.Calendar
 import kotlin.math.roundToInt
-
-internal fun qqRabbitFoldWidth(widthDp: Float): Int =
-    if (widthDp < 350f) 44 else 60
 
 internal class QqHomeHeaderView(
     context: Context,
@@ -57,17 +49,10 @@ internal class QqHomeHeaderView(
         else -> if (theme.dark) 0xfff2a0b7.toInt() else 0xffa33254.toInt()
     }
     private val ink = qqReadableColor(accent, plate)
-    private val badgePlate = (accent or Color.BLACK).let { color ->
-        val contrastAgainstWhite = 1.05f / (Color.luminance(color) + .05f)
-        if (contrastAgainstWhite in 4f..5.2f) {
-            ColorContrast.composite(ThemeColor(0x38000000), ThemeColor(color)).argb
-        } else color
-    }
     private var bottom = 0
-    private val normalBox = readableArtwork(image("homeHeader.messageBox"))
+    private val normalBox = image("homeHeader.messageBox")
     private val unreadBox = image("homeHeader.messageBoxUnread")
     private var unreadOverlay: ImageView? = null
-    private var badge: TextView? = null
     private var boxButton: View? = null
     private var renderedTotal = -1
 
@@ -77,7 +62,7 @@ internal class QqHomeHeaderView(
     }
 
     fun build(): Int? {
-        if (fullWidth < dp(if (module == "breeze") 334 else 320)) return null
+        if (fullWidth < dp(320)) return null
         when (module) {
             "hana" -> logoHeader(120, 0, 25, 28, avatarIsFrame = false)
             "amai" -> logoHeader(80, 15, 25, 28, avatarIsFrame = false)
@@ -95,17 +80,16 @@ internal class QqHomeHeaderView(
         if (renderedTotal == total) return
         renderedTotal = total
         unreadOverlay?.visibility = if (total > 0) VISIBLE else GONE
-        badge?.text = if (total >= 100) "99+" else total.toString()
-        badge?.visibility = if (total > 0) VISIBLE else GONE
-        boxButton?.contentDescription = if (total == 0) "消息盒子" else "消息盒子，${if (total >= 100) "99+" else total}条未读"
+        boxButton?.contentDescription = qqUnreadDescription("消息盒子", total)
     }
 
     private fun logoHeader(row: Int, outer: Int, leading: Int, trailing: Int, avatarIsFrame: Boolean) {
         val y = status + if (module == "amai") spacer + dp(12) else 0
         var right = fullWidth - dp(outer + trailing)
         val buttonMargin = if (avatarIsFrame) 0 else 3
-        val roles = if (avatarIsFrame) listOf("add", "avatar", "search", "messageBox")
-            else listOf("add", "messageBox", "avatar", "search")
+        val roles = if (avatarIsFrame) listOf("avatar", "search", "messageBox")
+            else if (module == "amai") listOf("messageBox", "search")
+            else listOf("messageBox", "avatar", "search")
         for (role in roles) {
             val size = dp(if (avatarIsFrame && role == "avatar") 60 else 50)
             right -= dp(buttonMargin) + size
@@ -114,7 +98,7 @@ internal class QqHomeHeaderView(
             right -= dp(buttonMargin + if (avatarIsFrame && role == "avatar") 5 else 0)
         }
         val left = dp(outer + leading + if (avatarIsFrame) 0 else 5)
-        logo(left, y + (dp(row) - dp(50)) / 2, right - left, dp(50))
+        logo(left, y + (dp(row) - dp(50)) / 2, right - left, dp(50), avatar = module == "amai")
     }
 
     private fun rabbit(): Boolean {
@@ -122,14 +106,10 @@ internal class QqHomeHeaderView(
         val right = fullWidth - dp(15)
         val y = status + dp(10)
         val square = dp(60)
-        val add = dp(50)
-        val gap = dp(3)
         place(action("avatar", avatarFrame = true, avatarSize = 40), left, y, square, square)
-        val addX = right - add - gap
-        place(action("add"), addX, y + dp(5), add, add)
-        val boxX = addX - gap - square
+        val boxX = right - square
         place(action("messageBox"), boxX, y, square, square)
-        val fold = if (canFold) dp(qqRabbitFoldWidth(fullWidth / density)) else 0
+        val fold = if (canFold) square else 0
         val width = boxX - fold - left - square
         if (width < dp(65)) return false
         place(PressTarget(context, rabbitSearch(width, square), "搜索") { open("search") },
@@ -139,7 +119,7 @@ internal class QqHomeHeaderView(
 
     private fun rabbitSearch(width: Int, height: Int): View {
         val style = theme.model.components.searchBar
-        val plates = listOf(style?.left, style?.center, style?.right).map { drawable(it, "search") }
+        val plates = listOf(style?.left, style?.center, style?.right).map(::drawable)
         val side = dp(35).coerceAtMost(((width - dp(68)) / 2).coerceAtLeast(dp(10)))
         val center = width - 2 * side
         return FrameLayout(context).apply {
@@ -166,8 +146,7 @@ internal class QqHomeHeaderView(
         val left = dp(15)
         val right = fullWidth - dp(15)
         val panel = dp(110)
-        val column = dp(56)
-        val area = right - left - panel - column
+        val area = right - left - panel
         if (area < dp(150)) return false
         val frame = dp(80)
         val x = dp(98)
@@ -185,9 +164,7 @@ internal class QqHomeHeaderView(
         }
         val y = status + dp(5)
         place(profile, left, y, area, panel)
-        place(action("messageBox", backed = true), right - column - panel, y, panel, panel)
-        place(action("search", backed = true), right - dp(53), y + dp(2), dp(50), dp(50))
-        place(action("add"), right - dp(53), y + dp(58), dp(50), dp(50))
+        place(action("messageBox", backed = true), right - panel, y, panel, panel)
         return true
     }
 
@@ -195,7 +172,7 @@ internal class QqHomeHeaderView(
         val side = dp(28)
         val y = status + dp(35)
         val size = dp(50)
-        for ((index, role) in listOf("add", "messageBox", "search").withIndex()) {
+        for ((index, role) in listOf("messageBox", "search").withIndex()) {
             place(action(role), fullWidth - side - dp(3) - size - index * dp(56), y, size, size)
         }
         if (theme.model.layout["main"]?.preset == 1) {
@@ -224,18 +201,23 @@ internal class QqHomeHeaderView(
         place(panel, dp(15), status, dp(168), dp(82))
         place(action("avatar", avatarFrame = true, avatarSize = 60),
             fullWidth - dp(95), status + dp(1), dp(80), dp(80))
-        place(action("add"), fullWidth - dp(151), status + dp(16), dp(50), dp(50))
     }
 
-    private fun logo(x: Int, y: Int, available: Int, height: Int) {
-        val art = image("titleBar.logo") ?: return
+    private fun logo(x: Int, y: Int, available: Int, height: Int, avatar: Boolean = false) {
+        val art = image("titleBar.logo")
+        if (art == null && !avatar) return
         if (available <= 0) return
-        if (theme.dark && module == "scarlet") {
-            art.colorFilter = PorterDuffColorFilter(0xfff3f1f6.toInt(), PorterDuff.Mode.SRC_IN)
-        }
-        val intrinsic = if (art.intrinsicHeight > 0) (art.intrinsicWidth.toFloat() * height / art.intrinsicHeight)
-            .roundToInt().coerceAtLeast(1) else available
-        place(icon(art), x, y, minOf(available, intrinsic), height)
+        val intrinsic = if (art != null && art.intrinsicHeight > 0) {
+            (art.intrinsicWidth.toFloat() * height / art.intrinsicHeight).roundToInt().coerceAtLeast(1)
+        } else height
+        val artwork = icon(art ?: HeaderGlyph("avatar", ink, density)).apply { tag = "qq-home-logo" }
+        val logo = if (avatar) PressTarget(context, artwork, "头像") { open("avatar") }.apply {
+            setOnLongClickListener {
+                open("avatar")
+                true
+            }
+        } else artwork
+        place(logo, x, y, minOf(available, intrinsic), height)
     }
 
     private fun action(
@@ -245,8 +227,7 @@ internal class QqHomeHeaderView(
         val description = when (role) {
             "avatar" -> "头像"
             "search" -> "搜索"
-            "messageBox" -> "消息盒子"
-            else -> "添加"
+            else -> "消息盒子"
         }
         val content = if (role == "avatar" && avatarFrame) {
             FrameLayout(context).apply {
@@ -261,8 +242,8 @@ internal class QqHomeHeaderView(
             }
         } else {
             val art = when (role) {
-                "avatar" -> readableArtwork(image("titleBar.user"))
-                "search" -> if (module != "rrine") readableArtwork(image("titleBar.search")) else null
+                "avatar" -> image("titleBar.user")
+                "search" -> image("titleBar.search")
                 "messageBox" -> normalBox
                 else -> null
             }
@@ -281,23 +262,12 @@ internal class QqHomeHeaderView(
                             unreadOverlay = icon(unreadBox).apply { visibility = GONE }
                             addView(unreadOverlay, FrameLayout.LayoutParams(-1, -1))
                         }
-                        badge = label("", 11f, Color.WHITE, badgePlate).apply {
-                            background = rounded(badgePlate, 9)
-                            setPadding(dp(4), 0, dp(4), 0)
-                            minWidth = dp(18)
-                            visibility = GONE
-                        }
-                        addView(badge, FrameLayout.LayoutParams(-2, dp(18), Gravity.TOP or Gravity.END).apply {
-                            topMargin = dp(1)
-                            rightMargin = dp(1)
-                        })
+
                     }
                 } else icon(art)
             } else {
-                val filled = role == "add" && module == "scarlet"
-                val pigment = if (filled) qqReadableColor(Color.WHITE, accent) else ink
-                icon(HeaderGlyph(role, pigment, density)).apply {
-                    background = rounded(if (filled) accent else plate, 28)
+                icon(HeaderGlyph(role, ink, density)).apply {
+                    background = rounded(plate, 28)
                     scaleType = ImageView.ScaleType.CENTER
                 }
             }
@@ -305,44 +275,6 @@ internal class QqHomeHeaderView(
         val button = PressTarget(context, content, description) { open(role) }
         if (role == "messageBox") boxButton = button
         return button
-    }
-
-    /** Tone the dominant authored ink while leaving the white face or white glyph intact. */
-    private fun readableArtwork(art: Drawable?): Drawable? {
-        val bitmap = (art as? BitmapDrawable)?.bitmap ?: return art
-        val colors = mutableMapOf<Int, Int>()
-        for (y in 0 until bitmap.height step maxOf(1, bitmap.height / 24)) {
-            for (x in 0 until bitmap.width step maxOf(1, bitmap.width / 24)) {
-                val color = bitmap.getPixel(x, y)
-                val r = Color.red(color)
-                val g = Color.green(color)
-                val b = Color.blue(color)
-                if (Color.alpha(color) >= 230 && maxOf(r, g, b) - minOf(r, g, b) >= 22) {
-                    val band = color and 0xfff8f8f8.toInt()
-                    colors[band] = (colors[band] ?: 0) + 1
-                }
-            }
-        }
-        val dominant = colors.maxByOrNull { it.value }?.key ?: return art
-        fun corrected(factor: Float): Int {
-            fun channel(value: Int) = (255 - (255 - value) * factor).roundToInt().coerceAtLeast(0)
-            return Color.rgb(channel(Color.red(dominant)), channel(Color.green(dominant)), channel(Color.blue(dominant)))
-        }
-        if (1.05f / (Color.luminance(dominant) + .05f) >= 3.1f) return art
-        var low = 1f
-        var high = 6f
-        repeat(10) {
-            val probe = (low + high) / 2
-            if (1.05f / (Color.luminance(corrected(probe)) + .05f) >= 3.2f) high = probe else low = probe
-        }
-        val white = 255f * (1f - high)
-        art.colorFilter = ColorMatrixColorFilter(ColorMatrix(floatArrayOf(
-            high, 0f, 0f, 0f, white,
-            0f, high, 0f, 0f, white,
-            0f, 0f, high, 0f, white,
-            0f, 0f, 0f, 1f, 0f,
-        )))
-        return art
     }
 
     private fun image(key: String): Drawable? =
@@ -357,11 +289,9 @@ internal class QqHomeHeaderView(
         return candidate?.src?.normal?.let { runtime.image(this, it) }
     }
 
-    private fun drawable(background: Background?, role: String): Drawable? =
+    private fun drawable(background: Background?): Drawable? =
         when (val normal = background?.forState(VisualState.NORMAL)) {
-            is Background.Image -> normal.src.normal?.let { runtime.image(this, it) }?.apply {
-                if (role == "search" && theme.dark) colorFilter = LightingColorFilter(plate, 0)
-            }
+            is Background.Image -> normal.src.normal?.let { runtime.image(this, it) }
             is Background.Color -> android.graphics.drawable.ColorDrawable(if (theme.dark) plate else normal.color.argb)
             else -> null
         }
