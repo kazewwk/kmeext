@@ -36,7 +36,7 @@
                 "scale": "scroll",
                 "anchor": "top",
                 "shortImageAnchor": "top",
-                "follow": true,
+                "follow": false,
                 "z": 0,
                 "visible": true
               }
@@ -69,7 +69,7 @@
                 "scale": "scroll",
                 "anchor": "top",
                 "shortImageAnchor": "top",
-                "follow": true
+                "follow": false
               }
             },
             {
@@ -97,7 +97,7 @@
                 "scale": "scroll",
                 "anchor": "top",
                 "shortImageAnchor": "top",
-                "follow": true
+                "follow": false
               }
             }
           ]
@@ -181,7 +181,7 @@
           "fadeUnit": "px",
           "listTopFade": 160,
           "listBottomFade": 120,
-          "headerHeight": 56
+          "headerHeight": 140
         },
         "drawer": {
           "kmeerModule": "rrine",
@@ -705,18 +705,11 @@
         },
         "chatTitle": {
           "nickname": {
-            "normal": "#FF202124",
-            "pressed": "#FF202124",
-            "focused": "#FF202124",
-            "windowFocused": "#FF202124",
-            "enabledFocused": "#FF202124"
-          },
-          "textColor": {
-            "normal": "#FF202124",
-            "pressed": "#FF202124",
-            "focused": "#FF202124",
-            "windowFocused": "#FF202124",
-            "enabledFocused": "#FF202124"
+            "normal": "#E6666666",
+            "pressed": "#FF666666",
+            "focused": "#FF666666",
+            "windowFocused": "#FF666666",
+            "enabledFocused": "#FF666666"
           },
           "linkColor": {
             "normal": "#FFF57882",
@@ -782,7 +775,7 @@
                   "scale": "scroll",
                   "anchor": "top",
                   "shortImageAnchor": "top",
-                  "follow": true
+                  "follow": false
                 },
                 "dim": 0.51
               },
@@ -811,7 +804,7 @@
                   "scale": "scroll",
                   "anchor": "top",
                   "shortImageAnchor": "top",
-                  "follow": true
+                  "follow": false
                 },
                 "dim": 0.51
               }
@@ -915,9 +908,11 @@
             "itemBackground": "@color/surface"
           },
           "chatTitle": {
-            "nickname": "@color/textPrimary",
             "textColor": "@color/textPrimary",
             "nicknameExtra": "@color/textSecondary"
+          },
+          "card": {
+            "background": "@color/surface"
           },
           "inputField": {
             "background": "@color/surface",
@@ -968,7 +963,7 @@
                 "scale": "scroll",
                 "anchor": "top",
                 "shortImageAnchor": "top",
-                "follow": true,
+                "follow": false,
                 "z": 0,
                 "visible": true
               }
@@ -1001,7 +996,7 @@
                 "scale": "scroll",
                 "anchor": "top",
                 "shortImageAnchor": "top",
-                "follow": true
+                "follow": false
               }
             },
             {
@@ -1029,7 +1024,7 @@
                 "scale": "scroll",
                 "anchor": "top",
                 "shortImageAnchor": "top",
-                "follow": true
+                "follow": false
               }
             }
           ]
@@ -1047,8 +1042,8 @@
             "background": "#E6FFEBEB",
             "radius": 20,
             "textColor": {
-              "normal": "#FF444444",
-              "pressed": "#E6444444",
+              "normal": "#E6444444",
+              "pressed": "#FF444444",
               "focused": "#FF444444",
               "windowFocused": "#FF444444",
               "enabledFocused": "#FF444444"
@@ -1077,8 +1072,8 @@
             "background": "#E6FFEBEB",
             "radius": 20,
             "textColor": {
-              "normal": "#FF444444",
-              "pressed": "#E6444444",
+              "normal": "#E6444444",
+              "pressed": "#FF444444",
               "focused": "#FF444444",
               "windowFocused": "#FF444444",
               "enabledFocused": "#FF444444"
@@ -1106,18 +1101,11 @@
         },
         "chatTitle": {
           "nickname": {
-            "normal": "#FF202124",
-            "pressed": "#FF202124",
-            "focused": "#FF202124",
-            "windowFocused": "#FF202124",
-            "enabledFocused": "#FF202124"
-          },
-          "textColor": {
-            "normal": "#FF202124",
-            "pressed": "#FF202124",
-            "focused": "#FF202124",
-            "windowFocused": "#FF202124",
-            "enabledFocused": "#FF202124"
+            "normal": "#E6666666",
+            "pressed": "#FF666666",
+            "focused": "#FF666666",
+            "windowFocused": "#FF666666",
+            "enabledFocused": "#FF666666"
           },
           "linkColor": {
             "normal": "#FFF57882",
@@ -1142,6 +1130,23 @@
         "chat": [
           {
             "src": {
+              "hd": "assets/kmeer/chat_card_bg.hd.9.png",
+              "fhd": "assets/kmeer/chat_card_bg.fhd.9.png",
+              "qhd": "assets/kmeer/chat_card_bg.qhd.9.png",
+              "preferred": "auto"
+            },
+            "anchor": "top",
+            "scale": "stretch",
+            "layer": "back",
+            "inset": [
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "src": {
               "hd": "assets/kmeer/chat_card_fg.hd.9.png",
               "fhd": "assets/kmeer/chat_card_fg.fhd.9.png",
               "qhd": "assets/kmeer/chat_card_fg.qhd.9.png",
@@ -1149,7 +1154,7 @@
             },
             "anchor": "top",
             "scale": "stretch",
-            "layer": "front",
+            "layer": "back",
             "inset": [
               0,
               66,
@@ -1226,7 +1231,7 @@
                   "scale": "scroll",
                   "anchor": "top",
                   "shortImageAnchor": "top",
-                  "follow": true
+                  "follow": false
                 },
                 "dim": 0.51
               },
@@ -1255,7 +1260,7 @@
                   "scale": "scroll",
                   "anchor": "top",
                   "shortImageAnchor": "top",
-                  "follow": true
+                  "follow": false
                 },
                 "dim": 0.51
               }
@@ -1298,12 +1303,10 @@
         "components": {
           "bubble": {
             "peer": {
-              "background": "@color/surface",
-              "textColor": "@color/textPrimary"
+              "background": "@color/surface"
             },
             "self": {
-              "background": "@color/surface",
-              "textColor": "@color/textPrimary"
+              "background": "@color/surface"
             }
           },
           "titleBar": {
@@ -1311,7 +1314,6 @@
             "textColor": "@color/textPrimary"
           },
           "chatTitle": {
-            "nickname": "@color/textPrimary",
             "textColor": "@color/textPrimary",
             "nicknameExtra": "@color/textSecondary"
           },

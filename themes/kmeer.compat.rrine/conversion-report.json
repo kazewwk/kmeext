@@ -28,7 +28,7 @@
       "source": "resource",
       "status": "mapped",
       "reason": "Wrote embedded media",
-      "target": "components.card.background"
+      "target": "decorations.chat"
     },
     {
       "id": "chat_card_fg",

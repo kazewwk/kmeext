@@ -36,7 +36,7 @@
                 "scale": "scroll",
                 "anchor": "bottom",
                 "shortImageAnchor": "top",
-                "follow": true,
+                "follow": false,
                 "z": 0,
                 "visible": true
               }
@@ -69,7 +69,7 @@
                 "scale": "scroll",
                 "anchor": "bottom",
                 "shortImageAnchor": "top",
-                "follow": true
+                "follow": false
               }
             },
             {
@@ -97,7 +97,7 @@
                 "scale": "scroll",
                 "anchor": "bottom",
                 "shortImageAnchor": "top",
-                "follow": true
+                "follow": false
               }
             }
           ]
@@ -351,18 +351,11 @@
         },
         "chatTitle": {
           "nickname": {
-            "normal": "#FF000000",
-            "pressed": "#FF000000",
-            "focused": "#FF000000",
-            "windowFocused": "#FF000000",
-            "enabledFocused": "#FF000000"
-          },
-          "textColor": {
-            "normal": "#FF000000",
-            "pressed": "#FF000000",
-            "focused": "#FF000000",
-            "windowFocused": "#FF000000",
-            "enabledFocused": "#FF000000"
+            "normal": "#E6666666",
+            "pressed": "#FF666666",
+            "focused": "#FF666666",
+            "windowFocused": "#FF666666",
+            "enabledFocused": "#FF666666"
           },
           "linkColor": {
             "normal": "#FFF57882",
@@ -608,7 +601,7 @@
                   "scale": "scroll",
                   "anchor": "bottom",
                   "shortImageAnchor": "top",
-                  "follow": true
+                  "follow": false
                 },
                 "dim": 0.52
               },
@@ -637,7 +630,7 @@
                   "scale": "scroll",
                   "anchor": "bottom",
                   "shortImageAnchor": "top",
-                  "follow": true
+                  "follow": false
                 },
                 "dim": 0.52
               }
@@ -733,7 +726,6 @@
             "itemBackground": "@color/surface"
           },
           "chatTitle": {
-            "nickname": "@color/textPrimary",
             "textColor": "@color/textPrimary",
             "nicknameExtra": "@color/textSecondary"
           },
@@ -791,7 +783,7 @@
                 "scale": "scroll",
                 "anchor": "bottom",
                 "shortImageAnchor": "top",
-                "follow": true,
+                "follow": false,
                 "z": 0,
                 "visible": true
               }
@@ -824,7 +816,7 @@
                 "scale": "scroll",
                 "anchor": "bottom",
                 "shortImageAnchor": "top",
-                "follow": true
+                "follow": false
               }
             },
             {
@@ -852,7 +844,7 @@
                 "scale": "scroll",
                 "anchor": "bottom",
                 "shortImageAnchor": "top",
-                "follow": true
+                "follow": false
               }
             }
           ]
@@ -935,18 +927,11 @@
         },
         "chatTitle": {
           "nickname": {
-            "normal": "#FF000000",
-            "pressed": "#FF000000",
-            "focused": "#FF000000",
-            "windowFocused": "#FF000000",
-            "enabledFocused": "#FF000000"
-          },
-          "textColor": {
-            "normal": "#FF000000",
-            "pressed": "#FF000000",
-            "focused": "#FF000000",
-            "windowFocused": "#FF000000",
-            "enabledFocused": "#FF000000"
+            "normal": "#E6666666",
+            "pressed": "#FF666666",
+            "focused": "#FF666666",
+            "windowFocused": "#FF666666",
+            "enabledFocused": "#FF666666"
           },
           "linkColor": {
             "normal": "#FFF57882",
@@ -1034,7 +1019,7 @@
                   "scale": "scroll",
                   "anchor": "bottom",
                   "shortImageAnchor": "top",
-                  "follow": true
+                  "follow": false
                 },
                 "dim": 0.52
               },
@@ -1063,7 +1048,7 @@
                   "scale": "scroll",
                   "anchor": "bottom",
                   "shortImageAnchor": "top",
-                  "follow": true
+                  "follow": false
                 },
                 "dim": 0.52
               }
@@ -1106,12 +1091,10 @@
         "components": {
           "bubble": {
             "peer": {
-              "background": "@color/surface",
-              "textColor": "@color/textPrimary"
+              "background": "@color/surface"
             },
             "self": {
-              "background": "@color/surface",
-              "textColor": "@color/textPrimary"
+              "background": "@color/surface"
             }
           },
           "titleBar": {
@@ -1119,7 +1102,6 @@
             "textColor": "@color/textPrimary"
           },
           "chatTitle": {
-            "nickname": "@color/textPrimary",
             "textColor": "@color/textPrimary",
             "nicknameExtra": "@color/textSecondary"
           },
