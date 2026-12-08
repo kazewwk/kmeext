@@ -30,8 +30,12 @@ internal fun QqRenderBenchTest.Host.lintMatrix(
     fun capture(current: QqRenderFixture, night: Boolean = dark, useReference: Boolean = false): Frame {
         val bitmap = screenshot(decor)
         val scene = current.visualScene(decor, screen, night)
-        val measured = if (useReference && reference.isNotEmpty()) scene.copy(bubbles =
-            scene.bubbles.mapIndexed { index, bubble -> bubble.copy(reference = reference.getOrNull(index)) }) else scene
+        val measured = scene.copy(
+            bubbles = if (useReference && reference.isNotEmpty()) scene.bubbles.mapIndexed { index, bubble ->
+                bubble.copy(reference = reference.getOrNull(index))
+            } else scene.bubbles,
+            textBackingComponents = scene.textBackingComponents + kmeerSummaryChips(),
+        )
         return try { VisualLint(measured, bitmap, controls).inspect() }
         finally { bitmap.recycle() }
     }

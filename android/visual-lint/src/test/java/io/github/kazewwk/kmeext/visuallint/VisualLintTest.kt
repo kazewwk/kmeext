@@ -415,6 +415,7 @@ class VisualLintTest {
         plate.place(caption, 0, 0, 75, 32)
         val scene = VisualScene(root, viewport = panel, textBackingComponents = setOf(row))
         inspect(scene).expect(Rule.V15, true)
+        inspect(scene.copy(textBackingComponents = setOf(row, plate))).expect(Rule.V15, false)
         plate.tag = "qq-kmeer-conversation-clock"
         inspect(scene).expect(Rule.V15, false)
         plate.tag = null

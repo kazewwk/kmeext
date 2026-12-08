@@ -5527,6 +5527,12 @@ class QqRenderBenchTest {
             return fixture
         }
 
+        fun kmeerSummaryChips(): Collection<TextView> {
+            val runtime = org.robolectric.util.ReflectionHelpers.getField<QqRuntime>(qq, "runtime")
+            val rows = org.robolectric.util.ReflectionHelpers.getField<QqRows>(runtime, "rows")
+            return org.robolectric.util.ReflectionHelpers.getField<Map<View, TextView>>(rows, "summaryChips").values
+        }
+
         fun chatSurface() = qq.surface(activity, "chat", checkNotNull(ctx.theme(activity)), ctx.pages.page(activity).conversation)
 
         fun chatFade(fixture: QqRenderFixture): Pair<Float, Float> {
