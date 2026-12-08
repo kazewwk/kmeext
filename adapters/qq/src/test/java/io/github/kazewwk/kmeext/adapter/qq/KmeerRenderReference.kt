@@ -310,8 +310,11 @@ internal class KmeerRenderReference(
         }
         val clock = label(time, if (flan) 11f else if (module == "breeze") 15f else 13f, timeInk).apply {
             if (flan) {
-                background = setting("home_item_time_bg")?.let(::parseColor)?.let { page.rounded(it, 12) }
-                    ?: rawDrawable("home_item_time_bg") ?: page.rounded(0xfff0f0f0.toInt(), 12)
+                fun capsule(color: Int) = page.rounded(color, 12).apply {
+                    setStroke(dp(5), Color.TRANSPARENT)
+                }
+                background = setting("home_item_time_bg")?.let(::parseColor)?.let(::capsule)
+                    ?: rawDrawable("home_item_time_bg") ?: capsule(0xfff0f0f0.toInt())
                 gravity = Gravity.CENTER
                 setPadding(dp(12), dp(2), dp(12), dp(2))
             } else {

@@ -348,7 +348,9 @@ internal class QqRows(private val runtime: QqRuntime) {
                 fun label(view: TextView?, ink: StateValue<ThemeColor>?, minimum: Double) {
                     if (view == null) return
                     if (kmeer) {
-                        styler.kmeerText(view, checkNotNull(ink), minimumRatio = minimum)
+                        val shade = if (flan && theme.dark && view === content) card to ThemeColor(theme.qqHomePanelColor())
+                            else null
+                        styler.kmeerText(view, checkNotNull(ink), minimumRatio = minimum, fallbackShade = shade)
                     } else styler.qqReadableText(view, ink, readableSurface)
                 }
                 val titleInk = if (kmeer) rowInk(theme, item?.titleColor, "textPrimary", titleDefault) else item?.titleColor
@@ -669,9 +671,14 @@ internal class QqRows(private val runtime: QqRuntime) {
         if (!text.inQqSummary()) return
         val theme = runtime.theme(view.context) ?: return
         val spec = theme.model.components.listItem ?: return
-        val authored = if (extra(text)) spec.extraColor ?: spec.contentColor else spec.contentColor
-        val kmeer = theme.model.layout["main"]?.kmeerModule != null
-        if (kmeer) {
+        val module = theme.model.layout["main"]?.kmeerModule
+        val highlighted = extra(text)
+        if (module == "scarlet" && theme.dark && !highlighted) {
+            apply(text)
+            return
+        }
+        val authored = if (highlighted) spec.extraColor ?: spec.contentColor else spec.contentColor
+        if (module != null) {
             val activity = view.context.activity() ?: return
             ctx.style(activity, Feature.COMPONENTS) {
                 it.kmeerText(text, rowInk(theme, authored, "textSecondary", secondaryDefault), minimumRatio = 5.1)

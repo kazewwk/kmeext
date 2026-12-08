@@ -122,8 +122,9 @@ class WindowStylers internal constructor(
 
     fun kmeerText(view: TextView, color: io.github.kazewwk.kmeext.theme.model.StateValue<io.github.kazewwk.kmeext.theme.model.ThemeColor>,
                   hint: Boolean = false, onBubble: Boolean = false,
-                  minimumRatio: Double? = null) =
-        visuals.kmeerText(view, color, hint, onBubble, minimumRatio)
+                  minimumRatio: Double? = null, shadowOpacity: Int = SOFT_CONTRAST_SHADOW_OPACITY,
+                  fallbackShade: Pair<View, ThemeColor>? = null) =
+        visuals.kmeerText(view, color, hint, onBubble, minimumRatio, shadowOpacity, fallbackShade)
 
     fun refreshTextContrast() = visuals.refreshTextContrast()
 

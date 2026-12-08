@@ -38,7 +38,11 @@ internal fun WindowStylers.qqForwardLabels(container: View, ink: StateValue<Them
     val labels = container.tree().filterIsInstance<TextView>().filter { it.text.isNotBlank() }.toList()
     (sequenceOf(container) + labels.asSequence().flatMap { it.parents().takeWhile { parent -> parent !== container } })
         .distinct().filter { it.background != null }.forEach { background(it, Background.None) }
-    labels.forEach { qqWallpaperTextWithShadow(it, ink) }
+    for (label in labels) {
+        val requested = ink ?: StateValue(ThemeColor(label.currentTextColor))
+        // Forward records have no row fill. Keep the halo close to the glyphs on mixed-tone artwork.
+        kmeerText(label, requested, minimumRatio = 4.5, shadowOpacity = 0xcc)
+    }
 }
 
 internal fun WindowStylers.qqWallpaperTextWithShadow(label: TextView, ink: StateValue<ThemeColor>?) =

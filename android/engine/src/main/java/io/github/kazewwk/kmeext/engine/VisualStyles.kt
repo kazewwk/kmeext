@@ -1,12 +1,18 @@
 package io.github.kazewwk.kmeext.engine
 
 import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.LightingColorFilter
+import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.DrawableWrapper
 import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.widget.ImageView
@@ -29,6 +35,7 @@ import io.github.kazewwk.kmeext.theme.model.Insets
 import io.github.kazewwk.kmeext.theme.model.StateValue
 import io.github.kazewwk.kmeext.theme.model.ThemeColor
 import io.github.kazewwk.kmeext.theme.model.VisualState
+import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 import kotlin.math.roundToInt
 
@@ -125,7 +132,7 @@ internal class VisualStyles(
         }
     }
 
-    private fun kmeerTextShadow(view: TextView, ink: ThemeColor?) {
+    private fun kmeerTextShadow(view: TextView, ink: ThemeColor?, opacity: Int) {
         if (ink == null) {
             changes[view]?.remove("kmeerShadow")?.invoke(view)
             return
@@ -135,14 +142,29 @@ internal class VisualStyles(
         val dy = view.shadowDy
         val color = view.shadowColor
         remember(view, "kmeerShadow") { (it as TextView).setShadowLayer(radius, dx, dy, color) }
-        view.setSoftContrastShadow(ink.argb)
+        view.setSoftContrastShadow(ink.argb, opacity)
+    }
+
+    private fun shadeTextRow(row: View, label: TextView, area: RectF?, fill: ThemeColor?) {
+        if (area == null || fill == null) {
+            changes[row]?.remove("kmeerRowShade")?.invoke(row)
+            return
+        }
+        val gradient = (row.background as? KmeerRowShade) ?: KmeerRowShade(row.background).also { layer ->
+            remember(row, "kmeerRowShade") {
+                if (it.background === layer) TransparencyController.setVisualBackground(it, layer.drawable)
+            }
+            TransparencyController.setVisualBackground(row, layer)
+        }
+        gradient.update(row, label, area, fill)
     }
 
     fun kmeerText(view: TextView, color: StateValue<ThemeColor>, hint: Boolean, onBubble: Boolean = false,
-                  minimumRatio: Double? = null) {
+                  minimumRatio: Double? = null, shadowOpacity: Int = SOFT_CONTRAST_SHADOW_OPACITY,
+                  fallbackShade: Pair<View, ThemeColor>? = null) {
         val original = if (hint) view.hintTextColors else view.textColors
         applyText(view, color, original, if (hint) "hintColor" else "textColor", textured = true, onBubble = onBubble,
-            minimumRatio = minimumRatio) { host, next ->
+            minimumRatio = minimumRatio, shadowOpacity = shadowOpacity, fallbackShade = fallbackShade) { host, next ->
             val label = host as TextView
             if (hint) label.setHintTextColor(next) else if (next != null) label.setTextColor(next)
         }
@@ -190,18 +212,26 @@ internal class VisualStyles(
         view: View, color: StateValue<ThemeColor>?, original: ColorStateList?, key: String,
         tintedBackground: Int? = null, minimumRatio: Double? = null, textured: Boolean = false,
         onBubble: Boolean = false, sourceColor: ThemeColor? = null,
-        wallpaperOnly: Boolean = false, setter: (View, ColorStateList?) -> Unit,
+        wallpaperOnly: Boolean = false, shadowOpacity: Int = SOFT_CONTRAST_SHADOW_OPACITY,
+        fallbackShade: Pair<View, ThemeColor>? = null,
+        setter: (View, ColorStateList?) -> Unit,
     ) {
         color ?: return
         val changesForView = changes.getOrPut(view, ::linkedMapOf)
         changesForView.remove("$key.layout")?.invoke(view)
         val tint = tintedBackground?.let(::ColorDrawable)
         val hint = key == "hintColor"
+        val shadeTarget = fallbackShade?.let { (row, color) -> WeakReference(row) to color }
         fun resolve(host: View): ColorStateList? {
             if (textured && host is TextView) {
-                return contrast.texturedColors(host, color, original, hint, onBubble, minimumRatio, pendingGlass::get) { ink ->
+                val shade = shadeTarget?.let { (target, tint) ->
+                    target.get()?.let { row ->
+                        TextContrast.RowShade(row, tint) { area, fill -> shadeTextRow(row, host, area, fill) }
+                    }
+                }
+                return contrast.texturedColors(host, color, original, hint, onBubble, minimumRatio, pendingGlass::get, shade) { ink ->
                     if (host !is android.widget.EditText || hint == host.text.isNullOrEmpty()) {
-                        kmeerTextShadow(host, ink)
+                        kmeerTextShadow(host, ink, shadowOpacity)
                     }
                 } ?: original
             }
@@ -322,6 +352,7 @@ internal class VisualStyles(
     }
 
     private fun restoreBackground(view: View) {
+        changes[view]?.remove("kmeerRowShade")?.invoke(view)
         changes[view]?.remove("background")?.invoke(view)
     }
 
@@ -422,8 +453,37 @@ fun Drawable.dimImage(dim: Float) {
 }
 
 
+internal class KmeerRowShade(original: Drawable?) : DrawableWrapper(original) {
+    private val paint = Paint()
+    private val position = IntArray(2)
+
+    fun update(row: View, label: TextView, area: RectF, fill: ThemeColor) {
+        label.getLocationInWindow(position)
+        val labelY = position[1]
+        row.getLocationInWindow(position)
+        val laneTop = (labelY - position[1]).toFloat()
+        val laneBottom = laneTop + label.height
+        val top = (laneTop + area.top).coerceIn(laneTop, laneBottom)
+        val bottom = (laneTop + area.bottom).coerceIn(top, laneBottom)
+        val height = laneBottom - laneTop
+        if (height <= 0f) return
+        val clear = fill.argb and 0x00ffffff
+        paint.shader = LinearGradient(0f, laneTop, 0f, laneBottom,
+            intArrayOf(clear, fill.argb, fill.argb, clear),
+            floatArrayOf(0f, (top - laneTop) / height, (bottom - laneTop) / height, 1f), Shader.TileMode.CLAMP)
+        invalidateSelf()
+    }
+
+    override fun draw(canvas: Canvas) {
+        super.draw(canvas)
+        canvas.drawRect(bounds, paint)
+    }
+}
+
+internal const val SOFT_CONTRAST_SHADOW_OPACITY = 0x66
+
 /** A glyph shadow applied only when changing the ink cannot clear the painted backdrop. */
-fun TextView.setSoftContrastShadow(ink: Int) {
+fun TextView.setSoftContrastShadow(ink: Int, opacity: Int = SOFT_CONTRAST_SHADOW_OPACITY) {
     val density = resources.displayMetrics.density
-    setShadowLayer(2f * density, 0f, density, 0x66000000 or (ink.inv() and 0x00ffffff))
+    setShadowLayer(2f * density, 0f, density, (opacity shl 24) or (ink.inv() and 0x00ffffff))
 }

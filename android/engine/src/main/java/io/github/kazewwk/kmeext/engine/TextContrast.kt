@@ -65,12 +65,18 @@ internal class TextContrast(
         return transformed.colorList(original)
     }
 
+    class RowShade(val row: View, val color: ThemeColor, val update: (RectF?, ThemeColor?) -> Unit)
+
     fun texturedColors(
         view: TextView, requested: StateValue<ThemeColor>, original: ColorStateList?, hint: Boolean, onBubble: Boolean,
-        minimumRatio: Double?, pendingGlass: (View) -> Drawable?, shadow: (ThemeColor?) -> Unit,
+        minimumRatio: Double?, pendingGlass: (View) -> Drawable?, shade: RowShade?, shadow: (ThemeColor?) -> Unit,
     ): ColorStateList? {
-        val range = textPixelRange(view, hint, pendingGlass)
-            ?: return colors(view, requested, original, hint, minimumRatio, pendingGlass = pendingGlass)
+        val area = textArea(view, hint)
+        val range = textPixelRange(view, area, pendingGlass, shade?.row)
+        if (range == null) {
+            shade?.update?.invoke(null, null)
+            return colors(view, requested, original, hint, minimumRatio, pendingGlass = pendingGlass)
+        }
         val darkest = ThemeColor(range.darkest)
         val brightest = ThemeColor(range.brightest)
         val limit = minimumRatio ?: minimum(view)
@@ -88,9 +94,20 @@ internal class TextContrast(
                 ) ThemeColor.BLACK else ThemeColor.WHITE
             }
         }
-        shadow(normal.takeIf { matching == null })
-        fun guard(color: ThemeColor?) = color?.let { kmeerInkForRange(it, darkest, brightest, limit, coverage) ?: normal }
-        return StateValue(normal, guard(requested.pressed), guard(requested.selected), guard(requested.disabled),
+        val fill = shade?.color?.takeIf { matching == null }?.let { tint ->
+            val halo = ThemeColor(0x33000000 or (normal.argb.inv() and 0x00ffffff))
+            val haloLow = ColorContrast.composite(halo, ThemeColor(range.low))
+            val haloHigh = ColorContrast.composite(halo, ThemeColor(range.high))
+            if (kmeerInkForRange(normal, haloLow, haloHigh, limit, coverage) == normal) null
+            else darkRowShade(tint, brightest, limit, coverage)
+        }
+        shade?.update?.invoke(area, fill)
+        shadow(normal.takeIf { matching == null && fill == null })
+        val low = fill?.let { ColorContrast.composite(it, darkest) } ?: darkest
+        val high = fill?.let { ColorContrast.composite(it, brightest) } ?: brightest
+        val ink = if (fill == null) normal else kmeerInkForRange(preferred, low, high, limit, coverage) ?: ThemeColor.WHITE
+        fun guard(color: ThemeColor?) = color?.let { kmeerInkForRange(it, low, high, limit, coverage) ?: ink }
+        return StateValue(ink, guard(requested.pressed), guard(requested.selected), guard(requested.disabled),
             guard(requested.focused), guard(requested.windowFocused), guard(requested.enabledFocused)).colorList(original)
     }
 
@@ -197,12 +214,25 @@ internal class TextContrast(
         return PaintedBubbleInk(colors, ratio(normal) >= 4.5)
     }
 
+    private fun darkRowShade(tint: ThemeColor, brightest: ThemeColor, minimum: Double, coverage: Double): ThemeColor {
+        val white = ThemeColor.argb((coverage * 255).toInt(), 255, 255, 255)
+        fun withOpacity(alpha: Int) = ThemeColor.argb(alpha, tint.red, tint.green, tint.blue)
+        var low = 0
+        var high = 255
+        while (low < high) {
+            val middle = (low + high) / 2
+            val background = ColorContrast.composite(withOpacity(middle), brightest)
+            if (ColorContrast.ratio(white, background) >= minimum + .5) high = middle else low = middle + 1
+        }
+        return withOpacity(high)
+    }
+
     private fun textPixelRange(
-        view: TextView, hint: Boolean, pendingGlass: (View) -> Drawable?,
+        view: TextView, label: RectF, pendingGlass: (View) -> Drawable?, shadeRow: View?,
     ): BackgroundColorSample.PaintedRange? {
         if (view.width <= 0 || view.height <= 0) return null
         val point = IntArray(2).also(view::getLocationInWindow)
-        val area = textArea(view, hint).apply { offset(point[0].toFloat(), point[1].toFloat()) }
+        val area = RectF(label).apply { offset(point[0].toFloat(), point[1].toFloat()) }
         val painted = paintedBackdrop()?.takeIf { it.isShown && it.width > 0 && it.height > 0 } ?: return null
         val chain = generateSequence<View>(view) { it.parent as? View }.toList().asReversed()
         val underlayParent = painted.parent as? View
@@ -213,11 +243,15 @@ internal class TextContrast(
                 val ink = lines.paint.color
                 try {
                     lines.paint.color = Color.WHITE
+                    if (shadeRow != null) lines.paint.clearShadowLayer()
                     canvas.translate((point[0] + view.compoundPaddingLeft - view.scrollX).toFloat(),
                         (point[1] + view.totalPaddingTop - view.scrollY).toFloat())
                     lines.draw(canvas)
                 } finally {
                     lines.paint.color = ink
+                    if (shadeRow != null && view.shadowRadius > 0f) {
+                        lines.paint.setShadowLayer(view.shadowRadius, view.shadowDx, view.shadowDy, view.shadowColor)
+                    }
                     canvas.restoreToCount(saved)
                 }
             }
@@ -234,7 +268,8 @@ internal class TextContrast(
             canvas.drawColor(fallback(view).argb)
             if (underlayParent !in chain) drawAt(canvas, painted, painted::draw)
             for (host in chain) {
-                val fill = pendingGlass(host) ?: host.background
+                val background = pendingGlass(host) ?: host.background
+                val fill = if (host === shadeRow && background is KmeerRowShade) background.drawable else background
                 if (fill != null && host.width > 0 && host.height > 0) {
                     val previous = fill.copyBounds()
                     fill.setBounds(0, 0, host.width, host.height)

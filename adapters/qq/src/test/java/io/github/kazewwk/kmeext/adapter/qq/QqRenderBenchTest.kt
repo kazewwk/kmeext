@@ -28,6 +28,7 @@ import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -4217,6 +4218,55 @@ class QqRenderBenchTest {
                     assertEquals(fixture.dp(12).toFloat(), capsule.cornerRadius)
                 }
             } finally { samples.forEach { it.source.close() } }
+        }
+    }
+
+    @Test fun flanHomeMatchesKmeerListOriginAndRetainsTheTimeCapsule() = withThemes { loaded ->
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.scarlet")
+        Host(temp.root, theme, stillFrames = true).use { host ->
+            for (dark in listOf(false, true)) {
+                RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
+                val fixture = host.show("home", dark)
+                host.awaitArtwork()
+                val view = theme.view(HostTarget.QQ, dark)
+                val reference = host.newFixture("home", dark)
+                KmeerRenderReference(theme, view, reference, null).assemble("home")
+                host.layout(reference.root, fixture.root.width, fixture.root.height)
+                val liveTop = fixture.rows.first().row.qqWindowY() - fixture.root.qqWindowY()
+                val referenceTop = reference.rows.first().row.parents().takeWhile { it !== reference.root }.sumOf { it.top }
+                val delta = abs(liveTop - referenceTop) / fixture.root.resources.displayMetrics.density
+                assertTrue("Flan first-row delta in dark=$dark is ${delta}dp", delta <= 2f)
+
+                val time = fixture.rows.first().fill.tree().filterIsInstance<TextView>()
+                    .single { it.text.toString() == "09:42" }
+                val capsule = (time.background as android.graphics.drawable.InsetDrawable)
+                    .drawable as android.graphics.drawable.GradientDrawable
+                val fill = checkNotNull(capsule.color).defaultColor
+                assertEquals(fixture.dp(36), time.paddingStart)
+                assertEquals(fixture.dp(12).toFloat(), capsule.cornerRadius)
+                if (dark) {
+                    fun lightness(color: Int) = 116 * cbrt(ColorContrast.luminance(ThemeColor(color))) - 16
+                    val elevation = lightness(fill) - lightness(view.qqHomePanelColor())
+                    assertTrue("Flan capsule elevation is $elevation L*", elevation in 6.0..8.0)
+                } else assertEquals(0xfff0f0f0.toInt(), fill)
+            }
+        }
+    }
+
+    @Test fun rabbitHomeSearchOnlyShowsTheCenteredCaption() = withThemes { loaded ->
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.usagi")
+        Host(temp.root, theme, stillFrames = true).use { host ->
+            val fixture = host.show("home", false)
+            host.awaitArtwork()
+            val content = host.activity.findViewById<ViewGroup>(android.R.id.content)
+            val search = checkNotNull(content.homeHeader().control("搜索"))
+            assertTrue(search.tree().none { it is ImageView })
+            val hint = search.tree().filterIsInstance<TextView>().single()
+            assertEquals("搜索一下", hint.text.toString())
+            assertEquals(Gravity.CENTER, hint.gravity)
+            assertEquals(search.width, hint.width)
+            tap(content, search)
+            assertEquals("搜索", fixture.lastClickedHostControl)
         }
     }
 
