@@ -1,7 +1,11 @@
 package io.github.kazewwk.kmeext.engine
 
 import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
 import android.graphics.LightingColorFilter
 import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
@@ -30,6 +34,7 @@ import io.github.kazewwk.kmeext.theme.model.Insets
 import io.github.kazewwk.kmeext.theme.model.StateValue
 import io.github.kazewwk.kmeext.theme.model.ThemeColor
 import io.github.kazewwk.kmeext.theme.model.VisualState
+import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 import kotlin.math.roundToInt
 
@@ -66,6 +71,7 @@ internal class VisualStyles(
     var paintedBackdrop: () -> View? = { null }
     private val contrast = TextContrast(wallpaper) { paintedBackdrop() }
     private val textUpdates = WeakHashMap<View, MutableMap<String, (View) -> Unit>>()
+    private val outlines = WeakHashMap<TextView, CaptionOutline>()
     private var pictureListener: AutoCloseable? = null
     private val pendingGlass = WeakHashMap<View, GlassDrawable>()
     private val glasses = linkedMapOf<GlassDrawable, GlassTier>()
@@ -111,7 +117,7 @@ internal class VisualStyles(
         }
     }
 
-    fun kmeerTextShadow(view: TextView, ink: ThemeColor?, contrastHalo: Boolean) {
+    private fun kmeerTextShadow(view: TextView, ink: ThemeColor?) {
         if (ink == null) {
             changes[view]?.remove("kmeerShadow")?.invoke(view)
             return
@@ -122,9 +128,8 @@ internal class VisualStyles(
         val color = view.shadowColor
         remember(view, "kmeerShadow") { (it as TextView).setShadowLayer(radius, dx, dy, color) }
         val density = view.resources.displayMetrics.density
-        val inverse = if (ColorContrast.luminance(ink) < .179) 0xffffff else 0
-        if (contrastHalo) view.setShadowLayer(1.25f * density, 0f, .33f * density, 0xd9000000.toInt() or inverse)
-        else view.setShadowLayer(2f * density, 0f, density, 0x66000000 or inverse)
+        val inverse = if (ColorContrast.luminance(ink) < .179) 0x66ffffff else 0x66000000
+        view.setShadowLayer(2f * density, 0f, density, inverse)
     }
 
     fun kmeerText(view: TextView, color: StateValue<ThemeColor>, hint: Boolean, onBubble: Boolean = false,
@@ -135,6 +140,24 @@ internal class VisualStyles(
             val label = host as TextView
             if (hint) label.setHintTextColor(next) else if (next != null) label.setTextColor(next)
         }
+    }
+
+    private fun captionOutline(view: TextView) {
+        outlines.getOrPut(view) {
+            val outline = CaptionOutline(view)
+            val updateBounds = View.OnLayoutChangeListener { label, _, _, _, _, _, _, _, _ ->
+                outline.setBounds(0, 0, label.width, label.height)
+            }
+            outline.setBounds(0, 0, view.width, view.height)
+            view.addOnLayoutChangeListener(updateBounds)
+            view.overlay.add(outline)
+            remember(view, "kmeerCaptionOutline") {
+                outlines.remove(it)
+                it.removeOnLayoutChangeListener(updateBounds)
+                it.overlay.remove(outline)
+            }
+            outline
+        }.invalidateSelf()
     }
 
     fun customText(view: View, color: StateValue<ThemeColor>?, original: ColorStateList, setter: (View, ColorStateList) -> Unit) {
@@ -176,8 +199,12 @@ internal class VisualStyles(
         val hint = key == "hintColor"
         fun resolve(host: View): ColorStateList? {
             if (textured && host is TextView) {
-                return contrast.texturedColors(host, color, original, hint, onBubble, contrastHalo, pendingGlass::get) { ink ->
-                    if (host !is android.widget.EditText || hint == host.text.isNullOrEmpty()) kmeerTextShadow(host, ink, contrastHalo)
+                return contrast.texturedColors(host, color, original, hint, onBubble, pendingGlass::get) { ink ->
+                    if (contrastHalo && !hint && host !is android.widget.EditText) {
+                        captionOutline(host)
+                    } else if (host !is android.widget.EditText || hint == host.text.isNullOrEmpty()) {
+                        kmeerTextShadow(host, ink)
+                    }
                 } ?: original
             }
             return contrast.colors(host, color, original, hint, minimumRatio) {
@@ -387,4 +414,41 @@ internal fun Drawable.dimImage(dim: Float) {
     if (dim <= 0f) return
     val channel = ((1f - dim) * 255).roundToInt().coerceIn(0, 255)
     colorFilter = LightingColorFilter(Color.rgb(channel, channel, channel), 0)
+}
+
+
+/** The small caption stays readable over wallpaper without drawing a panel around it. */
+private class CaptionOutline(label: TextView) : Drawable() {
+    private val label = WeakReference(label)
+    private val savedPaint = Paint()
+
+    override fun draw(canvas: Canvas) {
+        val view = label.get() ?: return
+        val layout = view.layout ?: return
+        if (bounds.isEmpty || layout.lineCount == 0) return
+        val save = canvas.save()
+        val paint = layout.paint
+        savedPaint.set(paint)
+        try {
+            canvas.clipRect(bounds)
+            canvas.translate((view.compoundPaddingLeft - view.scrollX).toFloat(),
+                (view.totalPaddingTop - view.scrollY).toFloat())
+            paint.color = if (ColorContrast.luminance(ThemeColor(view.currentTextColor)) < .179) Color.WHITE else Color.BLACK
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = view.resources.displayMetrics.density * 1.5f
+            paint.strokeJoin = Paint.Join.ROUND
+            paint.clearShadowLayer()
+            layout.draw(canvas)
+            paint.set(savedPaint)
+            layout.draw(canvas)
+        } finally {
+            paint.set(savedPaint)
+            canvas.restoreToCount(save)
+        }
+    }
+
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(colorFilter: ColorFilter?) {}
+    @Deprecated("Translucent drawable")
+    override fun getOpacity() = PixelFormat.TRANSLUCENT
 }

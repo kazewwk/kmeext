@@ -858,7 +858,7 @@ class QqRenderBenchTest {
                             RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
                             val mode = if (dark) "dark" else "light"
                             host.publish(theme)
-                            val fixture = host.show("chat-enabled", dark, fidelity = true)
+                            val fixture = host.show("chat-enabled", dark, fidelity = true, fullMatrix = fullMatrix)
                             val editor = checkNotNull(fixture.editor)
                             editor.isCursorVisible = false
                             val content = host.activity.findViewById<View>(android.R.id.content)
@@ -877,7 +877,7 @@ class QqRenderBenchTest {
                                 val metric = if (stickerMatrix) "minimum core pixels" else "20th percentile of core pixels"
                                 println("$sampleId-$name-$mode body contrast ($metric) %.2f:1".format(java.util.Locale.ROOT, ratio))
                                 checkFidelityRows(fixture)
-                                val reference = host.newFixture("chat-enabled", false, fidelity = true).also {
+                                val reference = host.newFixture("chat-enabled", false, fidelity = true, fullMatrix = fullMatrix).also {
                                     it.editor?.setText(input)
                                     it.editor?.isCursorVisible = false
                                     KmeerRenderReference(theme, theme.view(HostTarget.QQ), it, source, lab).assemble("chat-enabled")
@@ -1412,14 +1412,13 @@ class QqRenderBenchTest {
             return EngineSettings(file.name, bundleVersion = version, render = RenderSettings(quality = RenderQuality.MEDIUM))
         }
 
-        fun newFixture(screen: String, dark: Boolean, fidelity: Boolean = false) = QqRenderFixture(activity, dark).apply {
+        fun newFixture(screen: String, dark: Boolean, fidelity: Boolean = false, fullMatrix: Boolean = false) = QqRenderFixture(activity, dark).apply {
             val suffix = System.getProperty("kmeext.qq.shotSuffix").orEmpty()
-            if (screen.startsWith("chat")) chat(screen == "chat-enabled", fidelity, stickerMatrix = fidelity && suffix in setOf("fidelity3", "qqchat-all"),
-                fullMatrix = fidelity && suffix == "qqchat-all") else home(screen)
+            if (screen.startsWith("chat")) chat(screen == "chat-enabled", fidelity, stickerMatrix = fidelity && (fullMatrix || suffix == "fidelity3"), fullMatrix = fullMatrix) else home(screen)
         }
 
-        fun show(screen: String, dark: Boolean, fidelity: Boolean = false): QqRenderFixture {
-            val fixture = newFixture(screen, dark, fidelity)
+        fun show(screen: String, dark: Boolean, fidelity: Boolean = false, fullMatrix: Boolean = false): QqRenderFixture {
+            val fixture = newFixture(screen, dark, fidelity, fullMatrix)
             if (fidelity) {
                 fixture.systemTip?.let { tip ->
                     backend.hooks.getValue(SYSTEM_TIP).after!!.invoke(HookCall(null, emptyArray()), tip)

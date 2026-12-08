@@ -57,7 +57,7 @@ internal class TextContrast(
     }
 
     fun texturedColors(
-        view: TextView, requested: StateValue<ThemeColor>, original: ColorStateList?, hint: Boolean, onBubble: Boolean, contrastHalo: Boolean,
+        view: TextView, requested: StateValue<ThemeColor>, original: ColorStateList?, hint: Boolean, onBubble: Boolean,
         pendingGlass: (View) -> Drawable?, shadow: (ThemeColor?) -> Unit,
     ): ColorStateList? {
         val range = textPixelRange(view, hint, pendingGlass)
@@ -66,11 +66,7 @@ internal class TextContrast(
         val brightest = ThemeColor(range.brightest)
         val limit = minimum(view)
         val preferred = requested.normal ?: ThemeColor(original?.defaultColor ?: view.currentTextColor)
-        val coverage = when {
-            onBubble -> .88
-            contrastHalo -> .74
-            else -> .82
-        }
+        val coverage = if (onBubble) .88 else .82
         val matching = kmeerInkForRange(preferred, darkest, brightest, limit, coverage)
         val normal = when {
             matching != null -> matching

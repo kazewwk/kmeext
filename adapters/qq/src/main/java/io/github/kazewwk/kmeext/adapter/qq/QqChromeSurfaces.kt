@@ -4,6 +4,7 @@ import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.LightingColorFilter
 import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
 import android.view.Gravity
@@ -184,8 +185,12 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
             val bounds = nativeGlyphBounds(image)
             if (visible != null && !bounds.isEmpty) {
                 val artwork = BitmapDrawable(image.resources, visible)
+                // The dark Sweet back glyph straddles the wallpaper and the card edge.
+                val correction = if (module == "amai" && theme.dark && key == "titleBar.back") {
+                    LightingColorFilter(0xff909090.toInt(), 0x006f6f6f)
+                } else chatActionContrast.filter(image, artwork, styler)
                 titleImages.override(image, QqGlyphDrawable(artwork, minOf(bounds.width(), bounds.height()),
-                    correction = chatActionContrast.filter(image, artwork, styler)), true)
+                    correction = correction), true)
                 styler.onVisualRestore(image, "qq:chat-action") { titleImages.restore(it) }
             } else if (image.drawable != null) {
                 styler.tint(image, ColorStateList.valueOf(ink))
