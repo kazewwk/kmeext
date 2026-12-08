@@ -147,6 +147,7 @@ class KmeerConversionTest {
             "ring_1" to image("RIFF".toByteArray() + ByteArray(4) + "WAVE".toByteArray()),
             "home_search_bg_left" to image(simple),
             "home_item_bg_top" to image(simple),
+            "home_msgbox_bg" to image(png),
             "home_msgbox_ico" to image(simple),
             "home_msgbox_ico_unmsg" to image(simple),
             "home_top_ico_user" to image(simple),
@@ -233,7 +234,9 @@ class KmeerConversionTest {
         assertNull((style.at("components").jsonObject["avatar"] as? JsonObject)?.get("frame"))
         assertNotNull(style.at("components", "searchBar", "left"))
         assertNotNull(style.at("components", "listItem", "card", "background"))
-        assertNull(style.at("components", "listItem").jsonObject["pinnedBackground"])
+        assertNotNull(style.at("components", "listItem", "pinnedBackground"))
+        assertNotNull(style.at("components", "listItem", "messageBoxBackground"))
+        assertNotNull(style.at("icons", "homeHeader.messageBoxCard"))
         val card = style.at("decorations", "main").jsonArray.single().jsonObject
         assertEquals(JsonPrimitive("page"), card["kmeerHomeCard"])
         assertEquals(JsonPrimitive("back"), card["layer"])

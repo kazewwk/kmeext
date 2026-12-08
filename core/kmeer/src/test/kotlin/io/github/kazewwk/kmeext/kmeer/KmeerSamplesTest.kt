@@ -128,7 +128,8 @@ class KmeerSamplesTest {
                         val layers = (surface.background as? Background.Layers)?.layers.orEmpty()
                         assertTrue(layers.filterIsInstance<Background.Image>().filter { it.aboveWallpaperMask }.all { it.dim == 0f })
                     }
-                    assertNull(darkView.model.components.listItem?.pinnedBackground)
+                    val pinned = darkView.model.components.listItem?.pinnedBackground
+                    if (app == HostTarget.QQ && host == "flower") assertNotNull(pinned) else assertNull(pinned)
                     assertNull(darkView.model.components.listItem?.messageBoxBackground)
                     for (dark in listOf(false, true)) {
                         val rendered = resolved.view(app, dark).model

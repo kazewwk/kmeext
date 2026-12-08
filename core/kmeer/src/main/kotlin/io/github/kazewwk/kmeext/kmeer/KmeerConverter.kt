@@ -263,7 +263,12 @@ private fun wechatStyle(qq: JsonObject, homeMode: Int): JsonObject = buildJsonOb
     if ((listText["card"] as? JsonObject)?.get("background") == null) {
         val pageCard = (((qq["decorations"] as? JsonObject)?.get("main") as? JsonArray).orEmpty())
             .filterIsInstance<JsonObject>().firstOrNull { it["kmeerHomeCard"] == JsonPrimitive("page") }?.get("src")
-        (pageCard ?: qqList["pinnedBackground"])?.let { listText["card"] = JsonObject(mapOf("background" to it)) }
+        val mainLayout = ((qq["layout"] as? JsonObject)?.get("main") as? JsonObject).orEmpty()
+        val module = (mainLayout["kmeerModule"] as? JsonPrimitive)?.content
+        // Preserve the row artwork projected to WeChat by the previous QQ slot aliases.
+        val pinned = qqList["pinnedBackground"]
+        val sharedCard = pinned.takeIf { module in setOf("hana", "scarlet", "amai") } ?: qqList["messageBoxBackground"]
+        (sharedCard ?: pageCard ?: pinned)?.let { listText["card"] = JsonObject(mapOf("background" to it)) }
     }
     if (listText.isNotEmpty()) common["listItem"] = JsonObject(listText)
     if (common.isNotEmpty()) put("components", JsonObject(common))
@@ -547,13 +552,7 @@ private class StyleConversion(
 
     private fun direct(id: String, rule: KmeerSlots.Rule) {
         if (id !in theme.resources && id !in theme.settings) return
-        val path = when {
-            rule.kind == ICON -> "icons.${rule.path}"
-            id == "home_item_bg_top" && defaults("main") in
-                setOf(KmeerDisplayDefaults.HANA, KmeerDisplayDefaults.SCARLET, KmeerDisplayDefaults.AMAI) ->
-                "components.listItem.card.background"
-            else -> rule.path
-        }
+        val path = if (rule.kind == ICON) "icons." + rule.path else rule.path
         val parts = if (rule.kind == ICON) {
             val state = rule.path.removePrefix("input.send.")
             if (rule.path.startsWith("input.send.")) listOf("icons", "input.send", state) else listOf("icons", rule.path)

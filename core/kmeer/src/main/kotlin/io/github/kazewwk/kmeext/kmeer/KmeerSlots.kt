@@ -158,7 +158,7 @@ internal object KmeerSlots {
             "home_item_bg_untop" to "components.listItem.card.background",
             "home_item_bg_top" to "components.listItem.pinnedBackground",
             "home_item_time_cutline" to "components.listItem.timeDivider",
-            "home_msgbox_bg" to "components.listItem.card.background",
+            "home_msgbox_bg" to "components.listItem.messageBoxBackground",
             "home_search_bg_left" to "components.searchBar.left",
             "home_search_bg_center" to "components.searchBar.center",
             "home_search_bg_right" to "components.searchBar.right",
