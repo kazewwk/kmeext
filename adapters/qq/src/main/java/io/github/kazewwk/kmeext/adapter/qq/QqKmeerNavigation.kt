@@ -160,6 +160,8 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime, private val heade
                             runtime.schedule(activity, true)
                         } else failOpen(activity, "QQ tab click")
                     }
+                }, openSpace = {
+                    bindings[activity]?.plan === plan && activity.qqSpaceRoute()?.tryOpen(activity) == true
                 }, openSearch = {
                     if (!header.openSearch(activity)) {
                         if (search != null) QqNavigationAction.Native(search).open(activity)

@@ -6,6 +6,8 @@ import android.app.Application
 import android.app.Instrumentation
 import android.content.ComponentName
 import android.content.Intent
+import android.content.IntentFilter
+import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -436,6 +438,35 @@ class QqRenderBenchTest {
                     host.assertNoHostErrors("$module $label")
                 }
             }
+        }
+    }
+
+    @Test fun flanSpaceOpensTheNativeQQFeed() = withThemes { loaded ->
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.scarlet")
+        Host(temp.root, theme).use { host ->
+            val fixture = host.show("home", false)
+            val activity = host.activity
+            val route = Intent(Intent.ACTION_VIEW, Uri.parse("mqqapi://qzone/to_friend_feeds"))
+                .setPackage(activity.packageName)
+            val component = ComponentName(activity.packageName, "com.qzone.feed.FriendFeedActivity")
+            val manager = shadowOf(activity.packageManager)
+            manager.addActivityIfNotPresent(component)
+            manager.addIntentFilterForActivity(component, IntentFilter(Intent.ACTION_VIEW).apply {
+                addCategory(Intent.CATEGORY_DEFAULT)
+                addDataScheme("mqqapi")
+                addDataAuthority("qzone", null)
+            })
+            assertEquals(activity.packageName, route.resolveActivity(activity.packageManager)?.packageName)
+            host.awaitArtwork()
+            val content = activity.findViewById<View>(android.R.id.content)
+            tap(content, checkNotNull(content.control("展开快捷导航")))
+            host.awaitNavigation()
+            tap(content, checkNotNull(content.control("QQ 动态")))
+            val opened = checkNotNull(shadowOf(activity).nextStartedActivity)
+            assertEquals(route.action, opened.action)
+            assertEquals(route.data, opened.data)
+            assertEquals(activity.packageName, opened.`package`)
+            assertNull(fixture.lastClickedTab)
         }
     }
 

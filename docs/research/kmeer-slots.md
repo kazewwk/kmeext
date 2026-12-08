@@ -137,7 +137,7 @@ QQ 底包还将 `home_top_card_bg` 与 `home_head_fg` 接入主页装饰，`home
 | Media 与效果 | 短图锚点、Kmeer 视频、粒子和背景/彩蛋开关走现有引擎；QQ 使用从起始端累计的滚动进度；发送按钮成功执行原点击后触发 SEND。 | SEND 接线覆盖原发送按钮，键盘 IME 与其他发送入口未定位。 |
 | 来电铃声 | 待接 `effects.audio["ring.*"]`。 | 缺少可信的原来电响铃/停止生命周期和 QQ 本地音频替换接口；不叠播第二条铃声。 |
 
-QQ 实验室的「下拉进入小程序」保存在 `kmeerLab.display.pullDownMiniApps`，缺省为关闭。开启后沿用 QQ 原生二楼手势，二楼头部和小程序面板透明，保留原生刷新头颜色。Kmeer 主题的频道页由 QQ 原生渲染，空间入口转交 QQ 动态标签。
+QQ 实验室的「下拉进入小程序」保存在 `kmeerLab.display.pullDownMiniApps`，缺省为关闭。开启后沿用 QQ 原生二楼手势，二楼头部和小程序面板透明，保留原生刷新头颜色。Kmeer 主题的频道页由 QQ 原生渲染，空间入口优先打开 QQ 原生好友动态，路由不可用时使用 QQ 动态标签。
 
 联系人、设置、群助手、转发记录及对话框继续走 `contacts.*`、`settingsPage.*`、`secondary.*`、`dialog.*`。QQ `QQCustomDialog` 当前定位到两个原生按钮，第三、四号槽保留数据。独立 QQ 空间动态的原生卡片没有经确认的 Kmeer 目标，群助手与转发历史覆盖的是资料包中 `QzsView/QzsBG` 的两个已知场景。
 

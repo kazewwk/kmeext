@@ -22,9 +22,9 @@ internal sealed interface QqNavigationAction {
     }
 
     data class Route(val intent: Intent) : QqNavigationAction {
-        override fun open(activity: Activity) {
-            runCatching { activity.startActivity(intent) }.getOrNull()
-        }
+        override fun open(activity: Activity) { tryOpen(activity) }
+
+        fun tryOpen(activity: Activity): Boolean = runCatching { activity.startActivity(intent) }.isSuccess
     }
 
     class HostMethod(val method: Method, private val invoke: (Activity) -> Unit) : QqNavigationAction {
@@ -32,10 +32,12 @@ internal sealed interface QqNavigationAction {
     }
 }
 
-internal fun Activity.qqRoute(uri: String): QqNavigationAction? =
+internal fun Activity.qqRoute(uri: String): QqNavigationAction.Route? =
     route(Intent(Intent.ACTION_VIEW, Uri.parse(uri)).setPackage(packageName))
 
-private fun Activity.route(intent: Intent): QqNavigationAction? =
+internal fun Activity.qqSpaceRoute() = qqRoute("mqqapi://qzone/to_friend_feeds")
+
+private fun Activity.route(intent: Intent): QqNavigationAction.Route? =
     QqNavigationAction.Route(intent).takeIf { intent.resolveActivity(packageManager)?.packageName == packageName }
 
 internal fun Activity.qqDrawerRoute(role: String): QqNavigationAction? = when (role) {

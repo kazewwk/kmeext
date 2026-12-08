@@ -57,6 +57,7 @@ internal class QqKmeerNavigationView(
     private val fullHeight: Int,
     private val canSearch: Boolean,
     private val select: (QqTabDestination) -> Unit,
+    private val openSpace: () -> Boolean,
     private val openSearch: () -> Unit,
     private val openAdd: (() -> Unit)?,
 ) : FrameLayout(context), QqNavigationLayer {
@@ -362,6 +363,7 @@ internal class QqKmeerNavigationView(
         for (destination in QqTabDestination.entries) {
             val entry = button(destination).apply {
                 bindUnreadLabel(this, destination, "QQ 标签：${destination.label}")
+                setOnClickListener { deliver(destination, nativeOnly = true) }
             }
             row.addView(entry, LinearLayout.LayoutParams(size, size))
         }
@@ -378,8 +380,9 @@ internal class QqKmeerNavigationView(
         railPicker = null
     }
 
-    private fun deliver(destination: QqTabDestination) {
+    private fun deliver(destination: QqTabDestination, nativeOnly: Boolean = false) {
         closeMenu()
+        if (!nativeOnly && destination == SPACE && openSpace()) return
         select(destination)
     }
 

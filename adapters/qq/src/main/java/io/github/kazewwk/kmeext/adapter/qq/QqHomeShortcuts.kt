@@ -72,7 +72,7 @@ internal class QqCustomHomeShortcuts(private val runtime: QqRuntime) {
                     (it is TextView && QqPages.tab(it.text.toString().trim()) == tab)
             }
             val action = target?.let { QqNavigationAction.Native(it) }
-                ?: if (tab == "discover") activity.qqRoute("mqqapi://qzone/to_friend_feeds") else null
+                ?: if (tab == "discover") activity.qqSpaceRoute() else null
             action?.let { Entry(key, label, it) }
         }.toMutableList()
         if (theme.model.icons.containsKey("titleBar.search")) {
