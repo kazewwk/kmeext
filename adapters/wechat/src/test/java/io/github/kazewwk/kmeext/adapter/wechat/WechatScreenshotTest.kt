@@ -909,6 +909,39 @@ class WechatScreenshotTest {
         return converted.resolve(report.themeId)
     }
 
+    @Test fun integratedSurfaceRules() {
+        ShadowChoreographer.setPaused(true)
+        val destination = System.getenv("KMEEXT_INTEG3B_WECHAT_SHOTS")
+        assumeNotNull(destination)
+        val out = Files.createDirectories(Path.of(checkNotNull(destination)))
+        val names = listOf("sakura" to themes.resolve("kmeext.sub.sakura"), "miku" to mikuDirectory()) +
+            listOf("usagi", "amai", "ocha", "breeze", "rrine", "hana", "scarlet").map {
+                it to themes.resolve("kmeer.compat.$it")
+            }
+        val issues = mutableListOf<String>()
+        for ((name, directory) in names) {
+            val theme = bundle(directory.fileName.toString(), "integ3b-$name", directory)
+            for (dark in listOf(false, true)) for (page in listOf("main", "chat", "pull")) {
+                scene(if (page == "pull") "main" else page, dark, geometryChat = page == "chat") { scene, window, decor ->
+                    window.publish(theme)
+                    frame(decor)
+                    val pulled = if (page == "pull") scene.PullDown().also { drag(scene, 760) } else null
+                    settleArtwork(decor)
+                    val key = "$page-$name-${mode(dark)}"
+                    if (key == "chat-miku-dark" || key == "main-sakura-dark") {
+                        val frame = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+                        try { decor.draw(Canvas(frame)); WechatScreenshotPng.write(frame, out.resolve("$key.png")) }
+                        finally { frame.recycle() }
+                    }
+                    issues += io.github.kazewwk.kmeext.visuallint.SceneSurfaceChecks.inspect(pulled?.container ?: decor, dark)
+                        .map { "$key $it" }
+                }
+            }
+        }
+        Files.writeString(out.resolve("surface-violations.txt"), issues.joinToString("\n"))
+        assertTrue(issues.take(25).joinToString("\n"), issues.isEmpty())
+    }
+
     @Test fun pullDown() {
         val phase = phase()
         val miku = mikuDirectory()

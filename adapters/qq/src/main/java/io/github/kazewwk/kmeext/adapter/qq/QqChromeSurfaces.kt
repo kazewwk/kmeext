@@ -111,9 +111,6 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
 
     fun refresh(styler: WindowStylers, signals: QqViewSignals, theme: ThemeView) {
         val ink = theme.model.components.listItem?.titleColor
-        val fill = Background.Color(ThemeColor(qqChromeTint(theme)))
-        val cardBase = qqSurfaceColor(fill, theme.dark)
-        val radius = theme.model.tokens.radius["card"]?.takeIf { it > 0f } ?: 16f
         val kmeer = theme.model.layout["main"]?.kmeerModule != null
         val accent = theme.model.color("accent")?.argb ?: qqDefaultForeground(theme.dark)
         for (header in signals.refreshHeaders.takeUnless { kmeer }.orEmpty()) {
@@ -138,33 +135,9 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
         val panel = signals.twoLevel ?: return
         val labels = panel.tree().filterIsInstance<TextView>().filter { it.text.isNotBlank() &&
             signals.refreshHeaders.none { header -> it.parents().any { parent -> parent === header } } }.toList()
-        val headings = setOf("小程序", "最近使用", "下滑查看全部", "下滑查看更多", "Mini Apps", "Recently Used")
-        val cards = labels.filter { label -> label.label() !in headings }.mapNotNull { label ->
-            label.parents().drop(1).takeWhile { it !== panel }.firstOrNull { candidate ->
-                candidate is ViewGroup && candidate.tree().any { it is ImageView } &&
-                    labels.count { it.parents().any { parent -> parent === candidate } } == 1
-            }
-        }.distinct()
-        if (kmeer && signals.twoLevelOpen) {
-            labels.asSequence().flatMap { it.parents().takeWhile { parent -> parent !== panel } }
-                .distinct().filter { it.background != null }.forEach { styler.background(it, Background.None) }
-        } else {
-            cards.forEach { styler.background(it, if (kmeer) Background.None else fill, if (kmeer) 0f else radius) }
-        }
-        val wallpaper = runtime.qqTitleSurfaceColor(panel, theme.model.surface("main").background, theme.dark)
-        val pullHints = setOf("下滑查看全部", "下滑查看更多")
-        labels.forEach { label ->
-            val card = label.parents().any { it in cards }
-            val caption = label.label()
-            when {
-                caption in pullHints -> styler.qqMiniAppsPullHint(label, ink)
-                kmeer && signals.twoLevelOpen -> {
-                    styler.background(label, Background.None)
-                    styler.qqWallpaperTextWithShadow(label, ink)
-                }
-                else -> styler.qqReadableText(label, ink, if (!kmeer && card) cardBase else wallpaper)
-            }
-        }
+        labels.asSequence().flatMap { it.parents().takeWhile { parent -> parent !== panel } }
+            .distinct().filter { it.background != null }.forEach { styler.background(it, Background.None) }
+        labels.forEach { styler.qqWallpaperTextWithShadow(it, ink) }
     }
 
     fun drawerActions(styler: WindowStylers, root: ViewGroup, menu: ViewGroup?, theme: ThemeView) {

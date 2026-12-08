@@ -26,6 +26,8 @@ import io.github.kazewwk.kmeext.engine.ConversationViews
 import io.github.kazewwk.kmeext.engine.Feature
 import io.github.kazewwk.kmeext.engine.HookCallbacks
 import io.github.kazewwk.kmeext.engine.WindowStylers
+import io.github.kazewwk.kmeext.engine.darkPanelColor
+import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.render.StateDrawableFactory
 import io.github.kazewwk.kmeext.render.VisualStates
 import io.github.kazewwk.kmeext.theme.model.AssetRef
@@ -363,7 +365,7 @@ internal class QqRows(private val runtime: QqRuntime) {
             }
             if (flan) {
                 val mark = if (isPinned) rowIcon(card, model, "list.pinned") else null
-                val fill = flanTimeBackground(model)
+                val fill = flanTimeBackground(theme)
                 if (time != null) {
                     val background = flanTimeDrawable(styler, time, fill)
                     val leading = if (mark != null) time.dp(24) else 0
@@ -634,7 +636,7 @@ internal class QqRows(private val runtime: QqRuntime) {
         val spec = theme.model.components.listItem ?: return
         val current = QqReflect.call(view, "getExtendTextColor", index) as? ColorStateList ?: return
         val flan = theme.model.layout["main"]?.kmeerModule == "scarlet" && !view.inQqSummary()
-        val base = if (flan) runtime.qqTitleSurfaceColor(view, flanTimeBackground(theme.model), theme.dark)
+        val base = if (flan) runtime.qqTitleSurfaceColor(view, flanTimeBackground(theme), theme.dark)
             else rowOf(view)?.let(rowSurfaces::get)
         val ink = if (flan) spec.timeColor ?: titleDefault
         else if (theme.dark && base != null && theme.model.layout["main"]?.kmeerModule != null &&
@@ -725,9 +727,11 @@ internal class QqRows(private val runtime: QqRuntime) {
     private fun rowIcon(view: View, model: ThemeModel, key: String): Drawable? =
         (model.icons[key]?.forState(VisualState.NORMAL) as? IconSpec.Image)?.src?.let { runtime.image(view, it) }
 
-    private fun flanTimeBackground(model: ThemeModel): Background =
-        model.components.listItem?.timeBackground?.forState(VisualState.NORMAL)
+    private fun flanTimeBackground(theme: ThemeView): Background {
+        if (theme.dark) return Background.Color(ThemeColor(theme.darkPanelColor()))
+        return theme.model.components.listItem?.timeBackground?.forState(VisualState.NORMAL)
             ?.takeUnless { it == Background.None } ?: Background.Color(ThemeColor(0xfff0f0f0.toInt()))
+    }
 
     private fun flanTimeDrawable(styler: WindowStylers, view: View, fill: Background): Drawable {
         if (fill !is Background.Color) styler.drawable(view, fill)?.let { return it }

@@ -264,14 +264,21 @@ internal class QqKmeerDrawerView(
     private fun ling() {
         val upper = FrameLayout(context).apply {
             tag = "kmeext-drawer-illustration"
-            fill(topCard(), "top_bg_card")
+            if (dark) {
+                place(FadingDrawerArtwork(context, dp(60), fromTop = false).apply {
+                    scaleType = ImageView.ScaleType.FIT_XY
+                    setImageDrawable(material(topCard(), "top_bg_card"))
+                })
+            } else fill(topCard(), "top_bg_card")
         }
         val artwork = sceneArtwork(theme.model.surface("drawer").background.drawerLowerArt(), "main_bg_2")
-        val lower = if (dark) FadingDrawerArtwork(context, dp(62)).apply { setImageDrawable(artwork) } else image(artwork)
+        val lower = if (dark) FadingDrawerArtwork(context, dp(92), fromTop = true).apply {
+            setImageDrawable(artwork)
+        } else image(artwork)
         lower.tag = "kmeext-drawer-lower-artwork"
         lower.scaleType = ImageView.ScaleType.CENTER_CROP
+        controls.place(lower, topPx = statusBar + dp(if (dark) 260 else 390))
         controls.addView(upper, LayoutParams(-1, statusBar + dp(315)))
-        controls.place(lower, topPx = statusBar + dp(if (dark) 280 else 390))
 
         val profile = profile(90, 70, 20, 130, 75, "avatarFrame", "top_ico_headbg",
             showSignature = false, frameOverlay = "head_fg")
@@ -316,7 +323,7 @@ internal class QqKmeerDrawerView(
                 val open = tray.visibility != VISIBLE
                 tray.visibility = if (open) VISIBLE else GONE
                 upper.layoutParams = upper.layoutParams.apply { height = statusBar + dp(if (open) 425 else 315) }
-                lower.layoutParams = (lower.layoutParams as LayoutParams).apply { topMargin = statusBar + dp(if (open) 390 else 280) }
+                lower.layoutParams = (lower.layoutParams as LayoutParams).apply { topMargin = statusBar + dp(if (open) 390 else if (dark) 260 else 280) }
                 contentDescription = if (open) "收起" else "展开"
             }
         }
@@ -976,10 +983,19 @@ private class QqDrawerPortrait(private val source: Drawable) : Drawable() {
     override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
 
-private class FadingDrawerArtwork(context: android.content.Context, edge: Int) : ImageView(context) {
-    private val fade = Paint().apply {
-        shader = LinearGradient(0f, 0f, 0f, edge.toFloat(), Color.TRANSPARENT, Color.WHITE, Shader.TileMode.CLAMP)
-        xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+private class FadingDrawerArtwork(
+    context: android.content.Context, private val edge: Int, private val fromTop: Boolean,
+) : ImageView(context) {
+    private val fade = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        val span = minOf(edge, h.coerceAtLeast(1)).toFloat()
+        fade.shader = if (fromTop) {
+            LinearGradient(0f, 0f, 0f, span, Color.TRANSPARENT, Color.WHITE, Shader.TileMode.CLAMP)
+        } else {
+            LinearGradient(0f, h - span, 0f, h.toFloat(), Color.WHITE, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        }
     }
 
     override fun onDraw(canvas: Canvas) {

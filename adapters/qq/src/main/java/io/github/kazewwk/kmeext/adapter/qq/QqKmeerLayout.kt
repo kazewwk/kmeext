@@ -197,11 +197,12 @@ internal fun ThemeView.qqSecondarySurface(): SurfaceStyle {
 }
 
 internal fun ThemeView.qqQzsStatusBar(surface: SurfaceStyle): SurfaceStyle {
+    if (dark) return surface.copy(statusBar = SurfaceStatusBar(
+        StateValue(ThemeColor(darkPanelColor())), BarStyle.LIGHT,
+    ))
     val current = surface.statusBar
-    val icons = current?.icons ?: if (dark) BarStyle.LIGHT
-        else BarStyle.DARK
-    val useWhiteInk = icons == BarStyle.LIGHT ||
-        icons == BarStyle.AUTO && dark
+    val icons = current?.icons ?: BarStyle.DARK
+    val useWhiteInk = icons == BarStyle.LIGHT
     val ink = if (useWhiteInk) Color.WHITE else Color.BLACK
     val fallback = if (useWhiteInk) 0xff191c1e.toInt() else Color.WHITE
     val color = current?.color?.normal?.argb

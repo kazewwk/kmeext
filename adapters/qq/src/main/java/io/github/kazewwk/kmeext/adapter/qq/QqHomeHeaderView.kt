@@ -93,10 +93,8 @@ internal class QqHomeHeaderView(
     fun ensureLogoContrast(activity: Activity) {
         val (logo, source) = monochromeLogo ?: return
         val body = theme.model.color("textPrimary") ?: ThemeColor(0xfff3f1f6.toInt())
-        // The Flan logo sits on an authored decoration layered in front of the wallpaper.
-        val backdrop = if (module == "scarlet") theme.qqHomePanelColor() else null
         runtime.ctx.style(activity, Feature.ICONS) { styler ->
-            styler.readableIconTint(logo, StateValue(body), source, backdrop)
+            styler.readableIconTint(logo, StateValue(body), source, theme.qqHomePanelColor())
         }
     }
 

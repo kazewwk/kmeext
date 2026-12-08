@@ -46,4 +46,19 @@ class WallpaperDarkeningTest {
         assertTrue(WallpaperDarkening.measure(opening, opacity).within(limits))
         assertTrue(WallpaperDarkening.measure(opening, opacity - 1).brightestArea > 40)
     }
+    @Test fun themedVeilAdaptsToBrightAndNearBlackArtwork() {
+        val panel = 0xff302430.toInt()
+        val limits = WallpaperDarkening.Limits.THEMED
+        val pale = IntArray(1000) { 0xfff1ceda.toInt() }
+        val charcoal = IntArray(1000) { 0xff000000.toInt() }
+        val alphas = listOf(pale, charcoal).map { image ->
+            val alpha = WallpaperDarkening.requiredAlpha(image, limits = limits, tint = panel)
+            val visible = WallpaperDarkening.measure(image, alpha, panel)
+            assertTrue(visible.mean in 14.0..22.0)
+            assertTrue(visible.brightestPixel <= 35)
+            alpha
+        }
+        assertTrue(alphas.all { it in 1..255 })
+        assertTrue(alphas[0] != alphas[1])
+    }
 }

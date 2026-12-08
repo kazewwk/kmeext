@@ -711,18 +711,22 @@ class WindowDecorator internal constructor(
                     val placed = if (custom != null) custom(parent, decoration) ?: return@mapNotNull null else decoration
                     val spec = mapper.decoration(placed) ?: return@mapNotNull null
                     val fillsQqChat = qqChatModule != null && placed.width == null && placed.height == null
+                    val isWechatChatBackdrop = behindWechatChat(placed)
+                    val tone = theme?.takeIf { it.dark }?.darkPanelColor(generation?.light)
                     val fitted = when {
                         fillsQqChat -> {
-                            val tone = theme?.takeIf { it.dark }?.darkPanelColor(generation?.light)
                             val inset = if (qqChatModule == "breeze" && spec.insetDp == io.github.kazewwk.kmeext.render.Insets()) {
                                 io.github.kazewwk.kmeext.render.Insets(7f, 0f, 7f, 70f)
                             } else spec.insetDp
-                            spec.copy(fillBounds = true, colorMultiplier = tone ?: spec.colorMultiplier, insetDp = inset)
+                            spec.copy(fillBounds = true, colorMultiplier = tone ?: spec.colorMultiplier, insetDp = inset,
+                                imageOpacity = if (tone != null) .42f else spec.imageOpacity)
                         }
                         custom != null -> spec
-                        else -> layout.headerDecoration(parent, header, spec) ?: return@mapNotNull null
+                        else -> layout.headerDecoration(parent, header, spec)?.let {
+                            if (isWechatChatBackdrop && tone != null) it.copy(colorMultiplier = tone) else it
+                        } ?: return@mapNotNull null
                     }
-                    val layer = if (behindWechatChat(placed) || fillsQqChat) ParticleLayer.BACK else placed.layer
+                    val layer = if (isWechatChatBackdrop || fillsQqChat) ParticleLayer.BACK else placed.layer
                     Triple(layer, fitted, placed.paintOrder)
                 }.sortedBy { it.third }.groupBy({ it.first }, { it.second })
                 .filterValues { it.isNotEmpty() }
@@ -884,14 +888,16 @@ class WindowDecorator internal constructor(
     }
 
     private fun BackgroundLayer.withDarkWallpaper(tint: Int): BackgroundLayer {
-        if (foreground || (spec as? BackgroundSpec.Image)?.particleScale != null) return this
+        if (foreground && spec !is BackgroundSpec.Image || (spec as? BackgroundSpec.Image)?.particleScale != null) return this
         val dark = when (val value = spec) {
             is BackgroundSpec.Color -> BackgroundSpec.Color(tint and 0x00ffffff or (value.color and 0xff000000.toInt()))
             is BackgroundSpec.Image -> value.copy(dim = 0f)
             is BackgroundSpec.Layers -> value.copy(layers = value.layers.map { it.withDarkWallpaper(tint) })
             else -> value
         }
-        return copy(spec = dark)
+        // Static wall artwork belongs below the veil. Particle layers retain their own z-order.
+        val ceiling = if (dark is BackgroundSpec.Image && timing.enter != LayerEnter.NONE) darkArtworkCeiling(tint) else null
+        return copy(spec = dark, foreground = false, imageColorCeiling = ceiling)
     }
 
     private fun darkQqChatModule(): String? {

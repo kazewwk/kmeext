@@ -85,7 +85,7 @@ internal fun screenshotManager(
         HostState(HostApp.WECHAT, true, "微信", "8.0.80", 3220, true,
             Adaptation(Adaptation.Status.PARTIAL, 37, 39, emptyList(), 1_764_900_000_000),
             SafeModeState(SafeModeState.Level.REDUCED, null, 1_764_900_000_000), 1_764_900_000_000, 42),
-    )) else FakeKmeextManager(themes = catalog)
+    ).let { if (elderlyQq) it.take(1) else it }) else FakeKmeextManager(themes = catalog)
     val repo = ThemeResolver(InMemoryThemeRepository(loaded.values))
     return object : KmeextManager by fake {
         override val themes: ThemeLibrary = object : ThemeLibrary by fake.themes {

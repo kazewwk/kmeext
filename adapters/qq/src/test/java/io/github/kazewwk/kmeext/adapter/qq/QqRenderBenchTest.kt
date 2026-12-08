@@ -2173,6 +2173,83 @@ class QqRenderBenchTest {
         }
     }
 
+    @Test fun captureIntegratedSurfaceRules() {
+        assumeTrue(phase == "after" && suffix == "integ3b")
+        val originals = KmeerReferenceAssets(File(checkNotNull(System.getProperty("kmeext.qq.referenceDir"))))
+        val output = File(checkNotNull(System.getProperty("kmeext.qq.shotDirectory"))).apply { mkdirs() }
+        val prepared = File(checkNotNull(System.getProperty("kmeext.qq.samplesConverted")))
+        val samples = mapOf("hana" to "无漂浮", "scarlet" to "静态").map { (module, marker) ->
+            val variants = checkNotNull(prepared.resolve(module).listFiles(File::isDirectory)).map { LoadedTheme.load(it.toPath()) }
+            variants.single { marker in it.manifest.name.get() }.also { match ->
+                variants.filterNot { it === match }.forEach { it.source.close() }
+            }
+        }
+        val captures = setOf("chat-rrine-dark", "contacts-hana-dark", "forward-hana-dark", "drawer-rrine-dark",
+            "home-hana-dark", "miniapps-on", "drawer-hana-light", "drawer-rrine-light", "drawer-amai-dark", "drawer-scarlet-light")
+        val requestedThemes = System.getProperty("kmeext.qq.shotThemes").orEmpty().split(',').filter(String::isNotBlank)
+        val requestedPages = System.getProperty("kmeext.qq.shotPages").orEmpty().split(',').filter(String::isNotBlank)
+        val pages = listOf("home", "contacts", "assistant", "forward", "drawer", "chat", "miniapps")
+        val issues = mutableListOf<String>()
+        try {
+            withThemes { loaded ->
+                val resolver = ThemeResolver(InMemoryThemeRepository(loaded + samples))
+                val themes = bases.associateWith { resolver.resolve("kmeer.compat.$it") } +
+                    mapOf("miku" to resolver.resolve(samples[0]), "marisa" to resolver.resolve(samples[1]))
+                Host(temp.root, themes.getValue("hana")).use { host ->
+                    for ((name, theme) in themes.filterKeys { requestedThemes.isEmpty() || it in requestedThemes }) {
+                        val module = checkNotNull(theme.view(HostTarget.QQ).model.layout.getValue("main").kmeerModule)
+                        val sampleName = when (name) {
+                            "miku" -> samples[0].manifest.name.get()
+                            "marisa" -> samples[1].manifest.name.get()
+                            else -> null
+                        }
+                        for (dark in listOf(false, true)) {
+                            RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
+                            for (page in pages.filter { requestedPages.isEmpty() || it in requestedPages }) {
+                                val key = "$page-$name-${if (dark) "dark" else "light"}"
+                                val miniapps = page == "miniapps"
+                                val screen = if (miniapps) "home-n8" else page
+                                val referenceScreen = if (miniapps) "home-open" else screen
+                                host.publish(theme, KmeerLab(display = KmeerLab.Display(pullDownMiniApps = miniapps)))
+                                val fixture = host.show(screen, dark)
+                                if (miniapps) pullMiniApps(fixture)
+                                host.awaitArtwork(500)
+                                if (page == "drawer") host.awaitNavigation()
+                                val content = host.activity.findViewById<View>(android.R.id.content)
+                                val miniCapture = miniapps && name == "hana" && !dark
+                                val wxReference = dark && page == "chat" && name == "miku"
+                                if (key in captures || miniCapture || wxReference) {
+                                    val reference = host.newFixture(referenceScreen, false)
+                                    val source = originals.source(module, sampleName, qhd = true)
+                                    val renderer = KmeerRenderReference(theme, theme.view(HostTarget.QQ), reference, source)
+                                    if (miniapps) renderer.assembleOpenMiniApps() else renderer.assemble(referenceScreen)
+                                    host.layout(reference.root, content.width, content.height)
+                                    val file = if (miniCapture) "miniapps-on" else key
+                                    save(output.resolve("$file.png"), content, reference.root,
+                                        bottom = if (miniCapture) fixture.dp(690) else content.height,
+                                        caption = "$name · ${if (dark) "dark" else "light"}")
+                                }
+                                val root = when (page) {
+                                    "miniapps" -> checkNotNull(fixture.panel)
+                                    "drawer" -> checkNotNull(content.findViewWithTag("kmeext-drawer"))
+                                    else -> fixture.root
+                                }
+                                issues += io.github.kazewwk.kmeext.visuallint.SceneSurfaceChecks.inspect(root, dark)
+                                    .map { "$key $it" }
+                                host.assertNoHostErrors(key)
+                            }
+                        }
+                    }
+                }
+            }
+        } finally {
+            samples.forEach { it.source.close() }
+        }
+        val report = output.resolve("surface-violations.txt")
+        report.writeText(issues.joinToString("\n"))
+        assertTrue(issues.take(25).joinToString("\n"), issues.isEmpty())
+    }
+
     private fun auditBubbleClearance(actual: QqRenderFixture, reference: QqRenderFixture, scene: String) {
         val density = actual.activity.resources.displayMetrics.density
         val edgeSampler = KmeerBubbleEdges()
@@ -3384,13 +3461,15 @@ class QqRenderBenchTest {
             host.awaitArtwork(650)
             val hint = checkNotNull(miniApps.panel).tree().filterIsInstance<TextView>()
                 .single { it.text.toString() == "下滑查看全部" }
-            assertFalse(hint.background is QqCaptionSurface)
-            val density = hint.resources.displayMetrics.density
-            assertEquals(2 * density, hint.shadowRadius, .01f)
-            assertEquals(0f, hint.shadowDx, .01f)
-            assertEquals(density, hint.shadowDy, .01f)
-            assertEquals(102, Color.alpha(hint.shadowColor))
-            assertEquals(hint.currentTextColor xor 0x00ffffff, hint.shadowColor or Color.BLACK)
+            assertNull(hint.background)
+            if (hint.shadowRadius > 0f) {
+                val density = hint.resources.displayMetrics.density
+                assertEquals(2 * density, hint.shadowRadius, .01f)
+                assertEquals(0f, hint.shadowDx, .01f)
+                assertEquals(density, hint.shadowDy, .01f)
+                assertEquals(102, Color.alpha(hint.shadowColor))
+                assertEquals(hint.currentTextColor xor 0x00ffffff, hint.shadowColor or Color.BLACK)
+            }
             if (output != null && originals != null) {
                 val content = host.activity.findViewById<View>(android.R.id.content)
                 val reference = host.newFixture("home-open", false)
@@ -4149,8 +4228,8 @@ class QqRenderBenchTest {
                         host.awaitArtwork()
                         val hint = checkNotNull(home.panel).tree().filterIsInstance<TextView>()
                             .single { it.text.toString() == "下滑查看全部" }
-                        assertFalse(hint.background is QqCaptionSurface)
-                        assertTrue(hint.shadowRadius > 0f)
+                        assertNull(hint.background)
+                        assertEquals(0f, hint.shadowRadius, .01f)
                         host.assertNoHostErrors(sample.manifest.name.get())
                     }
                 }
@@ -5168,7 +5247,7 @@ class QqRenderBenchTest {
         val cleanContacts = suffix == "qqnav-n6b"
         val width = if (cleanContacts || suffix in setOf(
                 "r3", "dark", "qq4", "qqnav", "qqnav-n4b", "qqnav-n4c", "qqnav-n7b", "qqnav-n7c", "qqnav-n9", "qqnav-n10", "qqnav-n11", "qqnav-n12",
-                "fidelity2", "fidelity3", "qqchat-all", "fidelity5", "fidelity6", "fidelity7", "fidelity9", "integ3a",
+                "fidelity2", "fidelity3", "qqchat-all", "fidelity5", "fidelity6", "fidelity7", "fidelity9", "integ3a", "integ3b",
             )) 1080 / columns
             else if (reference == null) 620 else 600
         val scale = width.toFloat() / kmeext.width

@@ -131,7 +131,8 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
             val backing = (parent as? View)?.background as? ColorDrawable
             canvas.drawColor(layer.darkeningSurface(backing?.color))
             canvas.scale(sampleWidth.toFloat() / width, sampleHeight.toFloat() / height)
-            layer.drawBackdrop(canvas, 1f, stable = true, forDarkening = true)
+            if (limits == WallpaperDarkening.Limits.THEMED) layer.drawBeforeVeil(canvas)
+            else layer.drawBackdrop(canvas, 1f, stable = true, forDarkening = true)
             val pixels = IntArray(sampleWidth * sampleHeight)
             sample.getPixels(pixels, 0, sampleWidth, 0, 0, sampleWidth, sampleHeight)
             val opening = exposedOpening()
@@ -451,10 +452,11 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
         } else emptyList()
         private val foreground = layer.foreground || (spec as? BackgroundSpec.Image)?.particleScale != null
         private val imageDim = if (foreground) 0f else (spec as? BackgroundSpec.Image)?.dim?.coerceIn(0f, 1f) ?: 0f
-        private val imageDimFilter = if (inGroup && imageDim > 0f) {
-            val channel = ((1f - imageDim) * 255).roundToInt()
-            LightingColorFilter(Color.rgb(channel, channel, channel), 0)
-        } else null
+        private val imageDimFilter = layer.imageColorCeiling?.let { LightingColorFilter(it, 0) }
+            ?: if (inGroup && imageDim > 0f) {
+                val channel = ((1f - imageDim) * 255).roundToInt()
+                LightingColorFilter(Color.rgb(channel, channel, channel), 0)
+            } else null
         val wallpaperTint = layer.wallpaperTint
         private fun veilColor(alpha: Int) =
             if (alpha == 0) Color.TRANSPARENT else (wallpaperTint and 0x00ffffff) or (alpha shl 24)
@@ -473,7 +475,10 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
         } else null
         private val maskIndex = group.indexOfFirst { it.foreground }.takeIf { it >= 0 } ?: group.size
         private var parallax: ParallaxWallpaperView? = null
-        private val motion = LayerMotion(this) { changed(false) }
+        private val motion = LayerMotion(this) {
+            changed(false)
+            if (alpha >= 1f) scheduleAdaptiveMeasurement()
+        }
         private val containerTiming = if (spec is BackgroundSpec.Video) layer.timing.copy(enter = LayerEnter.NONE) else layer.timing
         private val particles = (spec as? BackgroundSpec.Image)?.let { image ->
             image.particleScale?.let { scale ->
@@ -760,6 +765,7 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
                     if (crossfade == 1f) outgoing = null
                     invalidate()
                     changed(crossfade == 1f)
+                    if (crossfade == 1f) scheduleAdaptiveMeasurement()
                 }
                 start()
             }
@@ -771,6 +777,24 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
             is BackgroundSpec.Video -> spec.placement
             is BackgroundSpec.Slideshow -> spec.placement
             else -> Placement()
+        }
+
+        private var samplingVeil = false
+
+        fun drawBeforeVeil(canvas: Canvas) {
+            samplingVeil = true
+            try {
+                draw(canvas)
+            } finally {
+                samplingVeil = false
+            }
+        }
+
+        override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
+            if (samplingVeil && (child === maskView || child === particles || child is Layer && child.foreground)) {
+                return false
+            }
+            return super.drawChild(canvas, child, drawingTime)
         }
 
         override fun onDraw(canvas: Canvas) {

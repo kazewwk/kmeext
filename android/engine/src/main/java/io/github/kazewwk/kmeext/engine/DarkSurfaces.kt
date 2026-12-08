@@ -15,6 +15,9 @@ fun ThemeView.darkPanelColor(light: ThemeView? = null, alpha: Int = 255): Int {
     return ThemeColor.argb(alpha, panel.red, panel.green, panel.blue).argb
 }
 
+/** Keep details on a fading wallpaper inside the same dark range before its veil settles. */
+internal fun darkArtworkCeiling(panel: Int) = surfaceAtLightness(ThemeColor(panel), 29.0).argb
+
 fun raisedDarkPanelColor(artwork: Int, panel: Int): Int {
     val base = ThemeColor(panel)
     val source = ThemeColor(artwork)

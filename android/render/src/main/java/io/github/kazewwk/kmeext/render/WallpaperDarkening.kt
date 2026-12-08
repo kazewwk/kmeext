@@ -20,27 +20,30 @@ object WallpaperDarkening {
         tint: Int = 0xff000000.toInt(),
     ): Int {
         if (pixels.isEmpty()) return 0
-        val initial = measure(pixels)
-        val brighten = limits == Limits.THEMED && initial.mean < 14.0
         var lo = 0
         var hi = 255
         while (lo < hi) {
             val alpha = (lo + hi) / 2
             // Apply the brightest-2% limit to the visible opening as well as the whole frame.
             val composed = measure(pixels, alpha, tint)
-            if (composed.within(limits) && (!brighten || composed.mean >= 14.0) &&
-                measure(exposedRegion, alpha, tint).within(limits)) hi = alpha
+            if (composed.within(limits) &&
+                (exposedRegion.isEmpty() || measure(exposedRegion, alpha, tint).within(limits))) hi = alpha
             else lo = alpha + 1
         }
         return lo
     }
 
-    data class Lightness(val mean: Double, val brightestArea: Double) {
-        fun within(limits: Limits): Boolean = mean <= limits.mean && brightestArea <= limits.brightestArea
+    data class Lightness(val mean: Double, val brightestArea: Double, val brightestPixel: Double) {
+        fun within(limits: Limits): Boolean {
+            if (limits == Limits.THEMED) {
+                return mean in 14.0..limits.mean && brightestPixel <= limits.brightestArea
+            }
+            return mean <= limits.mean && brightestArea <= limits.brightestArea
+        }
     }
 
     fun measure(pixels: IntArray, alpha: Int = 0, tint: Int = 0xff000000.toInt()): Lightness {
-        if (pixels.isEmpty()) return Lightness(0.0, 0.0)
+        if (pixels.isEmpty()) return Lightness(0.0, 0.0, 0.0)
         val keep = 255 - alpha
         fun channels(value: Int) = IntArray(256) { (it * keep + value * alpha + 127) / 255 }
         val red = channels(tint shr 16 and 255)
@@ -48,9 +51,11 @@ object WallpaperDarkening {
         val blue = channels(tint and 255)
         val bins = IntArray(1001)
         var sum = 0.0
+        var brightestPixel = 0.0
         for (color in pixels) {
             val l = lightness(color, red, green, blue)
             sum += l
+            brightestPixel = maxOf(brightestPixel, l)
             // An upper-rounded histogram keeps the brightest-region limit conservative.
             bins[kotlin.math.ceil(l * 10).toInt().coerceIn(0, 1000)]++
         }
@@ -63,7 +68,7 @@ object WallpaperDarkening {
             remaining -= take
             if (remaining <= 0) break
         }
-        return Lightness(sum / pixels.size, brightest / area)
+        return Lightness(sum / pixels.size, brightest / area, brightestPixel)
     }
 
     private fun lightness(color: Int, red: IntArray, green: IntArray, blue: IntArray): Double {

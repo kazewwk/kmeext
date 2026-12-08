@@ -7,16 +7,23 @@ import io.github.kazewwk.kmeext.ui.home.HomeScreen
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import io.github.kazewwk.kmeext.manager.api.KmeerScanEntry
+import io.github.kazewwk.kmeext.manager.api.KmeerModule
 import io.github.kazewwk.kmeext.ui.library.ScanContent
 import io.github.kazewwk.kmeext.ui.library.ScanState
 import io.github.kazewwk.kmeext.ui.settings.AboutScreen
 import org.junit.Test
 
 class ManagerInteg3ScreenshotTest : KmeerManagerCapture() {
+    @Test fun drawerIntentDestinationOpensTheSelectedThemeModule() {
+        app(false, Routes.module(KmeerModule.HANA), screenshotManager())
+        compose.onAllNodesWithText("花翼")[0].assertIsDisplayed()
+    }
+
     @Test fun elderlyHomeLight() {
-        content(false, moduleManager(reportedHosts = true, elderlyQq = true)) { HomeScreen({}, {}, {}) }
+        content(false, screenshotManager(reportedHosts = true, elderlyQq = true)) { HomeScreen({}, {}, {}) }
         compose.onNodeWithText("透明背景已暂停").assertIsDisplayed()
         compose.onNodeWithText("QQ 处于长辈模式").assertIsDisplayed()
+        compose.onNodeWithText("关闭长辈模式", substring = true).assertIsDisplayed()
         capture("manager-home-elderly", false)
     }
 

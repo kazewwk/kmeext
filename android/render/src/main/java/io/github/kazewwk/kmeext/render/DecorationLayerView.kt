@@ -26,6 +26,7 @@ data class DecorationSpec(
     val timing: LayerTiming = LayerTiming(),
     val fillBounds: Boolean = false,
     val imageDim: Float = 0f,
+    val imageOpacity: Float = 1f,
     val ninePatch: Boolean = false,
     val colorMultiplier: Int? = null,
     val preserveColoredDetails: Boolean = false,
@@ -175,7 +176,8 @@ class DecorationLayerView(
 
         override fun onDraw(canvas: Canvas) {
             val image = bitmap ?: return
-            paint.alpha = if (spec.fadeOnScroll) ((1f - progress) * 255).roundToInt() else 255
+            val scrollAlpha = if (spec.fadeOnScroll) 1f - progress else 1f
+            paint.alpha = (spec.imageOpacity * scrollAlpha * 255).roundToInt()
             val save = canvas.save()
             canvas.clipRect(region)
             paint.shader = shader
