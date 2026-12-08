@@ -56,7 +56,7 @@ val qqInputFallbacks = tasks.register<PackQqInputFallbacks>("packQqInputFallback
         from(rootProject.layout.projectDirectory.dir("themes/kmeer.compat.$module/assets/kmeer")) {
             include("side_top_*.qhd.*", "side_bottom_*.qhd.*", "side_center_*.qhd.*",
                 "side_card_*.qhd.*", "side_head_fg.qhd.*", "side_slide_control_ico.qhd.*", "side_main_bg_2.qhd.*",
-                "side_bar_*.qhd.*", "side_name_bg.qhd.*", "side_top_re_ico.qhd.*", "side_menu_assist_bg.qhd.*")
+                "side_bar_*.qhd.*", "side_name_bg.qhd.*", "side_top_re_ico.qhd.*", "side_menu_assist_bg.qhd.*", "side_more.svg")
             into("kmeext-qq-drawer/$module")
         }
     }

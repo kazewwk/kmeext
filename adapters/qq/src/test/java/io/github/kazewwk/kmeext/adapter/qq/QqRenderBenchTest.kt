@@ -971,6 +971,10 @@ class QqRenderBenchTest {
                 val root = host.activity.findViewById<View>(android.R.id.content)
                 val drawer = checkNotNull(root.findViewWithTag<View>("kmeext-drawer")) { module }
                 val intents = shadowOf(host.activity)
+                val close = drawer.findViewWithTag<View>("kmeext-drawer:close")
+                assertEquals(module, module in setOf("hana", "amai", "ocha"), close != null)
+                verifyDrawerMoreIcon(module, drawer)
+                verifyDrawerMorePosition(module, drawer, root)
 
                 fun press(view: View) {
                     view.requestRectangleOnScreen(Rect(0, 0, view.width, view.height), true)
@@ -1015,12 +1019,74 @@ class QqRenderBenchTest {
                     pressExtra(item)
                     assertEquals("qq.fixture.drawer.${item.removePrefix("QQ ")}", intents.nextStartedActivity.action)
                 }
-                pressTag("close")
+                assertTrue("$module native back", root.dispatchKeyEvent(
+                    android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_BACK)))
                 host.awaitNavigation()
                 assertNull("$module close", root.findViewWithTag<View>("kmeext-drawer"))
                 host.assertNoHostErrors(module)
             }
         }
+    }
+
+    private fun verifyDrawerMoreIcon(module: String, drawer: View) {
+        val more = checkNotNull(drawer.findViewWithTag<View>("kmeext-drawer:more")) { module }
+        val icon = more.tree().filterIsInstance<ImageView>().first()
+        val drawable = checkNotNull(icon.drawable)
+        assertNull("$module drawable filter", drawable.colorFilter)
+        assertNull("$module image tint", icon.imageTintList)
+        val expected = checkNotNull(qqFilledSvgPaths("/kmeext-qq-drawer/$module/side_more.svg").lastOrNull()).second
+        val area = Rect(drawable.bounds)
+        val bitmap = Bitmap.createBitmap(50, 50, Bitmap.Config.ARGB_8888)
+        try {
+            drawable.setBounds(0, 0, 50, 50)
+            drawable.draw(Canvas(bitmap))
+            assertEquals("$module authored ink", expected, bitmap.getPixel(25, 25))
+        } finally {
+            drawable.bounds = area
+            bitmap.recycle()
+        }
+    }
+
+    private fun verifyDrawerMorePosition(module: String, drawer: View, root: View) {
+        fun control(role: String) = checkNotNull(drawer.findViewWithTag<View>("kmeext-drawer:$role")) { "$module $role" }
+        fun x(view: View) = IntArray(2).also(view::getLocationInWindow)[0]
+        fun y(view: View) = IntArray(2).also(view::getLocationInWindow)[1]
+        val more = control("more")
+        val clock = control("checkIn")
+        when (module) {
+            "hana" -> {
+                val lab = control("lab")
+                assertEquals(y(lab), y(more))
+                assertEquals(lab.width, more.width)
+                assertEquals(x(clock) - x(lab), x(lab) - x(more))
+            }
+            "usagi", "ocha" -> {
+                assertEquals(y(clock), y(more))
+                assertEquals(clock.width, more.width)
+                assertTrue(x(more) > x(clock))
+            }
+            "rrine" -> {
+                assertEquals(x(clock), x(more))
+                assertEquals(clock.height, more.height)
+                assertEquals(y(clock) + clock.height, y(more))
+            }
+            "scarlet" -> {
+                val mod = control("mod") as ViewGroup
+                assertEquals(x(mod), x(more))
+                val words = (more as ViewGroup).getChildAt(3)
+                assertEquals(x(mod.getChildAt(3)), x(words))
+            }
+            "amai", "breeze" -> {
+                val previous = control(if (module == "amai") "help" else "groups")
+                assertSame(previous.parent, more.parent)
+                assertEquals(previous.height, more.height)
+                assertEquals(y(previous) + previous.height, y(more))
+            }
+        }
+        more.requestRectangleOnScreen(Rect(0, 0, more.width, more.height), true)
+        tap(root, more)
+        assertNotNull("$module overflow", drawer.findViewWithTag<View>("kmeext-drawer-more-panel"))
+        assertTrue(root.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_BACK)))
     }
 
     @Test fun drawerBindingFailureRetainsNativeControls() = withThemes { loaded ->

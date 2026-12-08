@@ -649,20 +649,24 @@ internal fun qqFlanBaseIcon(resources: Resources, slot: String): Drawable? =
     QqKmeerNavigationView::class.java.getResourceAsStream("/kmeext-qq-home/home_popmenu_ico_$slot.qhd.png")
         ?.use { BitmapFactory.decodeStream(it) }?.let { BitmapDrawable(resources, it) }
 
-private val qqChannelPaths: List<Pair<Path, Int>> by lazy {
-    // The packaged SVG uses a 50 by 50 viewport and only filled paths.
-    checkNotNull(QqKmeerNavigationView::class.java.getResourceAsStream("/kmeext-qq-home/home_popmenu_ico_channel.svg")).use {
+private val qqChannelPaths by lazy {
+    qqFilledSvgPaths("/kmeext-qq-home/home_popmenu_ico_channel.svg")
+}
+
+internal fun qqFilledSvgPaths(resource: String): List<Pair<Path, Int>> =
+    checkNotNull(QqKmeerNavigationView::class.java.getResourceAsStream(resource)) { resource }.use {
         val parser = Xml.newPullParser().apply { setInput(it, "UTF-8") }
         buildList {
             while (parser.next() != XmlPullParser.END_DOCUMENT) {
                 if (parser.eventType == XmlPullParser.START_TAG && parser.name == "path") {
                     val path = checkNotNull(PathParser.createPathFromPathData(parser.getAttributeValue(null, "d")))
-                    add(path to Color.parseColor(parser.getAttributeValue(null, "fill")))
+                    val color = Color.parseColor(parser.getAttributeValue(null, "fill"))
+                    val alpha = parser.getAttributeValue(null, "fill-opacity")?.toFloat() ?: 1f
+                    add(path to ((color and 0x00ffffff) or ((Color.alpha(color) * alpha).roundToInt() shl 24)))
                 }
             }
         }
     }
-}
 
 internal fun qqChannelIcon(size: Int, onDisc: Boolean = false): Drawable =
     navigationGlyph(size, onDisc, qqChannelPaths)
@@ -686,7 +690,7 @@ private val qqFlanAddPaths: List<Pair<Path, Int>> by lazy {
 private fun qqHomeAddIcon(size: Int, onDisc: Boolean, flan: Boolean): Drawable =
     navigationGlyph(size, onDisc, if (flan) qqFlanAddPaths else qqHomeAddPaths)
 
-private fun navigationGlyph(size: Int, onDisc: Boolean, paths: List<Pair<Path, Int>>): Drawable = object : Drawable() {
+internal fun navigationGlyph(size: Int, onDisc: Boolean, paths: List<Pair<Path, Int>>): Drawable = object : Drawable() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     // The floating tab bitmaps have a white disc and a soft black shadow inside their transparent margins.
     private val discShadow = if (onDisc) Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -712,7 +716,7 @@ private fun navigationGlyph(size: Int, onDisc: Boolean, paths: List<Pair<Path, I
         }
         for ((path, color) in paths) {
             paint.color = color
-            paint.alpha = opacity
+            paint.alpha = (Color.alpha(color) * opacity + 127) / 255
             canvas.drawPath(path, paint)
         }
         canvas.restoreToCount(saved)
@@ -722,6 +726,8 @@ private fun navigationGlyph(size: Int, onDisc: Boolean, paths: List<Pair<Path, I
         opacity = alpha
         invalidateSelf()
     }
+    override fun getColorFilter(): ColorFilter? = paint.colorFilter
+
     override fun setColorFilter(colorFilter: ColorFilter?) {
         paint.colorFilter = colorFilter
         discShadow?.colorFilter = colorFilter

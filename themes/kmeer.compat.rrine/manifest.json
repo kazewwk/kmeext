@@ -3,7 +3,7 @@
   "id": "kmeer.compat.rrine",
   "name": "Kmeer rrine",
   "version": "3.14.4",
-  "versionCode": 7,
+  "versionCode": 8,
   "kind": "base",
   "targets": [
     "qq",
