@@ -38,6 +38,7 @@ import io.github.kazewwk.kmeext.adapter.qq.QqTabDestination.MESSAGE
 import io.github.kazewwk.kmeext.adapter.qq.QqTabDestination.SPACE
 import io.github.kazewwk.kmeext.render.NinePatchFactory
 import io.github.kazewwk.kmeext.theme.ThemeView
+import io.github.kazewwk.kmeext.engine.darkPanelColor
 import io.github.kazewwk.kmeext.theme.model.Background
 import io.github.kazewwk.kmeext.theme.model.ColorContrast
 import io.github.kazewwk.kmeext.theme.model.IconSpec
@@ -63,6 +64,7 @@ internal class QqKmeerNavigationView(
 ) : FrameLayout(context), QqNavigationLayer {
     private val density = resources.displayMetrics.density
     private val dark = theme.dark
+    private val iconPlateHue = theme.darkPanelColor()
     private val paper = if (dark) qqSurfaceColor(null, true) else Color.WHITE
     private val accent = (theme.model.color("iconSelected") ?: theme.model.color("accent")
         ?: theme.model.color("primary"))?.argb ?: 0xff943650.toInt()
@@ -326,16 +328,25 @@ internal class QqKmeerNavigationView(
                 }
             }
             cell.addView(control, LayoutParams(size, size, Gravity.CENTER))
+            val art = control.getChildAt(0) as ImageView
+            val artwork = railArtwork(art.drawable, size)
+            val x = padding + ((width - 2 * padding) * (index + .5f) / stock.size).toInt()
+            val underlay = if (dark) Color.WHITE else Color.BLACK
+            if (!dark) artwork.pigment?.let { pigment ->
+                val surface = railSurface.colorAt(width, height, x, height / 2, underlay)
+                if (ColorContrast.ratio(pigment, surface) < 3.0) {
+                    val backing = qqReadableColor(surface.argb, pigment.argb, 3.4)
+                    control.background = android.graphics.drawable.InsetDrawable(rounded(backing, size), dp(6))
+                    control.setPadding(0, 0, 0, 0)
+                }
+            }
             if (control.isSelected) {
-                val artwork = railArtwork((control.getChildAt(0) as ImageView).drawable, size)
                 val dotSize = dp(6)
                 val requestedTop = (height - size) / 2 + artwork.bottom + dp(6)
                 val dotTop = minOf(requestedTop, height - dotSize)
                 control.translationY = (dotTop - requestedTop).toFloat()
-                val x = padding + ((width - 2 * padding) * (index + .5f) / stock.size).toInt()
                 // Measure translucent rails over the backing that gives the dot the least contrast in this mode.
-                val surface = railSurface.colorAt(width, height, x, dotTop + dotSize / 2,
-                    if (dark) Color.WHITE else Color.BLACK)
+                val surface = railSurface.colorAt(width, height, x, dotTop + dotSize / 2, underlay)
                 val color = railDotColor(artwork.pigment ?: primary, surface)
                 cell.addView(View(context).apply {
                     tag = "qq-navigation-selected-dot"
@@ -602,7 +613,7 @@ internal class QqKmeerNavigationView(
     }
 
     private fun icon(drawable: Drawable) = ImageView(context).apply {
-        setImageDrawable(drawable)
+        setImageDrawable(drawable.qqReadableOperationPlate(resources, iconPlateHue))
         scaleType = ImageView.ScaleType.FIT_CENTER
     }
 
