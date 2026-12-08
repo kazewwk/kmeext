@@ -587,7 +587,7 @@ class QqRenderBenchTest {
                                     it.editor?.setText(input)
                                     it.editor?.isCursorVisible = false
                                     KmeerRenderReference(theme, theme.view(HostTarget.QQ), it, source, lab).assemble("chat-enabled")
-                                    host.layout(it.root)
+                                    host.layout(it.root, content.width, content.height)
                                 }
                                 if (ratio < 4.5) {
                                     save(File(destination, "../.$sampleId-$name-$mode-failed.png"), content, reference.root, name)

@@ -264,9 +264,7 @@ internal class KmeerRenderReference(
         }?.forEach { it.background = null }
         (page.title?.parent as? View)?.background = rawDrawable("chat_titlebar_bg")
             ?: drawable(model.components.titleBar?.background)
-        val titleInk = original?.setting("chat_title_text_color")?.let { runCatching { Color.parseColor(it) }.getOrNull() }
-            ?: 0xff666666.toInt()
-        page.title?.setTextColor(titleInk)
+        page.title?.setTextColor(0xff666666.toInt())
         val input = model.components.inputBar
         page.composer?.background = drawable(input?.background)
         val editor = page.editor
@@ -375,6 +373,12 @@ internal class KmeerRenderReference(
                 runCatching { Color.parseColor(it) }.getOrNull()
             } ?: 0x88444444.toInt())
             editor.highlightColor = 0x66f57882
+            if (editor.text.toString().startsWith('@')) {
+                val accent = original?.setting("chat_edit_at_text_color")?.let { runCatching { Color.parseColor(it) }.getOrNull() }
+                    ?: kmeerMentionAccent(0xff1561af.toInt())
+                editor.text?.setSpan(android.text.style.ForegroundColorSpan(accent), 0, editor.text.length,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
         }
         if (lab.display?.cameraEntry == false) page.shortcuts?.tree()?.firstOrNull {
             it.contentDescription == "拍摄"
