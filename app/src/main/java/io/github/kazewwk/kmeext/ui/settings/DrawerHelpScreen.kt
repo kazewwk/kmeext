@@ -48,7 +48,7 @@ internal fun DrawerHelpScreen() {
                 ListRow(
                     stringResource(R.string.drawer_help_installation),
                     icon = Icons.AutoMirrored.Outlined.MenuBook,
-                    onClick = { uri.openUri("https://github.com/kazewwk/velum/blob/main/README.md#安装与改名迁移") },
+                    onClick = { uri.openUri("https://github.com/kazewwk/kmeext/blob/main/README.md#安装与改名迁移") },
                     contentPadding = PaddingValues(vertical = Space.xs),
                 )
             }
@@ -69,9 +69,9 @@ internal fun AboutKmeext() {
         Divider(inset = 48.dp)
         ListRow(
             stringResource(R.string.settings_source),
-            summary = "github.com/kazewwk/velum",
+            summary = "github.com/kazewwk/kmeext",
             icon = Icons.Outlined.Code,
-            onClick = { uri.openUri("https://github.com/kazewwk/velum") },
+            onClick = { uri.openUri("https://github.com/kazewwk/kmeext") },
             contentPadding = PaddingValues(vertical = Space.xs),
         )
         Divider(inset = 48.dp)
@@ -79,7 +79,7 @@ internal fun AboutKmeext() {
             stringResource(R.string.settings_licenses),
             summary = stringResource(R.string.settings_licenses_summary),
             icon = Icons.Outlined.Gavel,
-            onClick = { uri.openUri("https://github.com/kazewwk/velum/blob/main/NOTICE.md") },
+            onClick = { uri.openUri("https://github.com/kazewwk/kmeext/blob/main/NOTICE.md") },
             contentPadding = PaddingValues(vertical = Space.xs),
         )
     }

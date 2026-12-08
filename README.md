@@ -4,7 +4,7 @@ Kmeer 主题系统的扩展实现：完美兼容 Kmeer 主题与底包，在官�
 
 经 Kmeer 作者许可，Kmeext 收录了 Kmeer 默认资源库（七个兼容底包）与部分移植代码。支持直接导入 Kmeer 发行 ZIP 和 `.cmo.png`。
 
-> **开发中（v0.1 之前）。** 离线定位结果为 QQ 9.3.70 / 9.3.90 均 86/86，微信（versionCode 3220）37/39。本轮改动已在渲染台检查，真机复测见 [issue #1](https://github.com/kazewwk/velum/issues/1)。每次构建的 APK 可在 [Actions](https://github.com/kazewwk/velum/actions) 的构建产物中下载。
+> **开发中（v0.1 之前）。** 离线定位结果为 QQ 9.3.70 / 9.3.90 均 86/86，微信（versionCode 3220）37/39。本轮改动已在渲染台检查，真机复测见 [issue #1](https://github.com/kazewwk/kmeext/issues/1)。每次构建的 APK 可在 [Actions](https://github.com/kazewwk/kmeext/actions) 的构建产物中下载。
 
 ## 设计原则
 
