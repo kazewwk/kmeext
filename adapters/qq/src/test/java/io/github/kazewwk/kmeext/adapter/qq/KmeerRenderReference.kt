@@ -741,6 +741,10 @@ internal class KmeerRenderReference(
             lingDrawer(panel, representativeAvatar)
             return
         }
+        if (module == "amai") {
+            sweetDrawer(panel, representativeAvatar)
+            return
+        }
         val flower = module == "hana"
         val flan = module == "scarlet"
         val drawerMode = setting("side_layout_mode")?.toIntOrNull() ?: model.layout["drawer"]?.preset ?: 0
@@ -931,6 +935,66 @@ internal class KmeerRenderReference(
                     gravity = Gravity.END or Gravity.BOTTOM)
                 row.addView(tile, LinearLayout.LayoutParams(0, -1, 1f))
             }
+    }
+
+    private fun sweetDrawer(panel: FrameLayout, avatar: Drawable?) {
+        panel.place(card("side_bar_fg_right"), start = dp(126))
+        panel.place(card("side_bar_fg_left"), w = dp(126))
+        val rail = LinearLayout(page.activity).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        panel.place(rail, w = dp(126))
+        rail.addView(View(page.activity), LinearLayout.LayoutParams(1, dp(60)))
+        val head = FrameLayout(page.activity)
+        head.place(art("side_top_ico_headbg", "drawer.avatarFrame"))
+        head.place(ImageView(page.activity).apply { setImageDrawable(avatar) }, dp(70), dp(70), gravity = Gravity.CENTER)
+        rail.addView(head, LinearLayout.LayoutParams(dp(77), dp(77)))
+        rail.addView(View(page.activity), LinearLayout.LayoutParams(1, dp(14)))
+        rail.addView(FrameLayout(page.activity).apply {
+            tag = "kmeer-drawer:lab"
+            place(art("side_top_ico_lab"), dp(46), dp(46), gravity = Gravity.CENTER)
+        }, LinearLayout.LayoutParams(-1, dp(46)))
+        rail.addView(View(page.activity), LinearLayout.LayoutParams(1, dp(12)))
+        rail.addView(FrameLayout(page.activity).apply {
+            tag = "kmeer-drawer:checkIn"
+            place(art("side_top_ico_clockun"), dp(46), dp(46), gravity = Gravity.CENTER)
+        }, LinearLayout.LayoutParams(-1, dp(46)))
+        rail.addView(View(page.activity), LinearLayout.LayoutParams(1, 0, 1f))
+        val sections = LinearLayout(page.activity).apply {
+            tag = "kmeer-drawer-group-0"
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        rail.addView(sections, LinearLayout.LayoutParams(-1, -2))
+        listOf(listOf("mod" to "模块", "scan" to "扫码"),
+            listOf("qun" to "建群", "qb" to "钱包", "wj" to "文件", "sc" to "收藏"),
+            listOf("set" to "设置", "help" to "帮助")).forEachIndexed { index, entries ->
+            if (index > 0) sections.addView(View(page.activity), LinearLayout.LayoutParams(1, dp(16)))
+            entries.forEach { (slot, caption) ->
+                sections.addView(sideListItem(slot, caption, 10), LinearLayout.LayoutParams(-2, dp(44)))
+            }
+        }
+        rail.addView(View(page.activity), LinearLayout.LayoutParams(1, dp(66)))
+        val header = FrameLayout(page.activity).apply { tag = "kmeer-drawer-profile" }
+        panel.place(header, h = dp(137), start = dp(126))
+        val paper = card("side_name_bg")
+        header.place(paper, start = dp(25), end = dp(25), top = dp(67))
+        val copy = LinearLayout(page.activity).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            addView(label("南星", 18f, ink("side_name_text_color", 0xff444444.toInt())), LinearLayout.LayoutParams(-2, -2))
+            addView(label("在线 · 周末在路上", 14f, ink("side_sign_text_color", 0x99444444.toInt())),
+                LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) })
+        }
+        paper.place(copy, h = -2, start = dp(16), end = dp(16), gravity = Gravity.CENTER)
+    }
+
+    private fun sideListItem(slot: String, caption: String, gap: Int) = LinearLayout(page.activity).apply {
+        tag = "kmeer-drawer:${drawerRole(slot)}"
+        gravity = Gravity.CENTER_VERTICAL
+        addView(art("side_bottom_ico_$slot"), LinearLayout.LayoutParams(dp(24), dp(24)).apply { rightMargin = dp(gap) })
+        addView(label(caption, 16f, ink("side_menu_text_color", 0xff444444.toInt())), LinearLayout.LayoutParams(-2, -2))
     }
 
     private fun settings() {

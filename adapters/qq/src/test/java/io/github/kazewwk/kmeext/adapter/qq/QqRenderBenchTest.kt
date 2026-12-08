@@ -818,32 +818,45 @@ class QqRenderBenchTest {
             }
     }
 
-    @Test fun pageAvatarBackplatesLeaveTheOriginalPortraitClickable() = withThemes { loaded ->
+    @Test fun pageAvatarBackplatesKeepQqProfileNavigation() = withThemes { loaded ->
         val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
         val hana = resolver.resolve("kmeer.compat.hana")
         Host(temp.root, hana).use { host ->
-            fun verify(screen: String, plate: Int, portrait: Int) {
-                val fixture = host.show(screen, false)
-                val content = host.activity.findViewById<View>(android.R.id.content)
-                host.awaitArtwork(650)
-                val image = fixture.root.tree().filterIsInstance<ImageView>().first {
-                    it.contentDescription == "头像" && it.background is QqAvatarPlateDrawable
-                }
-                assertEquals(fixture.dp(plate), (image.background as QqAvatarPlateDrawable).size)
-                assertEquals(fixture.dp(if (screen == "settings") plate else 72), image.width)
-                assertEquals(fixture.dp(portrait), image.width - image.paddingLeft - image.paddingRight)
-                assertEquals(fixture.dp(portrait), image.height - image.paddingTop - image.paddingBottom)
-                val original = image.drawable
-                assertNotNull(original)
-                tap(content, image)
-                assertEquals("头像", fixture.lastClickedHostControl)
-                assertSame(original, image.drawable)
-                host.assertNoHostErrors(screen)
+            val settings = host.show("settings", false)
+            var content = host.activity.findViewById<View>(android.R.id.content)
+            host.awaitArtwork(650)
+            val image = settings.root.tree().filterIsInstance<ImageView>().first {
+                it.contentDescription == "头像" && it.background is QqAvatarPlateDrawable
             }
-            verify("settings", 70, 50)
-            verify("drawer", 68, 62)
-            host.publish(resolver.resolve("kmeer.compat.scarlet"))
-            verify("drawer", 62, 42)
+            assertEquals(settings.dp(70), (image.background as QqAvatarPlateDrawable).size)
+            assertEquals(settings.dp(70), image.width)
+            assertEquals(settings.dp(50), image.width - image.paddingLeft - image.paddingRight)
+            assertEquals(settings.dp(50), image.height - image.paddingTop - image.paddingBottom)
+            val original = image.drawable
+            assertNotNull(original)
+            tap(content, image)
+            assertEquals("头像", settings.lastClickedHostControl)
+            assertSame(original, image.drawable)
+
+            for ((module, frameDp, portraitDp) in listOf(Triple("hana", 68, 62), Triple("scarlet", 62, 42))) {
+                host.publish(resolver.resolve("kmeer.compat.$module"))
+                val drawer = host.show("drawer", false)
+                content = host.activity.findViewById(android.R.id.content)
+                val avatar = checkNotNull(content.findViewWithTag<View>("kmeext-drawer-avatar"))
+                val face = checkNotNull(avatar.findViewWithTag<ImageView>("kmeext-drawer-portrait"))
+                val native = checkNotNull(QqViewSignals(host.activity).drawer)
+                val nativeImage = native.tree().filterIsInstance<ImageView>().first(View::isQqAvatarImage)
+                val nativePortrait = nativeImage.drawable
+                assertNotNull(nativePortrait)
+                assertNotNull(face.drawable)
+                assertEquals(drawer.dp(frameDp), avatar.width)
+                assertEquals(drawer.dp(portraitDp), face.width)
+                assertEquals(drawer.dp(portraitDp), face.height)
+                tap(content, avatar)
+                assertEquals("qq.fixture.drawer.个人资料", shadowOf(host.activity).nextStartedActivity.action)
+                assertSame(nativePortrait, nativeImage.drawable)
+                host.assertNoHostErrors(module)
+            }
         }
     }
 
@@ -952,7 +965,7 @@ class QqRenderBenchTest {
                 registerFlanActivities(host.activity)
                 val content = host.activity.findViewById<View>(android.R.id.content)
                 val geometry = linkedMapOf<String, Map<String, List<Int>>>()
-                for (module in listOf("hana", "scarlet", "usagi", "rrine").filter { selected.isEmpty() || it in selected }) {
+                for (module in listOf("hana", "scarlet", "usagi", "rrine", "amai").filter { selected.isEmpty() || it in selected }) {
                     val theme = resolver.resolve("kmeer.compat.$module")
                     host.publish(theme)
                     for (dark in if (module in setOf("hana", "scarlet", "rrine")) listOf(false, true) else listOf(false)) {

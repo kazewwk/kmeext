@@ -73,6 +73,7 @@ internal class QqKmeerDrawerView(
             "scarlet" -> flan()
             "usagi" -> rabbit()
             "rrine" -> ling()
+            "amai" -> sweet()
             else -> error("unsupported layout $module")
         }
         updateProfile()
@@ -293,6 +294,59 @@ internal class QqKmeerDrawerView(
         upper.place(expand, width = 180, height = 45, bottom = 5, gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
     }
 
+    private fun sweet() {
+        controls.place(FrameLayout(context).apply { fill(skin.foregroundEnd, "bar_fg_right") }, start = 126)
+        controls.place(FrameLayout(context).apply { fill(skin.foregroundStart, "bar_fg_left") }, width = 126)
+        val rail = column()
+        controls.place(rail, width = 126)
+        rail.addView(View(context), LinearLayout.LayoutParams(1, dp(60)))
+        val face = avatarFrame(77, 70, "avatarFrame", "top_ico_headbg")
+        rail.addView(face, LinearLayout.LayoutParams(dp(77), dp(77)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        rail.addView(View(context), LinearLayout.LayoutParams(1, dp(14)))
+        rail.addView(railButton(LAB), LinearLayout.LayoutParams(-1, dp(46)))
+        rail.addView(View(context), LinearLayout.LayoutParams(1, dp(12)))
+        rail.addView(railButton(CHECK_IN), LinearLayout.LayoutParams(-1, dp(46)))
+        rail.addView(View(context), LinearLayout.LayoutParams(1, 0, 1f))
+        val entries = column().apply {
+            tag = "kmeext-drawer-group-0"
+            gravity = Gravity.CENTER_HORIZONTAL
+            val groupings = listOf(
+                listOf(MOD, SCAN),
+                listOf(CREATE.copy(caption = "建群"), WALLET.copy(caption = "钱包"), FILES.copy(caption = "文件"),
+                    FAVORITES.copy(caption = "收藏")),
+                listOf(SETTINGS, HELP),
+            )
+            groupings.forEachIndexed { index, group ->
+                if (index > 0) addView(View(context), LinearLayout.LayoutParams(1, dp(16)))
+                group.forEach { item -> addView(compact(item, iconGap = 10, textMargins = false), LinearLayout.LayoutParams(-2, dp(44))) }
+            }
+        }
+        rail.addView(entries, LinearLayout.LayoutParams(-1, -2))
+        rail.addView(compact(MORE, iconGap = 10, textMargins = false), LinearLayout.LayoutParams(-2, dp(44)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+        })
+        rail.addView(View(context), LinearLayout.LayoutParams(1, dp(22)))
+
+        val card = FrameLayout(context).apply { tag = "kmeext-drawer-profile" }
+        controls.place(card, height = 137, start = 126, end = 0)
+        val content = FrameLayout(context).apply {
+            fill(skin.profileCard, "name_bg")
+        }
+        card.place(content, start = 25, end = 25, top = 67)
+        heading.textSize = 18f
+        signature.textSize = 14f
+        val copy = profileCopy(gap = 6, centered = true)
+        content.place(copy, height = -2, start = 16, end = 16, gravity = Gravity.CENTER)
+        topButton(CLOSE, 36, statusBar + dp(10), 16)
+    }
+
+    private fun railButton(item: Item) = FrameLayout(context).apply {
+        val glyph = icon(item)
+        if (item == CHECK_IN) bindClock(glyph)
+        place(glyph, 46, 46, gravity = Gravity.CENTER)
+        action(item)
+    }
+
     private fun flanCard(item: Item) = LinearLayout(context).apply {
         gravity = Gravity.CENTER_VERTICAL
         fill(skin.menuCardBackground, "center_bg_menu", fallbackColor = 0xfff2e9eb.toInt(), radius = 24)
@@ -325,14 +379,19 @@ internal class QqKmeerDrawerView(
         val offset = if (centerBelowStatus) statusBar / 2 else 0
         place(frame, frameSize, frameSize, start = inset, topPx = offset, gravity = Gravity.CENTER_VERTICAL or Gravity.START)
         if (showSignature) {
-            val copy = column()
-            copy.addView(heading, LinearLayout.LayoutParams(-1, -2))
-            copy.addView(signature, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
-            place(copy, height = -2, start = nameStart, end = nameEnd, gravity = Gravity.CENTER_VERTICAL)
-            if (targets.has("signature")) signature.action(SIGNATURE)
+            place(profileCopy(gap = 12), height = -2, start = nameStart, end = nameEnd, gravity = Gravity.CENTER_VERTICAL)
         } else place(heading, height = 44, start = nameStart, end = nameEnd,
             topPx = offset, gravity = Gravity.CENTER_VERTICAL or Gravity.START)
         longClickAccount(heading.action(PROFILE))
+    }
+
+    private fun profileCopy(gap: Int, centered: Boolean = false) = column().apply {
+        val width = if (centered) -2 else -1
+        if (centered) gravity = Gravity.CENTER_HORIZONTAL
+        addView(heading, LinearLayout.LayoutParams(width, -2))
+        addView(signature, LinearLayout.LayoutParams(width, -2).apply { topMargin = dp(gap) })
+        longClickAccount(heading.action(PROFILE))
+        if (targets.has("signature")) signature.action(SIGNATURE)
     }
 
     private fun avatarFrame(
@@ -340,6 +399,7 @@ internal class QqKmeerDrawerView(
     ) = FrameLayout(context).apply {
         if (drawFrame) place(image(artwork(role, slot)))
         val face = image().apply {
+            tag = "kmeext-drawer-portrait"
             background = rounded(Color.TRANSPARENT, avatarSize)
             clipToOutline = true
             scaleType = ImageView.ScaleType.CENTER_CROP
@@ -348,6 +408,7 @@ internal class QqKmeerDrawerView(
         place(face, avatarSize.coerceAtMost(frameSize), avatarSize.coerceAtMost(frameSize), gravity = Gravity.CENTER)
         if (overlay != null) place(image(raw(overlay)))
         longClickAccount(action(PROFILE))
+        tag = "kmeext-drawer-avatar"
         contentDescription = "头像"
     }
 
@@ -358,13 +419,15 @@ internal class QqKmeerDrawerView(
         if (targets.has("account")) setOnLongClickListener { invoke("account"); true }
     }
 
-    private fun compact(item: Item) = LinearLayout(context).apply {
+    private fun compact(item: Item, iconGap: Int = 11, textMargins: Boolean = true) = LinearLayout(context).apply {
         gravity = Gravity.CENTER_VERTICAL
         addView(icon(item), LinearLayout.LayoutParams(dp(24), dp(24)).apply {
-            marginStart = dp(5)
-            marginEnd = dp(11)
+            if (textMargins) marginStart = dp(5)
+            marginEnd = dp(iconGap)
         })
-        addView(label(item.caption, 16f).apply { setPadding(dp(3), 0, dp(5), 0) },
+        addView(label(item.caption, 16f).apply {
+            if (textMargins) setPadding(dp(3), 0, dp(5), 0)
+        },
             LinearLayout.LayoutParams(-2, -1))
         action(item)
     }
@@ -415,7 +478,10 @@ internal class QqKmeerDrawerView(
             "rrine" -> listOf(CREATE, SCAN, HELP)
             else -> emptyList()
         }
-        val shortcuts = unplaced.map { item -> Overflow(item.caption) { targets.open(item.role) } }
+        val signatureEntry = listOf(SIGNATURE).filter {
+            module in setOf("scarlet", "usagi", "rrine") && targets.has(it.role)
+        }
+        val shortcuts = (unplaced + signatureEntry).map { item -> Overflow(item.caption) { targets.open(item.role) } }
         return shortcuts + targets.extras.map { entry -> Overflow(entry.name, entry.target::openDrawerTarget) }
     }
 
@@ -430,7 +496,7 @@ internal class QqKmeerDrawerView(
         }
         val base = if (dark) 0xff342c39.toInt() else when (module) {
             "hana" -> 0xffffeef3.toInt()
-            "scarlet" -> 0xfff9ebef.toInt()
+            "scarlet", "amai", "usagi" -> 0xfff9ebef.toInt()
             else -> 0xfff3eef6.toInt()
         }
         val menu = column().apply {
