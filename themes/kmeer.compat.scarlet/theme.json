@@ -569,6 +569,22 @@
         "homeHeader.avatarFrame": {
           "qhd": "assets/kmeer/home_head_ico_frame.qhd.png",
           "preferred": "qhd"
+        },
+        "tab.expandFlan": {
+          "qhd": "assets/kmeer/home_popmenu_ico_open.qhd.png",
+          "preferred": "qhd"
+        },
+        "tab.flanMessage": {
+          "qhd": "assets/kmeer/home_popmenu_ico_xx.qhd.png",
+          "preferred": "qhd"
+        },
+        "tab.flanContacts": {
+          "qhd": "assets/kmeer/home_popmenu_ico_lxr.qhd.png",
+          "preferred": "qhd"
+        },
+        "tab.flanDiscover": {
+          "qhd": "assets/kmeer/home_popmenu_ico_kj.qhd.png",
+          "preferred": "qhd"
         }
       },
       "dark": {

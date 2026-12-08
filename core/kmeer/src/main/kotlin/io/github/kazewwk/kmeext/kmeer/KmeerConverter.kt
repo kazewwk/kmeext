@@ -1000,6 +1000,9 @@ private class StyleConversion(
         }
 
         if (layoutInChild) when (home) {
+            KmeerDisplayDefaults.USAGI -> put("layout.main.floatingTabBar", buildJsonObject {
+                put("height", 80); put("side", 15); put("bottom", 20)
+            })
             KmeerDisplayDefaults.AMAI -> put("layout.main.floatingTabBar", buildJsonObject {
                 put("height", 60); put("side", 35); put("bottom", 35)
             })
@@ -1009,6 +1012,16 @@ private class StyleConversion(
             else -> Unit
         }
 
+        media("home_tab_bg_sweet", "icons.tab.sweetBackground")?.let {
+            put(listOf("icons", "tab.sweetBackground"), it.json)
+        }
+        raw("home_tab_bg_sweet")?.let(KmeerValues::color)?.let { color ->
+            put("tokens.color.qqSweetTabSurface", JsonPrimitive(color))
+            setting("home_tab_bg_sweet", MAPPED, "Normalized Kmeer Sweet tab surface color", "tokens.color.qqSweetTabSurface")
+        }
+        media("home_tab_ico_search", "icons.tab.search")?.let {
+            put(listOf("icons", "tab.search"), it.json)
+        }
         media("home_tab_ico_open", "icons.tab.expand")?.let {
             put(listOf("icons", "tab.expand"), it.json)
             put("components.tabBar.style", JsonPrimitive("floating"))

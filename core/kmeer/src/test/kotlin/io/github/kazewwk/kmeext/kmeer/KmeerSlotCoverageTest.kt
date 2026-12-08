@@ -21,8 +21,7 @@ class KmeerSlotCoverageTest {
         val missing = documented.filter { KmeerSlots.rule(it) == null }
         assertEquals(emptyList(), missing)
         val omit = documented.filter { KmeerSlots.rule(it)?.kind == KmeerSlots.Kind.OMIT }.toSet()
-        assertEquals(setOf("side_top_ico_lab", "setting_item_ico_lab", "home_popmenu_ico_xx", "home_popmenu_ico_lxr", "home_popmenu_ico_kj",
-            "home_popmenu_ico_mod", "home_popmenu_ico_set", "home_popmenu_ico_open"), omit)
+        assertEquals(setOf("side_top_ico_lab", "setting_item_ico_lab", "home_popmenu_ico_mod", "home_popmenu_ico_set"), omit)
         omit.forEach { id -> assertTrue(assertNotNull(KmeerSlots.rule(id)).reason.isNotBlank()) }
     }
 

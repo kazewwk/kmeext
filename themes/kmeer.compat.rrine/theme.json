@@ -512,6 +512,10 @@
           "fhd": "assets/kmeer/home_msgbox_bg.fhd.9.png",
           "qhd": "assets/kmeer/home_msgbox_bg.qhd.9.png",
           "preferred": "qhd"
+        },
+        "tab.search": {
+          "qhd": "assets/kmeer/home_tab_ico_search.qhd.png",
+          "preferred": "qhd"
         }
       },
       "components": {
