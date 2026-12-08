@@ -12,6 +12,7 @@ import android.graphics.drawable.Drawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -60,8 +61,9 @@ internal class QqContactsChrome(private val runtime: QqRuntime) {
         styleCards(activity, signals, theme, styler)
         val bar = header.tree().filterIsInstance<HorizontalScrollView>()
             .firstOrNull { it.isType("com.tencent.biz.qui.quipagetabbar.QUIPageTabBar") }
+            ?: contactSwitch.mountedBar(activity, header)
         val card = bindings[activity]?.cards?.getChildAt(0)
-        contactSwitch.apply(activity, bar, theme, card)
+        contactSwitch.apply(activity, header, signals.content as? FrameLayout, bar, theme, card)
     }
 
     private fun styleCards(activity: Activity, signals: QqViewSignals, theme: ThemeView, styler: WindowStylers) {
@@ -142,8 +144,8 @@ internal class QqContactsChrome(private val runtime: QqRuntime) {
     }
 
     fun restore(activity: Activity) {
-        restoreCards(activity)
         contactSwitch.restore(activity)
+        restoreCards(activity)
         restoreAction(activity)
     }
 

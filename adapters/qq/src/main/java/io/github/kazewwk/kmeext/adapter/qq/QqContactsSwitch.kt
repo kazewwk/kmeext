@@ -13,6 +13,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.util.TypedValue
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.ViewTreeObserver
@@ -28,21 +29,30 @@ import java.util.WeakHashMap
 internal class QqContactsSwitch {
     private val watches = WeakHashMap<Activity, Watch>()
 
-    fun apply(activity: Activity, bar: HorizontalScrollView?, theme: ThemeView, card: View?) {
+    fun mountedBar(activity: Activity, header: View): HorizontalScrollView? =
+        watches[activity]?.takeIf { it.header === header }?.bar
+
+    fun apply(
+        activity: Activity, header: View, root: FrameLayout?, bar: HorizontalScrollView?, theme: ThemeView, card: View?,
+    ) {
         val existing = watches[activity]
-        if (existing != null && existing.bar === bar && existing.theme == theme && existing.card === card) {
+        if (existing != null && existing.bar === bar && existing.theme == theme && existing.card === card &&
+            existing.header === header && existing.root === root
+        ) {
             existing.sync()
             return
         }
         restore(activity)
-        if (bar != null && bar.isAttachedToWindow) watches[activity] = Watch(bar, theme, card)
+        if (bar != null && bar.isAttachedToWindow) watches[activity] = Watch(header, root, bar, theme, card)
     }
 
     fun restore(activity: Activity) {
         watches.remove(activity)?.restore()
     }
 
-    private class Watch(val bar: HorizontalScrollView, val theme: ThemeView, val card: View?) {
+    private class Watch(
+        val header: View, val root: FrameLayout?, val bar: HorizontalScrollView, val theme: ThemeView, val card: View?,
+    ) {
         private var binding: Binding? = null
         private var cardInset: Int? = null
         private val observer = bar.viewTreeObserver
@@ -58,7 +68,7 @@ internal class QqContactsSwitch {
 
         fun sync() {
             if (binding?.sync() == true) {
-                binding?.align(findCardInset())
+                binding?.align(root, card, findCardInset())
                 return
             }
             binding?.restore()
@@ -72,7 +82,7 @@ internal class QqContactsSwitch {
             val labels = (0 until row.childCount).map { row.getChildAt(it) as? TextView ?: return }
             if (!labels.isContactsPair()) return
             val selected = bar.currentContactTab() ?: return
-            binding = Binding(bar, wrapper, row, labels, theme, selected).apply { align(findCardInset()) }
+            binding = Binding(bar, wrapper, row, labels, theme, selected).apply { align(root, card, findCardInset()) }
         }
 
         private fun findCardInset(): Int {
@@ -96,6 +106,10 @@ internal class QqContactsSwitch {
         theme: ThemeView,
         selected: Int,
     ) {
+        private val hostParent = wrapper.parent as? ViewGroup
+        private val hostIndex = hostParent?.indexOfChild(wrapper) ?: -1
+        private val hostLayout = wrapper.layoutParams
+        private val floatingLayout = FrameLayout.LayoutParams(MATCH_PARENT, bar.dp(32))
         private val barLayout = bar.layoutParams
         private val rowLayout = row.layoutParams
         private val barBackground = bar.background
@@ -107,8 +121,7 @@ internal class QqContactsSwitch {
         private val palette = Palette(theme)
         private val segments = labels.map { Segment(it, palette.highlight) }
         private val compactBar = FrameLayout.LayoutParams(MATCH_PARENT, bar.dp(32)).apply {
-            // The cards already supply the 15dp gap above. The reference list starts 40dp earlier.
-            bottomMargin = bar.dp(40) - height
+            bottomMargin = bar.dp(8)
         }
         private val compactRow = FrameLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT)
         init {
@@ -123,12 +136,34 @@ internal class QqContactsSwitch {
             show(selected)
         }
 
-        fun align(cardInset: Int) {
+        fun align(root: FrameLayout?, card: View?, cardInset: Int) {
             val edge = bar.dp(15)
             val start = edge + cardInset
             if (bar.paddingLeft != start || bar.paddingRight != edge) {
                 barGeometry.padding(bar, Rect(start, 0, edge, 0))
             }
+            if (root == null || card == null || card.height <= 0 || root.height <= 0 ||
+                hostParent == null || hostIndex < 0 || !hostParent.isAttachedToWindow
+            ) return
+            val top = card.qqWindowY() - root.qqWindowY() - bar.dp(40)
+            if (top < root.qqStatusBarHeight() || top + floatingLayout.height > root.height) {
+                restorePlacement()
+                return
+            }
+            if (wrapper.parent === hostParent) {
+                hostParent.removeView(wrapper)
+                floatingLayout.topMargin = top
+                root.addView(wrapper, floatingLayout)
+            } else if (wrapper.parent === root && floatingLayout.topMargin != top) {
+                floatingLayout.topMargin = top
+                wrapper.layoutParams = floatingLayout
+            }
+        }
+
+        private fun restorePlacement() {
+            if (wrapper.layoutParams !== floatingLayout || hostParent == null) return
+            (wrapper.parent as? ViewGroup)?.removeView(wrapper)
+            hostParent.addView(wrapper, hostIndex.coerceIn(0, hostParent.childCount), hostLayout)
         }
 
         fun sync(): Boolean {
@@ -154,6 +189,7 @@ internal class QqContactsSwitch {
         }
 
         fun restore() {
+            restorePlacement()
             segments.forEach { segment ->
                 images.restore(segment.label)
                 ink.restore(segment.label)
