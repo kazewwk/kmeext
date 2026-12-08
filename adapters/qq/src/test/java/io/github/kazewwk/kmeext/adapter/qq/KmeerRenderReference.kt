@@ -293,7 +293,7 @@ internal class KmeerRenderReference(
                 gravity = Gravity.CENTER
                 setPadding(dp(12), dp(2), dp(12), dp(2))
             } else {
-                gravity = if (module == "usagi") Gravity.CENTER_VERTICAL else Gravity.BOTTOM
+                gravity = Gravity.BOTTOM
                 setPadding(dp(5), 0, dp(5), dp(4))
             }
         }
@@ -369,7 +369,7 @@ internal class KmeerRenderReference(
                 page.root.place(header, h = if (large) (width / 2.5f).toInt() else dp(60),
                     top = geometry.flanHeaderTop)
                 if (large) {
-                    header.place(art("home_top_bg_card", stretch = true))
+                    header.place(art("home_top_bg_card", stretch = true).apply { tag = "kmeer-top-card" })
                     header.place(art("home_top_ico_logo", fallback = "titleBar.logo").action("logo"), w = -2, h = width / 10, start = width / 8,
                         top = (width / 7.2f).toInt())
                     val size = (width / 4.9655f).toInt()
@@ -557,6 +557,7 @@ internal class KmeerRenderReference(
                     setPadding(padding, 0, padding, 0)
                 }
                 val side = dp(if (sweet) 35 else if (breeze) 25 else 15)
+                row.tag = "kmeer-rail"
                 navigation.place(row, w = if (breeze) dp(180) else -1,
                     h = dp(if (sweet) 60 else if (breeze) 82 else 80), start = side, end = side,
                     bottom = dp(if (sweet) 35 else if (breeze) 25 else 20), gravity = endBottom)

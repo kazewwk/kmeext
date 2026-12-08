@@ -8,6 +8,7 @@ import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import io.github.kazewwk.kmeext.engine.Feature
@@ -48,7 +49,7 @@ internal class QqHomeHeader(private val runtime: QqRuntime) {
         val friends: View?, val space: View?, val requests: View?, val contactsTab: View?, val tabs: View?,
     )
     private data class Plan(
-        val host: FrameLayout, val titleRoots: List<View>, val listSearch: View?, val theme: ThemeView,
+        val host: FrameLayout, val titleRoots: List<View>, val list: ViewGroup?, val listSearch: View?, val theme: ThemeView,
         val targets: Targets, val width: Int, val status: Int, val spacer: Int, val nickname: String,
         val avatarImage: ImageView?, val avatar: Drawable?, val canFold: Boolean,
     )
@@ -118,11 +119,15 @@ internal class QqHomeHeader(private val runtime: QqRuntime) {
         val avatarImage = nativeAvatar as? ImageView
         val avatar = avatarImage?.drawable
         val nickname = if (layout.kmeerModule == "rrine") nickname(activity, nativeAvatar) else ""
-        val plan = Plan(host, titleRoots, search, theme, Targets(avatarAction, addAction, searchAction, boxAction,
+        val plan = Plan(host, titleRoots, list, search, theme, Targets(avatarAction, addAction, searchAction, boxAction,
             friends, space, requests, contactsTab, signals.tab), host.width, host.qqStatusBarHeight(),
             (KmeerTopSpacer.heightDp(layout, "main", runtime.ctx.kmeerLab.overrides.topScale, host.qqImeVisible()) *
                 host.resources.displayMetrics.density).toInt(), nickname, avatarImage, avatar, runtime.hasHomeFold(activity))
         installed[activity]?.takeIf { it.plan == plan && it.layer.isAttachedToWindow }?.let {
+            if (search != null && search.visibility != View.GONE) {
+                it.hidden.firstOrNull { state -> state.view === search }?.hide()
+                if (list != null) runtime.homeSearchChanged(list, search)
+            }
             syncUnread(activity)
             return
         }
@@ -154,6 +159,7 @@ internal class QqHomeHeader(private val runtime: QqRuntime) {
             installed[activity] = Binding(plan, layer, hidden, searchRoute)
             mounting = null
             hidden.forEach(NativeState::hide)
+            if (list != null && search != null) runtime.homeSearchChanged(list, search)
             syncUnread(activity)
         }.onFailure {
             mounting?.takeIf { it.parent === host }?.let(host::removeView)
@@ -198,6 +204,7 @@ internal class QqHomeHeader(private val runtime: QqRuntime) {
     fun remove(activity: Activity) {
         installed.remove(activity)?.let { binding ->
             binding.hidden.forEach(NativeState::restore)
+            binding.plan.list?.let { runtime.homeSearchChanged(it, null) }
             binding.plan.host.removeView(binding.layer)
         }
     }

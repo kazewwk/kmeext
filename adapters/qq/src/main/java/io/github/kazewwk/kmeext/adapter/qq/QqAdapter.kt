@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Looper
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.widget.ImageView
 import io.github.kazewwk.kmeext.engine.EngineContext
@@ -275,6 +276,8 @@ internal class QqRuntime(private val adapter: QqAdapter) {
             } else null,
         )
     }
+
+    fun homeSearchChanged(list: ViewGroup, search: View?) = kmeerLayout.searchChanged(list, search)
 
     fun hasHomeFold(activity: Activity) = kmeerLayout.hasHomeFold(activity)
 

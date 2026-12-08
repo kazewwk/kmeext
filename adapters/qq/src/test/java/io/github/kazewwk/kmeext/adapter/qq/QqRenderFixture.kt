@@ -192,7 +192,9 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
                 height = 24, start = 74, end = 48, top = 37)
             fill.put(text("09:${42 - index}", 11f, muted), 53, 22, gravity = Gravity.END, top = 12)
             if (index < 2) fill.put(text("置顶", 10f, accent), 32, 19, gravity = Gravity.END, top = 37, end = 12)
-            if (index == 4) fill.put(text("会员", 10f, tint("#855116", "#F8CA81")), 32, 19, gravity = Gravity.END, top = 37, end = 12)
+            if (index == 4) fill.put(text("会员", 10f, tint("#855116", "#F8CA81")).apply {
+                contentDescription = "增值身份"
+            }, 32, 19, gravity = Gravity.END, top = 37, end = 12)
             if (screen == "home-n5" && index in 0..1) {
                 val unread = FixtureUnreadBadge(activity).apply {
                     text = if (index == 0) "12" else "3"

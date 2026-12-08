@@ -212,7 +212,8 @@ internal class QqRows(private val runtime: QqRuntime) {
                 it.text.isNotBlank() && it.textSize >= 15f * it.resources.displayMetrics.density }
         val content = summary ?: texts.firstOrNull { it !== title && it !== time && it.text.isNotBlank() }
         val tags = texts.filter {
-            it.text.toString().trim() in nativePinLabels && it.parents().any { parent -> parent === card }
+            (it.label() in nativePinLabels || it.text.toString().trim() in nativePinLabels) &&
+                it.parents().any { parent -> parent === card }
         }
         val tag = tags.firstOrNull() ?: pinnedLabels[row]?.get()?.takeIf { it in texts &&
             it.parents().any { parent -> parent === card } }

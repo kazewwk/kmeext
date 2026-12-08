@@ -31,6 +31,8 @@ internal class QqConversationRowGeometry {
         val padding = intArrayOf(view.paddingStart, view.paddingTop, view.paddingEnd, view.paddingBottom)
         var setsPadding = false
         val textSize = (view as? TextView)?.textSize
+        val textGravity = (view as? TextView)?.gravity
+        var setsTextGravity = false
     }
 
     private val originals = WeakHashMap<View, Layout>()
@@ -93,6 +95,7 @@ internal class QqConversationRowGeometry {
         text(title, qqHomeTitleSp(module), 12, avatar)
         text(content, 15f, 40, avatar)
         text(time, qqHomeTimeSp(module), 12, avatar, trailing = true)
+        if (time != null && time.parent === avatar?.parent) alignClock(time, module)
     }
 
     private fun text(label: TextView?, sp: Float, top: Int, avatar: ImageView?, trailing: Boolean = false) {
@@ -115,6 +118,28 @@ internal class QqConversationRowGeometry {
         val px = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, sp,
             label.resources.displayMetrics)
         if (label.textSize != px) label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px)
+    }
+
+    private fun alignClock(view: TextView, module: String) {
+        val params = view.layoutParams as? FrameLayout.LayoutParams ?: return
+        val original = remember(view) ?: return
+        val flan = module == "scarlet"
+        change(view) {
+            val gravity = Gravity.TOP or Gravity.END
+            val end = view.dp(if (flan) 14 else 15)
+            val width = ViewGroup.LayoutParams.WRAP_CONTENT
+            val changed = params.gravity != gravity || params.marginEnd != end || params.width != width
+            params.gravity = gravity
+            params.marginEnd = end
+            params.width = width
+            changed
+        }
+        val gravity = if (flan) Gravity.CENTER else Gravity.BOTTOM or Gravity.END
+        if (view.gravity != gravity) {
+            original.setsTextGravity = true
+            view.gravity = gravity
+        }
+        if (!flan) updatePadding(view, original, view.dp(5), 0, view.dp(5), view.dp(4))
     }
 
     fun prependIcon(view: View, width: Int) {
@@ -189,8 +214,11 @@ internal class QqConversationRowGeometry {
             val padding = original.padding
             view.setPaddingRelative(padding[0], padding[1], padding[2], padding[3])
         }
-        if (view is TextView && original.textSize != null && view.textSize != original.textSize) {
-            view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, original.textSize)
+        if (view is TextView) {
+            if (original.setsTextGravity && original.textGravity != null) view.gravity = original.textGravity
+            if (original.textSize != null && view.textSize != original.textSize) {
+                view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, original.textSize)
+            }
         }
     }
 

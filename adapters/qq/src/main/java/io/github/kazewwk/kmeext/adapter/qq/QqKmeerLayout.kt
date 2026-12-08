@@ -257,6 +257,8 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
 
     fun hasHomeFold(activity: Activity) = controls.hasHomeFold(activity)
 
+    fun searchChanged(list: ViewGroup, search: View?) = homeOffsets.searchChanged(list, search)
+
     fun install() {
         homeOffsets.install()
         val drawers = android.widget.ScrollView::class.java.getMethod("draw", Canvas::class.java)

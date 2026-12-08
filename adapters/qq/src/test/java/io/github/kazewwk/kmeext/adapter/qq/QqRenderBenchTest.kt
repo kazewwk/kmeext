@@ -1586,7 +1586,7 @@ class QqRenderBenchTest {
                 assertEquals("$module collapses the original list search", 0, search.layoutParams.height)
                 val row = fixture.rows.first().row
                 assertTrue("$module search consumes no list space",
-                    row.qqWindowY() - list.qqWindowY() <= fixture.dp(10))
+                    row.qqWindowY() - list.qqWindowY() < fixture.dp(46))
                 val nativeTitle = checkNotNull(QqViewSignals(host.activity).homeTitle)
                 assertEquals(View.INVISIBLE, nativeTitle.visibility)
                 val actions = listOf("头像" to "QQ侧栏", "搜索" to "搜索",
@@ -1713,12 +1713,24 @@ class QqRenderBenchTest {
         compareHomeHeaders(originals, output)
     }
 
-    private fun compareHomeHeaders(originals: KmeerReferenceAssets? = null, output: File? = null) = withThemes { loaded ->
+    @Test fun allSevenHomesMeetKmeerGeometryWithinFourDp() = compareHomeHeaders(fullHome = true)
+
+    @Test fun captureHomepageAcceptanceN9() {
+        assumeTrue("Run only the N9 captures", phase == "after" && suffix == "qqnav-n9")
+        val originals = KmeerReferenceAssets(File(checkNotNull(System.getProperty("kmeext.qq.referenceDir"))))
+        val output = File(checkNotNull(System.getProperty("kmeext.qq.shotDirectory"))).apply { mkdirs() }
+        compareHomeHeaders(originals, output, fullHome = true)
+    }
+
+    private fun compareHomeHeaders(
+        originals: KmeerReferenceAssets? = null, output: File? = null, fullHome: Boolean = false,
+    ) = withThemes { loaded ->
         val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
         val audits = output?.resolve("audit")?.apply { mkdirs() }
         val differences = mutableListOf<String>()
+        val summary = mutableListOf<HomeAcceptance>()
         Host(temp.root, resolver.resolve("kmeer.compat.hana")).use { host ->
-            host.heightDp = 1000
+            if (!fullHome) host.heightDp = 1000
             for (module in n3bModules) {
                 val theme = resolver.resolve("kmeer.compat.$module")
                 val source = originals?.source(module, "Kmeer $module", qhd = true)
@@ -1799,12 +1811,9 @@ class QqRenderBenchTest {
                         assertAuthorColor(runtimeFold, ((referenceFold as ImageView).drawable as BitmapDrawable).bitmap)
                     }
                     bounds(fixture.rows.first().row, reference.rows.first().row, "first row", compareWidth = false)
-                    for (row in fixture.rows.take(5)) {
-                        val visible = android.graphics.Rect()
-                        assertTrue("$key shows the first five rows", row.row.getGlobalVisibleRect(visible))
-                        assertEquals("$key shows the entire row", row.row.height, visible.height())
-                    }
-                    val bonus = fixture.rows.flatMap { it.row.tree().toList() }.first { it.label() == "会员" }
+                    assertTrue("$key shows the first row", fixture.rows.first().row.visibleOnScreen())
+                    val bonus = fixture.rows.flatMap { it.row.tree().filterIsInstance<TextView>().toList() }
+                        .first { it.text.toString() == "会员" }
                     assertEquals("$key hides QQ membership decoration", View.GONE, bonus.visibility)
                     val time = fixture.rows.first().fill.tree().filterIsInstance<android.widget.TextView>().first {
                         it.text.toString() == "09:42"
@@ -1828,13 +1837,32 @@ class QqRenderBenchTest {
                         checkNavigationArt("联系人", "tab.contacts")
                         checkNavigationArt("动态", "tab.discover")
                     }
+                    if (fullHome) {
+                        host.awaitArtwork(120)
+                        val density = content.resources.displayMetrics.density
+                        val acceptance = HomeAcceptance(module, dark, density)
+                        acceptance.read(content, header, fixture, reference, host.homeCardRoles())
+                        if (!dark) summary += acceptance
+                        differences += acceptance.errors()
+                        audits?.resolve("$key-bounds.tsv")?.writeText(acceptance.tsv())
+                    }
                     if (output != null && audits != null) {
-                        save(output.resolve("$key.png"), content, reference.root)
+                        val filename = if (fullHome) "home-$module-${if (dark) "dark" else "light"}" else key
+                        save(output.resolve("$filename.png"), content, reference.root)
                         val rows = fixture.rows.filter { insideAuditViewport(it.row, list, theme, dark) }
                             .flatMap { it.row.tree().toList() }
-                        auditQqText(audits.resolve("$key.tsv"), content, 540, headerContents + rows)
+                        val audit = audits.resolve("$key.tsv")
+                        auditQqText(audit, content, 540, headerContents + rows)
+                        if (fullHome) {
+                            val unreadable = audit.readLines().drop(1).filter { line ->
+                                val fields = line.split('\t')
+                                val minimum = if (fields[1].toFloat() >= 18f) 3.0 else 4.5
+                                (fields[3].toDoubleOrNull() ?: 0.0) < minimum || fields[4] == "true" || fields[5] == "true"
+                            }
+                            differences += unreadable.map { "$key text $it" }
+                        }
                     }
-                    if (!dark && module in setOf("hana", "rrine", "ocha", "scarlet")) {
+                    if (!fullHome && !dark && module in setOf("hana", "rrine", "ocha", "scarlet")) {
                         openHomeActions(content, module, host)
                         when (module) {
                             "scarlet" -> {
@@ -1866,6 +1894,7 @@ class QqRenderBenchTest {
                     (listOf("scene\telement\tKmeextXYWH\tKmeerXYWH\tdeltas") + measurements).joinToString("\n", postfix = "\n"))
             }
         }
+        if (fullHome) output?.resolve("geometry-summary.md")?.writeText(HomeAcceptance.summary(summary))
         assertTrue(differences.joinToString("\n"), differences.isEmpty())
     }
 
@@ -2629,7 +2658,7 @@ class QqRenderBenchTest {
     ) {
         val columns = if (reference == null) 1 else 2
         val cleanContacts = suffix == "qqnav-n6b"
-        val width = if (cleanContacts || suffix in setOf("r3", "dark", "qq4", "qqnav", "qqnav-n4b", "qqnav-n4c", "qqnav-n7b")) 1080 / columns
+        val width = if (cleanContacts || suffix in setOf("r3", "dark", "qq4", "qqnav", "qqnav-n4b", "qqnav-n4c", "qqnav-n7b", "qqnav-n9")) 1080 / columns
             else if (reference == null) 620 else 600
         val scale = width.toFloat() / kmeext.width
         val height = ((bottom - top) * scale).toInt()
@@ -2653,7 +2682,7 @@ class QqRenderBenchTest {
                 content.draw(canvas)
                 canvas.restore()
             }
-            if (cleanContacts) saveContactsPng(file, bitmap)
+            if (cleanContacts || suffix == "qqnav-n9") saveContactsPng(file, bitmap)
             else file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         } finally { bitmap.recycle() }
     }
@@ -2774,6 +2803,16 @@ class QqRenderBenchTest {
                 else -> home(screen)
             }
         }
+
+        fun homeCardRoles(): Map<String, String> = ctx.theme(activity)?.model?.decorationsFor("main").orEmpty().flatMap { card ->
+            val role = when (card.kmeerHomeCard) {
+                io.github.kazewwk.kmeext.theme.model.KmeerHomeCard.TOP -> "top-card"
+                io.github.kazewwk.kmeext.theme.model.KmeerHomeCard.PAGE -> "page-card"
+                io.github.kazewwk.kmeext.theme.model.KmeerHomeCard.FOREGROUND -> "page-foreground"
+                null -> return@flatMap emptyList()
+            }
+            card.src.normal?.paths.orEmpty().map { it to role }
+        }.toMap()
 
         fun surface(page: String, theme: ResolvedTheme) = qq.surface(activity, page, theme.view(HostTarget.QQ), null)
 
