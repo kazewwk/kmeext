@@ -195,33 +195,12 @@ internal class QqChrome(private val runtime: QqRuntime) {
                 signals.chatTitle?.let { bar ->
                     val model = runtime.theme(activity)?.model
                     val module = model?.layout?.get("chat")?.kmeerModule ?: model?.layout?.get("main")?.kmeerModule
-                    if (module == "scarlet") {
+                    if (module == null) title(bar) else {
+                        val authored = ctx.themes.current?.light?.model?.components?.titleBar?.background
+                            ?.forState(VisualState.NORMAL)
+                        val dark = runtime.theme(activity)?.dark == true
                         style(bar, Feature.BAR) { styler ->
-                            styler.bars.restore(bar)
-                            // C1942 applies chat_title_bg to the title chip inside this strip.
-                            // The old converter merged it below chat_titlebar_bg in the outer slot.
-                            val fill = ctx.themes.current?.view(false)?.model?.components?.titleBar?.background
-                                ?.forState(VisualState.NORMAL)
-                            val outer = when (fill) {
-                                is Background.Layers -> fill.layers.filterIsInstance<Background.Image>().lastOrNull()
-                                is Background.Image -> fill
-                                else -> null
-                            }
-                            val bitmap = outer?.src?.normal?.let { runtime.image(bar, it)?.bitmap }
-                            // Some compiled chunks contain opaque color hints even when every pixel is clear.
-                            val artwork = if (bitmap != null && bitmap.hasVisiblePixels()) styler.drawable(bar, outer) else null
-                            styler.backgroundDrawable(bar, artwork ?: ColorDrawable(Color.TRANSPARENT))
-                        }
-                    } else {
-                        title(bar)
-                        if (module != null && runtime.theme(activity)?.dark == true) {
-                            val fill = ctx.themes.current?.light?.model?.components?.titleBar?.background as? Background.Image
-                            if (fill != null) style(bar, Feature.BAR) { styler ->
-                                styler.drawable(bar, fill)?.let { artwork ->
-                                    artwork.colorFilter = LightingColorFilter(0xff606060.toInt(), 0)
-                                    styler.backgroundDrawable(bar, artwork)
-                                }
-                            }
+                            styleKmeerChatTitle(styler, bar, module, authored, dark)
                         }
                     }
                     val label = bar.tree().filterIsInstance<TextView>()
@@ -240,14 +219,23 @@ internal class QqChrome(private val runtime: QqRuntime) {
                         runtime.theme(activity)?.let { surfaces.chatActions(styler, bar, it) }
                     }
                 }
+                val chatTheme = runtime.theme(activity)
+                val chatLayout = chatTheme?.model?.layout
+                val chatModule = chatLayout?.get("chat")?.kmeerModule ?: chatLayout?.get("main")?.kmeerModule
                 val inputBar = signals.inputBar
                 if (inputBar != null) {
-                    style(inputBar, Feature.BAR) { it.bars.input(inputBar, signals.edit, signals.send as? TextView, behindContent = true) }
+                    val inputStyle = chatTheme?.model?.components?.inputBar
+                    style(inputBar, Feature.BAR) {
+                        it.bars.input(inputBar, signals.edit, signals.send as? TextView, behindContent = true)
+                        if (chatModule != null && inputStyle?.background == null) {
+                            it.background(inputBar, Background.None)
+                        }
+                    }
                     val shortcuts = signals.inputIcons
-                    val inputStyle = runtime.theme(activity)?.model?.components?.inputBar
                     if (shortcuts != null && shortcuts !== inputBar) {
                         val nested = shortcuts.parents().any { it === inputBar }
                         val fill = inputStyle?.buttonsBackground ?: inputStyle?.background.takeUnless { nested }
+                            ?: Background.None.takeIf { chatModule != null }
                         if (fill != null) style(shortcuts, Feature.BAR) { it.background(shortcuts, fill, behindContent = true) }
                     }
                 } else if ((signals.edit?.visibleOnScreen() == true || signals.chatList?.visibleOnScreen() == true) &&
@@ -268,11 +256,15 @@ internal class QqChrome(private val runtime: QqRuntime) {
                         val bar = theme.model.components.inputBar
                         val module = theme.model.layout["chat"]?.kmeerModule ?: theme.model.layout["main"]?.kmeerModule
                         val background = field?.background ?: bar?.fieldBackground
-                        if (module == "hana" && field?.background != null && background != null) {
-                            inputArtwork.field(styler, signals, background)
-                        } else if (theme.dark && module == null && bar?.fieldBackground != null) {
-                            // Use the chat field's surface instead of the generic input
-                            // NinePatch when the example supplies a dedicated dark field.
+                        if (module != null) {
+                            val fill = background ?: kmeerChatFieldDefault(module, theme.dark, theme.model.color("surface"))
+                            if (module in setOf("hana", "amai")) {
+                                inputArtwork.field(styler, signals, fill, radius = 20f)
+                            } else {
+                                styler.background(input, fill, bar?.fieldRadius ?: 20f, behindContent = true)
+                            }
+                        } else if (theme.dark && bar?.fieldBackground != null) {
+                            // The example's dark field includes its own native-size fill.
                             styler.background(input, bar.fieldBackground, bar.fieldRadius ?: 0f, behindContent = true)
                         }
                         val kmeerLight = module != null && !theme.dark
@@ -373,6 +365,38 @@ internal class QqChrome(private val runtime: QqRuntime) {
         } else {
             title(view, divider)
         }
+    }
+
+    private fun styleKmeerChatTitle(
+        styler: WindowStylers, bar: ViewGroup, module: String, authored: Background?, dark: Boolean,
+    ) {
+        styler.bars.restore(bar)
+        // C1942 paints Rabbit/Flan on the title strip. Ccon uses chat_title0_bg on
+        // the inner action group, while Ling's art comes from ChatFG.
+        val fill = when (module) {
+            "usagi", "breeze", "rrine" -> authored
+            "scarlet" -> when (authored) {
+                is Background.Layers -> authored.layers.filterIsInstance<Background.Image>().lastOrNull()
+                is Background.Image -> authored
+                else -> null
+            }
+            else -> null
+        }
+        val bitmap = (fill as? Background.Image)?.src?.normal?.let { runtime.image(bar, it)?.bitmap }
+        val drawable = if (bitmap?.hasVisiblePixels() != false) styler.drawable(bar, fill) else null
+        if (dark && drawable != null) drawable.colorFilter = LightingColorFilter(0xff606060.toInt(), 0)
+        styler.backgroundDrawable(bar, drawable ?: ColorDrawable(Color.TRANSPARENT))
+    }
+
+    private fun kmeerChatFieldDefault(module: String, dark: Boolean, surface: ThemeColor?): Background {
+        if (module == "scarlet" || module == "rrine") return Background.None
+        // C1950 setRabbit/setFlower/setSweet, setCcon and setTea call m4108 with these fills.
+        val color = if (dark) surface ?: ThemeColor(0xff292630.toInt()) else ThemeColor(when (module) {
+            "breeze" -> 0xfff4f4f4.toInt()
+            "ocha" -> 0xefffffff.toInt()
+            else -> 0xeffff1ed.toInt()
+        })
+        return Background.Color(color)
     }
 
     private fun Bitmap.hasVisiblePixels(): Boolean {

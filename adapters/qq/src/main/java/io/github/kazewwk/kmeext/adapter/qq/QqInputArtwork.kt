@@ -38,7 +38,7 @@ import kotlin.math.roundToInt
 internal class QqInputArtwork(private val runtime: QqRuntime) {
     private val images = QqDrawableOverrides()
     private val defaults = mutableMapOf<Pair<String, String>, Bitmap?>()
-    private val iconTile by lazy { Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888) }
+    private val contrast = QqArtworkContrast()
     private val shortcuts = mapOf(
         "input.voice" to "yy", "input.album" to "xc", "input.camera" to "xj",
         "input.redPacket" to "hb", "input.emoji" to "bq", "input.more" to "gd",
@@ -78,7 +78,7 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
                 for ((view, artwork) in replacements) {
                     val originalTint = view.imageTintList
                     if (module != null) view.imageTintList = null
-                    val correction = if (module == null) null else iconContrast(view, artwork, styler)
+                    val correction = if (module == null) null else contrast.filter(view, artwork, styler)
                     images.override(view, QqGlyphDrawable(artwork, glyphSize, correction = correction), image = true)
                     styler.onVisualRestore(view, "qq:inputIcon") {
                         images.restore(it)
@@ -116,7 +116,7 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
         val contentDescription = send.contentDescription
         val density = send.resources.displayMetrics.density
         val padding = if (module == "hana") 0 else (density * 3).roundToInt()
-        val correction = if (module == null) null else iconContrast(send, artwork, styler, excludeBackground = true)
+        val correction = if (module == null) null else contrast.filter(send, artwork, styler, excludeBackground = true)
         val graphic = QqGlyphDrawable(artwork, 0, padding, square = module == "hana", correction = correction)
         val nativeTint = send.backgroundTintList
         send.backgroundTintList = null
@@ -143,12 +143,17 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
         if (contentDescription.isNullOrBlank()) send.contentDescription = send.text
     }
 
-    fun field(styler: WindowStylers, signals: QqViewSignals, fill: Background) {
+    fun field(styler: WindowStylers, signals: QqViewSignals, fill: Background, radius: Float = 0f) {
         val row = signals.inputBar ?: return
         val editor = signals.edit ?: return
         val send = signals.send ?: return
         if (!editor.visibleOnScreen() || !send.visibleOnScreen()) return
-        val artwork = styler.drawable(row, fill) ?: return
+        val artwork = if (fill is Background.Color && radius > 0f) {
+            android.graphics.drawable.GradientDrawable().apply {
+                setColor(fill.color.argb)
+                cornerRadius = radius * row.resources.displayMetrics.density
+            }
+        } else styler.drawable(row, fill) ?: return
         val origin = IntArray(2)
         row.getLocationInWindow(origin)
         fun bounds(child: View): Rect {
@@ -168,7 +173,32 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
         styler.background(editor, Background.None)
     }
 
-    private fun iconContrast(
+    private fun builtIn(view: View, module: String, key: String): Drawable? {
+        val slot = shortcuts[key] ?: return null
+        val bitmap = defaults.getOrPut(module to slot) {
+            javaClass.getResourceAsStream("/kmeext-qq-input/$module/chat_input_ico_menu$slot.qhd.png")
+                ?.use { BitmapFactory.decodeStream(it) }
+        } ?: return null
+        return BitmapDrawable(view.resources, bitmap)
+    }
+
+    private fun drawable(view: View, spec: IconSpec, sendStates: Boolean = false): Drawable? {
+        fun image(state: VisualState) = (spec.forState(state) as? IconSpec.Image)?.src?.let { runtime.image(view, it) }
+        val normal = image(VisualState.NORMAL) ?: return null
+        if (spec !is IconSpec.States && !sendStates) return normal
+        val disabled = image(VisualState.DISABLED)?.also {
+            if (sendStates && spec.forState(VisualState.DISABLED) == spec.forState(VisualState.NORMAL)) it.alpha = 120
+        }
+        return StateDrawableFactory.drawables(
+            VisualStates(normal, image(VisualState.PRESSED), image(VisualState.SELECTED), disabled)
+        )
+    }
+}
+
+internal class QqArtworkContrast {
+    private val iconTile by lazy { Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888) }
+
+    fun filter(
         view: View, drawable: Drawable, styler: WindowStylers, excludeBackground: Boolean = false,
     ): LightingColorFilter? {
         val background = styler.paintedColor(view, excluding = view.takeIf { excludeBackground })
@@ -210,26 +240,6 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
         return LightingColorFilter(Color.rgb(multiply, multiply, multiply), Color.rgb(add, add, add))
     }
 
-    private fun builtIn(view: View, module: String, key: String): Drawable? {
-        val slot = shortcuts[key] ?: return null
-        val bitmap = defaults.getOrPut(module to slot) {
-            javaClass.getResourceAsStream("/kmeext-qq-input/$module/chat_input_ico_menu$slot.qhd.png")
-                ?.use { BitmapFactory.decodeStream(it) }
-        } ?: return null
-        return BitmapDrawable(view.resources, bitmap)
-    }
-
-    private fun drawable(view: View, spec: IconSpec, sendStates: Boolean = false): Drawable? {
-        fun image(state: VisualState) = (spec.forState(state) as? IconSpec.Image)?.src?.let { runtime.image(view, it) }
-        val normal = image(VisualState.NORMAL) ?: return null
-        if (spec !is IconSpec.States && !sendStates) return normal
-        val disabled = image(VisualState.DISABLED)?.also {
-            if (sendStates && spec.forState(VisualState.DISABLED) == spec.forState(VisualState.NORMAL)) it.alpha = 120
-        }
-        return StateDrawableFactory.drawables(
-            VisualStates(normal, image(VisualState.PRESSED), image(VisualState.SELECTED), disabled)
-        )
-    }
 }
 
 internal fun TextView.hasQqSendIcon(): Boolean =

@@ -357,6 +357,9 @@ internal class KmeerRenderReference(
                 "amai" -> page.dp(((configured ?: 190) * scale).toInt()) + status
                 "breeze" -> page.dp(61 + ((configured ?: 0) * scale).toInt()) + status
                 "rrine" -> page.dp(((configured ?: 140) * scale).toInt()) + status
+                "usagi" -> page.dp(70) + status
+                "ocha" -> page.dp(60) + status
+                "scarlet" -> page.dp(53) + status
                 else -> 0
             }
             val contentY = IntArray(2).also(page.activity.findViewById<View>(android.R.id.content)::getLocationInWindow)[1]

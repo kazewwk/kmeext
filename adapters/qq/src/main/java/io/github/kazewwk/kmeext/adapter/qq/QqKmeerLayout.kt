@@ -349,6 +349,14 @@ internal fun qqChatContentTop(
     statusBarPx: Int, imeVisible: Boolean,
 ): Int {
     if (imeVisible) return 0
+    // ChatMarginTop:59/63/75. These modules have a fixed spacer independent of topScale.
+    val fixed = when (module) {
+        "usagi" -> 70
+        "ocha" -> 60
+        "scarlet" -> 53
+        else -> null
+    }
+    if (fixed != null) return (fixed * density).toInt() + statusBarPx
     val (offset, defaultHeight) = when (module) {
         "hana" -> 70 to 160
         "amai" -> 0 to 190

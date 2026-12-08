@@ -160,6 +160,8 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
         launcher.visibility = View.VISIBLE
     }
 
+    private val chatActionContrast = QqArtworkContrast()
+
     fun chatActions(styler: WindowStylers, bar: ViewGroup, theme: ThemeView) {
         val module = theme.model.layout["main"]?.kmeerModule ?: return
         val tint = (theme.model.components.titleBar?.iconTint as? io.github.kazewwk.kmeext.theme.model.Tint.Color)
@@ -178,11 +180,12 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
             titleImages.restore(image)
             val themed = (theme.model.icons[key]?.forState(VisualState.NORMAL) as? IconSpec.Image)
                 ?.src?.let { runtime.image(image, it)?.bitmap }
-            val visible = themed?.takeUnless { module == "hana" && isLegacyFlowerGlyph(it) }?.visibleGlyph(surface)
+            val visible = themed?.takeUnless { module == "hana" && isLegacyFlowerGlyph(it) }?.visibleGlyph()
             val bounds = nativeGlyphBounds(image)
             if (visible != null && !bounds.isEmpty) {
                 val artwork = BitmapDrawable(image.resources, visible)
-                titleImages.override(image, QqGlyphDrawable(artwork, minOf(bounds.width(), bounds.height())), true)
+                titleImages.override(image, QqGlyphDrawable(artwork, minOf(bounds.width(), bounds.height()),
+                    correction = chatActionContrast.filter(image, artwork, styler)), true)
                 styler.onVisualRestore(image, "qq:chat-action") { titleImages.restore(it) }
             } else if (image.drawable != null) {
                 styler.tint(image, ColorStateList.valueOf(ink))
@@ -190,19 +193,17 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
         }
     }
 
-    private fun Bitmap.visibleGlyph(surface: Int): Bitmap? {
+    private fun Bitmap.visibleGlyph(): Bitmap? {
         val step = maxOf(1, maxOf(width, height) / 96)
         val bounds = Rect(width, height, 0, 0)
         var opaque = 0
-        var readable = 0
         for (y in 0 until height step step) for (x in 0 until width step step) {
             val pixel = getPixel(x, y)
             if (Color.alpha(pixel) < 128) continue
             bounds.set(minOf(bounds.left, x), minOf(bounds.top, y), maxOf(bounds.right, x + step), maxOf(bounds.bottom, y + step))
             opaque++
-            if (qqReadableColor(pixel, surface, minimum = 3.0) == pixel) readable++
         }
-        if (opaque == 0 || readable * 2 < opaque) return null
+        if (opaque == 0) return null
         bounds.intersect(0, 0, width, height)
         return Bitmap.createBitmap(this, bounds.left, bounds.top, bounds.width(), bounds.height())
     }

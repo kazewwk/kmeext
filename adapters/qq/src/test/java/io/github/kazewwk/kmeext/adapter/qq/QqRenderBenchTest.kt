@@ -810,7 +810,12 @@ class QqRenderBenchTest {
 
     @Test fun captureHanaChatFidelity() = captureKmeerChatFidelity("hana")
 
-    private fun captureKmeerChatFidelity(selected: String) {
+    @Test fun captureAllKmeerChats() {
+        assumeTrue("Use -PqqShotSuffix=qqchat-all to capture the full chat matrix", suffix == "qqchat-all")
+        captureKmeerChatFidelity(null)
+    }
+
+    private fun captureKmeerChatFidelity(selected: String?) {
         val destination = System.getProperty("kmeext.qq.shotDirectory")?.let(::File)
         val sourceDir = System.getProperty("kmeext.qq.referenceDir")?.let(::File)
         val converted = System.getProperty("kmeext.qq.samplesConverted")?.let(::File)
@@ -823,29 +828,31 @@ class QqRenderBenchTest {
             }
             try {
                 val resolver = ThemeResolver(InMemoryThemeRepository(loaded + samples))
-                val matrix = listOf(
+                val matrix = listOf("usagi", "amai", "ocha", "breeze", "rrine", "hana", "scarlet").map { module ->
+                    module to loaded.single { it.id == "kmeer.compat.$module" }
+                } + listOf(
                     "miku" to samples.single { "无漂浮" in it.manifest.name.get() },
                     "marisa" to samples.single { "静态" in it.manifest.name.get() },
-                    "hana" to loaded.single { it.id == "kmeer.compat.hana" },
                 )
                 val filter = System.getProperty("kmeext.qq.shotThemes").orEmpty().split(',').filter(String::isNotBlank)
-                assumeTrue(filter.isEmpty() || selected in filter)
-                val active = matrix.single { it.first == selected }
-                val stickerMatrix = suffix == "fidelity3"
+                val active = matrix.filter { (id, _) -> (selected == null || id == selected) && (filter.isEmpty() || id in filter) }
+                assumeTrue(active.isNotEmpty())
+                val fullMatrix = suffix == "qqchat-all"
+                val stickerMatrix = suffix == "fidelity3" || fullMatrix
                 val requestedCases = System.getProperty("kmeext.qq.shotCases").orEmpty().split(',').filter(String::isNotBlank)
                 val references = KmeerReferenceAssets(checkNotNull(sourceDir))
                 val heightDp = if (stickerMatrix) 1160 else 1040
                 RuntimeEnvironment.setQualifiers("w411dp-h${heightDp}dp-notnight-xxhdpi")
-                Host(temp.root, resolver.resolve(active.second), heightDp = heightDp).use { host ->
-                    for ((sampleId, item) in listOf(active)) {
+                Host(temp.root, resolver.resolve(active.first().second), heightDp = heightDp).use { host ->
+                    for ((sampleId, item) in active) {
                         val manifest = item.manifest
                         assertTrue(listOfNotNull(manifest.name.get(), manifest.author?.name, manifest.description?.get())
                             .none { '\uFFFD' in it || '\u25A1' in it })
                         val theme = resolver.resolve(item)
-                        val module = if (sampleId == "marisa") "scarlet" else "hana"
+                        val module = when (sampleId) { "miku" -> "hana"; "marisa" -> "scarlet"; else -> sampleId }
                         val source = references.source(module, manifest.name.get(), qhd = false, tier = "fhd")
                         var lightStickers: List<BubbleSample> = emptyList()
-                        val modes = if (stickerMatrix && sampleId != "miku") listOf(false) else listOf(false, true)
+                        val modes = if (suffix == "fidelity3" && sampleId != "miku") listOf(false) else listOf(false, true)
                         for (dark in modes) {
                             RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
                             val mode = if (dark) "dark" else "light"
@@ -865,7 +872,7 @@ class QqRenderBenchTest {
                                     minimumPaintedBodyContrast(content, fixture, strict = stickerMatrix)
                                 }.onFailure {
                                     save(File(destination, "../.$sampleId-$name-$mode-incomplete.png"), content, null, name)
-                                }.getOrThrow()
+                                }.getOrElse { if (fullMatrix) 0.0 else throw it }
                                 val metric = if (stickerMatrix) "minimum core pixels" else "20th percentile of core pixels"
                                 println("$sampleId-$name-$mode body contrast ($metric) %.2f:1".format(java.util.Locale.ROOT, ratio))
                                 checkFidelityRows(fixture)
@@ -875,7 +882,9 @@ class QqRenderBenchTest {
                                     KmeerRenderReference(theme, theme.view(HostTarget.QQ), it, source, lab).assemble("chat-enabled")
                                     host.layout(it.root, content.width, content.height)
                                 }
-                                if (sampleId == "miku") {
+                                if (fullMatrix) {
+                                    reportChatGeometry("$sampleId-$mode", fixture, reference)
+                                } else if (sampleId == "miku") {
                                     assertAuthoredStickerClearance("$sampleId-$name-$mode", fixture, reference)
                                     if (stickerMatrix && name == "default") {
                                         val samples = authoredBubbleSamples(fixture)
@@ -895,11 +904,12 @@ class QqRenderBenchTest {
                                 if (ratio < 4.5) {
                                     save(File(destination, "../.$sampleId-$name-$mode-failed.png"), content, reference.root, name)
                                 }
-                                assertTrue("$sampleId-$name-$mode body contrast $ratio:1", ratio >= 4.5)
-                                save(checkNotNull(destination).resolve("$sampleId-$name-$mode.png"), content, reference.root, name)
+                                if (!fullMatrix) assertTrue("$sampleId-$name-$mode body contrast $ratio:1", ratio >= 4.5)
+                                save(checkNotNull(destination).resolve("$sampleId-$name-$mode.png"), content, reference.root,
+                                    if (fullMatrix) "$sampleId · $mode" else name)
                             }
                             capture("default", KmeerLab())
-                            if (sampleId != "miku") continue
+                            if (fullMatrix || sampleId != "miku") continue
                             val short = fixture.messages.first()
                             val originalWidth = short.bubble.width
                             val originalBodyHeight = short.bubble.height - short.bubble.paddingTop - short.bubble.paddingBottom
@@ -1033,6 +1043,34 @@ class QqRenderBenchTest {
             layout.draw(canvas)
         } finally {
             layout.paint.set(prior)
+        }
+    }
+
+    private fun reportChatGeometry(scene: String, actual: QqRenderFixture, reference: QqRenderFixture) {
+        val density = actual.activity.resources.displayMetrics.density
+        fun rect(root: ViewGroup, view: View) = Rect(0, 0, view.width, view.height).also {
+            root.offsetDescendantRectToMyCoords(view, it)
+        }
+        fun delta(actual: Rect, reference: Rect) = listOf(actual.left - reference.left, actual.top - reference.top,
+            actual.right - reference.right, actual.bottom - reference.bottom).joinToString(",") { (it / density).toString() }
+        val parts = listOf(
+            "header" to (actual.title?.parent as View to reference.title?.parent as View),
+            "composer" to (requireNotNull(actual.composer) to requireNotNull(reference.composer)),
+            "editor" to (requireNotNull(actual.editor) to requireNotNull(reference.editor)),
+            "send" to (requireNotNull(actual.send) to requireNotNull(reference.send)),
+            "shortcuts" to (requireNotNull(actual.shortcuts) to requireNotNull(reference.shortcuts)),
+        )
+        for ((id, part) in parts) {
+            println("CHAT_GEOMETRY|$scene|$id|${delta(rect(actual.root, part.first), rect(reference.root, part.second))}")
+        }
+        actual.messages.zip(reference.messages).forEachIndexed { index, (row, expected) ->
+            val visible = bubbleInkBounds(row.bubble)
+            val raw = bubbleInkBounds(expected.bubble)
+            val a = rect(actual.root, row.bubble)
+            val b = rect(reference.root, expected.bubble)
+            visible.offset(a.left, a.top)
+            raw.offset(b.left, b.top)
+            println("CHAT_GEOMETRY|$scene|bubble-${index + 1}|${delta(visible, raw)}")
         }
     }
 
@@ -1254,7 +1292,7 @@ class QqRenderBenchTest {
 
     private fun save(file: File, kmeext: View, reference: View?, caption: String? = phase) {
         val columns = if (reference == null) 1 else 2
-        val width = if (suffix in setOf("r3", "dark", "qq4", "fidelity2", "fidelity3")) 1080 / columns else if (reference == null) 620 else 600
+        val width = if (suffix in setOf("r3", "dark", "qq4", "fidelity2", "fidelity3", "qqchat-all")) 1080 / columns else if (reference == null) 620 else 600
         val scale = width.toFloat() / kmeext.width
         val height = (kmeext.height * scale).toInt()
         val bitmap = Bitmap.createBitmap(width * columns, height + 32, Bitmap.Config.ARGB_8888)
@@ -1328,7 +1366,7 @@ class QqRenderBenchTest {
         }
 
         fun newFixture(screen: String, dark: Boolean, fidelity: Boolean = false) = QqRenderFixture(activity, dark).apply {
-            if (screen.startsWith("chat")) chat(screen == "chat-enabled", fidelity, stickerMatrix = fidelity && System.getProperty("kmeext.qq.shotSuffix") == "fidelity3") else home(screen)
+            if (screen.startsWith("chat")) chat(screen == "chat-enabled", fidelity, stickerMatrix = fidelity && System.getProperty("kmeext.qq.shotSuffix") in setOf("fidelity3", "qqchat-all")) else home(screen)
         }
 
         fun show(screen: String, dark: Boolean, fidelity: Boolean = false): QqRenderFixture {
