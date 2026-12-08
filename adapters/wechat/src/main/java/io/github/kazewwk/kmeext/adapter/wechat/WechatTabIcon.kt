@@ -23,6 +23,7 @@ internal class WechatTabIcon(
     var readableTint: Int? = null
     private data class Filter(val image: Drawable, val ink: Int, val colorFilter: ColorFilter)
     private var appliedFilter: Filter? = null
+    private val plate = Paint(Paint.ANTI_ALIAS_FLAG)
 
     fun requestedTint(selected: Boolean, fallback: Int?): Int? {
         val state = if (selected) VisualState.SELECTED else VisualState.NORMAL
@@ -69,9 +70,17 @@ internal class WechatTabIcon(
             val drawHeight = (sourceHeight * scale).roundToInt()
             val left = icon.paddingLeft + (width - drawWidth) / 2
             val top = icon.paddingTop + (height - drawHeight) / 2
-            image.setBounds(left, top, left + drawWidth, top + drawHeight)
+            val illustration = contrast != null && WechatIconContrast.isIllustrated(image)
+            val inset = if (illustration) (3.5f * icon.resources.displayMetrics.density).roundToInt()
+                .coerceAtMost((minOf(drawWidth, drawHeight) - 1).coerceAtLeast(0) / 3) else 0
+            if (inset > 0 && contrast != null) {
+                plate.color = contrast
+                canvas.drawOval(left.toFloat(), top.toFloat(), (left + drawWidth).toFloat(),
+                    (top + drawHeight).toFloat(), plate)
+            }
+            image.setBounds(left + inset, top + inset, left + drawWidth - inset, top + drawHeight - inset)
             val previous = image.colorFilter
-            if (contrast != null) {
+            if (contrast != null && !illustration) {
                 val filtered = appliedFilter?.takeIf { it.image === image && it.ink == contrast }
                     ?: Filter(image, contrast, WechatIconContrast.filter(image, contrast)).also { appliedFilter = it }
                 image.colorFilter = filtered.colorFilter

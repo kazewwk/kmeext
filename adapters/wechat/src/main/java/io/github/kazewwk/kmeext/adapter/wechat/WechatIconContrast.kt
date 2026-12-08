@@ -18,7 +18,7 @@ import kotlin.math.roundToInt
 
 /** In a filled author icon, keep the mark distinct from its colored disc. */
 internal object WechatIconContrast {
-    private data class Colors(val outer: Int, val inner: Int?)
+    private data class Colors(val outer: Int, val inner: Int?, val illustration: Boolean)
     private val cache = WeakHashMap<Bitmap, Colors>()
 
     private fun tone(color: Int) =
@@ -41,11 +41,15 @@ internal object WechatIconContrast {
             }
             val base = pixels.indices.maxBy { pixels[it] }
             val mark = pixels.indices.filter { abs(it - base) >= 4 }.maxBy { pixels[it] }
-            Colors(example[base], example[mark].takeIf { pixels[mark] >= maxOf(3, pixels.sum() / 24) })
+            val count = pixels.sum()
+            val shades = pixels.count { it >= maxOf(3, count / 64) }
+            Colors(example[base], example[mark].takeIf { pixels[mark] >= maxOf(3, count / 24) }, shades >= 8)
         }.takeIf { Color.alpha(it.outer) > 0 }
     }
 
     fun authoredTone(drawable: Drawable?) = colors(drawable)?.outer
+
+    fun isIllustrated(drawable: Drawable) = colors(drawable)?.illustration == true
 
     fun filter(drawable: Drawable, ink: Int): ColorFilter {
         val tones = colors(drawable)

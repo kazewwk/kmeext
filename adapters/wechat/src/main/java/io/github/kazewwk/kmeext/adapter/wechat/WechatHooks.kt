@@ -573,7 +573,7 @@ internal class WechatHooks(
                         val color = (theme?.model?.components?.listItem?.tag?.background?.forState(VisualState.NORMAL)
                             as? Background.Color)?.color?.argb
                         val backing = if (color == null) tint else ColorUtils.compositeColors(color, tint)
-                        stylers.chromeForeground(tag, inkOnTranslucentSurface(backing, tag.currentTextColor, 4.9))
+                        stylers.chromeForeground(tag, inkOnTranslucentSurface(backing, tag.currentTextColor, 6.0))
                     }
                 }
                 if (surface != null) {
@@ -737,8 +737,8 @@ internal class WechatHooks(
                             item.icon.invalidate()
                         } else stylers.chromeForeground(item.icon, color)
                     }
-                    applyIcon(palette?.let { inkOnTranslucentSurface(it.surface, iconColor, 3.2) } ?: iconColor)
-                    if (protect) targets += WechatChromeTarget(item.icon, iconColor, 3.0, apply = ::applyIcon)
+                    applyIcon(palette?.let { inkOnTranslucentSurface(it.surface, iconColor, 4.0) } ?: iconColor)
+                    if (protect) targets += WechatChromeTarget(item.icon, iconColor, 3.8, apply = ::applyIcon)
                 }
             }
             if (protect) stylers.bindChromeColors(bar, theme.dark, targets)
