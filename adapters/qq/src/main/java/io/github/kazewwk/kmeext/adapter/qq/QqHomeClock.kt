@@ -73,7 +73,7 @@ internal class QqHomeClocks(private val geometry: QqConversationRowGeometry) {
         }
         if (parts != null) {
             val bg = style?.timeBackground
-            if (bg != null) styler.background(clock, bg)
+            if (bg != null) styler.background(clock, bg, fitFixedRegions = true)
             for ((index, part) in parts.withIndex()) {
                 if (index == 1) clock.addView(View(host.context).apply {
                     background = styler.drawable(this, style?.timeDivider)

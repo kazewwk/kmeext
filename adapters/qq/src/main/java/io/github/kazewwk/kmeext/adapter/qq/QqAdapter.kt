@@ -169,15 +169,16 @@ internal class QqRuntime(private val adapter: QqAdapter) {
     private val colorHooks = QqColors.Hooks(this)
     private var loadAssets: QqAssets? = null
 
-    private data class HomeTextPosition(
+    private data class NavigationTextPosition(
         val list: View, val y: Int, val height: Int, val scroll: Int, val first: View?, val firstY: Float?,
+        val twoLevelOpen: Boolean,
     )
 
     private class Watch(
         val decor: View,
         val listener: ViewTreeObserver.OnGlobalLayoutListener,
         val preDraw: ViewTreeObserver.OnPreDrawListener,
-        val refreshHomeText: Runnable,
+        val refreshNavigationText: Runnable,
     ) {
         var signals: QqViewSignals? = null
         var theme: ThemeView? = null
@@ -191,8 +192,8 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         var forced = false
         var twoLevelOpen = false
         var refreshHeaderOffset = 0
-        var homeTextPosition: HomeTextPosition? = null
         var twoLevelCoversList = false
+        var navigationTextPosition: NavigationTextPosition? = null
     }
 
     fun install(context: EngineContext, results: FinderResults) {
@@ -398,7 +399,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         antiRevoke.refresh()
         val decor = activity.window.decorView
         val listener = ViewTreeObserver.OnGlobalLayoutListener { schedule(activity) }
-        val refreshHomeText = Runnable { ctx.style(activity, Feature.COMPONENTS) { it.refreshTextContrast() } }
+        val refreshNavigationText = Runnable { ctx.style(activity, Feature.COMPONENTS) { it.refreshTextContrast() } }
         val preDraw = ViewTreeObserver.OnPreDrawListener {
             // Glass installation finishes asynchronously after its first capture.
             watches[activity]?.let { watch ->
@@ -406,6 +407,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
                     ctx.hooks.run(Feature.ADAPTATION) {
                         colorHooks.syncBlur(activity, signals)
                         bootstrap.syncHomeHeader(activity)
+                        updateNavigationTextPosition(watch, signals)
                     }
                     if (watch.layoutPage == "chat") {
                         val imeVisible = signals.chatList?.rootWindowInsets.qqImeVisible()
@@ -414,7 +416,6 @@ internal class QqRuntime(private val adapter: QqAdapter) {
                             schedule(activity)
                         }
                     } else watch.imeVisible = false
-                    updateHomeTextPosition(watch, signals)
                     if (watch.twoLevelOpen != signals.twoLevelOpen ||
                         watch.twoLevelCoversList != signals.twoLevelCoversList ||
                         watch.refreshHeaderOffset != signals.refreshHeaderOffset) schedule(activity)
@@ -422,31 +423,37 @@ internal class QqRuntime(private val adapter: QqAdapter) {
             }
             true
         }
-        watches[activity] = Watch(decor, listener, preDraw, refreshHomeText)
+        watches[activity] = Watch(decor, listener, preDraw, refreshNavigationText)
         decor.viewTreeObserver.addOnGlobalLayoutListener(listener)
         decor.viewTreeObserver.addOnPreDrawListener(preDraw)
         schedule(activity)
     }
 
-    private fun updateHomeTextPosition(watch: Watch, signals: QqViewSignals) {
-        // The open panel leaves conversations on the wallpaper, so a new scroll position changes their backdrop.
-        val list = signals.homeList?.takeIf { watch.layoutPage == "main" && signals.twoLevelOpen &&
-            watch.theme?.model?.layout?.get("main")?.kmeerModule != null }
+    private fun updateNavigationTextPosition(watch: Watch, signals: QqViewSignals) {
+        val list = when (watch.layoutPage) {
+            "main" -> signals.homeList
+            "contacts" -> signals.contactsList ?: signals.contactsPager
+            else -> null
+        }?.takeIf { watch.theme?.model?.layout?.get("main")?.kmeerModule != null }
         val position = list?.let {
             val first = it.getChildAt(0)
-            HomeTextPosition(it, it.qqWindowY(), it.height, it.scrollY, first, first?.y)
+            NavigationTextPosition(it, it.qqWindowY(), it.height, it.scrollY, first, first?.y,
+                watch.layoutPage == "main" && signals.twoLevelOpen)
         }
-        if (position == watch.homeTextPosition) return
-        watch.homeTextPosition = position
-        watch.decor.removeCallbacks(watch.refreshHomeText)
-        if (position != null) watch.decor.postDelayed(watch.refreshHomeText, 100)
+        if (position == watch.navigationTextPosition) return
+        watch.navigationTextPosition = position
+        watch.decor.removeCallbacks(watch.refreshNavigationText)
+        if (position == null) return
+        // Let the mini-app viewport settle before resampling the wallpaper behind the rows.
+        if (position.twoLevelOpen) watch.decor.postDelayed(watch.refreshNavigationText, 100)
+        else watch.refreshNavigationText.run()
     }
 
     private fun detach(activity: Activity) {
         val watch = watches.remove(activity) ?: return
         watch.decor.viewTreeObserver.removeOnGlobalLayoutListener(watch.listener)
         watch.decor.viewTreeObserver.removeOnPreDrawListener(watch.preDraw)
-        watch.decor.removeCallbacks(watch.refreshHomeText)
+        watch.decor.removeCallbacks(watch.refreshNavigationText)
         rows.restoreCustom(activity)
         bootstrap.restoreSplash(activity)
         bootstrap.restoreNavigation(activity)

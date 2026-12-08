@@ -2,6 +2,9 @@
 package io.github.kazewwk.kmeext.adapter.qq
 
 import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Path
 import android.graphics.drawable.Drawable
 import android.view.Gravity
 import android.view.View
@@ -10,6 +13,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import io.github.kazewwk.kmeext.engine.Feature
 import io.github.kazewwk.kmeext.theme.ThemeView
+import io.github.kazewwk.kmeext.theme.model.ColorContrast
 import io.github.kazewwk.kmeext.theme.model.IconSpec
 import io.github.kazewwk.kmeext.theme.model.StateValue
 import io.github.kazewwk.kmeext.theme.model.ThemeColor
@@ -18,6 +22,16 @@ import java.util.WeakHashMap
 
 // RunnableC0007.java:907–917 stacks a 110dp header above the existing list.
 internal const val QQ_GROUP_ASSISTANT_LIST_TOP_DP = 110
+
+private val backChevron = Path().apply {
+    moveTo(32f, 7f)
+    lineTo(14f, 25f)
+    lineTo(32f, 43f)
+    lineTo(37f, 38f)
+    lineTo(24f, 25f)
+    lineTo(37f, 12f)
+    close()
+}
 
 internal class QqSecondaryHeader(private val runtime: QqRuntime) {
     private data class Mount(
@@ -57,6 +71,13 @@ internal class QqSecondaryHeader(private val runtime: QqRuntime) {
                 isFocusable = true
             }
             val backView = button("返回", backArt).apply {
+                val capsule = backCapsuleColor(backArt.bitmap)
+                if (capsule != null) {
+                    val color = qqReadableColor(titleInk, capsule)
+                    background = backArt
+                    scaleType = ImageView.ScaleType.CENTER
+                    setImageDrawable(navigationGlyph(root.dp(13), false, listOf(backChevron to color)))
+                } else qqSupportOperationArt(theme.qqHomePanelColor())
                 setOnClickListener {
                     if (!back.isAttachedToWindow || !back.isEnabled || !back.hasOnClickListeners()) {
                         restore(activity)
@@ -112,6 +133,22 @@ internal class QqSecondaryHeader(private val runtime: QqRuntime) {
         val mount = mounts.remove(activity) ?: return
         mount.root.removeView(mount.header)
         if (mount.native.visibility == View.INVISIBLE) mount.native.visibility = mount.originalVisibility
+    }
+
+    /** The bundled narrow capsule has no directional mark. Subtheme artwork can supply one. */
+    private fun backCapsuleColor(image: Bitmap): Int? {
+        if (image.config == Bitmap.Config.HARDWARE || image.width != image.height || image.width < 16) return null
+        val size = image.width
+        val center = image.getPixel(size / 2, size / 2)
+        if (Color.alpha(center) < 224) return null
+        if (listOf(5, 11).any { Color.alpha(image.getPixel(size * it / 16, size / 2)) > 32 }) return null
+        for (y in 3..5) for (x in 7..9) {
+            val pixel = image.getPixel(size * x / 16, size * y / 8)
+            if (Color.alpha(pixel) < 224 || ColorContrast.ratio(ThemeColor(pixel), ThemeColor(center)) > 1.3) {
+                return null
+            }
+        }
+        return center
     }
 
     private fun artwork(view: View, theme: ThemeView, role: String) =

@@ -89,9 +89,7 @@ internal class QqKmeerNavigationView(
 
     fun build(): Boolean {
         if (fullWidth < dp(260) || fullHeight < dp(410)) return false
-        if (listOf(MESSAGE, CONTACTS, SPACE).any {
-                available(artKeys(it)).not()
-            }) return false
+        if (listOf(MESSAGE, CONTACTS, SPACE).any { destinationArt(it) == null }) return false
         return when (module) {
             "hana", "ocha", "rrine" -> floating()
             "scarlet" -> flan()
@@ -148,6 +146,7 @@ internal class QqKmeerNavigationView(
             if (canSearch) {
                 val art = asset("tab.search") ?: asset("titleBar.search") ?: SearchGlyph(iris, density)
                 val search = icon(art).apply {
+                    qqSupportOperationArt(theme.qqHomePanelColor(), iconPlateHue)
                     contentDescription = "搜索"
                     isFocusable = true
                     setOnClickListener {
@@ -231,6 +230,8 @@ internal class QqKmeerNavigationView(
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER_HORIZONTAL
                     val candidate = entry.art.apply {
+                        val image = this as? ImageView ?: (this as? FrameLayout)?.getChildAt(0) as? ImageView
+                        image?.qqSupportOperationArt(surface.argb, iconPlateHue)
                         isClickable = false
                         isFocusable = false
                         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -338,7 +339,11 @@ internal class QqKmeerNavigationView(
                 val surface = railSurface.colorAt(width, height, x, height / 2, underlay)
                 if (ColorContrast.ratio(pigment, surface) < 3.0) {
                     val backing = qqReadableColor(surface.argb, pigment.argb, 3.4)
-                    control.background = android.graphics.drawable.InsetDrawable(rounded(backing, size), dp(6))
+                    val margin = dp(6)
+                    // Leave the selection dot below the artwork's supporting plate.
+                    val bottom = maxOf(margin, size - artwork.bottom - dp(3))
+                    control.background = android.graphics.drawable.InsetDrawable(rounded(backing, size),
+                        margin, margin, margin, bottom)
                     control.setPadding(0, 0, 0, 0)
                 }
             }
@@ -406,7 +411,7 @@ internal class QqKmeerNavigationView(
     }
 
     private fun addControl(size: Int, onDisc: Boolean): ImageView? = openAdd?.let {
-        icon(qqHomeAddIcon(size, onDisc, flan = module == "scarlet")).apply {
+        icon(qqHomeAddIcon(size, onDisc, flan = module == "scarlet", iconPlateHue)).apply {
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             contentDescription = "添加"
             isFocusable = true
@@ -501,9 +506,12 @@ internal class QqKmeerNavigationView(
     private fun button(destination: QqTabDestination, channelDiscSize: Int? = null): FrameLayout {
         val selected = page == destination.page
         val drawable = if (destination == CHANNEL) qqChannelIcon(channelDiscSize ?: dp(50), onDisc = channelDiscSize != null)
-            else checkNotNull(artKeys(destination).firstNotNullOfOrNull(::asset))
+            else checkNotNull(destinationArt(destination))
         val art = icon(drawable).apply {
             if (destination == CHANNEL) scaleType = ImageView.ScaleType.CENTER_INSIDE
+            else if (module in setOf("hana", "ocha", "rrine")) {
+                qqSupportOperationArt(theme.qqHomePanelColor(), iconPlateHue)
+            }
         }
         return FrameLayout(context).apply {
             bindUnreadLabel(this, destination, destination.label)
@@ -524,11 +532,16 @@ internal class QqKmeerNavigationView(
         return listOfNotNull(original, destination.icon)
     }
 
-    private fun available(keys: List<String>) = keys.any { asset(it) != null }
+    private fun destinationArt(destination: QqTabDestination): Drawable? {
+        val selected = page == destination.page
+        val state = if (selected) VisualState.SELECTED else VisualState.NORMAL
+        val fallback = if (selected) VisualState.NORMAL else VisualState.SELECTED
+        return artKeys(destination).firstNotNullOfOrNull { key -> asset(key, state) ?: asset(key, fallback) }
+    }
 
-    private fun asset(key: String): Drawable? {
-        val file = (theme.model.icons[key]?.forState(VisualState.NORMAL) as? IconSpec.Image)?.src ?: return null
-        return runtime.image(this, file)
+    private fun asset(key: String, state: VisualState = VisualState.NORMAL): Drawable? {
+        val file = (theme.model.icons[key]?.forState(state) as? IconSpec.Image)?.src ?: return null
+        return runtime.image(this, file)?.takeIf { it.bitmap.hasVisiblePixels() }
     }
 
     private fun backdrop(ref: io.github.kazewwk.kmeext.theme.model.AssetRef?): Drawable? {
@@ -577,7 +590,8 @@ internal class QqKmeerNavigationView(
     }
 
     private fun railDotColor(pigment: ThemeColor, surface: ThemeColor): ThemeColor {
-        val minimum = 3.0
+        // A translucent rail blends with different wallpaper pixels across the dot.
+        val minimum = 3.2
         if (ColorContrast.ratio(pigment, surface) >= minimum) return pigment
         val preferred = if (dark) Color.WHITE else Color.BLACK
         val endpoint = if (ColorContrast.ratio(ThemeColor(preferred), surface) >= minimum) preferred
@@ -684,7 +698,7 @@ internal fun qqFilledSvgPaths(resource: String): List<Pair<Path, Int>> =
     }
 
 internal fun qqChannelIcon(size: Int, onDisc: Boolean = false): Drawable =
-    navigationGlyph(size, onDisc, qqChannelPaths)
+    navigationGlyph(size, onDisc, qqChannelPaths.withReadableFill())
 
 private val qqHomeAddPaths = listOf(
     checkNotNull(PathParser.createPathFromPathData(
@@ -702,10 +716,18 @@ private val qqFlanAddPaths: List<Pair<Path, Int>> by lazy {
     listOf(background to 0xffed9ab4.toInt(), mark to Color.WHITE)
 }
 
-private fun qqHomeAddIcon(size: Int, onDisc: Boolean, flan: Boolean): Drawable =
-    navigationGlyph(size, onDisc, if (flan) qqFlanAddPaths else qqHomeAddPaths)
+private fun List<Pair<Path, Int>>.withReadableFill(): List<Pair<Path, Int>> =
+    mapIndexed { index, (path, color) -> path to if (index == 0) qqReadableColor(color, Color.WHITE, 3.6) else color }
 
-internal fun navigationGlyph(size: Int, onDisc: Boolean, paths: List<Pair<Path, Int>>): Drawable = object : Drawable() {
+private fun qqHomeAddIcon(size: Int, onDisc: Boolean, flan: Boolean, panel: Int): Drawable {
+    val paths = if (flan) qqFlanAddPaths.withReadableFill() else qqHomeAddPaths
+    val disc = qqReadableColor(panel, qqHomeAddPaths.single().second, 3.6)
+    return navigationGlyph(size, onDisc, paths, disc)
+}
+
+internal fun navigationGlyph(
+    size: Int, onDisc: Boolean, paths: List<Pair<Path, Int>>, discColor: Int = Color.WHITE,
+): Drawable = object : Drawable() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     // The floating tab bitmaps have a white disc and a soft black shadow inside their transparent margins.
     private val discShadow = if (onDisc) Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -724,7 +746,7 @@ internal fun navigationGlyph(size: Int, onDisc: Boolean, paths: List<Pair<Path, 
         if (discShadow != null) {
             discShadow.alpha = opacity
             canvas.drawCircle(25f, 25f, 25f, discShadow)
-            paint.color = Color.WHITE
+            paint.color = discColor
             paint.alpha = opacity
             canvas.drawCircle(25f, 25f, 19.8f, paint)
             canvas.scale(.54f, .54f, 25f, 25f)

@@ -95,7 +95,9 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
         styler.searchBar(search, SearchBarStyle(skin?.left, fill, skin?.right))
         if (center == null) {
             if (field !== search && field.background != null) styler.background(field, Background.None)
-            styler.background(search, fill, radius = 12f)
+            val wholeBar = skin?.let { runtime.qqSearchBarPatch(search, it) }
+            if (wholeBar != null) styler.backgroundDrawable(search, wholeBar)
+            else styler.background(search, fill, radius = 12f, fitFixedRegions = true)
         }
         if (left != null && skin?.left == null && left.background != null) styler.background(left, Background.None)
         if (right != null && skin?.right == null && right.background != null) styler.background(right, Background.None)

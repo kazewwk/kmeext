@@ -1,6 +1,8 @@
 // Ported from Kmeer (red.lolita.aoba) with the author's permission.
 package io.github.kazewwk.kmeext.adapter.qq
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
@@ -13,6 +15,8 @@ import android.widget.ImageView
 import android.widget.TextView
 import io.github.kazewwk.kmeext.engine.IconTarget
 import io.github.kazewwk.kmeext.engine.WindowStylers
+import io.github.kazewwk.kmeext.render.NinePatchFactory
+import io.github.kazewwk.kmeext.theme.model.Background
 import io.github.kazewwk.kmeext.theme.model.DrawerPanelStyle
 import io.github.kazewwk.kmeext.theme.model.SearchBarStyle
 import java.util.Locale
@@ -38,6 +42,35 @@ internal fun WindowStylers.searchBar(search: ViewGroup, skin: SearchBarStyle) {
     left?.let { background(it, skin.left) }
     center?.let { background(it, skin.center) }
     right?.let { background(it, skin.right) }
+}
+
+internal fun QqRuntime.qqSearchBarPatch(search: View, skin: SearchBarStyle): Drawable? {
+    // Kmeer draws end caps around a repeatable center strip. QQ can expose just one background slot.
+    val pieces = listOf(skin.left, skin.center, skin.right).map { part ->
+        val layer = part as? Background.Image ?: return null
+        val asset = layer.src.normal ?: return null
+        image(search, asset)?.bitmap?.takeUnless { it.config == Bitmap.Config.HARDWARE } ?: return null
+    }
+    val (left, center, right) = pieces
+    val width = left.width + center.width + right.width
+    val height = center.height
+    if (left.height != height || right.height != height) return null
+    val patch = Bitmap.createBitmap(width + 2, height + 2, Bitmap.Config.ARGB_8888).apply {
+        density = center.density
+    }
+    val canvas = Canvas(patch)
+    var x = 1
+    for (piece in pieces) {
+        canvas.drawBitmap(piece, null, Rect(x, 1, x + piece.width, height + 1), null)
+        x += piece.width
+    }
+    for (column in 1..width) {
+        if (column in left.width + 1..left.width + center.width) patch.setPixel(column, 0, Color.BLACK)
+        patch.setPixel(column, height + 1, Color.BLACK)
+    }
+    patch.setPixel(0, height / 2 + 1, Color.BLACK)
+    for (row in 1..height) patch.setPixel(width + 1, row, Color.BLACK)
+    return NinePatchFactory.createFitted(patch, uncompiled = true)
 }
 
 internal fun qqActionRow(view: View, root: View): View =
