@@ -300,7 +300,7 @@ internal class QqRows(private val runtime: QqRuntime) {
                 } ?: replacement
                 val rawCard = if (model.layout["main"]?.kmeerModule == "scarlet") legacyFlanCard(card, replacement) else null
                 val darkCard = if (darkFill != null && lightShape != null) {
-                    fun colored(color: Int) = styler.qqTintedShape(card, lightShape, color)
+                    fun colored(color: Int) = styler.qqTintedShape(card, lightShape, color, fitFixedRegions = true)
                     colored(raised ?: darkFill.color.argb)?.let { normal ->
                         StateDrawableFactory.drawables(VisualStates(normal,
                             item?.pressedColor?.normal?.argb?.let(::colored)))
@@ -317,7 +317,7 @@ internal class QqRows(private val runtime: QqRuntime) {
                     styler.backgroundDrawable(card, if (inset != null) io.github.kazewwk.kmeext.render.InsetCardDrawable(
                         artwork, Rect((inset.left * density).roundToInt(), (inset.top * density).roundToInt(),
                             (inset.right * density).roundToInt(), (inset.bottom * density).roundToInt())) else artwork)
-                } else styler.background(card, fill, model.tokens.radius["card"] ?: 0f, inset)
+                } else styler.background(card, fill, model.tokens.radius["card"] ?: 0f, inset, fitFixedRegions = kmeer)
                 val themedDarkDivider = theme.dark && item?.divider?.color != null && lightShape == null
                 if (pageCard != null || replacement != Background.None && item?.card?.background != null && !themedDarkDivider) {
                     for (divider in children.filter { it.isQqRowDivider(card) }) {
@@ -345,16 +345,17 @@ internal class QqRows(private val runtime: QqRuntime) {
                 styler.qqReadableText(tag, item?.tag?.textColor, tagSurface)
             }
             if (readableSurface != null) {
-                title?.let { styler.qqReadableText(it, item?.titleColor ?: titleDefault.takeIf { kmeer }, readableSurface) }
                 val secondary = secondaryInk(theme.dark, readableSurface).takeIf { kmeer }
-                content?.let { styler.qqReadableText(it, item?.contentColor ?: secondary, readableSurface) }
-                highlight?.let { styler.qqReadableText(it, item?.extraColor ?: secondary, readableSurface) }
-                time?.takeUnless { themedTimeBackground }?.let { styler.qqReadableText(it, timeInk ?: secondary, readableSurface) }
-            }
-            if (kmeer) {
-                badge?.takeIf { it.text.isNotBlank() && it.background != null }?.let { label ->
-                    styler.kmeerText(label, StateValue(ThemeColor(label.currentTextColor)), minimumRatio = 4.7)
+                fun label(view: TextView?, ink: StateValue<ThemeColor>?) {
+                    if (view == null) return
+                    if (kmeer) {
+                        styler.kmeerText(view, ink ?: StateValue(ThemeColor(view.currentTextColor)), minimumRatio = 4.7)
+                    } else styler.qqReadableText(view, ink, readableSurface)
                 }
+                label(title, item?.titleColor ?: titleDefault.takeIf { kmeer })
+                label(content, item?.contentColor ?: secondary)
+                label(highlight, item?.extraColor ?: secondary)
+                label(time?.takeUnless { themedTimeBackground || flan }, timeInk ?: secondary)
             }
             if (ling && rowTitle != null) {
                 val key = if (isPinned) "list.pinned" else "list.unpinned"
@@ -401,8 +402,8 @@ internal class QqRows(private val runtime: QqRuntime) {
                     styler.background(chip, fill, if (item?.tag?.background == null) 9f else 16f)
                     // Nine-patch content insets never change the caption's usable width.
                     chip.setPadding(chip.dp(9), 0, chip.dp(9), 0)
-                    styler.qqReadableText(chip, item?.tag?.textColor
-                        ?: StateValue(ThemeColor(Color.WHITE)), surface)
+                    styler.kmeerText(chip, item?.tag?.textColor
+                        ?: StateValue(ThemeColor(qqReadableColor(Color.WHITE, surface, 4.7))), minimumRatio = 4.7)
                 }
             } else summaryChips.remove(row)?.let { (it.parent as? ViewGroup)?.removeView(it) }
             if (kmeer && badge != null) {
@@ -410,7 +411,7 @@ internal class QqRows(private val runtime: QqRuntime) {
                     badgeIsQuiet(badge), kmeer = true)
                 if (badgeSurface != null && badgeText != null) {
                     styler.background(badge, Background.Color(ThemeColor(badgeSurface)), 9f)
-                    styler.qqReadableText(badge, StateValue(ThemeColor(badgeText)), badgeSurface)
+                    styler.kmeerText(badge, StateValue(ThemeColor(badgeText)), minimumRatio = 4.7)
                 }
             }
             if (time != null && themedTimeBackground) slots.bind(styler, time, "time-divider", styler.drawable(time, item?.timeDivider), QqSlotEdge.TEXT_START)

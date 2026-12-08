@@ -20,7 +20,7 @@ import kotlin.math.roundToInt
 sealed interface BubbleFill {
     data class Patch(
         val asset: AssetRef, val insetsPx: Rect? = null, val uncompiled: Boolean? = null,
-        val autoNinePatch: Boolean = false, val darkBody: Int? = null,
+        val autoNinePatch: Boolean = false, val darkBody: Int? = null, val fitFixedRegions: Boolean = false,
     ) : BubbleFill
     data class Color(val color: Int) : BubbleFill
     data class Gradient(val spec: BackgroundSpec.Gradient) : BubbleFill
@@ -81,8 +81,10 @@ class BubbleDrawableFactory(private val assets: RenderAssets) {
                 { image, guides -> assets.darkPatch(path, image, guides, color) }
             }
             if (tier == null) {
-                NinePatchFactory.create(bitmap, fill.uncompiled ?: path.endsWith(".9.png", ignoreCase = true),
-                    fill.insetsPx, fill.autoNinePatch, recolor)?.let { patch ->
+                val uncompiled = fill.uncompiled ?: path.endsWith(".9.png", ignoreCase = true)
+                if (fill.fitFixedRegions) {
+                    NinePatchFactory.createFitted(bitmap, uncompiled, fill.insetsPx, fill.autoNinePatch, recolor)
+                } else NinePatchFactory.create(bitmap, uncompiled, fill.insetsPx, fill.autoNinePatch, recolor)?.let { patch ->
                     if (assets.source.isKmeerArtwork(path)) KmeerAuthorBubblePatch(patch) else patch
                 }
             } else {

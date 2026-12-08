@@ -1068,6 +1068,51 @@ class QqRenderBenchTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(48))
     }
 
+    @Test fun halfOpenMiniAppsKeepsTheNativeSearchTouchable() = withThemes { loaded ->
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.amai")
+        Host(temp.root, theme, stillFrames = true).use { host ->
+            val fixture = host.show("home-half", false)
+            host.awaitArtwork()
+            val search = fixture.root.tree().single { it.isType(QqFinders.SEARCH_BAR) }
+            val ancestors = search.parents().joinToString { view ->
+                "${view.javaClass.simpleName} alpha=${view.alpha} h=${view.height} " +
+                    "vis=${view.visibility} clip=${view.clipBounds}"
+            }
+            assertTrue(ancestors, search.isShown && search.getGlobalVisibleRect(android.graphics.Rect()))
+            tap(host.activity.window.decorView, search)
+            assertEquals(ancestors, "搜索", fixture.lastClickedHostControl)
+        }
+    }
+
+    @Test fun loginSurfacesSurviveNightRoundTrip() = withThemes { loaded ->
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.breeze")
+        RuntimeEnvironment.setQualifiers("+night")
+        Host(temp.root, theme, stillFrames = true).use { host ->
+            host.show("login", true)
+            host.awaitArtwork()
+            val signals = QqViewSignals(host.activity)
+            val button = signals.loginButton as TextView
+            fun buttonPlate(): Int {
+                val bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+                return try {
+                    val canvas = Canvas(bitmap)
+                    canvas.translate(-button.width / 2f, -button.height / 6f)
+                    button.draw(canvas)
+                    bitmap.getPixel(0, 0)
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+            val before = buttonPlate()
+            assertTrue("The dark button has an opaque theme surface", Color.alpha(before) == 255)
+            host.mode(false)
+            host.mode(true)
+            assertEquals(before, buttonPlate())
+            button.isEnabled = false
+            assertTrue(ColorContrast.ratio(ThemeColor(button.currentTextColor), ThemeColor(buttonPlate())) >= 4.5)
+        }
+    }
+
     @Test fun floatingNavigationDispatchesOnlyItsOwnControls() = withThemes { loaded ->
         val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.hana")
         Host(temp.root, theme).use { host ->
@@ -1077,6 +1122,9 @@ class QqRenderBenchTest {
             val launcher = checkNotNull(content.control("展开快捷导航"))
             assertTrue(launcher.performClick())
             host.awaitArtwork()
+            host.mode(true)
+            host.mode(false)
+            assertNotNull("The active menu survives a night-mode round trip", content.control("收起快捷导航"))
             val first = fixture.rows.first().row
             val position = IntArray(2).also(first::getLocationInWindow)
             val origin = IntArray(2).also(content::getLocationInWindow)
@@ -4533,7 +4581,9 @@ class QqRenderBenchTest {
                             assertSakuraGradient(content, fixture)
                         }
                         val reference = if (module != null && suffix !in setOf("dark", "qq4")) host.newFixture(screen, dark).also {
-                            KmeerRenderReference(theme, theme.view(HostTarget.QQ, dark), it, source).assemble(screen)
+                            val renderer = KmeerRenderReference(theme, theme.view(HostTarget.QQ, dark), it, source)
+                            if (screen == "home-half" || screen == "home-open") renderer.assembleOpenMiniApps()
+                            else renderer.assemble(screen)
                             host.layout(it.root, content.width, content.height)
                         } else null
                         val postfix = suffix.takeIf { it.isNotEmpty() }?.let { "-$it" }.orEmpty()

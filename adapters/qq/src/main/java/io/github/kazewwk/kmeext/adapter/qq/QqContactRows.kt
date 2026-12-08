@@ -46,12 +46,12 @@ internal fun QqRuntime.styleKmeerContactRow(
     val tinted = if (theme.dark && entry && light != null) {
         val pigment = (card?.forState(VisualState.NORMAL) as? Background.Color)?.color
             ?: theme.model.color("surface") ?: ThemeColor(0xff2b2528.toInt())
-        styler.qqTintedShape(row, light, pigment.argb)?.let { drawable ->
+        styler.qqTintedShape(row, light, pigment.argb, fitFixedRegions = true)?.let { drawable ->
             io.github.kazewwk.kmeext.render.InsetCardDrawable(drawable, Rect(row.dp(30), 0, row.dp(30), 0))
         }
     } else null
     if (tinted != null) styler.backgroundDrawable(row, tinted)
-    else styler.background(row, card ?: Background.None, insets = inset.takeIf { card != null })
+    else styler.background(row, card ?: Background.None, insets = inset.takeIf { card != null }, fitFixedRegions = true)
 
     if (ctx.features.allows(io.github.kazewwk.kmeext.engine.Feature.LAYOUT)) {
         when (kind) {
@@ -91,7 +91,7 @@ internal fun QqRuntime.styleKmeerContactRow(
             StateValue(ThemeColor(readable))
         } else itemInk
         when {
-            view is TextView -> styler.qqReadableText(view, ink, surface)
+            view is TextView -> styler.kmeerText(view, ink, minimumRatio = 4.7)
             view.isType(QqFinders.SINGLE_LINE) -> {
                 val current = QqReflect.call(view, "getTextColor") as? android.content.res.ColorStateList ?: continue
                 colors.override(view, -1, current, qqReadableStates(ink, current.defaultColor, surface)

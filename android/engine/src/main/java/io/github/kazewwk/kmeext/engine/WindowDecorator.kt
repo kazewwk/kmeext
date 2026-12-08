@@ -108,10 +108,12 @@ class WindowStylers internal constructor(
 ) {
     /** Applies a theme slot to a host-specific view with the window's normal restore lifecycle. */
     fun background(view: View, value: Background?, radius: Float = 0f,
-                   insets: io.github.kazewwk.kmeext.theme.model.Insets? = null, behindContent: Boolean = false) =
-        visuals.background(view, value, radius, insets, behindContent = behindContent)
+                   insets: io.github.kazewwk.kmeext.theme.model.Insets? = null, behindContent: Boolean = false,
+                   fitFixedRegions: Boolean = false) =
+        visuals.background(view, value, radius, insets, behindContent = behindContent, fitFixedRegions = fitFixedRegions)
 
-    fun drawable(view: View, value: Background?, radius: Float = 0f) = value?.let { visuals.drawable(view, it, radius) }
+    fun drawable(view: View, value: Background?, radius: Float = 0f, fitFixedRegions: Boolean = false) =
+        value?.let { visuals.drawable(view, it, radius, fitFixedRegions) }
 
     fun backgroundDrawable(view: View, drawable: Drawable) = visuals.setDrawable(view, drawable)
 

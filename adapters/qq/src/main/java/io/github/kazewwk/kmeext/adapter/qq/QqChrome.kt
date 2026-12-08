@@ -12,6 +12,8 @@ import android.graphics.Rect
 import android.graphics.PorterDuff
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
@@ -504,23 +506,38 @@ internal class QqChrome(private val runtime: QqRuntime) {
         val theme = runtime.theme(activity) ?: return
         val spec = theme.qqLoginSurface()
         val button = signals.loginButton
-        val graphic = if (button != null && ctx.features.allows(Feature.ICONS)) {
+        val darkPanel = theme.takeIf { it.dark }?.darkPanelColor(ctx.themes.current?.light)
+        val graphic = if (button != null && darkPanel == null && ctx.features.allows(Feature.ICONS)) {
             spec.loginButton?.let { drawable(button, it) }?.let { QqGlyphDrawable(it, glyphSize = 1) }
         } else null
-        if (button != null) splash.override(button, graphic, false)
+        if (button != null) {
+            splash.override(button, graphic, false)
+            if (darkPanel != null) style(button) { styler ->
+                val plate = GradientDrawable().apply {
+                    setColor(darkPanel)
+                    cornerRadius = button.dp(26).toFloat()
+                }
+                val ink = theme.model.color("accent")?.argb ?: Color.WHITE
+                val feedback = qqReadableColor(ink, darkPanel)
+                styler.backgroundDrawable(button, RippleDrawable(
+                    ColorStateList.valueOf(0x33000000 or (feedback and 0xffffff)), plate, null))
+            }
+        }
         signals.loginLogo?.let { logo ->
             val image = spec.logo?.takeIf { ctx.features.allows(Feature.ICONS) }?.let { drawable(logo, it) }
             splash.override(logo, image, true)
         }
         signals.loginFields.forEach { view ->
             style(view) { styler ->
-                val surface = if (theme.dark) theme.darkPanelColor(ctx.themes.current?.light) else qqChromeTint(theme)
+                val surface = darkPanel ?: qqChromeTint(theme)
                 val fill = Background.Color(ThemeColor(surface))
                 styler.background(view, fill, radius = 40f)
                 val readable = qqSurfaceColor(fill, theme.dark)
                 view.tree().filterIsInstance<android.widget.EditText>().forEach { field ->
-                    styler.qqReadableText(field, null, readable)
-                    styler.hint(field, StateValue(ThemeColor(qqReadableColor(field.currentHintTextColor, readable))))
+                    val primary = theme.model.tokens.colors["textPrimary"]
+                    val hint = theme.model.tokens.colors["textSecondary"]
+                    styler.qqReadableText(field, primary, readable)
+                    styler.hint(field, qqReadableStates(hint, field.currentHintTextColor, readable))
                 }
             }
         }
@@ -529,6 +546,11 @@ internal class QqChrome(private val runtime: QqRuntime) {
                 val original = button.textColors
                 styler.onVisualRestore(button, "qq:login-glyph") { (it as TextView).setTextColor(original) }
                 button.setTextColor(Color.TRANSPARENT)
+            } else if (darkPanel != null) {
+                val ink = theme.model.tokens.colors["textPrimary"] ?: StateValue(ThemeColor(button.textColors.defaultColor))
+                val disabled = ink.disabled ?: theme.model.color("textSecondary")
+                    ?: ThemeColor(button.textColors.getColorForState(intArrayOf(-android.R.attr.state_enabled), button.currentTextColor))
+                styler.qqReadableText(button, ink.copy(disabled = disabled), darkPanel)
             } else if (spec.background != null && spec.background != Background.None) {
                 styler.qqReadableText(button, null, runtime.qqTitleSurfaceColor(button, spec.background, theme.dark))
             }

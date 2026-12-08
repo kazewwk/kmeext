@@ -22,6 +22,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
 import io.github.kazewwk.kmeext.engine.Feature
+import io.github.kazewwk.kmeext.engine.darkPanelColor
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Background
 import io.github.kazewwk.kmeext.theme.model.ColorContrast
@@ -260,12 +261,15 @@ internal class QqHomeHeaderView(
                     FrameLayout.LayoutParams(-1, -1))
             }
         } else {
-            val art = when (role) {
+            val source = when (role) {
                 "avatar" -> image("titleBar.user")
                 "search" -> image("titleBar.search")
                 "messageBox" -> normalBox
                 else -> null
             }
+            val art = if (role != "avatar") {
+                source?.qqReadableOperationPlate(resources, theme.darkPanelColor())
+            } else source
             if (art != null || role == "messageBox") {
                 if (role == "messageBox") {
                     FrameLayout(context).apply {
@@ -319,7 +323,7 @@ internal class QqHomeHeaderView(
 
     private fun patch(art: Drawable?, darkPlate: Boolean, darkColor: Int? = null): Drawable? {
         val bitmap = (art as? BitmapDrawable)?.bitmap ?: return art
-        return (io.github.kazewwk.kmeext.render.NinePatchFactory.create(bitmap, autoNinePatch = true) ?: art)?.apply {
+        return (io.github.kazewwk.kmeext.render.NinePatchFactory.createFitted(bitmap, autoNinePatch = true) ?: art)?.apply {
             if (theme.dark && darkPlate) colorFilter = if (darkColor != null) {
                 PorterDuffColorFilter(darkColor, PorterDuff.Mode.SRC_IN)
             } else LightingColorFilter(plate, 0)

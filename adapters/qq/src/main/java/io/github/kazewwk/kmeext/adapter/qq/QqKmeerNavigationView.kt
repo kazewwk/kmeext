@@ -38,6 +38,7 @@ import io.github.kazewwk.kmeext.adapter.qq.QqTabDestination.MESSAGE
 import io.github.kazewwk.kmeext.adapter.qq.QqTabDestination.SPACE
 import io.github.kazewwk.kmeext.render.NinePatchFactory
 import io.github.kazewwk.kmeext.theme.ThemeView
+import io.github.kazewwk.kmeext.engine.darkPanelColor
 import io.github.kazewwk.kmeext.theme.model.Background
 import io.github.kazewwk.kmeext.theme.model.ColorContrast
 import io.github.kazewwk.kmeext.theme.model.IconSpec
@@ -63,6 +64,7 @@ internal class QqKmeerNavigationView(
 ) : FrameLayout(context), QqNavigationLayer {
     private val density = resources.displayMetrics.density
     private val dark = theme.dark
+    private val iconPlateHue = theme.darkPanelColor()
     private val paper = if (dark) qqSurfaceColor(null, true) else Color.WHITE
     private val accent = (theme.model.color("iconSelected") ?: theme.model.color("accent")
         ?: theme.model.color("primary"))?.argb ?: 0xff943650.toInt()
@@ -76,6 +78,7 @@ internal class QqKmeerNavigationView(
     private var flanBackdrop: View? = null
     private val flanItems = mutableListOf<View>()
     private var expanded = false
+    val menuExpanded get() = expanded
     private var unread = emptyMap<QqTabDestination, Int>()
 
     init {
@@ -298,7 +301,7 @@ internal class QqKmeerNavigationView(
         if (width - 2 * padding < stock.size * size || width + side > fullWidth) return false
         val railSurface = if (sweet) {
             asset("tab.sweetBackground")?.let { drawable ->
-                (drawable as? BitmapDrawable)?.bitmap?.let { NinePatchFactory.create(it, autoNinePatch = true) } ?: drawable
+                (drawable as? BitmapDrawable)?.bitmap?.let { NinePatchFactory.createFitted(it, autoNinePatch = true) } ?: drawable
             } ?: rounded(if (dark) paper else theme.model.color("qqSweetTabSurface")?.argb ?: 0xeffff5f6.toInt(), 30)
         } else {
             val background = theme.model.components.tabBar?.background?.forState(VisualState.NORMAL)
@@ -326,16 +329,25 @@ internal class QqKmeerNavigationView(
                 }
             }
             cell.addView(control, LayoutParams(size, size, Gravity.CENTER))
+            val art = control.getChildAt(0) as ImageView
+            val artwork = railArtwork(art.drawable, size)
+            val x = padding + ((width - 2 * padding) * (index + .5f) / stock.size).toInt()
+            val underlay = if (dark) Color.WHITE else Color.BLACK
+            if (!dark) artwork.pigment?.let { pigment ->
+                val surface = railSurface.colorAt(width, height, x, height / 2, underlay)
+                if (ColorContrast.ratio(pigment, surface) < 3.0) {
+                    val backing = qqReadableColor(surface.argb, pigment.argb, 3.4)
+                    control.background = android.graphics.drawable.InsetDrawable(rounded(backing, size), dp(6))
+                    control.setPadding(0, 0, 0, 0)
+                }
+            }
             if (control.isSelected) {
-                val artwork = railArtwork((control.getChildAt(0) as ImageView).drawable, size)
                 val dotSize = dp(6)
                 val requestedTop = (height - size) / 2 + artwork.bottom + dp(6)
                 val dotTop = minOf(requestedTop, height - dotSize)
                 control.translationY = (dotTop - requestedTop).toFloat()
-                val x = padding + ((width - 2 * padding) * (index + .5f) / stock.size).toInt()
                 // Measure translucent rails over the backing that gives the dot the least contrast in this mode.
-                val surface = railSurface.colorAt(width, height, x, dotTop + dotSize / 2,
-                    if (dark) Color.WHITE else Color.BLACK)
+                val surface = railSurface.colorAt(width, height, x, dotTop + dotSize / 2, underlay)
                 val color = railDotColor(artwork.pigment ?: primary, surface)
                 cell.addView(View(context).apply {
                     tag = "qq-navigation-selected-dot"
@@ -401,12 +413,12 @@ internal class QqKmeerNavigationView(
         }
     }
 
-    private fun setExpanded(open: Boolean) {
+    fun setExpanded(open: Boolean, animate: Boolean = true) {
         if (launcher == null || expanded == open) return
         expanded = open
         launcher?.contentDescription = if (open) "收起快捷导航" else "展开快捷导航"
         if (module == "scarlet") {
-            showFlanMenu(open)
+            showFlanMenu(open, animate)
             return
         }
         val source = launcher ?: return
@@ -424,7 +436,7 @@ internal class QqKmeerNavigationView(
             }
             entry.isClickable = open
             entry.isFocusable = open
-            if (!ValueAnimator.areAnimatorsEnabled()) {
+            if (!animate || !ValueAnimator.areAnimatorsEnabled()) {
                 entry.alpha = if (open) 1f else 0f
                 entry.translationX = 0f
                 entry.translationY = 0f
@@ -444,7 +456,7 @@ internal class QqKmeerNavigationView(
         }
     }
 
-    private fun showFlanMenu(open: Boolean) {
+    private fun showFlanMenu(open: Boolean, animate: Boolean) {
         if (open && flanSheet == null) {
             flanSheet = flanMenu().apply { visibility = INVISIBLE }.also { addView(it, 0, LayoutParams(-1, -1)) }
         }
@@ -466,7 +478,7 @@ internal class QqKmeerNavigationView(
                 else (if (open) 350L else 250L) + 50L * index
             val destination = dp(if (open) 45 else 100).toFloat()
             val opacity = if (open) 1f else 0f
-            if (ValueAnimator.areAnimatorsEnabled()) {
+            if (animate && ValueAnimator.areAnimatorsEnabled()) {
                 item.animate().alpha(opacity).translationY(destination).setDuration(duration)
                     .setInterpolator(if (open) OvershootInterpolator() else AccelerateDecelerateInterpolator())
                     .withEndAction {
@@ -477,8 +489,9 @@ internal class QqKmeerNavigationView(
                 item.translationY = destination
             }
         }
-        if (ValueAnimator.areAnimatorsEnabled()) backdrop.animate().alpha(if (open) 1f else 0f).setDuration(300).start()
-        else {
+        if (animate && ValueAnimator.areAnimatorsEnabled()) {
+            backdrop.animate().alpha(if (open) 1f else 0f).setDuration(300).start()
+        } else {
             backdrop.alpha = if (open) 1f else 0f
             if (!open) sheet.visibility = INVISIBLE
         }
@@ -524,7 +537,7 @@ internal class QqKmeerNavigationView(
         val bitmap = assets.render.source.open(path)?.use {
             BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inScaled = false })
         } ?: return null
-        return NinePatchFactory.create(bitmap, autoNinePatch = true) ?: BitmapDrawable(resources, bitmap)
+        return NinePatchFactory.createFitted(bitmap, autoNinePatch = true) ?: BitmapDrawable(resources, bitmap)
     }
 
     private data class RailArtwork(val bottom: Int, val pigment: ThemeColor?)
@@ -602,7 +615,7 @@ internal class QqKmeerNavigationView(
     }
 
     private fun icon(drawable: Drawable) = ImageView(context).apply {
-        setImageDrawable(drawable)
+        setImageDrawable(drawable.qqReadableOperationPlate(resources, iconPlateHue))
         scaleType = ImageView.ScaleType.FIT_CENTER
     }
 

@@ -3,12 +3,7 @@ package io.github.kazewwk.kmeext.adapter.qq
 
 import android.app.Activity
 import android.content.Context
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.ColorFilter
-import android.graphics.Paint
-import android.graphics.PixelFormat
-import android.graphics.drawable.Drawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -42,9 +37,6 @@ internal class QqContactsChrome(private val runtime: QqRuntime) {
 
     private val bindings = WeakHashMap<Activity, Binding>()
     private val contactSwitch = QqContactsSwitch()
-    private data class ActionPart(val view: View, val original: Drawable?, val plate: Drawable, val pigment: Int)
-    private val actionParts = WeakHashMap<Activity, ActionPart>()
-
     fun apply(activity: Activity, signals: QqViewSignals, theme: ThemeView, styler: WindowStylers) {
         val header = signals.contactsHeader ?: return restore(activity)
         if (theme.dark && theme.model.layout["main"]?.kmeerModule == "ocha") {
@@ -55,9 +47,11 @@ internal class QqContactsChrome(private val runtime: QqRuntime) {
             val action = toolbarRoot?.tree { it === (refresh ?: header) }?.firstOrNull { view ->
                 view.isShown && (view.idName() == "ivTitleBtnRightImage" || view.label() == "添加好友")
             }
-            if (action != null) styleDarkTeaAction(activity, action, theme, styler)
-            else restoreAction(activity)
-        } else restoreAction(activity)
+            if (action is TextView) {
+                val ink = theme.model.tokens.colors["textPrimary"] ?: StateValue(ThemeColor(action.currentTextColor))
+                styler.kmeerText(action, ink, minimumRatio = 4.7)
+            }
+        }
         styleCards(activity, signals, theme, styler)
         val bar = header.tree().filterIsInstance<HorizontalScrollView>()
             .firstOrNull { it.isType("com.tencent.biz.qui.quipagetabbar.QUIPageTabBar") }
@@ -109,9 +103,9 @@ internal class QqContactsChrome(private val runtime: QqRuntime) {
                 }
             }
             cards.addView(card, LinearLayout.LayoutParams(-1, card.dp(70)))
-            val tint = if (theme.dark && artwork is Background.Image) styler.qqTintedShape(card, artwork, paper.argb) else null
+            val tint = if (theme.dark && artwork is Background.Image) styler.qqTintedShape(card, artwork, paper.argb, fitFixedRegions = true) else null
             val fill = if (theme.dark && artwork is Background.Image) Background.Color(paper) else style?.background
-            card.background = tint ?: styler.drawable(card, fill)
+            card.background = tint ?: styler.drawable(card, fill, fitFixedRegions = true)
             card.setPadding(card.dp(20), 0, card.dp(20), 0)
             card.addView(icon(card, theme, entry.art), LinearLayout.LayoutParams(card.dp(40), card.dp(40)))
             val caption = TextView(card.context).apply {
@@ -144,7 +138,6 @@ internal class QqContactsChrome(private val runtime: QqRuntime) {
     fun restore(activity: Activity) {
         contactSwitch.restore(activity)
         restoreCards(activity)
-        restoreAction(activity)
     }
 
     private fun restoreCards(activity: Activity) {
@@ -167,37 +160,6 @@ internal class QqContactsChrome(private val runtime: QqRuntime) {
         setImageDrawable(image?.src?.let { runtime.image(this, it) })
     }
 
-    private fun styleDarkTeaAction(activity: Activity, action: View, theme: ThemeView, styler: WindowStylers) {
-        // The Tea foreground illustration places a pale disc behind this native control.
-        val surface = theme.model.color("surface")?.argb ?: 0xff302623.toInt()
-        val pigment = (surface and 0xffffff) or 0xe0000000.toInt()
-        val current = actionParts[activity]
-        val part = if (current?.view === action && current.pigment == pigment) current else {
-            restoreAction(activity)
-            ActionPart(action, action.background, ActionPlate(pigment), pigment).also { actionParts[activity] = it }
-        }
-        if (action.background !== part.plate) action.background = part.plate
-        styler.chromeForeground(action, 0xfff3f1f6.toInt())
-    }
-
-    private fun restoreAction(activity: Activity) {
-        val part = actionParts.remove(activity) ?: return
-        if (part.view.background === part.plate) part.view.background = part.original
-    }
-
-    private class ActionPlate(pigment: Int) : Drawable() {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pigment }
-
-        override fun draw(canvas: Canvas) {
-            canvas.drawCircle(bounds.exactCenterX(), bounds.exactCenterY(),
-                minOf(bounds.width(), bounds.height()) * .42f, paint)
-        }
-
-        override fun setAlpha(alpha: Int) { paint.alpha = alpha; invalidateSelf() }
-        override fun setColorFilter(colorFilter: ColorFilter?) { paint.colorFilter = colorFilter; invalidateSelf() }
-        @Deprecated("Translucent title action surface")
-        override fun getOpacity() = PixelFormat.TRANSLUCENT
-    }
 }
 
 private fun View.contactLabel(): String =
