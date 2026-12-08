@@ -3,8 +3,13 @@ package io.github.kazewwk.kmeext.visuallint
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Path
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.drawable.Drawable
+import android.icu.lang.UCharacter
+import android.icu.lang.UProperty
+import android.icu.text.BreakIterator
 import android.text.Layout
 import android.view.View
 import android.widget.TextView
@@ -18,11 +23,11 @@ private val linear = DoubleArray(256) {
 }
 
 // Native software composition can round the same channel differently after a layer is restored.
-internal fun pixelsVisiblyDiffer(first: Int, second: Int): Boolean =
-    first != second && (abs(Color.red(first) - Color.red(second)) > 1 ||
-        abs(Color.green(first) - Color.green(second)) > 1 ||
-        abs(Color.blue(first) - Color.blue(second)) > 1 ||
-        abs(Color.alpha(first) - Color.alpha(second)) > 1)
+internal fun pixelsVisiblyDiffer(first: Int, second: Int, tolerance: Int = 1): Boolean =
+    first != second && (abs(Color.red(first) - Color.red(second)) > tolerance ||
+        abs(Color.green(first) - Color.green(second)) > tolerance ||
+        abs(Color.blue(first) - Color.blue(second)) > tolerance ||
+        abs(Color.alpha(first) - Color.alpha(second)) > tolerance)
 
 internal fun luminance(color: Int): Double =
     .2126 * linear[Color.red(color)] + .7152 * linear[Color.green(color)] + .0722 * linear[Color.blue(color)]
@@ -57,6 +62,32 @@ internal class Mask(val bounds: Rect, private val pixels: IntArray) {
 
     private fun color(x: Int, y: Int): Int =
         if (bounds.contains(x, y)) pixels[(y - bounds.top) * bounds.width() + x - bounds.left] else 0
+
+    fun withoutColorGlyphs(probe: Mask, clusters: List<Rect>): Mask {
+        var filtered: IntArray? = null
+        for (cluster in clusters) {
+            val area = Rect(cluster)
+            if (!area.intersect(bounds)) continue
+            val hasIntrinsicColor = (area.top until area.bottom).any { y ->
+                (area.left until area.right).any { x ->
+                    val pixel = color(x, y)
+                    val r = Color.red(pixel)
+                    val g = Color.green(pixel)
+                    val b = Color.blue(pixel)
+                    Color.alpha(pixel) >= 96 && pixel == probe.color(x, y) &&
+                        maxOf(r, g, b) - minOf(r, g, b) >= 16
+                }
+            }
+            if (!hasIntrinsicColor) continue
+            val result = filtered ?: pixels.copyOf().also { filtered = it }
+            for (y in area.top until area.bottom) for (x in area.left until area.right) {
+                if (color(x, y) == probe.color(x, y)) {
+                    result[(y - bounds.top) * bounds.width() + x - bounds.left] = 0
+                }
+            }
+        }
+        return filtered?.let { Mask(bounds, it) } ?: this
+    }
 
     fun hasChromaticStrokes(): Boolean {
         val hsv = FloatArray(3)
@@ -184,11 +215,11 @@ internal fun HostText.fallbackHeight(ellipsized: Boolean): Int {
     return maxOf(layout.height, full.build().height)
 }
 
-internal data class TextMasks(val glyph: Mask, val halo: Mask?, val reach: Int)
+internal data class TextMasks(val glyph: Mask, val contrastInk: Mask, val halo: Mask?, val reach: Int)
 
-internal fun textMask(text: HostText, g: ViewGeometry): Mask = textMasks(text, g, includeHalo = false).glyph
+internal fun textMask(text: HostText, g: ViewGeometry): Mask = textMasks(text, g, includeContrast = false).glyph
 
-internal fun textMasks(text: HostText, g: ViewGeometry, includeHalo: Boolean = true): TextMasks {
+internal fun textMasks(text: HostText, g: ViewGeometry, includeContrast: Boolean = true): TextMasks {
     val paint = text.layout.paint
     val original = paint.color
     val radius = paint.shadowLayerRadius
@@ -207,14 +238,50 @@ internal fun textMasks(text: HostText, g: ViewGeometry, includeHalo: Boolean = t
         paint.color = Color.WHITE
         paint.clearShadowLayer()
         val glyph = draw()
-        if (!includeHalo || radius <= 0f || alpha == 0) return TextMasks(glyph, null, 6)
+        val emoji = if (includeContrast) text.emojiClusters(g) else emptyList()
+        val contrastInk = if (emoji.isEmpty()) glyph else {
+            // Native color glyphs keep their own pixels under both paints. A monochrome fallback
+            // follows the paint and still participates in the contrast check.
+            paint.color = Color.BLACK
+            glyph.withoutColorGlyphs(draw(), emoji)
+        }
+        if (!includeContrast || radius <= 0f || alpha == 0) return TextMasks(glyph, contrastInk, null, 6)
+        paint.color = Color.WHITE
         paint.setShadowLayer(radius, dx, dy, Color.argb(alpha, 255, 255, 255))
         val halo = draw()
         val reach = ceil(radius * 3 + maxOf(abs(dx), abs(dy))).toInt() + 6
-        return TextMasks(glyph, halo, reach)
+        return TextMasks(glyph, contrastInk, halo, reach)
     } finally {
         paint.color = original
         if (radius > 0f) paint.setShadowLayer(radius, dx, dy, shadow)
+    }
+}
+
+private fun HostText.emojiClusters(g: ViewGeometry): List<Rect> {
+    val value = layout.text
+    fun emoji(codePoint: Int): Boolean =
+        codePoint > 127 && UCharacter.hasBinaryProperty(codePoint, UProperty.EMOJI) || codePoint == 0x20e3
+    if (value.codePoints().noneMatch(::emoji)) return emptyList()
+    val breaks = BreakIterator.getCharacterInstance().apply { setText(value.toString()) }
+    val path = Path()
+    val bounds = RectF()
+    val matrix = g.matrix(view)
+    return buildList {
+        var start = breaks.first()
+        var end = breaks.next()
+        while (end != BreakIterator.DONE) {
+            if (value.subSequence(start, end).codePoints().anyMatch(::emoji)) {
+                layout.getSelectionPath(start, end, path)
+                path.offset(left.toFloat(), top.toFloat())
+                path.transform(matrix)
+                path.computeBounds(bounds, true)
+                val rect = Rect()
+                bounds.roundOut(rect)
+                if (!rect.isEmpty) add(rect)
+            }
+            start = end
+            end = breaks.next()
+        }
     }
 }
 

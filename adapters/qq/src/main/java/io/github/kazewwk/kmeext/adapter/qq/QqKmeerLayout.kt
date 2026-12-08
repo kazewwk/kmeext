@@ -18,6 +18,7 @@ import io.github.kazewwk.kmeext.engine.Feature
 import io.github.kazewwk.kmeext.engine.darkPanelColor
 import io.github.kazewwk.kmeext.engine.HookCallbacks
 import io.github.kazewwk.kmeext.engine.withKmeerChatBackground
+import io.github.kazewwk.kmeext.render.ListFadeGeometry
 import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Background
@@ -42,6 +43,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
 import java.util.WeakHashMap
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /** Reads the resolved view while the importer and typed layout fields are being integrated. */
@@ -320,7 +322,10 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
                 val canvas = call.args.firstOrNull() as? Canvas
                 val fade = fades[view]
                 if (view == null || canvas == null || fade == null) next()
-                else if (fade.edges != null) fade.edges.draw(view, canvas, fade.effect, next)
+                else if (fade.edges != null) {
+                    fade.edges.draw(view, canvas, fade.effect, view.getTag(ListFadeGeometry.QQ_TAG) != null, next)
+                }
+                else if (view.getTag(ListFadeGeometry.QQ_TAG) == null) next()
                 else if (fade.effect.kmeer && view is ViewGroup) {
                     var top = view.paddingTop
                     var bottom = view.paddingBottom
@@ -538,8 +543,10 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
         if (hasFade && (current?.effect?.top != fadeTop || current.effect.bottom != fadeBottom ||
                 current.effect.kmeer != kmeerChat || (current.edges != null) != protectText)) {
             current?.edges?.restore(list)
-            fades[list] = FadeBinding(QqListFade(fadeTop, fadeBottom, kmeerChat),
+            val effect = QqListFade(fadeTop, fadeBottom, kmeerChat)
+            fades[list] = FadeBinding(effect,
                 current?.originalWillNotDraw ?: list.willNotDraw(), QqNavFadeEdges().takeIf { protectText })
+            list.setTag(ListFadeGeometry.QQ_TAG, effect)
             // A transparent QQ list can skip View.draw and go straight to dispatchDraw.
             list.setWillNotDraw(false)
             list.invalidate()
@@ -559,6 +566,7 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
 
     private fun restoreFade(view: View) {
         val binding = fades.remove(view) ?: return
+        view.setTag(ListFadeGeometry.QQ_TAG, null)
         binding.edges?.restore(view)
         view.setWillNotDraw(binding.originalWillNotDraw)
         view.invalidate()
@@ -842,7 +850,7 @@ private class QqNavFadeEdges {
     private var appliedClip: Rect? = null
     var visibleBottom: Int? = null
 
-    fun <T> draw(view: View, canvas: Canvas, fade: QqListFade, content: () -> T): T {
+    fun <T> draw(view: View, canvas: Canvas, fade: QqListFade, paintFade: Boolean, content: () -> T): T {
         val clip = view.clipBounds
         if (appliedClip == null || clip != appliedClip) originalClip = clip
         val extent = originalClip?.let(::Rect) ?: Rect(0, 0, view.width, view.height)
@@ -886,7 +894,7 @@ private class QqNavFadeEdges {
         val saved = canvas.save()
         return try {
             canvas.clipRect(extent)
-            fade.draw(canvas, view.width, view.height,
+            if (!paintFade) content() else fade.draw(canvas, view.width, view.height,
                 minOf(fade.top, firstLine.coerceAtLeast(0).toFloat()),
                 minOf(fade.bottom, (view.height - lastLine).coerceAtLeast(0).toFloat()), content = content)
         } finally {
@@ -901,21 +909,35 @@ private class QqNavFadeEdges {
 }
 
 /** FadingEdgeLayout's alpha mask applied to a single bound viewport draw. */
-internal class QqListFade(val top: Float, val bottom: Float, val kmeer: Boolean = false) {
+internal class QqListFade(val top: Float, val bottom: Float, val kmeer: Boolean = false) : ListFadeGeometry {
     private val mask = PorterDuffXfermode(if (kmeer) PorterDuff.Mode.DST_IN else PorterDuff.Mode.DST_OUT)
     private val topPaint = Paint().apply { xfermode = mask }
     private val bottomPaint = Paint().apply { xfermode = mask }
     private var heights = Triple(-1, -1f, -1f)
+    private var painted = false
+
+    override fun bands(view: View): List<Rect> {
+        val (height, upper, lower) = heights
+        if (!painted || height != view.height) return emptyList()
+        val upperEnd = ceil(upper).toInt()
+        return buildList {
+            if (upperEnd > 0) add(Rect(0, 0, view.width, upperEnd))
+            val start = maxOf(upperEnd, height - ceil(lower).toInt())
+            if (start < height) add(Rect(0, start, view.width, height))
+        }
+    }
 
     fun <T> draw(
         canvas: Canvas, width: Int, height: Int, topLimit: Float = top, bottomLimit: Float = bottom,
         scrollX: Int = 0, scrollY: Int = 0, content: () -> T,
     ): T {
+        painted = false
         if (width <= 0 || height <= 0 || topLimit <= 0f && bottomLimit <= 0f) return content()
         val topHeight = topLimit.coerceIn(0f, height.toFloat())
         val maxBottom = if (kmeer) height - topHeight else height.toFloat()
         val bottomHeight = bottomLimit.coerceIn(0f, maxBottom)
         if (topHeight == 0f && bottomHeight == 0f) return content()
+        painted = true
         val edge = height - bottomHeight
         val shape = Triple(height, topHeight, bottomHeight)
         if (shape != heights) {

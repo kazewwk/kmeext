@@ -15,6 +15,7 @@ import android.widget.TextView
 import java.util.Locale
 import io.github.kazewwk.kmeext.render.KmeerBubbleDrawable
 import io.github.kazewwk.kmeext.render.KmeerBubbleEdges
+import io.github.kazewwk.kmeext.render.ListFadeGeometry
 import kotlin.math.abs
 
 // The Visual QA list plus reproducible charset round trips, e.g. "测试" UTF-8 as GBK
@@ -53,8 +54,9 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
         text()
         icons()
         val decoration = decorations()
-        controls(decoration)
-        overlap(decoration)
+        val withoutDecor by lazy { withoutDecorations(decoration.keys) }
+        controls(decoration) { withoutDecor }
+        overlap(decoration) { withoutDecor }
         columns()
         bubbles()
         seams(placements)
@@ -130,11 +132,9 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
                 for (line in 0 until layout.lineCount) {
                     val lineBox = g.box(view, run.localLineBox(line))
                     if (!lineBox.intersect(box)) continue
-                    val lineText = content.subSequence(layout.getLineStart(line), layout.getLineEnd(line)).toString()
-                    if (lineText.isEmojiOnly()) continue
-                    val glyph = mask.ink(lineBox)
+                    val glyph = masks.contrastInk.ink(lineBox)
                     if (glyph.isEmpty) continue
-                    val outside = contrastOnBackdrop(pixels, backdrop, mask, lineBox)
+                    val outside = contrastOnBackdrop(pixels, backdrop, masks.contrastInk, lineBox)
                     if (masks.halo == null) {
                         if (outside != null) {
                             measurements += Finding(Rule.V1, view.path(), glyph,
@@ -142,8 +142,8 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
                             if (outside < limit) fail(Rule.V1, view, "line ${line + 1}: ${number(outside)}:1 < $limit:1", glyph)
                         }
                     } else {
-                        val halo = localContrast(pixels, mask, lineBox, masks.reach, searchPastGap = false) { x, y ->
-                            masks.halo.alpha(x, y) >= 4
+                        val halo = localContrast(pixels, masks.contrastInk, lineBox, masks.reach, searchPastGap = false) { x, y ->
+                            mask.alpha(x, y) == 0 && masks.halo.alpha(x, y) >= 4
                         }
                         shadowContrast += ShadowContrast(view.path(), glyph, line + 1, halo, outside, limit)
                         val contrast = halo ?: outside
@@ -247,9 +247,8 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
         }
     }
 
-    private fun controls(decoration: Map<View, Mask>) {
+    private fun controls(decoration: Map<View, Mask>, withoutDecor: () -> Pixels) {
         val targets = scene.controls.map { it.view }.toSet()
-        val withoutDecor by lazy { withoutDecorations(decoration.keys) }
         for (control in scene.controls) {
             val view = control.view
             val baseline = nativeControls[control.role]
@@ -267,7 +266,7 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
                 g.visible(candidate).contains(x, y) &&
                     (candidate in targets || candidate.isEnabled && (candidate.isClickable || candidate.isLongClickable) ||
                         (decoration[candidate]?.alpha(x, y) ?: 0) > 0 &&
-                        pixelsVisiblyDiffer(pixels[x, y], withoutDecor[x, y]))
+                        pixelsVisiblyDiffer(pixels[x, y], withoutDecor()[x, y]))
             }
             measurements += Finding(Rule.V5, view.path(), Rect(box),
                 "${control.role}: center ($x,$y) hit ${hit?.path() ?: "nothing"}")
@@ -297,7 +296,7 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
         }
     }
 
-    private fun overlap(decorations: Map<View, Mask>) {
+    private fun overlap(decorations: Map<View, Mask>, withoutDecor: () -> Pixels) {
         fun protectedBox(view: View): Rect {
             return when {
                 view.contentDescription == "unread" -> Rect(g.visible(view))
@@ -307,19 +306,8 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
         }
         val protected = scene.protected + scene.bubbles.flatMap { it.content } + scene.controls
             .map { it.view }.filterIsInstance<EditText>()
-        val fades = order.filter { it.getTag(LIST_FADE_TAG) != null }.associateWith { it.getTag(LIST_FADE_TAG) }
-        if (decorations.isEmpty() && fades.isEmpty()) return
-        val alphas = decorations.keys.associateWith { it.alpha }
-        val suppressed = try {
-            alphas.keys.forEach { it.alpha = 0f }
-            fades.keys.forEach { it.setTag(LIST_FADE_TAG, null) }
-            val bitmap = screenshot(scene.root)
-            try { Pixels(bitmap) } finally { bitmap.recycle() }
-        } finally {
-            alphas.forEach { (view, alpha) -> view.alpha = alpha }
-            fades.forEach { (view, fade) -> view.setTag(LIST_FADE_TAG, fade) }
-        }
-        fun changed(x: Int, y: Int) = pixelsVisiblyDiffer(pixels[x, y], suppressed[x, y])
+        fun changed(reference: Pixels, x: Int, y: Int) =
+            pixelsVisiblyDiffer(pixels[x, y], reference[x, y], tolerance = 4)
         for ((decoration, mask) in decorations) {
             for (target in protected) {
                 if (stacking.getValue(decoration) <= (stacking[target] ?: continue)) continue
@@ -327,33 +315,44 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
                 if (!box.intersect(mask.bounds)) continue
                 val ink = mask.ink(box)
                 if (ink.isEmpty) continue
+                val reference = withoutDecor()
                 val count = (ink.top until ink.bottom).sumOf { y ->
-                    (ink.left until ink.right).count { x -> mask.alpha(x, y) > 0 && changed(x, y) }
+                    (ink.left until ink.right).count { x -> mask.alpha(x, y) > 0 && changed(reference, x, y) }
                 }
                 if (count > 0) fail(Rule.V6, target, "$count px² overlap with ${decoration.path()}", ink)
             }
         }
         val fadeInk = mutableMapOf<View, Mask>()
-        for ((view, fade) in fades) {
-            if (fade == null) continue
-            val length = fade.javaClass.getMethod("getLength").apply { isAccessible = true }.invoke(fade) as Float
-            val unit = fade.javaClass.getMethod("getUnit").apply { isAccessible = true }.invoke(fade)?.toString()
-            val top = view.paddingTop
-            val end = minOf(view.height - view.paddingBottom, top + kotlin.math.ceil(length * if (unit == "PX") 1f else density).toInt())
-            val region = g.box(view, Rect(view.paddingLeft, top, view.width - view.paddingRight, end))
-            if (!region.intersect(g.visible(view))) continue
+        val fadeTags = intArrayOf(ListFadeGeometry.ENGINE_TAG, ListFadeGeometry.QQ_TAG)
+        for (view in order) for (tag in fadeTags) {
+            val fade = view.getTag(tag) as? ListFadeGeometry ?: continue
+            val bands = fade.bands(view).mapNotNull { bounds ->
+                g.box(view, bounds).takeIf { it.intersect(g.visible(view)) }
+            }
+            if (bands.isEmpty()) continue
+            val reference = try {
+                view.setTag(tag, null)
+                val bitmap = screenshot(scene.root)
+                try { Pixels(bitmap) } finally { bitmap.recycle() }
+            } finally {
+                view.setTag(tag, fade)
+            }
             val viewport = scene.viewport?.let(g::visible) ?: g.visible(view)
-            if (!viewport.contains(region) && (region.top until region.bottom).any { y ->
-                (region.left until region.right).any { x -> !viewport.contains(x, y) && changed(x, y) }
-            }) fail(Rule.V6, view, "list fade extends outside list content", region)
-            for (target in scene.chrome + protected) {
-                val box = protectedBox(target)
-                if (!box.intersect(region)) continue
-                val ink = textRuns[target]?.let { fadeInk.getOrPut(target) { textMask(it, g) } }
-                val count = (box.top until box.bottom).sumOf { y ->
-                    (box.left until box.right).count { x -> (ink == null || ink.alpha(x, y) >= 96) && changed(x, y) }
+            for (band in bands) {
+                if (!viewport.contains(band) && (band.top until band.bottom).any { y ->
+                    (band.left until band.right).any { x -> !viewport.contains(x, y) && changed(reference, x, y) }
+                }) fail(Rule.V6, view, "list fade extends outside list content", band)
+                for (target in scene.chrome + protected) {
+                    val box = protectedBox(target)
+                    if (!box.intersect(band)) continue
+                    val ink = textRuns[target]?.let { fadeInk.getOrPut(target) { textMask(it, g) } }
+                    val count = (box.top until box.bottom).sumOf { y ->
+                        (box.left until box.right).count { x ->
+                            (ink == null || ink.alpha(x, y) >= 96) && changed(reference, x, y)
+                        }
+                    }
+                    if (count > 0) fail(Rule.V6, target, "list fade overlaps $count px²", box)
                 }
-                if (count > 0) fail(Rule.V6, target, "list fade overlaps $count px²", box)
             }
         }
     }
@@ -622,9 +621,5 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
         }
     }
 }
-
-private fun String.isEmojiOnly(): Boolean =
-    codePoints().anyMatch { it in 0x1f300..0x1faff } &&
-        codePoints().allMatch { it in 0x1f300..0x1faff || it in setOf(0xfe0e, 0xfe0f, 0x200d) || Character.isWhitespace(it) }
 
 internal fun number(value: Double): String = String.format(Locale.ROOT, "%.2f", value)

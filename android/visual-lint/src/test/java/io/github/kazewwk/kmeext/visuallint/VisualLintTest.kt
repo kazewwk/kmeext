@@ -16,6 +16,7 @@ import io.github.kazewwk.kmeext.render.BackgroundLayerView
 import io.github.kazewwk.kmeext.render.BackgroundSpec
 import io.github.kazewwk.kmeext.render.BlurMode
 import io.github.kazewwk.kmeext.render.KmeerAuthorBubblePatch
+import io.github.kazewwk.kmeext.render.ListFadeGeometry
 import io.github.kazewwk.kmeext.render.RenderAssets
 import io.github.kazewwk.kmeext.render.RenderConditions
 import io.github.kazewwk.kmeext.render.RenderSettings
@@ -79,6 +80,25 @@ class VisualLintTest {
             root.place(label("Read me", color), 12, 12, 110, 36)
             inspect(VisualScene(root)).expect(Rule.V1, bad)
         }
+    }
+
+    @Test fun v1KeepsMonochromeInkInAnEmojiMixedLine() {
+        val root = root()
+        val text = label("Ink 🙂💛🌻😀🙂👋", Color.BLACK)
+        root.place(text, 10, 12, 180, 40)
+        val scene = VisualScene(root)
+        val readable = inspect(scene)
+        readable.expect(Rule.V1, false)
+        val run = text.hostText(text.layout)
+        val masks = textMasks(run, ViewGeometry(root))
+        assertTrue("the color emoji must paint visible glyphs", masks.contrastInk.ink().right < masks.glyph.ink().right)
+        val outside = textBackdrop(root, listOf(run))
+        assertTrue(checkNotNull(contrastOnBackdrop(readable.pixels, outside, masks.glyph, masks.glyph.bounds)) < 4.5)
+
+        text.setTextColor(0xffcccccc.toInt())
+        inspect(scene).expect(Rule.V1, true)
+        text.text = "♥︎"
+        inspect(scene).expect(Rule.V1, true)
     }
 
     @Test fun v1UsesTheBackgroundUnderTheStrokeOnPatternedSurfaces() {
@@ -484,6 +504,41 @@ class VisualLintTest {
             root.place(charm, x, 20, 40, 40)
             inspect(VisualScene(root, protected = setOf(badge))).expect(Rule.V6, bad)
         }
+    }
+
+    @Test fun v6IsolatesFadeAndDecorationAndIgnoresFourLevelsOfRounding() {
+        assertFalse(pixelsVisiblyDiffer(Color.BLACK, 0xff040404.toInt(), tolerance = 4))
+        assertTrue(pixelsVisiblyDiffer(Color.BLACK, 0xff040504.toInt(), tolerance = 4))
+        var fadeAlpha = 2
+        val root = root()
+        val list = object : FrameLayout(context) {
+            override fun dispatchDraw(canvas: android.graphics.Canvas) {
+                super.dispatchDraw(canvas)
+                val fade = getTag(ListFadeGeometry.ENGINE_TAG) as? ListFadeGeometry ?: return
+                val paint = android.graphics.Paint().apply { color = Color.argb(fadeAlpha, 255, 255, 255) }
+                for (band in fade.bands(this)) canvas.drawRect(band, paint)
+            }
+        }.apply {
+            setTag(ListFadeGeometry.ENGINE_TAG, object : ListFadeGeometry {
+                override fun bands(view: View) = listOf(Rect(0, view.height - 60, view.width, view.height))
+            })
+        }
+        root.place(list, 0, 0, 150, 80)
+        val text = label("Protected")
+        list.place(text, 12, 28, 110, 44)
+        val charm = box(0x02ffffff).apply { setTag(DECORATION_TAG, true); elevation = 1f }
+        root.place(charm, 12, 28, 110, 44)
+        val scene = VisualScene(root, viewport = list, protected = setOf(text))
+        inspect(scene).expect(Rule.V6, false)
+
+        fadeAlpha = 64
+        val fadeFinding = inspect(scene).findings.single { it.rule == Rule.V6 }
+        assertTrue(fadeFinding.measured.startsWith("list fade overlaps"))
+
+        fadeAlpha = 2
+        charm.setBackgroundColor(Color.RED)
+        val decorationFinding = inspect(scene).findings.single { it.rule == Rule.V6 }
+        assertTrue(decorationFinding.measured.contains("overlap with"))
     }
 
     @Test fun v7RejectsOneAvatarThreeDpLeft() {

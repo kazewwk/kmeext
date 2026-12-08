@@ -14,6 +14,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import io.github.kazewwk.kmeext.render.DecorationSpec
+import io.github.kazewwk.kmeext.render.ListFadeGeometry
 import io.github.kazewwk.kmeext.render.ListTopFade
 import io.github.kazewwk.kmeext.render.clipHeaderTop
 import io.github.kazewwk.kmeext.render.hidePageAvatar
@@ -21,6 +22,7 @@ import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.model.FadeUnit
 import io.github.kazewwk.kmeext.theme.model.LayoutSpec
 import java.util.WeakHashMap
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 interface PageAvatarSource {
@@ -147,7 +149,7 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
         invalidate()
     }
 
-    private class Fade(val length: Float, val bottom: Float, val unit: FadeUnit, val wechat: Boolean) {
+    private class Fade(val length: Float, val bottom: Float, val unit: FadeUnit, val wechat: Boolean) : ListFadeGeometry {
         private val legacy = if (wechat) null else ListTopFade()
         private val topPaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
         private val bottomPaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
@@ -156,6 +158,23 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
         private var bottomEnd = Float.NaN
         private var bottomLength = Float.NaN
         var drawing = false
+
+        override fun bands(view: View): List<Rect> {
+            val scale = if (unit == FadeUnit.PX) 1f else view.resources.displayMetrics.density
+            val left = view.paddingLeft
+            val right = view.width - view.paddingRight
+            val top = view.paddingTop
+            val end = view.height - view.paddingBottom
+            if (right <= left || end <= top) return emptyList()
+            return buildList {
+                if (length > 0f) add(Rect(left, top, right, minOf(end, top + ceil(length * scale).toInt())))
+                if (wechat && bottom > 0f) {
+                    val start = maxOf(top, end - ceil(bottom * scale).toInt())
+                    val covered = lastOrNull()?.bottom ?: top
+                    if (maxOf(start, covered) < end) add(Rect(left, maxOf(start, covered), right, end))
+                }
+            }
+        }
 
         fun draw(list: ViewGroup, canvas: Canvas, content: () -> Unit) {
             val density = if (unit == FadeUnit.PX) 1f else list.resources.displayMetrics.density
@@ -221,7 +240,7 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
     }
 
     companion object {
-        private const val LIST_FADE = 0x76656c06
+        private const val LIST_FADE = ListFadeGeometry.ENGINE_TAG
         private const val LIST_PROTECTED = 0x76656c07
 
         fun protectWechatFadeContent(list: ViewGroup, views: () -> Sequence<View>): AutoCloseable {

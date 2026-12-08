@@ -179,4 +179,3 @@ internal class ViewGeometry(private val root: View) {
 }
 
 const val DECORATION_TAG = 0x76656c0a
-internal const val LIST_FADE_TAG = 0x76656c06
