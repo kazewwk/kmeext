@@ -471,9 +471,8 @@ class WindowDecorator internal constructor(
         val backdrop = { specialScene?.view ?: activeScene?.view }
         val kmeerQqChat = !wechat && page.key == "chat" &&
             (model.layout["chat"]?.kmeerModule ?: model.layout["main"]?.kmeerModule) != null
-        val visual = VisualStyles(renderAssets, mapper, backdrop, { safe.failed(Feature.GLASS.key, it) }) {
-            back.takeIf { kmeerQqChat && mode != TransparencyController.Mode.OVERLAY }
-        }
+        val visual = VisualStyles(renderAssets, mapper, backdrop) { safe.failed(Feature.GLASS.key, it) }
+        if (kmeerQqChat) visual.paintedBackdrop = { back.takeUnless { mode == TransparencyController.Mode.OVERLAY } }
         styles = visual
         visual.budget = gatedBudget()
         stylers = WindowStylers(BubbleStyler(visual, model), AvatarStyler(io.github.kazewwk.kmeext.render.AvatarStyler(renderAssets),

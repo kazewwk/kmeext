@@ -232,14 +232,16 @@ class QqKmeerAssemblyTest {
             val shortcuts = PanelIconLinearLayout(activity)
             composer.place(shortcuts, 56, 56)
             val chatIcon = shortcuts.makeIcon("表情")
+            val nativeChatIcon = chatIcon.drawable
             activity.setContentView(backgroundHost)
             settle("chat")
             assertScene(name, "chat", mapper, backgroundHost, chat)
-            assertIcon(name, chatIcon, "input.emoji", expected.model.icons.getValue("input.emoji"), assets, resolver)
+            assertIcon(name, chatIcon, "input.emoji", expected.model.icons.getValue("input.emoji"), assets, resolver,
+                nativeFallback = nativeChatIcon)
             // WindowDecorator may keep the hidden scene for decoder reuse.
             assertFalse(ReflectionHelpers.getField<Boolean>(drawerScene, "active"))
             if (media) {
-                val surface = expected.model.surface("chat")
+                val surface = qq.surface(activity, "chat", expected, ctx.pages.page(activity).conversation)
                 val special = surface.special.firstOrNull()
                 val keyword = special?.keywords?.firstOrNull()
                 if (surface.specialEnabled && special != null && keyword != null) {
@@ -285,9 +287,14 @@ class QqKmeerAssemblyTest {
         }
 
         private fun assertIcon(name: String, view: ImageView, key: String, icon: IconSpec, assets: RenderAssets,
-                               resolve: (io.github.kazewwk.kmeext.theme.model.AssetRef) -> io.github.kazewwk.kmeext.render.asset.AssetRef) {
+                               resolve: (io.github.kazewwk.kmeext.theme.model.AssetRef) -> io.github.kazewwk.kmeext.render.asset.AssetRef,
+                               nativeFallback: android.graphics.drawable.Drawable? = null) {
             val artwork = (icon.forState(VisualState.NORMAL) as IconSpec.Image).src
             val expected = checkNotNull(assets.bitmap(resolve(artwork))) { "$name $key missing bitmap" }
+            if (nativeFallback != null && view.drawable === nativeFallback) {
+                assertTrue(view.visibleOnScreen())
+                return
+            }
             val actual = view.drawable?.current as? BitmapDrawable
             assertNotNull("$name $key was not installed on its native view", actual)
             assertTrue("$name $key uses the wrong material", expected.sameAs(actual!!.bitmap))

@@ -60,10 +60,10 @@ internal class VisualStyles(
     val mapper: SpecMapper,
     private val wallpaper: () -> BackgroundLayerView?,
     private val failed: (Throwable) -> Unit,
-    paintedBackdrop: () -> View? = { null },
 ) {
     private val changes = WeakHashMap<View, MutableMap<String, (View) -> Unit>>()
-    private val contrast = TextContrast(wallpaper, paintedBackdrop)
+    var paintedBackdrop: () -> View? = { null }
+    private val contrast = TextContrast(wallpaper) { paintedBackdrop() }
     private val textUpdates = WeakHashMap<View, MutableMap<String, (View) -> Unit>>()
     private var pictureListener: AutoCloseable? = null
     private val pendingGlass = WeakHashMap<View, GlassDrawable>()

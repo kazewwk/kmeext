@@ -90,6 +90,25 @@ class TextContrastRenderTest {
         }
     }
 
+    @Test fun paintedChatBackdropSitsAboveItsParentsOpaqueFill() {
+        val app = RuntimeEnvironment.getApplication()
+        val parent = FrameLayout(app).apply { setBackgroundColor(Color.WHITE) }
+        val painted = View(app).apply { setBackgroundColor(Color.BLACK) }
+        val label = TextView(app).apply {
+            text = "群消息"
+            textSize = 14f
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        parent.addView(painted, FrameLayout.LayoutParams(-1, -1))
+        parent.addView(label, FrameLayout.LayoutParams(180, 72))
+        parent.measure(View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(170, View.MeasureSpec.EXACTLY))
+        parent.layout(0, 0, 360, 170)
+        val sample = TextContrast({ null }) { painted }
+        val ink = sample.color(label, Color.BLACK, Color.BLACK)
+        assertTrue(contrast(ink, Color.BLACK) >= 4.5)
+    }
+
     private fun sample(name: String, fg: String, bg: String, label: String, size: Float, heightDp: Int) {
         val foreground = Color.parseColor(fg)
         val background = Color.parseColor(bg)

@@ -62,9 +62,26 @@ internal class TextContrast(
     private fun background(view: View, hint: Boolean, pendingGlass: (View) -> Drawable?): ThemeColor {
         view.getLocationInWindow(targetPosition)
         val area = textArea(view, hint).also { it.offset(targetPosition[0].toFloat(), targetPosition[1].toFloat()) }
+        val painted = paintedBackdrop()?.takeIf { it.width > 0 && it.height > 0 }
+        val paintParent = painted?.parent as? View
+        fun underlay(layer: View, paintHost: Boolean): ThemeColor? {
+            layer.getLocationInWindow(sourcePosition)
+            val region = RectF(area).also { it.offset(-sourcePosition[0].toFloat(), -sourcePosition[1].toFloat()) }
+            return runCatching {
+                if (paintHost) sample.view(layer, region)
+                else (layer as? BackgroundLayerView)?.let { sample.scene(it, region) }
+            }.getOrNull()?.let(::ThemeColor)
+        }
         var gathered = ThemeColor.TRANSPARENT
+        var sampled = false
         var current: View? = view
         while (current != null) {
+            // The painted layer is a child of this parent and lies above the parent's own fill.
+            if (painted != null && current === paintParent) {
+                sampled = true
+                underlay(painted, true)?.let { gathered = ColorContrast.composite(gathered, it) }
+                if (gathered.alpha == 255) return gathered
+            }
             val drawable = pendingGlass(current) ?: current.background
             if (drawable != null) {
                 val source = current
@@ -80,16 +97,10 @@ internal class TextContrast(
             }
             current = current.parent as? View
         }
-        val painted = paintedBackdrop()?.takeIf { it.width > 0 && it.height > 0 }
-        val layer = painted ?: wallpaper()
-        if (layer != null) {
-            layer.getLocationInWindow(sourcePosition)
-            val region = RectF(area).also { it.offset(-sourcePosition[0].toFloat(), -sourcePosition[1].toFloat()) }
-            val pixel = runCatching {
-                if (painted != null) sample.view(painted, region)
-                else (layer as? BackgroundLayerView)?.let { sample.scene(it, region) }
-            }.getOrNull()
-            if (pixel != null) gathered = ColorContrast.composite(gathered, ThemeColor(pixel))
+        if (!sampled) {
+            (painted ?: wallpaper())?.let { layer ->
+                underlay(layer, painted != null)?.let { gathered = ColorContrast.composite(gathered, it) }
+            }
         }
         val attr = TypedValue()
         val dark = view.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES

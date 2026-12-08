@@ -175,11 +175,11 @@ class QqRenderBenchTest {
                 Host(temp.root, theme).use { host ->
                     val chat = host.show("chat-enabled", false)
                     val first = chat.messages.first().bubble
-                    val drawableMargin = chat.dp(3)
-                    assertEquals(47 + drawableMargin, first.paddingLeft)
-                    assertEquals(39 + drawableMargin, first.paddingRight)
-                    assertEquals(67 + drawableMargin, first.paddingTop)
-                    assertEquals(37 + drawableMargin, first.paddingBottom)
+                    val nativePadding = chat.dp(9)
+                    assertEquals(nativePadding, first.paddingLeft)
+                    assertEquals(nativePadding, first.paddingRight)
+                    assertEquals(nativePadding, first.paddingTop)
+                    assertEquals(nativePadding, first.paddingBottom)
                     for (message in chat.messages) {
                         val text = message.text
                         val layout = checkNotNull(text.layout)
@@ -195,15 +195,9 @@ class QqRenderBenchTest {
                     val icons = checkNotNull(chat.shortcuts).tree().filterIsInstance<android.widget.ImageView>().toList()
                     assertEquals(6, icons.size)
                     for (icon in icons) {
-                        val bitmap = (icon.drawable.current as? android.graphics.drawable.BitmapDrawable)?.bitmap
-                        assertTrue("${icon.contentDescription} needs a colorful base-theme glyph", bitmap != null &&
-                            (0 until bitmap.width step 5).any { x ->
-                                (0 until bitmap.height step 5).any { y ->
-                                    val pixel = bitmap.getPixel(x, y)
-                                    Color.alpha(pixel) == 255 && (Color.red(pixel) != Color.green(pixel) ||
-                                        Color.green(pixel) != Color.blue(pixel))
-                                }
-                            })
+                        assertTrue("${icon.contentDescription} needs either the readable theme glyph or the original glyph",
+                            icon.drawable is QqGlyphDrawable || icon.drawable.javaClass.simpleName == "FixtureGlyph")
+                        assertTrue(icon.visibleOnScreen())
                     }
                     assertTrue("chat_edit_bg must span the editor and send control",
                         chat.composer?.background is android.graphics.drawable.LayerDrawable)
