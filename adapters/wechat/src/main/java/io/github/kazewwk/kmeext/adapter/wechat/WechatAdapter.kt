@@ -16,6 +16,7 @@ import io.github.kazewwk.kmeext.engine.IconTarget
 import io.github.kazewwk.kmeext.engine.PageAvatarSource
 import io.github.kazewwk.kmeext.engine.PageBindings
 import io.github.kazewwk.kmeext.engine.WindowStylers
+import io.github.kazewwk.kmeext.engine.usesKmeerWechatLayout
 import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Background
@@ -96,14 +97,17 @@ class WechatAdapter : HostAdapter, PageAvatarSource {
             }
             if (page == "chat") views.footer(root)?.let { footer ->
                 val edit = views.edit(footer)
-                stylers.bars.input(footer, edit, views.send(footer))
+                val fieldSurface = host?.theme(activity)?.takeIf { it.dark && it.model.usesKmeerWechatLayout() }
+                    ?.model?.color("surface")?.let { Background.Color(it) }
+                stylers.bars.input(footer, edit, views.send(footer), fieldSurface = fieldSurface)
                 val icons = views.inputIcons(footer).map(IconTarget::view)
                 if (stylers.hasScene) icons.filterIsInstance<ImageView>().forEach { icon ->
                     val nativeTint = icon.imageTintList
                     stylers.onVisualRestore(icon, "tint") { (it as ImageView).imageTintList = nativeTint }
                 }
                 stylers.bars.inputIcons(icons)
-                if (edit != null) stylers.components.inputField(edit, restore = false, colorFromBackdrop = stylers.hasScene)
+                if (edit != null) stylers.components.inputField(edit, restore = false,
+                    colorFromBackdrop = stylers.hasScene, keepSurface = fieldSurface != null)
             }
         }
         host?.styleAfterLayout(activity, page, stylers, features)

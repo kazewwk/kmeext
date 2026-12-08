@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Gravity
@@ -28,6 +29,7 @@ import io.github.kazewwk.kmeext.theme.InMemoryThemeRepository
 import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.LoadedTheme
 import io.github.kazewwk.kmeext.theme.ThemeResolver
+import io.github.kazewwk.kmeext.theme.model.Background
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
@@ -187,6 +189,37 @@ class WechatScreenshotTest {
                 assertEquals(setOf(false, true), WechatChatRenderCheck.bubbles(scene, decor, checkContrast = true))
             }
             assertEquals("Lab margins moved the message text", 1, coordinates.distinct().size)
+        }
+    }
+
+    @Test fun p1ComposerPalette() {
+        val phase = phase()
+        assumeTrue(phase == "after-r3")
+        val directory = mikuDirectory()
+        val installed = bundle(directory.fileName.toString(), "miku-composer", directory, legacyField = true)
+        scene("chat", dark = true) { scene, window, decor ->
+            window.publish(installed)
+            snapshot(decor, "chat-miku-dark-composer-$phase", height = scene.dp(210), bottomOnly = true)
+            val views = WechatViews { null }
+            val footer = requireNotNull(views.footer(decor))
+            val field = requireNotNull(views.edit(footer))
+            val theme = window.selected().model
+            val expected = requireNotNull(theme.color("surface")).argb
+            assertEquals(0xcc271d1b.toInt(), (theme.components.inputField?.background as Background.Color).color.argb)
+            assertTrue(Color.blue(expected) > Color.red(expected))
+            assertEquals(expected, (field.background as GradientDrawable).color?.defaultColor)
+            val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+            try {
+                decor.draw(Canvas(bitmap))
+                for (bar in listOf(scene.title, footer)) {
+                    val at = IntArray(2).also(bar::getLocationInWindow)
+                    val pixel = bitmap.getPixel(at[0] + bar.width / 2, at[1] + scene.dp(8))
+                    assertTrue("Bar samples must retain the author's blue hue", Color.blue(pixel) > Color.red(pixel))
+                }
+                WechatChromeRenderCheck.verify(scene, decor, bitmap)
+            } finally {
+                bitmap.recycle()
+            }
         }
     }
 
@@ -495,7 +528,7 @@ class WechatScreenshotTest {
 
     private fun bundle(
         id: String, name: String, directory: Path = themes.resolve(id), floating: Boolean = false,
-        lab: KmeerLab = KmeerLab(), profileWallpaper: Boolean = false,
+        lab: KmeerLab = KmeerLab(), profileWallpaper: Boolean = false, legacyField: Boolean = false,
     ): java.io.File {
         val installed = Files.list(themes).use { stream -> stream.filter(Files::isDirectory).map(LoadedTheme::load).toList() }
         val extra = if (directory.parent != themes) LoadedTheme.load(directory) else null
@@ -524,6 +557,19 @@ class WechatScreenshotTest {
                 val updatedSurfaces = JsonObject(surfaces + ("profile" to home))
                 val updatedWechat = JsonObject(wechat + ("surfaces" to updatedSurfaces))
                 repository.add(LoadedTheme(selected.manifest, JsonObject(json + ("apps" to JsonObject(apps + ("wechat" to updatedWechat)))),
+                    selected.rulesJson, selected.source))
+            }
+            if (legacyField) {
+                val selected = checkNotNull(repository.find(id))
+                val apps = selected.theme.getValue("apps").jsonObject
+                val wechat = apps.getValue("wechat").jsonObject
+                val dark = wechat.getValue("dark").jsonObject
+                val components = dark.getValue("components").jsonObject
+                val field = components.getValue("inputField").jsonObject
+                val updatedField = JsonObject(field + ("background" to JsonPrimitive("#CC271D1B")))
+                val updatedDark = JsonObject(dark + ("components" to JsonObject(components + ("inputField" to updatedField))))
+                val updatedApps = JsonObject(apps + ("wechat" to JsonObject(wechat + ("dark" to updatedDark))))
+                repository.add(LoadedTheme(selected.manifest, JsonObject(selected.theme + ("apps" to updatedApps)),
                     selected.rulesJson, selected.source))
             }
             val file = temporary.root.toPath().resolve("$name.kxbundle")
@@ -602,7 +648,7 @@ class WechatScreenshotTest {
         decor.viewTreeObserver.dispatchOnPreDraw()
     }
 
-    private fun snapshot(decor: ViewGroup, name: String, height: Int? = null) {
+    private fun snapshot(decor: ViewGroup, name: String, height: Int? = null, bottomOnly: Boolean = false) {
         frame(decor)
         repeat(3) {
             // Image surfaces and particle sprites decode on the renderer's single FIFO worker.
@@ -612,7 +658,9 @@ class WechatScreenshotTest {
         }
         val bitmap = Bitmap.createBitmap(decor.width, height ?: decor.height, Bitmap.Config.ARGB_8888)
         try {
-            decor.draw(Canvas(bitmap))
+            val canvas = Canvas(bitmap)
+            if (bottomOnly) canvas.translate(0f, (bitmap.height - decor.height).toFloat())
+            decor.draw(canvas)
             WechatScreenshotPng.write(bitmap, output.resolve("$name.png"))
         } finally {
             bitmap.recycle()
