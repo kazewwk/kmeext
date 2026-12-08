@@ -1457,7 +1457,9 @@ class WechatScreenshotTest {
             decor.viewTreeObserver.dispatchOnGlobalLayout()
             // Match ViewRootImpl when a listener cancels drawing to request a new layout.
             if (!decor.viewTreeObserver.dispatchOnPreDraw()) return retries
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMillis(16))
+            // One queued message keeps a listener that vetoes every frame bounded.
+            shadowOf(Looper.getMainLooper()).runOneTask()
         }
         error("Pre-draw did not settle after remeasuring the WeChat scene")
     }
