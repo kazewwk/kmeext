@@ -24,6 +24,23 @@ class KmeerBubbleDrawable(artwork: Drawable, private val density: Float, private
     private val inset = Rect(dp(margin.left) - dp(.5f), dp(margin.top) + dp(1.6f),
         dp(margin.right) - dp(.5f), dp(margin.bottom) + dp(1.6f))
     private val hostOutsets = Rect()
+    private val insetRelief = Rect()
+    val extremeInsetLimit: Rect get() = Rect(reliefLimit(margin.left), reliefLimit(margin.top),
+        reliefLimit(margin.right), reliefLimit(margin.bottom))
+    val needsInsetLimit: Boolean get() = margin.left > 3f || margin.top > 3f || margin.right > 3f || margin.bottom > 3f
+
+    private fun reliefLimit(margin: Float) = if (margin > 3f) dp(margin) else 0
+
+    /** Release only the inward part of an extreme request, after the native text has laid out. */
+    fun relieveExtremeInsets(relief: Rect) {
+        val limit = extremeInsetLimit
+        val bounded = Rect(relief.left.coerceIn(0, limit.left), relief.top.coerceIn(0, limit.top),
+            relief.right.coerceIn(0, limit.right), relief.bottom.coerceIn(0, limit.bottom))
+        if (insetRelief == bounded) return
+        insetRelief.set(bounded)
+        onBoundsChange(bounds)
+        invalidateSelf()
+    }
     private var horizontalEdges: IntRange? = null
     val paintBounds: Rect get() = drawable?.copyBounds() ?: Rect()
     val paintsOutsideView: Boolean get() = inset.left < hostOutsets.left || inset.right < hostOutsets.right ||
@@ -39,8 +56,10 @@ class KmeerBubbleDrawable(artwork: Drawable, private val density: Float, private
 
     override fun onBoundsChange(bounds: Rect) {
         horizontalEdges = null
-        drawable?.setBounds(bounds.left + inset.left - hostOutsets.left, bounds.top + inset.top - hostOutsets.top,
-            bounds.right - inset.right + hostOutsets.right, bounds.bottom - inset.bottom + hostOutsets.bottom)
+        drawable?.setBounds(bounds.left + inset.left - hostOutsets.left - insetRelief.left,
+            bounds.top + inset.top - hostOutsets.top - insetRelief.top,
+            bounds.right - inset.right + hostOutsets.right + insetRelief.right,
+            bounds.bottom - inset.bottom + hostOutsets.bottom + insetRelief.bottom)
     }
 
     override fun onStateChange(state: IntArray): Boolean {

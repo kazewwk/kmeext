@@ -9,6 +9,7 @@ import android.widget.TextView
 import io.github.kazewwk.kmeext.render.KmeerBubbleDrawable
 import java.util.WeakHashMap
 import kotlin.math.abs
+import kotlin.math.ceil
 
 /** Uses the native glyphs and fixed-corner art drawn at the current row size. */
 internal class KmeerStickerLayout(private val styles: VisualStyles) {
@@ -40,11 +41,7 @@ internal class KmeerStickerLayout(private val styles: VisualStyles) {
         }
         if (pad.measured == area) return false
         pad.measured = area
-        bubble.getLocationInWindow(origin)
-        val text = labels.filter { it.isShown && it.width > 0 && it.height > 0 }.flatMap { label ->
-            label.getLocationInWindow(position)
-            glyphBounds(label).onEach { it.offset(position[0] - origin[0], position[1] - origin[1]) }
-        }
+        val text = textBounds(bubble, labels)
         val maxTop = (limit.top - pad.added.top).coerceAtLeast(0)
         val maxBottom = (limit.bottom - pad.added.bottom).coerceAtLeast(0)
         val canGrow = (bubble.layoutParams?.height ?: -2) < 0
@@ -73,6 +70,82 @@ internal class KmeerStickerLayout(private val styles: VisualStyles) {
         owner.setPadding(pad.original.left, pad.original.top + pad.added.top,
             pad.original.right, pad.original.bottom + pad.added.bottom)
         return true
+    }
+
+    fun limitExtremeInsets(bubble: View, labels: List<View>) {
+        val skin = bubble.background as? KmeerBubbleDrawable ?: return
+        if (!skin.needsInsetLimit || bubble.width <= 0 || bubble.height <= 0) return
+        skin.setBounds(0, 0, bubble.width, bubble.height)
+        val text = textBounds(bubble, labels)
+        if (text.isEmpty()) return
+        val padding = ceil(2 * bubble.resources.displayMetrics.density).toInt()
+        val allowed = skin.extremeInsetLimit
+        val relief = Rect()
+        skin.relieveExtremeInsets(relief)
+
+        // The colored footprint can move nonlinearly when Android compresses a
+        // short NinePatch. Recheck its actual alpha after relieving an edge.
+        while (true) {
+            val bounds = skin.paintBounds.takeUnless(Rect::isEmpty) ?: return
+            val alpha = ornament.read(bounds.width(), bounds.height()) { canvas ->
+                canvas.translate(-bounds.left.toFloat(), -bounds.top.toFloat())
+                skin.draw(canvas)
+            }
+            val overflow = edgeOverflow(text, bounds, alpha, padding)
+            val next = Rect(minOf(allowed.left, relief.left + overflow.left),
+                minOf(allowed.top, relief.top + overflow.top),
+                minOf(allowed.right, relief.right + overflow.right),
+                minOf(allowed.bottom, relief.bottom + overflow.bottom))
+            if (next == relief) return
+            relief.set(next)
+            skin.relieveExtremeInsets(relief)
+        }
+    }
+
+    private fun textBounds(bubble: View, labels: List<View>): List<Rect> {
+        bubble.getLocationInWindow(origin)
+        return labels.filter { it.isShown && it.width > 0 && it.height > 0 }.flatMap { label ->
+            label.getLocationInWindow(position)
+            glyphBounds(label).onEach { it.offset(position[0] - origin[0], position[1] - origin[1]) }
+        }
+    }
+
+    private fun edgeOverflow(text: List<Rect>, area: Rect, art: IntArray, padding: Int): Rect {
+        val width = area.width()
+        val height = area.height()
+        val left = IntArray(height) { width }
+        val right = IntArray(height)
+        val top = IntArray(width) { height }
+        val bottom = IntArray(width)
+        for (y in 0 until height) for (x in 0 until width) {
+            if (Color.alpha(art[y * width + x]) < 128) continue
+            left[y] = minOf(left[y], x)
+            right[y] = x + 1
+            top[x] = minOf(top[x], y)
+            bottom[x] = y + 1
+        }
+        val beyond = Rect()
+        for (line in text) {
+            val x1 = line.left - area.left
+            val x2 = line.right - area.left
+            val y1 = line.top - area.top
+            val y2 = line.bottom - area.top
+            beyond.left = maxOf(beyond.left, padding - x1)
+            beyond.top = maxOf(beyond.top, padding - y1)
+            beyond.right = maxOf(beyond.right, x2 + padding - width)
+            beyond.bottom = maxOf(beyond.bottom, y2 + padding - height)
+            for (y in y1.coerceIn(0, height) until y2.coerceIn(0, height)) {
+                if (right[y] == 0) continue
+                beyond.left = maxOf(beyond.left, left[y] + padding - x1)
+                beyond.right = maxOf(beyond.right, x2 + padding - right[y])
+            }
+            for (x in x1.coerceIn(0, width) until x2.coerceIn(0, width)) {
+                if (bottom[x] == 0) continue
+                beyond.top = maxOf(beyond.top, top[x] + padding - y1)
+                beyond.bottom = maxOf(beyond.bottom, y2 + padding - bottom[x])
+            }
+        }
+        return beyond
     }
 
     private fun clearance(text: List<Rect>, area: Rect, art: IntArray, shift: Int): Pair<Int, Int> {

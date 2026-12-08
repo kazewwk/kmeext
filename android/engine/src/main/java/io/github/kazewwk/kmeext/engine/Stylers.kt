@@ -76,6 +76,9 @@ class BubbleStyler @JvmOverloads internal constructor(
     fun avoidKmeerSticker(bubble: View, labels: List<View>, paddingOwner: View = bubble): Boolean =
         stickerLayout.avoid(bubble, labels, paddingOwner)
 
+    fun limitExtremeBubbleInsets(bubble: View, labels: List<View>) =
+        stickerLayout.limitExtremeInsets(bubble, labels)
+
     private val hostLayout by lazy {
         fun normalize(bubble: BubbleStyle?) = bubble?.copy(radius = bubble.radius ?: 16f, padding = null)
         theme.components.bubble?.let { set ->

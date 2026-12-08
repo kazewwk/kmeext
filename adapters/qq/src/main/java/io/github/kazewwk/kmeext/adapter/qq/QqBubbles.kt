@@ -490,7 +490,7 @@ private fun WindowStylers.layoutKmeerText(
     owner: View, paddingOwner: View, labels: List<TextView>, styleText: () -> Unit,
 ) {
     val art = owner.background as? KmeerBubbleDrawable
-    if (art?.stickerPaddingLimit() == null || labels.isEmpty()) {
+    if (art == null || labels.isEmpty() || art.stickerPaddingLimit() == null && !art.needsInsetLimit) {
         styleText()
         return
     }
@@ -508,6 +508,7 @@ private fun WindowStylers.layoutKmeerText(
             }
             if (!owner.isShown || owner.isLayoutRequested || labels.any { it.isLayoutRequested }) return true
             if (bubble.avoidKmeerSticker(owner, labels, paddingOwner)) return false
+            bubble.limitExtremeBubbleInsets(owner, labels)
             detach(this)
             styleText()
             return true
