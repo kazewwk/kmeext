@@ -95,7 +95,7 @@ class WechatScreenshotTest {
         assumeNotNull(phase)
         return requireNotNull(phase).also {
             require(it in setOf("before", "after", "after-r2", "after-r3", "after-r4", "after-r6", "after-r7", "after-r8",
-                "after-r9", "after-r10"))
+                "after-r9", "after-r10", "after-integ3a"))
         }
     }
 
@@ -573,47 +573,71 @@ class WechatScreenshotTest {
         val miku = bundle(directory.fileName.toString(), "miku-r10-chat", directory, pressure = true)
         val sakura = bundle("kmeext.sub.sakura", "sakura-r10-chat", pressure = true)
         for ((name, dark) in listOf("miku" to false, "miku" to true, "sakura" to false)) {
-            scene("chat", dark, geometryChat = true, audit = true) { scene, window, decor ->
-                checkNotNull(scene.apkVoiceAssets) { "Point KMEEXT_WECHAT_VOICE_ASSETS at the local 3220 extractions" }
-                val footer = requireNotNull(scene.auditFooter)
-                val toggle = footer.tree().filterIsInstance<ImageView>().single { it.contentDescription == "Voice" }
-                val nativeVoice = toggle.drawable
-                val multiline = scene.messageLabels.last()
-                multiline.sampleText = multiline.sampleText.lineSequence().take(3).joinToString("\n")
-                multiline.requestLayout()
-                val numberedBubble = multiline.parent as View
-                numberedBubble.layoutParams = numberedBubble.layoutParams.apply { width += scene.dp(24) }
-                val voiceRow = scene.messages.single { (row, _) ->
-                    (row.tag as Wechat3220Scene.BubbleHolder).getMainContainerView().contentDescription == "voice"
-                }.first
-                val voice = (voiceRow.tag as Wechat3220Scene.BubbleHolder).getMainContainerView()
-                voice.layoutParams = voice.layoutParams.apply { width = scene.dp(120) }
-                window.publish(if (name == "miku") miku else sakura)
-                settleArtwork(decor)
-                val face = window.pressureTypeface()
-                scene.root.tree().filterIsInstance<TextView>().forEach { it.setTypeface(face, it.typeface?.style ?: 0) }
-                scene.messageLabels.forEach { it.setPressureTypeface(face) }
-                window.refresh()
-                settleArtwork(decor)
-                val lastRow = scene.messages.last().first
-                val scroll = (windowTop(lastRow) + lastRow.height + scene.dp(9) - windowTop(footer)).coerceAtLeast(0)
-                requireNotNull(scene.auditViewport).scrollTo(0, scroll)
-                snapshot(decor, "chat-$name-${mode(dark)}", subdirectory = "r10")
-                WechatR4Assertions.assertBodyClearance(scene)
-                val paragraph = scene.messageLabels.single { it.sampleText.startsWith("The gallery opens on Friday.") }
-                for (label in listOf(scene.messageLabels[1], paragraph, multiline)) {
-                    val top = windowTop(label)
-                    assertTrue("The whole paragraph must be visible in r10",
-                        top >= windowTop(scene.title) + scene.title.height && top + label.height <= windowTop(footer))
-                    WechatChatRenderCheck.lastLineFits(label, label.parent as View)
-                }
-                assertSame(nativeVoice, toggle.drawable)
-                tap(decor, toggle)
-                assertEquals("Keyboard", toggle.contentDescription)
-                assertNotSame(nativeVoice, toggle.drawable)
-                tap(decor, toggle)
-                assertSame(nativeVoice, toggle.drawable)
+            verifyBubbleClearance(if (name == "miku") miku else sakura, dark, "chat-$name-${mode(dark)}", "r10")
+        }
+    }
+
+    @Config(qualifiers = "w411dp-h960dp-xxhdpi", shadows = [VisualNinePatchShadow::class, WechatWallpaperFdShadow::class])
+    @Test fun integratedKmeerBubbleClearance() {
+        assumeTrue(phase() == "after-integ3a")
+        val folder = checkNotNull(convertedSamples)
+        val marisa = Files.list(folder.resolve("scarlet")).use { paths ->
+            paths.filter(Files::isDirectory).toList().single { path ->
+                val theme = LoadedTheme.load(path)
+                try { "静态" in theme.manifest.name.get() } finally { theme.source.close() }
             }
+        }
+        val directories = listOf("usagi", "amai", "ocha", "breeze", "rrine", "hana", "scarlet").map {
+            it to themes.resolve("kmeer.compat.$it")
+        } + listOf("miku" to mikuDirectory(), "marisa" to marisa)
+        for ((theme, path) in directories) {
+            println("Checking WeChat bubble clearance for $theme")
+            val file = bundle(path.fileName.toString(), "integ3a-$theme", path, pressure = true)
+            verifyBubbleClearance(file, false, "chat-miku-light".takeIf { theme == "miku" }, "integ3a-raw")
+        }
+    }
+
+    private fun verifyBubbleClearance(bundle: java.io.File, dark: Boolean, capture: String?, outputFolder: String) {
+        scene("chat", dark, geometryChat = true, audit = true) { scene, window, decor ->
+            checkNotNull(scene.apkVoiceAssets) { "Point KMEEXT_WECHAT_VOICE_ASSETS at the local 3220 extractions" }
+            val footer = requireNotNull(scene.auditFooter)
+            val toggle = footer.tree().filterIsInstance<ImageView>().single { it.contentDescription == "Voice" }
+            val nativeVoice = toggle.drawable
+            val multiline = scene.messageLabels.last()
+            multiline.sampleText = multiline.sampleText.lineSequence().take(3).joinToString("\n")
+            multiline.requestLayout()
+            val numberedBubble = multiline.parent as View
+            numberedBubble.layoutParams = numberedBubble.layoutParams.apply { width += scene.dp(24) }
+            val voiceRow = scene.messages.single { (row, _) ->
+                (row.tag as Wechat3220Scene.BubbleHolder).getMainContainerView().contentDescription == "voice"
+            }.first
+            val voice = (voiceRow.tag as Wechat3220Scene.BubbleHolder).getMainContainerView()
+            voice.layoutParams = voice.layoutParams.apply { width = scene.dp(120) }
+            window.publish(bundle)
+            settleArtwork(decor)
+            val face = window.pressureTypeface()
+            scene.root.tree().filterIsInstance<TextView>().forEach { it.setTypeface(face, it.typeface?.style ?: 0) }
+            scene.messageLabels.forEach { it.setPressureTypeface(face) }
+            window.refresh()
+            settleArtwork(decor)
+            val lastRow = scene.messages.last().first
+            val scroll = (windowTop(lastRow) + lastRow.height + scene.dp(9) - windowTop(footer)).coerceAtLeast(0)
+            requireNotNull(scene.auditViewport).scrollTo(0, scroll)
+            if (capture != null) snapshot(decor, capture, subdirectory = outputFolder)
+            WechatR4Assertions.assertBodyClearance(scene)
+            val paragraph = scene.messageLabels.single { it.sampleText.startsWith("The gallery opens on Friday.") }
+            for (label in listOf(scene.messageLabels[1], paragraph, multiline)) {
+                val top = windowTop(label)
+                assertTrue("The whole paragraph must be visible in r10",
+                    top >= windowTop(scene.title) + scene.title.height && top + label.height <= windowTop(footer))
+                WechatChatRenderCheck.lastLineFits(label, label.parent as View)
+            }
+            assertSame(nativeVoice, toggle.drawable)
+            tap(decor, toggle)
+            assertEquals("Keyboard", toggle.contentDescription)
+            assertNotSame(nativeVoice, toggle.drawable)
+            tap(decor, toggle)
+            assertSame(nativeVoice, toggle.drawable)
         }
     }
 

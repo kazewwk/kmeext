@@ -1678,7 +1678,7 @@ class QqRenderBenchTest {
             }
 
             fun capture(scale: Int, shown: Boolean) {
-                if (phase == "after" && output != null) {
+                if (phase == "after" && output != null && suffix != "integ3a") {
                     check(output.isDirectory || output.mkdirs())
                     val content = host.activity.findViewById<View>(android.R.id.content)
                     val cameraLabel = if (shown) "相机开" else "相机关"
@@ -2083,8 +2083,31 @@ class QqRenderBenchTest {
         }
 
     @Test fun captureChatBubbleClearance() {
-        assumeTrue("Use -PqqShotSuffix=fidelity9 for the bubble audit", suffix == "fidelity9")
+        assumeTrue("Use -PqqShotSuffix=fidelity9 or integ3a for the bubble audit", suffix in setOf("fidelity9", "integ3a"))
         captureKmeerChatFidelity(null)
+    }
+
+    @Test fun captureIntegratedNavigation() {
+        assumeTrue(phase == "after" && suffix == "integ3a")
+        val originals = KmeerReferenceAssets(File(checkNotNull(System.getProperty("kmeext.qq.referenceDir"))))
+        val output = File(checkNotNull(System.getProperty("kmeext.qq.shotDirectory"))).apply { mkdirs() }
+        withThemes { themes ->
+            val resolver = ThemeResolver(InMemoryThemeRepository(themes))
+            Host(temp.root, resolver.resolve("kmeer.compat.hana")).use { host ->
+                for ((screen, module) in listOf("home" to "hana", "drawer" to "scarlet")) {
+                    val theme = resolver.resolve("kmeer.compat.$module")
+                    host.publish(theme)
+                    host.show(screen, false)
+                    host.awaitArtwork(650)
+                    val content = host.activity.findViewById<View>(android.R.id.content)
+                    val reference = host.newFixture(screen, false)
+                    val source = originals.source(module, "Kmeer $module", qhd = true)
+                    KmeerRenderReference(theme, theme.view(HostTarget.QQ), reference, source).assemble(screen)
+                    host.layout(reference.root, content.width, content.height)
+                    save(output.resolve("$screen-$module-light.png"), content, reference.root, caption = "$module · light")
+                }
+            }
+        }
     }
 
     private fun auditBubbleClearance(actual: QqRenderFixture, reference: QqRenderFixture, scene: String) {
@@ -2272,7 +2295,8 @@ class QqRenderBenchTest {
                 val filter = System.getProperty("kmeext.qq.shotThemes").orEmpty().split(',').filter(String::isNotBlank)
                 val sixth = suffix == "fidelity6"
                 val seventh = suffix == "fidelity7"
-                val ninth = suffix == "fidelity9"
+                val integrationShots = suffix == "integ3a"
+                val ninth = suffix == "fidelity9" || integrationShots
                 val active = matrix.filter { (id, _) -> (selected == null || id == selected) &&
                     (filter.isEmpty() || id in filter) && (!sixth || id in setOf("usagi", "ocha", "miku")) }
                 assumeTrue(active.isNotEmpty())
@@ -2379,7 +2403,9 @@ class QqRenderBenchTest {
                                 if (!fullMatrix) assertTrue("$sampleId-$name-$mode body contrast $ratio:1", ratio >= 4.5)
                                 if (sixth) assertTrue("Artwork must stay visible through capture",
                                     sixthShotArtworkIsVisible(content, fixture, sampleId))
-                                if (writeShot && (!ninth || sampleId in setOf("miku", "marisa", "breeze", "rrine", "scarlet"))) {
+                                val selectedShot = if (integrationShots) sampleId in setOf("usagi", "miku") && !dark
+                                    else !ninth || sampleId in setOf("miku", "marisa", "breeze", "rrine", "scarlet")
+                                if (writeShot && selectedShot) {
                                     save(checkNotNull(destination).resolve("$sampleId-$name-$mode.png"), content, reference.root,
                                         if (fullMatrix) "$sampleId · $mode" else name)
                                 }

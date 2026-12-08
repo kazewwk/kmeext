@@ -79,7 +79,12 @@ data class HostState(
     val lastSeenMillis: Long?,
     /** Version of the active bundle the host reported as loaded. */
     val loadedBundleVersion: Long?,
+    /** Enum name sent by the host, or null before the host reports its mode. */
+    val hostMode: String? = null,
+    val transparencyDisabled: Boolean = false,
 )
+
+typealias HostStatus = HostState
 
 data class Adaptation(
     val status: Status,
@@ -116,7 +121,7 @@ data class SafeModeState(
 }
 
 interface HostRepository {
-    val hosts: StateFlow<List<HostState>>
+    val hosts: StateFlow<List<HostStatus>>
 
     suspend fun refresh()
 

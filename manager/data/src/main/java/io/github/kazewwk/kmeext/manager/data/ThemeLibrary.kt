@@ -589,7 +589,12 @@ internal class DefaultThemeLibrary(
                     val sameCompatOrigin = input.origin == ThemeOrigin.KMEER_COMPAT_BASE && previous.origin == input.origin
                     val recoveringChild = sameVersion && input.origin == ThemeOrigin.KMEER && previous.origin == input.origin &&
                         canRecoverKmeer(previous, distribution = input.conversion?.needsDistributionZip == false)
-                    if (input.builtIn || (sameCompatOrigin && sameVersion && sameTheme(input.file, previous.loaded.source))) {
+                    // A bundled conversion can differ from a fresh import of the same adaptation archive.
+                    val description = manifest.description?.get()
+                    val sameBundledSource = previous.builtIn && description != null &&
+                        "assets/lolita SHA-256 " in description && description == previous.loaded.manifest.description?.get()
+                    if (input.builtIn || (sameCompatOrigin && sameVersion &&
+                            (sameBundledSource || sameTheme(input.file, previous.loaded.source)))) {
                         installed += previous
                         continue
                     }

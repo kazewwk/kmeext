@@ -23,6 +23,7 @@ class HostQueryTest {
 
     @Test fun orderedQueryReturnsStatusForAuthorizedSenderEvenWhenDisabled() {
         val status = reporter()
+        status.setHostMode(HostMode.SIMPLE, true)
         status.heartbeat(17090, 17, SafeMode.Level.DISABLED)
         status.log("adaptation diagnostic")
         HostQuery.register(app) { status.snapshot() }
@@ -31,6 +32,8 @@ class HostQueryTest {
         assertEquals(HostQuery.SUCCESS, code)
         assertEquals(17L, payload?.getLong("loadedBundleVersion"))
         assertEquals("DISABLED", payload?.getString("safeMode"))
+        assertEquals("SIMPLE", payload?.getString("hostMode"))
+        assertEquals(true, payload?.getBoolean("transparencyDisabled"))
         @Suppress("DEPRECATION")
         val logs = payload?.getParcelableArrayList<Bundle>("logs")
         assertEquals("adaptation diagnostic", logs?.single()?.getString("message"))

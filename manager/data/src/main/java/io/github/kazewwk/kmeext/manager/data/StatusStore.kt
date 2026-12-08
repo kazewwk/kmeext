@@ -18,6 +18,8 @@ internal data class HostReport(
     val adaptation: Adaptation = Adaptation.Unknown,
     val safeMode: SafeModeState = SafeModeState.Normal,
     val versionCode: Long? = null,
+    val hostMode: String? = null,
+    val transparencyDisabled: Boolean = false,
 )
 
 internal class StatusStore(root: File) {
@@ -34,7 +36,11 @@ internal class StatusStore(root: File) {
             val report = provider[app] ?: HostReport()
             val queried = pull[app]
             val fresh = report.lastSeen?.let { now - it in 0..30_000 && it >= (queried?.requestedAt ?: 0) } == true
-            queried?.report ?: if (fresh) report else report.copy(lastSeen = null, loadedBundle = null)
+            val response = queried?.report
+            val effective = response ?: if (fresh) report else report.copy(lastSeen = null, loadedBundle = null)
+            val modeReport = if (response?.hostMode != null &&
+                (report.hostMode == null || (response.lastSeen ?: 0) >= (report.lastSeen ?: 0))) response else report
+            effective.copy(hostMode = modeReport.hostMode, transparencyDisabled = modeReport.transparencyDisabled)
         }
     }
 
@@ -53,6 +59,8 @@ internal class StatusStore(root: File) {
         put("lastSeenMillis", report.lastSeen)
         put("loadedBundleVersion", report.loadedBundle)
         put("versionCode", report.versionCode)
+        put("hostMode", report.hostMode)
+        put("transparencyDisabled", report.transparencyDisabled)
         put("adaptation", buildJsonObject {
             val adapt = report.adaptation
             put("status", adapt.status.name)
@@ -93,7 +101,8 @@ internal class StatusStore(root: File) {
         val safeMode = safe?.let {
             SafeModeState(enumValue(it.text("level"), SafeModeState.Level.NORMAL), it.text("reason"), it.number("sinceMillis"))
         } ?: SafeModeState.Normal
-        return HostReport(json.number("lastSeenMillis"), json.number("loadedBundleVersion"), adaptation, safeMode, json.number("versionCode"))
+        return HostReport(json.number("lastSeenMillis"), json.number("loadedBundleVersion"), adaptation, safeMode,
+            json.number("versionCode"), json.text("hostMode"), json.flag("transparencyDisabled") ?: false)
     }
 }
 

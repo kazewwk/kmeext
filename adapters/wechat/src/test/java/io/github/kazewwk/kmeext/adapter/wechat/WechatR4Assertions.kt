@@ -8,12 +8,14 @@ import android.view.View
 import android.widget.TextView
 import com.tencent.mm.ui.widget.MMNeat7extView
 import io.github.kazewwk.kmeext.render.KmeerBubbleDrawable
+import io.github.kazewwk.kmeext.render.KmeerBubbleEdges
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 
 internal object WechatR4Assertions {
     fun assertBodyClearance(scene: Wechat3220Scene) {
         val roles = mutableSetOf<String>()
+        val edges = KmeerBubbleEdges()
         for ((row, _) in scene.messages) {
             val root = (row.tag as Wechat3220Scene.BubbleHolder).getMainContainerView()
             val voice = root.contentDescription == "voice"
@@ -21,7 +23,6 @@ internal object WechatR4Assertions {
             if (label == null && !voice) continue
             val bubble = root.tree().first { it.background is KmeerBubbleDrawable }
             val skin = bubble.background as KmeerBubbleDrawable
-            val area = skin.paintBounds
             val role = when {
                 voice -> "voice"
                 root.contentDescription == "quote" -> "quote"
@@ -32,10 +33,6 @@ internal object WechatR4Assertions {
                 else -> "short"
             }
 
-            val body = inkBounds(area.width(), area.height(), 128) { canvas ->
-                canvas.translate(-area.left.toFloat(), -area.top.toFloat())
-                skin.drawBodyMask(canvas)
-            }.apply { offset(area.left, area.top) }
             val bubbleAt = IntArray(2).also(bubble::getLocationInWindow)
             val ink = Rect()
             val labels = if (voice) listOf(bubble, root.findViewById<TextView>(0x7f0a0f7e)) else listOf(checkNotNull(label))
@@ -55,6 +52,7 @@ internal object WechatR4Assertions {
                 if (voice) assertTrue("The duration and waveform must be distinct", !Rect.intersects(ink, border))
                 ink.union(border)
             }
+            val body = checkNotNull(edges.measure(skin, ink))
             val margins = listOf(ink.left - body.left, ink.top - body.top, body.right - ink.right, body.bottom - ink.bottom)
             println("Bubble clearance $role L/T/R/B = $margins")
             for ((index, minimum) in listOf(10, 7, 10, 7).withIndex()) {

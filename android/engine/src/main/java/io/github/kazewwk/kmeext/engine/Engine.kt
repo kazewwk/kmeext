@@ -162,6 +162,12 @@ private class HostEngine(private val adapter: HostAdapter, private val framework
         override fun run() {
             safe.isolate("config") { readSettings() }
             safe.isolate("media") { media.tick(); scheduleMedia() }
+            safe.isolate("window") {
+                foreground.get()?.takeIf { !it.isDestroyed }?.let { activity ->
+                    val mode = adapter.hostMode(activity)
+                    status.setHostMode(mode, adapter.transparencyPolicy(mode) == TransparencyPolicy.DISABLE)
+                }
+            }
             status.heartbeat(versionCode, runtime.current?.version, gate.mode)
             main.postDelayed(this, 10_000)
         }

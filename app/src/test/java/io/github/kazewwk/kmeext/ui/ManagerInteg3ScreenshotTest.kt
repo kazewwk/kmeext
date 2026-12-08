@@ -1,0 +1,43 @@
+package io.github.kazewwk.kmeext.ui
+
+import android.net.Uri
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithText
+import io.github.kazewwk.kmeext.manager.api.KmeerScanEntry
+import io.github.kazewwk.kmeext.ui.library.ScanContent
+import io.github.kazewwk.kmeext.ui.library.ScanState
+import io.github.kazewwk.kmeext.ui.settings.AboutScreen
+import org.junit.Test
+
+class ManagerInteg3ScreenshotTest : KmeerManagerCapture() {
+    @Test fun aboutAndLicensesLight() {
+        content(false) { AboutScreen {} }
+        compose.onNodeWithText("帮助与关于").assertIsDisplayed()
+        capture("manager-about", false)
+        click("第三方许可")
+        compose.onNodeWithText("第三方许可").assertIsDisplayed()
+        compose.onNodeWithText("Realm Java").assertIsDisplayed()
+        compose.onNodeWithText("Realm Core").assertIsDisplayed()
+        compose.onNodeWithText("OpenSSL").assertIsDisplayed()
+        capture("manager-licenses", false)
+    }
+
+    @Test fun scanAllStatusesLight() {
+        val rows = listOf(
+            "花窗微光" to KmeerScanEntry.Status.READY,
+            "青空小记" to KmeerScanEntry.Status.INSTALLED,
+            "晚茶.cmo.png" to KmeerScanEntry.Status.DAMAGED,
+            "晚霞手记" to KmeerScanEntry.Status.CONFLICT,
+            "旧信箱.cmo.png" to KmeerScanEntry.Status.UNREADABLE,
+            "樱色来信" to KmeerScanEntry.Status.MISSING_PARENT,
+            "旅途留影.cmo.png" to KmeerScanEntry.Status.TOO_LARGE,
+        ).mapIndexed { index, (name, status) ->
+            KmeerScanEntry(Uri.parse("content://fixture/scan/$index"), name, null, 3_840_000L, "sha$index", null, status)
+        }
+        content(false) { ScanContent(ScanState("Cmoera", rows, setOf(rows.first().uri), checked = rows.size), {}, {}, {}, {}, {}) }
+        for (label in listOf("已安装", "文件损坏", "版本冲突", "无法读取", "缺少依赖主题", "文件过大")) {
+            compose.onNodeWithText(label).assertIsDisplayed()
+        }
+        capture("manager-scan-status", false)
+    }
+}
