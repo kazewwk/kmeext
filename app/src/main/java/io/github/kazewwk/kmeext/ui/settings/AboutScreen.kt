@@ -1,5 +1,6 @@
 package io.github.kazewwk.kmeext.ui.settings
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -10,6 +11,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -59,6 +61,12 @@ internal fun AboutScreen(onBack: () -> Unit) {
     var release by remember { mutableStateOf<KmeextReleases.Status.Available?>(null) }
     fun open(url: String) {
         runCatching { uriHandler.openUri(url) }.onFailure { status = "无法打开链接" }
+    }
+    var licenses by rememberSaveable { mutableStateOf(false) }
+    if (licenses) {
+        BackHandler { licenses = false }
+        LicensesScreen(project, onOpenUrl = { open(it) }, onBack = { licenses = false })
+        return
     }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         ManagerPageHeader("帮助与关于", onBack)
@@ -113,7 +121,7 @@ internal fun AboutScreen(onBack: () -> Unit) {
             GlassCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(0.dp)) {
                 AboutLink("项目主页", "GitHub") { open(project) }
                 Divider()
-                AboutLink("第三方许可") { open("$project/blob/main/NOTICE.md") }
+                AboutLink("第三方许可", "GPL-3.0 · 随应用分发的组件") { licenses = true }
                 Divider()
                 AboutLink("问题反馈", "GitHub Issues") { open("$project/issues") }
             }

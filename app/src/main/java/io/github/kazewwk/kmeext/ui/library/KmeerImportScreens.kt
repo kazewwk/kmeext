@@ -30,9 +30,13 @@ import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.SystemUpdateAlt
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.SyncProblem
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -423,10 +427,10 @@ private fun ScanRow(entry: KmeerScanEntry, checked: Boolean, enabled: Boolean, o
                 KmeerScanEntry.Status.READY -> SelectionMark(checked, selectable)
                 KmeerScanEntry.Status.INSTALLED -> Pill("已安装", tone = Tone.Success, icon = Icons.Rounded.CheckCircle)
                 KmeerScanEntry.Status.DAMAGED -> Pill("文件损坏", tone = Tone.Warning, icon = Icons.Rounded.ErrorOutline)
-                KmeerScanEntry.Status.UNREADABLE -> Pill("无法读取", tone = Tone.Danger)
-                KmeerScanEntry.Status.CONFLICT -> Pill("版本冲突", tone = Tone.Warning)
-                KmeerScanEntry.Status.MISSING_PARENT -> Pill("缺少依赖主题", tone = Tone.Warning)
-                KmeerScanEntry.Status.TOO_LARGE -> Pill("文件过大", tone = Tone.Warning)
+                KmeerScanEntry.Status.UNREADABLE -> Pill("无法读取", tone = Tone.Danger, icon = Icons.Rounded.Block)
+                KmeerScanEntry.Status.CONFLICT -> Pill("版本冲突", tone = Tone.Warning, icon = Icons.Rounded.SyncProblem)
+                KmeerScanEntry.Status.MISSING_PARENT -> Pill("缺少依赖主题", tone = Tone.Warning, icon = Icons.Rounded.LinkOff)
+                KmeerScanEntry.Status.TOO_LARGE -> Pill("文件过大", tone = Tone.Warning, icon = Icons.Rounded.Storage)
             }
         }
     }
