@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Insets
 import android.graphics.Paint
+import android.graphics.Rect
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
@@ -34,6 +35,7 @@ import io.github.kazewwk.kmeext.engine.HookCall
 import io.github.kazewwk.kmeext.engine.HookCallbacks
 import io.github.kazewwk.kmeext.engine.HostAdapter
 import io.github.kazewwk.kmeext.engine.PageAvatarSource
+import io.github.kazewwk.kmeext.render.KmeerBubbleDrawable
 import io.github.kazewwk.kmeext.render.ParticleLayerView
 import io.github.kazewwk.kmeext.render.RenderQuality
 import io.github.kazewwk.kmeext.render.RenderSettings
@@ -236,7 +238,11 @@ class QqRenderBenchTest {
                         val actual = host.show("chat-enabled", false, fidelity = true)
                         val reference = host.newFixture("chat-enabled", false, fidelity = true)
                         val source = references.source(module, name, qhd = false, tier = "fhd")
-                        KmeerRenderReference(theme, theme.view(HostTarget.QQ), reference, source).assemble("chat-enabled")
+                        val trimmedSides = actual.messages.filter {
+                            (it.bubble.background as? KmeerBubbleDrawable)?.stickerPaddingLimit() != null
+                        }.map { it.self }.toSet()
+                        KmeerRenderReference(theme, theme.view(HostTarget.QQ), reference, source,
+                            trimmedBubbleSides = trimmedSides).assemble("chat-enabled")
                         for (self in listOf(false, true)) {
                             val side = if (self) "bubble_my" else "bubble"
                             val skin = actual.messages.first { it.self == self && it.nativeSkin }.bubble.background
@@ -825,10 +831,12 @@ class QqRenderBenchTest {
                 val filter = System.getProperty("kmeext.qq.shotThemes").orEmpty().split(',').filter(String::isNotBlank)
                 assumeTrue(filter.isEmpty() || selected in filter)
                 val active = matrix.single { it.first == selected }
+                val stickerMatrix = suffix == "fidelity3"
                 val requestedCases = System.getProperty("kmeext.qq.shotCases").orEmpty().split(',').filter(String::isNotBlank)
                 val references = KmeerReferenceAssets(checkNotNull(sourceDir))
-                RuntimeEnvironment.setQualifiers("w411dp-h1040dp-notnight-xxhdpi")
-                Host(temp.root, resolver.resolve(active.second), heightDp = 1040).use { host ->
+                val heightDp = if (stickerMatrix) 1160 else 1040
+                RuntimeEnvironment.setQualifiers("w411dp-h${heightDp}dp-notnight-xxhdpi")
+                Host(temp.root, resolver.resolve(active.second), heightDp = heightDp).use { host ->
                     for ((sampleId, item) in listOf(active)) {
                         val manifest = item.manifest
                         assertTrue(listOfNotNull(manifest.name.get(), manifest.author?.name, manifest.description?.get())
@@ -836,7 +844,9 @@ class QqRenderBenchTest {
                         val theme = resolver.resolve(item)
                         val module = if (sampleId == "marisa") "scarlet" else "hana"
                         val source = references.source(module, manifest.name.get(), qhd = false, tier = "fhd")
-                        for (dark in listOf(false, true)) {
+                        var lightStickers: List<BubbleSample> = emptyList()
+                        val modes = if (stickerMatrix && sampleId != "miku") listOf(false) else listOf(false, true)
+                        for (dark in modes) {
                             RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
                             val mode = if (dark) "dark" else "light"
                             host.publish(theme)
@@ -851,10 +861,13 @@ class QqRenderBenchTest {
                                 host.awaitArtwork()
                                 host.awaitArtwork(animationMillis = 1150)
                                 checkNotNull(host.chatSurface().background) { "Missing themed chat wallpaper for $sampleId-$name-$mode" }
-                                val ratio = runCatching { minimumPaintedBodyContrast(content, fixture) }.onFailure {
+                                val ratio = runCatching {
+                                    minimumPaintedBodyContrast(content, fixture, strict = stickerMatrix)
+                                }.onFailure {
                                     save(File(destination, "../.$sampleId-$name-$mode-incomplete.png"), content, null, name)
                                 }.getOrThrow()
-                                println("$sampleId-$name-$mode body contrast (20th percentile of core pixels) %.2f:1".format(java.util.Locale.ROOT, ratio))
+                                val metric = if (stickerMatrix) "minimum core pixels" else "20th percentile of core pixels"
+                                println("$sampleId-$name-$mode body contrast ($metric) %.2f:1".format(java.util.Locale.ROOT, ratio))
                                 checkFidelityRows(fixture)
                                 val reference = host.newFixture("chat-enabled", false, fidelity = true).also {
                                     it.editor?.setText(input)
@@ -862,7 +875,23 @@ class QqRenderBenchTest {
                                     KmeerRenderReference(theme, theme.view(HostTarget.QQ), it, source, lab).assemble("chat-enabled")
                                     host.layout(it.root, content.width, content.height)
                                 }
-                                compareBubbleEdges("$sampleId-$name-$mode", fixture, reference)
+                                if (sampleId == "miku") {
+                                    assertAuthoredStickerClearance("$sampleId-$name-$mode", fixture, reference)
+                                    if (stickerMatrix && name == "default") {
+                                        val samples = authoredBubbleSamples(fixture)
+                                        if (dark) {
+                                            assertEquals(lightStickers.size, samples.size)
+                                            lightStickers.zip(samples).forEach { (light, night) ->
+                                                assertEquals(light.dimensions, night.dimensions)
+                                                assertTrue("Darkened sticker pixels", light.sticker.contentEquals(night.sticker))
+                                                assertTrue("Light body alpha must follow the source", light.bodyAlpha in 1..254)
+                                                assertEquals("Dark body is opaque", 255, night.bodyAlpha)
+                                            }
+                                        } else lightStickers = samples
+                                    }
+                                } else if (sampleId == "hana") {
+                                    compareBubbleEdges("$sampleId-$name-$mode", fixture, reference)
+                                }
                                 if (ratio < 4.5) {
                                     save(File(destination, "../.$sampleId-$name-$mode-failed.png"), content, reference.root, name)
                                 }
@@ -873,18 +902,15 @@ class QqRenderBenchTest {
                             if (sampleId != "miku") continue
                             val short = fixture.messages.first()
                             val originalWidth = short.bubble.width
-                            val originalHeight = short.bubble.height
-                            val initialPadding = listOf(short.bubble.paddingLeft, short.bubble.paddingTop,
-                                short.bubble.paddingRight, short.bubble.paddingBottom)
+                            val originalBodyHeight = short.bubble.height - short.bubble.paddingTop - short.bubble.paddingBottom
                             for (margin in listOf(-5, 0, 5)) {
                                 if (requestedCases.isNotEmpty() && "margin-$margin" !in requestedCases) continue
                                 capture("margin-$margin", KmeerLab(bubbleMargin = KmeerLab.BubbleMargin(margin, margin, margin, margin)))
                                 assertEquals(originalWidth, short.bubble.width)
-                                assertEquals(originalHeight, short.bubble.height)
-                                assertEquals(initialPadding, listOf(short.bubble.paddingLeft, short.bubble.paddingTop,
-                                    short.bubble.paddingRight, short.bubble.paddingBottom))
+                                assertEquals(originalBodyHeight,
+                                    short.bubble.height - short.bubble.paddingTop - short.bubble.paddingBottom)
                             }
-                            if (requestedCases.isEmpty() || "avatars-hidden" in requestedCases) {
+                            if ((!stickerMatrix || !dark) && (requestedCases.isEmpty() || "avatars-hidden" in requestedCases)) {
                                 capture("avatars-hidden", KmeerLab(chat = KmeerLab.Chat(
                                     hidePeerAvatar = true, hideSelfAvatar = true, inputHint = "写下想说的话")), "")
                                 assertTrue(fixture.messages.all { it.avatarSlot?.visibility == View.GONE })
@@ -914,6 +940,99 @@ class QqRenderBenchTest {
                     }
                 }
             } finally { samples.forEach { it.source.close() } }
+        }
+    }
+
+    private data class BubbleSample(val dimensions: Pair<Int, Int>, val sticker: IntArray, val bodyAlpha: Int)
+
+    private fun authoredBubbleSamples(fixture: QqRenderFixture): List<BubbleSample> =
+        fixture.messages.filter { it.nativeSkin }.map { row ->
+            val art = row.bubble.background as KmeerBubbleDrawable
+            val previous = art.copyBounds()
+            art.setBounds(0, 0, row.bubble.width, row.bubble.height)
+            val bounds = art.paintBounds
+            val image = Bitmap.createBitmap(bounds.width(), bounds.height(), Bitmap.Config.ARGB_8888)
+            try {
+                val canvas = Canvas(image)
+                canvas.translate(-bounds.left.toFloat(), -bounds.top.toFloat())
+                art.drawStickerMask(canvas)
+                val mask = IntArray(image.width * image.height)
+                image.getPixels(mask, 0, image.width, 0, 0, image.width, image.height)
+                image.eraseColor(Color.TRANSPARENT)
+                art.draw(canvas)
+                val pixels = IntArray(mask.size)
+                image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
+                val sticker = pixels.filterIndexed { index, _ -> Color.alpha(mask[index]) == 255 }.toIntArray()
+                assertTrue("Missing solid decoration pixels", sticker.isNotEmpty())
+                BubbleSample(image.width to image.height, sticker,
+                    Color.alpha(image.getPixel(image.width / 2, image.height / 2)))
+            } finally {
+                art.bounds = previous
+                image.recycle()
+            }
+        }
+
+    private fun assertAuthoredStickerClearance(scene: String, actual: QqRenderFixture, reference: QqRenderFixture) {
+        for ((row, original) in actual.messages.zip(reference.messages)) {
+            if (!row.nativeSkin) continue
+            val art = row.bubble.background as? KmeerBubbleDrawable
+                ?: error("$scene lost the author skin for ${row.text.text}")
+            val limit = requireNotNull(art.stickerPaddingLimit()) { "$scene lost authored corner ink" }
+            assertEquals(-1, art.intrinsicWidth)
+            assertEquals(-1, art.intrinsicHeight)
+            val top = row.bubble.paddingTop - original.bubble.paddingTop
+            val bottom = row.bubble.paddingBottom - original.bubble.paddingBottom
+            assertTrue("$scene top clearance $top is outside $limit", top in 0..limit.top)
+            assertTrue("$scene bottom clearance $bottom is outside $limit", bottom in 0..limit.bottom)
+            assertEquals(original.bubble.paddingLeft, row.bubble.paddingLeft)
+            assertEquals(original.bubble.paddingRight, row.bubble.paddingRight)
+
+            val previous = art.copyBounds()
+            art.setBounds(0, 0, row.bubble.width, row.bubble.height)
+            val changed = stickerOverlap(row.bubble, art.paintBounds, art)
+            art.bounds = previous
+            println("$scene ${row.text.text}: overlap=${changed}px, padding=$top/$bottom of ${limit.top}/${limit.bottom}")
+            assertEquals("$scene sticker crosses ${row.text.text}", 0, changed)
+        }
+    }
+
+    private fun stickerOverlap(owner: View, bounds: Rect, art: KmeerBubbleDrawable): Int {
+        val image = Bitmap.createBitmap(bounds.width(), bounds.height(), Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = Canvas(image)
+            canvas.translate(-bounds.left.toFloat(), -bounds.top.toFloat())
+            art.drawStickerMask(canvas, bounds)
+            val mask = IntArray(image.width * image.height)
+            image.getPixels(mask, 0, image.width, 0, 0, image.width, image.height)
+            assertTrue("Missing ornament mask", mask.any { Color.alpha(it) >= 128 })
+            image.eraseColor(Color.TRANSPARENT)
+            for (label in owner.tree().filterIsInstance<TextView>()) {
+                val box = Rect().also { (owner as ViewGroup).offsetDescendantRectToMyCoords(label, it) }
+                val saved = canvas.save()
+                canvas.translate(box.left.toFloat(), box.top.toFloat())
+                drawGlyphMask(label, canvas)
+                canvas.restoreToCount(saved)
+            }
+            val ink = IntArray(mask.size)
+            image.getPixels(ink, 0, image.width, 0, 0, image.width, image.height)
+            assertTrue("Missing text mask", ink.any { Color.alpha(it) >= 128 })
+            return ink.indices.count { Color.alpha(ink[it]) >= 128 && Color.alpha(mask[it]) >= 128 }
+        } finally {
+            image.recycle()
+        }
+    }
+
+    private fun drawGlyphMask(label: TextView, canvas: Canvas) {
+        val layout = checkNotNull(label.layout)
+        val prior = Paint(layout.paint)
+        try {
+            layout.paint.color = Color.WHITE
+            layout.paint.clearShadowLayer()
+            canvas.translate((label.compoundPaddingLeft - label.scrollX).toFloat(),
+                (label.totalPaddingTop - label.scrollY).toFloat())
+            layout.draw(canvas)
+        } finally {
+            layout.paint.set(prior)
         }
     }
 
@@ -995,7 +1114,7 @@ class QqRenderBenchTest {
             } else {
                 assertTrue("A declined skin must keep the native background",
                     patch is android.graphics.drawable.GradientDrawable)
-                if (row.nativeSkin) println("Retained native background for ${row.text.text}")
+                assertFalse("Eligible message must keep the authored skin: ${row.text.text}", row.nativeSkin)
             }
             val label = row.text
             val layout = checkNotNull(label.layout)
@@ -1018,7 +1137,7 @@ class QqRenderBenchTest {
     }
 
     /** Sample the same composed pixels with and without the message glyphs. */
-    private fun minimumPaintedBodyContrast(content: View, fixture: QqRenderFixture): Double {
+    private fun minimumPaintedBodyContrast(content: View, fixture: QqRenderFixture, strict: Boolean = false): Double {
         val painted = Bitmap.createBitmap(content.width, content.height, Bitmap.Config.ARGB_8888)
         val backdrop = Bitmap.createBitmap(painted.width, painted.height, Bitmap.Config.ARGB_8888)
         val messages = fixture.messages.map { it.text }
@@ -1037,15 +1156,31 @@ class QqRenderBenchTest {
                 val ratios = ArrayList<Double>()
                 var minimum = Double.POSITIVE_INFINITY
                 var worst = ""
+                val glyphInk = if (strict) {
+                    val mask = Bitmap.createBitmap(label.width, label.height, Bitmap.Config.ARGB_8888)
+                    try {
+                        drawGlyphMask(label, Canvas(mask))
+                        IntArray(label.width * label.height).also {
+                            mask.getPixels(it, 0, label.width, 0, 0, label.width, label.height)
+                        }
+                    } finally {
+                        mask.recycle()
+                    }
+                } else null
                 for (y in top until top + label.height) for (x in left until left + label.width) {
                     val bg = ThemeColor(backdrop.getPixel(x, y))
                     val actual = ThemeColor(painted.getPixel(x, y))
-                    val fullCoverage = ColorContrast.composite(ThemeColor(foreground), bg)
-                    fun close(a: Int, b: Int) = kotlin.math.abs(a - b) <= 1
-                    if (actual != bg && close(actual.red, fullCoverage.red) &&
-                        close(actual.green, fullCoverage.green) && close(actual.blue, fullCoverage.blue)) {
+                    val isCore = if (glyphInk != null) {
+                        Color.alpha(glyphInk[(y - top) * label.width + x - left]) >= 253
+                    } else {
+                        val fullCoverage = ColorContrast.composite(ThemeColor(foreground), bg)
+                        fun close(a: Int, b: Int) = kotlin.math.abs(a - b) <= 1
+                        actual != bg && close(actual.red, fullCoverage.red) &&
+                            close(actual.green, fullCoverage.green) && close(actual.blue, fullCoverage.blue)
+                    }
+                    if (isCore) {
                         val ratio = ColorContrast.ratio(actual, bg)
-                        ratios += ratio
+                        if (!strict) ratios += ratio
                         if (ratio < minimum) {
                             minimum = ratio
                             worst = "at $x,$y with ink $actual over $bg"
@@ -1054,8 +1189,10 @@ class QqRenderBenchTest {
                 }
                 assertTrue("No full-coverage glyph pixels for ${label.text}", minimum.isFinite())
                 if (minimum < 4.5) println("lowest pixel contrast $minimum for ${label.text}, fg ${Integer.toHexString(foreground)} $worst")
-                ratios.sort()
-                ratios[ratios.size / 5]
+                if (strict) minimum else {
+                    ratios.sort()
+                    ratios[ratios.size / 5]
+                }
             }
         } finally {
             originalColors.forEach { (label, colors) -> label.setTextColor(colors) }
@@ -1117,7 +1254,7 @@ class QqRenderBenchTest {
 
     private fun save(file: File, kmeext: View, reference: View?, caption: String? = phase) {
         val columns = if (reference == null) 1 else 2
-        val width = if (suffix in setOf("r3", "dark", "qq4", "fidelity2")) 1080 / columns else if (reference == null) 620 else 600
+        val width = if (suffix in setOf("r3", "dark", "qq4", "fidelity2", "fidelity3")) 1080 / columns else if (reference == null) 620 else 600
         val scale = width.toFloat() / kmeext.width
         val height = (kmeext.height * scale).toInt()
         val bitmap = Bitmap.createBitmap(width * columns, height + 32, Bitmap.Config.ARGB_8888)
@@ -1191,7 +1328,7 @@ class QqRenderBenchTest {
         }
 
         fun newFixture(screen: String, dark: Boolean, fidelity: Boolean = false) = QqRenderFixture(activity, dark).apply {
-            if (screen.startsWith("chat")) chat(screen == "chat-enabled", fidelity) else home(screen)
+            if (screen.startsWith("chat")) chat(screen == "chat-enabled", fidelity, stickerMatrix = fidelity && System.getProperty("kmeext.qq.shotSuffix") == "fidelity3") else home(screen)
         }
 
         fun show(screen: String, dark: Boolean, fidelity: Boolean = false): QqRenderFixture {

@@ -11,12 +11,14 @@ import android.text.style.ClickableSpan
 import android.text.style.ForegroundColorSpan
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import android.widget.TextView
 import io.github.kazewwk.kmeext.engine.ColorMapper
 import io.github.kazewwk.kmeext.engine.Feature
 import io.github.kazewwk.kmeext.engine.HookCallbacks
 import io.github.kazewwk.kmeext.engine.WindowStylers
+import io.github.kazewwk.kmeext.render.KmeerBubbleDrawable
 import io.github.kazewwk.kmeext.theme.model.BubbleSetStyle
 import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.model.IconSpec
@@ -290,15 +292,20 @@ internal class QqBubbles(private val runtime: QqRuntime) {
                 stylers.bubble.restore(owner, nativeOwner, text, reply)
                 if (!stylers.bubble.applyKmeer(owner, self, paintMargins)) return@style
                 stylers.symmetricQqPadding(nativeOwner, self)
-                if (text != null && "text" in targets) {
-                    stylers.kmeerText(text, spec.textColor ?: StateValue(ThemeColor(text.currentTextColor)), onBubble = true)
+                val labels = listOfNotNull(text, reply).distinct()
+                val textColors = labels.associateWith { spec.textColor ?: StateValue(ThemeColor(it.currentTextColor)) }
+                fun styleText() {
+                    if (text != null && "text" in targets) {
+                        stylers.kmeerText(text, textColors.getValue(text), onBubble = true)
+                    }
+                    if (reply != null && "reply" in targets) {
+                        stylers.kmeerText(reply, textColors.getValue(reply), onBubble = true)
+                    }
+                    if (text != null && "link" in targets) {
+                        stylers.linkSpans(text, spec.linkColor?.normal?.argb ?: 0xfff57882.toInt())
+                    }
                 }
-                if (reply != null && "reply" in targets) {
-                    stylers.kmeerText(reply, spec.textColor ?: StateValue(ThemeColor(reply.currentTextColor)), onBubble = true)
-                }
-                if (text != null && "link" in targets) {
-                    stylers.linkSpans(text, spec.linkColor?.normal?.argb ?: 0xfff57882.toInt())
-                }
+                stylers.layoutKmeerText(owner, nativeOwner, labels, ::styleText)
                 if (listOf(paintMargins.left, paintMargins.top, paintMargins.right, paintMargins.bottom).any { it < 0f }) {
                     (owner.parent as? ViewGroup)?.takeIf { it.clipChildren }?.let { parent ->
                         parent.clipChildren = false
@@ -426,6 +433,37 @@ private fun WindowStylers.linkSpans(view: TextView, color: Int) {
         }
     }
     view.text = result
+}
+
+private fun WindowStylers.layoutKmeerText(
+    owner: View, paddingOwner: View, labels: List<TextView>, styleText: () -> Unit,
+) {
+    val art = owner.background as? KmeerBubbleDrawable
+    if (art?.stickerPaddingLimit() == null || labels.isEmpty()) {
+        styleText()
+        return
+    }
+
+    val observer = owner.viewTreeObserver
+    fun detach(listener: ViewTreeObserver.OnPreDrawListener) {
+        if (observer.isAlive) observer.removeOnPreDrawListener(listener)
+        owner.viewTreeObserver.removeOnPreDrawListener(listener)
+    }
+    val listener = object : ViewTreeObserver.OnPreDrawListener {
+        override fun onPreDraw(): Boolean {
+            if (owner.background !== art) {
+                detach(this)
+                return true
+            }
+            if (!owner.isShown || owner.isLayoutRequested || labels.any { it.isLayoutRequested }) return true
+            if (bubble.avoidKmeerSticker(owner, labels, paddingOwner)) return false
+            detach(this)
+            styleText()
+            return true
+        }
+    }
+    observer.addOnPreDrawListener(listener)
+    onVisualRestore(owner, "qq:kmeerSticker") { detach(listener) }
 }
 
 /** Ported from Kmeer (red.lolita.aoba) with the author's permission. */

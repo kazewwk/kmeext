@@ -54,6 +54,7 @@ internal class KmeerRenderReference(
     private val page: QqRenderFixture,
     private val original: KmeerReferenceAssets.Source?,
     private val lab: KmeerLab = KmeerLab(),
+    private val trimmedBubbleSides: Set<Boolean> = emptySet(),
 ) {
     private val model = view.model
     private val density = page.activity.resources.displayMetrics.density
@@ -320,7 +321,11 @@ internal class KmeerRenderReference(
             val image = if (autoPatch) original?.image(keyName, preferred = "qhd", baseOnly = !pair)
                 else original?.image(keyName, baseOnly = !pair)
             val artwork = if (color != null) referenceSolid(color)
-                else image?.let { NinePatchFactory.createKmeer(it, if (autoPatch) scale else 1f) }
+                else image?.let {
+                    NinePatchFactory.createKmeer(it, if (autoPatch) scale else 1f, inspect = { bitmap, guides ->
+                        if (row.self in trimmedBubbleSides) imageEnvelope(bitmap, guides) else null
+                    })
+                }
                     ?: referenceSolid(if (module == "ocha") 0xefffffff.toInt() else 0xe6ffebeb.toInt())
             val margin = lab.bubbleMargin
             fun edge(labValue: Int?, edge: String) = (labValue ?: original?.setting("bubble_margin_$edge")
@@ -419,6 +424,14 @@ internal class KmeerRenderReference(
             canvas.drawRect(0f, 0f, width, height, mask)
         }
         canvas.restoreToCount(layer)
+    }
+
+    private fun imageEnvelope(image: Bitmap, guides: NinePatchGuides): Rect? {
+        val visible = Rect(guides.xDivs.first(), guides.yDivs.first(), guides.xDivs.last(), guides.yDivs.last())
+        for (y in 0 until image.height) for (x in 0 until image.width) {
+            if (Color.alpha(image.getPixel(x, y)) > 0) visible.union(x, y, x + 1, y + 1)
+        }
+        return visible.takeUnless { it == Rect(0, 0, image.width, image.height) }
     }
 
     private fun referenceSolid(color: Int): Drawable {

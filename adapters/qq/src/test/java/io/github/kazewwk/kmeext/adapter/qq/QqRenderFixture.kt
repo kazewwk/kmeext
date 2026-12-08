@@ -252,7 +252,7 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
         }
     }
 
-    fun chat(enabled: Boolean, fidelity: Boolean = false) {
+    fun chat(enabled: Boolean, fidelity: Boolean = false, stickerMatrix: Boolean = false) {
         val inner = FitSystemWindowVB(activity).apply { setBackgroundColor(secondary) }
         root.put(inner)
         chatRoot = inner
@@ -278,6 +278,10 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
         canvas.addView(tip, LinearLayout.LayoutParams(-1, dp(if (fidelity) 35 else 44)))
         if (fidelity) {
             fidelityMessage(canvas, "嗯", 57, false)
+            if (stickerMatrix) {
+                fidelityMessage(canvas, "好", 57, true)
+                fidelityMessage(canvas, "我快到啦。", 150, false)
+            }
             fidelityMessage(canvas, "周六早上九点在展馆入口见。带上车票和身份证，我们从东门一起进去。", 238, true)
             fidelityMessage(canvas, "收到，我先排队。", 178, false, quote = "今天的计划")
             fidelityMessage(canvas, "文件 · 行程计划.pdf", 199, true, skin = false)

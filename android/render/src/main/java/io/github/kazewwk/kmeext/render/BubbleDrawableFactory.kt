@@ -88,15 +88,16 @@ class BubbleDrawableFactory(private val assets: RenderAssets) {
                 var sticker: StickerPatch? = null
                 val drawable = NinePatchFactory.createKmeer(bitmap, scale, fill.insetsPx, recolor) { image, guides ->
                     val authored = assets.bubbleArtwork(path, image, guides)
+                    val crop = authored.transparentCrop
                     authored.stickerMask?.let { mask ->
-                        val rendered = NinePatchFactory.stickerMask(mask, guides, scale, null)
-                        val densityScale = rendered.intrinsicWidth.toFloat() / image.width
+                        val rendered = NinePatchFactory.stickerMask(mask, guides, scale, crop)
+                        val densityScale = rendered.intrinsicWidth.toFloat() / (crop?.width() ?: image.width)
                         val padding = guides.padding
                         sticker = StickerPatch(rendered, Rect((padding.left * densityScale).roundToInt(),
                             (padding.top * densityScale).roundToInt(), (padding.right * densityScale).roundToInt(),
                             (padding.bottom * densityScale).roundToInt()))
                     }
-                    null
+                    crop
                 }
                 val decoration = sticker
                 if (drawable != null && decoration != null) AuthoredBubblePatch(drawable, decoration) else drawable

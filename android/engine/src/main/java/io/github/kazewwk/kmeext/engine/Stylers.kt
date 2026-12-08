@@ -28,7 +28,7 @@ import io.github.kazewwk.kmeext.render.RenderBudget
 import io.github.kazewwk.kmeext.theme.model.*
 import kotlin.math.roundToInt
 
-class BubbleStyler internal constructor(
+class BubbleStyler @JvmOverloads internal constructor(
     private val styles: VisualStyles, private val theme: ThemeModel, private val dark: Boolean = false,
 ) {
     private val stickerLayout = KmeerStickerLayout(styles)
@@ -63,12 +63,12 @@ class BubbleStyler internal constructor(
         if ("link" in targets) styles.link(links, bubble.linkColor)
     }
 
-    fun applyKmeer(view: View, self: Boolean, margins: Insets): Boolean {
+    fun applyKmeer(view: View, self: Boolean, margins: Insets, usePressed: Boolean = false): Boolean {
         val set = theme.components.bubble ?: return false
         val skin = (if (self) set.self else set.peer) ?: return false
         val budget = styles.budget ?: return false
         val spec = styles.mapper.bubble(skin, budget) ?: return false
-        val mapped = withDarkPatch(spec.copy(kmeerMargin = styles.mapper.insets(margins), pressed = null))
+        val mapped = withDarkPatch(spec.copy(pressed = spec.pressed.takeIf { usePressed }, kmeerMargin = styles.mapper.insets(margins)))
         return styles.bubble(view, mapped, imageDim = skin.imageDim, preserveHostPadding = true)
     }
 
