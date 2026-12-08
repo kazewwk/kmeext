@@ -20,6 +20,10 @@ android {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
             it.systemProperty("kmeext.root", rootProject.projectDir.absolutePath)
+            it.systemProperty("kmeext.visualLint", providers.gradleProperty("kmeext.visualLint").orElse("report").get())
+            for (name in listOf("KMEEXT_W5_STAGE", "KMEEXT_W5_THEMES", "KMEEXT_W5_PAGES", "KMEEXT_W5_MARISA")) {
+                it.inputs.property(name, providers.environmentVariable(name).orElse(""))
+            }
             it.inputs.property("wechatShotPhase", providers.environmentVariable("KMEEXT_WECHAT_SHOT_PHASE").orElse(""))
             it.inputs.property("kmeerSamples", providers.environmentVariable("KMEEXT_KMEER_SAMPLES").orElse(""))
             it.inputs.property("velumKmeerSamples", providers.environmentVariable("VELUM_KMEER_SAMPLES").orElse(""))

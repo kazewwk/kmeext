@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.view.View
 import android.view.ViewGroup
+import android.widget.AbsListView
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.TextView
@@ -112,6 +113,20 @@ internal class WechatViews(private val sourceName: (View) -> String?) {
         it.id == android.R.id.list && it.isShownWithin(root)
     }
 
+    fun pageList(root: View, page: String): ViewGroup? = root.tree().filterIsInstance<ViewGroup>().firstOrNull {
+        it.isShownWithin(root) && when (page) {
+            "main" -> it.isHostType(CONVERSATIONS) || it.isHostType(CONVERSATIONS_RECYCLER)
+            "chat" -> it.isHostType(CHAT_LIST)
+            "contacts" -> it is AbsListView || it.isHostType(CONTACTS_LIST) || it.id == android.R.id.list
+            "discover", "profile", "settings" -> it is AbsListView || it.id == android.R.id.list
+            else -> false
+        }
+    }
+
+    fun scrollingList(list: ViewGroup): ViewGroup? = list.tree().filterIsInstance<ViewGroup>().firstOrNull {
+        it.isShownWithin(list) && (it is AbsListView || it.isHostType(RECYCLER_VIEW) || it.isHostType(CONTACTS_LIST))
+    }
+
     fun backdropContainers(root: View, page: String, list: ViewGroup?): List<View> {
         val content = root.findViewById<ViewGroup>(android.R.id.content) ?: return emptyList()
         val anchor = when (page) {
@@ -127,7 +142,9 @@ internal class WechatViews(private val sourceName: (View) -> String?) {
         // Restrict background suppression to the active content path. Toolbars, rows,
         // click targets and inactive tabs keep their own drawables.
         return (path(anchor) + list?.takeIf { it.isShownWithin(content) }?.let(::path).orEmpty())
-            .filter { it is ViewGroup && it.isShownWithin(content) }.distinct().toList()
+            .filter { it is ViewGroup && it.isShownWithin(content) }.distinct().toList() +
+            if (page == "main") root.tree().filter { it.isHostType(GRADIENT_BG) && (it.parent as? View)?.isHostType(MAIN_UI) == true }
+                .toList() else emptyList()
     }
 
     fun avatars(root: View): List<ImageView> = root.tree().filterIsInstance<ImageView>().filter {
@@ -150,9 +167,9 @@ internal class WechatViews(private val sourceName: (View) -> String?) {
     }
 
     fun chatTimestamps(list: View): Sequence<TextView> = list.tree().filterIsInstance<TextView>().filter { label ->
-        label.isShownWithin(list) && (label.entryName() in CHAT_TIME_IDS ||
+        label.isShownWithin(list) && (label.entryName() in CHAT_TIME_IDS || label.id == 0x7f0a0fee ||
             label.parent === list && label.gravity and android.view.Gravity.HORIZONTAL_GRAVITY_MASK ==
-                android.view.Gravity.CENTER_HORIZONTAL && CLOCK_LABEL.matches(label.text))
+                android.view.Gravity.CENTER_HORIZONTAL && label.text.isNotBlank())
     }
 
     fun hasAvatarAccessory(avatar: ImageView): Boolean {
@@ -215,7 +232,7 @@ internal class WechatViews(private val sourceName: (View) -> String?) {
                 "menu" -> "titleBar.menu".takeIf { page in WechatRules.tabPages || page == "chat" }
                 else -> null
             }
-            key?.let { IconTarget(it, view) }
+            key?.let { IconTarget(it, view, fitOriginal = true) }
         }.toList()
 
     fun inputIcons(footer: ViewGroup): List<IconTarget> = footer.tree().filterIsInstance<ImageView>()
@@ -225,6 +242,7 @@ internal class WechatViews(private val sourceName: (View) -> String?) {
             val control = if (footer.isHostType(CHAT_FOOTER)) when (view.id to view.entryName()) {
                 0x7f0a0f5f to "bjz" -> "input.more"
                 0x7f0a10a5 to "bqr" -> "input.emoji"
+                0x7f0a1066 to "bpe" -> "input.voice"
                 else -> null
             } else null
             val role = control ?: identifiedRole(listOfNotNull(view.entryName(), sourceName(view)), ::inputResource) {
@@ -234,13 +252,13 @@ internal class WechatViews(private val sourceName: (View) -> String?) {
                     "红包", "紅包", "red packet" -> "input.redPacket"
                     "文件", "file" -> "panel.file"
                     "表情", "emoji", "smiley" -> "input.emoji"
-                    "语音", "語音", "voice" -> "input.voice"
+                    "语音", "語音", "voice", "keyboard" -> "input.voice"
                     "更多", "加号", "加號", "more", "add" -> "input.more"
                     "发送", "傳送", "send" -> "input.send"
                     else -> null
                 }
             }
-            role?.let { IconTarget(it, view) }
+            role?.let { IconTarget(it, view, fitOriginal = true) }
         }.toList()
 
     private fun identifiedRole(names: List<String>, resource: (String) -> String?, fallback: () -> String?): String? {
@@ -249,8 +267,8 @@ internal class WechatViews(private val sourceName: (View) -> String?) {
     }
 
     private companion object {
-        val CHAT_TIME_IDS = setOf("chatting_time_tv", "chatting_item_time")
-        val CLOCK_LABEL = Regex(".*[0-9]{1,2}:[0-9]{2}(?:[ ]?[AaPp][Mm])?")
+        val CHAT_TIME_IDS = setOf("chatting_time_tv", "chatting_item_time",
+            "chatting_item_system_msg_tv", "chatting_item_tip_tv", "chatting_tip_tv")
     }
 
     private fun View.description() = contentDescription?.toString()?.trim()?.lowercase(Locale.ROOT)
@@ -309,6 +327,12 @@ internal class WechatViews(private val sourceName: (View) -> String?) {
 
     fun rowIcons(row: View, page: String): List<IconTarget> = row.tree().filterIsInstance<ImageView>().mapNotNull { view ->
         val name = view.semanticName(sourceName(view))
+        val atStart = if (page !in setOf("contacts", "profile", "discover")) false
+        else if (row.width > 0 && view.width > 0) {
+            val origin = IntArray(2).also(row::getLocationInWindow)[0]
+            val center = IntArray(2).also(view::getLocationInWindow)[0] - origin + view.width / 2
+            if (row.layoutDirection == View.LAYOUT_DIRECTION_RTL) center > row.width / 2 else center < row.width / 2
+        } else view.entryName() in setOf("icon", "preference_icon", "icon_iv")
         val key = when (page) {
             "main" -> when {
                 name.matchesAny("unread", "red_dot", "未读", "未讀") -> "list.unreadDot"
@@ -317,15 +341,42 @@ internal class WechatViews(private val sourceName: (View) -> String?) {
                 else -> null
             }
             "contacts" -> when {
+                name.matchesAny("arrow", "chevron") -> "contacts.arrow"
+                !atStart -> null
                 name.matchesAny("new_friend", "new friend", "新的朋友") -> "contacts.newFriend"
                 name.matchesAny("group_notice", "group notice", "群通知") -> "contacts.groupNotice"
-                name.matchesAny("arrow", "chevron") -> "contacts.arrow"
+                name.matchesAny("group chats", "group_chat", "群聊") -> "drawer.groups"
+                name.matchesAny("tags", "contact_tag", "标签", "標籤") -> "contacts.tag"
+                name.matchesAny("official accounts", "official_account", "公众号", "公眾號") -> "contacts.officialAccounts"
+                else -> null
+            }
+            "discover" -> when {
+                name.matchesAny("arrow", "chevron") -> "secondary.right"
+                !atStart -> null
+                name.matchesAny("moments", "朋友圈") -> "tab.discover"
+                name.matchesAny("channels", "finder", "视频号", "視頻號") -> "discover.channels"
+                name.matchesAny("live", "直播") -> "discover.live"
+                name.matchesAny("scan", "扫一扫", "掃一掃") -> "drawer.scan"
+                name.matchesAny("shake", "摇一摇", "搖一搖") -> "discover.shake"
+                name.matchesAny("search", "搜一搜") -> "titleBar.search"
+                name.matchesAny("mini programs", "appbrand", "小程序") -> "discover.miniPrograms"
+                else -> null
+            }
+            "profile" -> when {
+                name.matchesAny("qr code", "qrcode", "二维码", "二維碼") -> "profile.qr"
+                name.matchesAny("arrow", "chevron", "profile details") -> "secondary.right"
+                !atStart -> null
+                name.matchesAny("services", "wallet", "服务", "服務", "支付") -> "profile.services"
+                name.matchesAny("favorites", "收藏") -> "drawer.favorites"
+                name.matchesAny("settings", "设置", "設定") -> "drawer.settings"
+                name.matchesAny("moments", "朋友圈") -> "tab.discover"
+                name.matchesAny("stickers", "表情") -> "input.emoji"
                 else -> null
             }
             "settings" -> if (name.matchesAny("arrow", "chevron")) "settings.arrow" else null
             else -> null
         }
-        key?.let { IconTarget(it, view) }
+        key?.let { IconTarget(it, view, fitOriginal = true) }
     }.toList()
 
     fun contactLabels(row: View): List<TextView> = row.tree().filterIsInstance<TextView>()

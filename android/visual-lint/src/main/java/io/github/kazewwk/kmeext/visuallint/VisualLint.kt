@@ -61,7 +61,16 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
 
     private fun visibleText(view: View): Rect {
         val box = Rect(g.visible(view))
-        val viewport = scene.viewport ?: return box
+        val viewport = scene.viewport
+        if (viewport == null) {
+            val position = stacking[view] ?: return box
+            for (occluder in scene.occluders) {
+                val overlay = g.visible(occluder)
+                if ((stacking[occluder] ?: -1) > position && overlay.left <= box.left &&
+                    overlay.right >= box.right && overlay.top <= box.top) box.top = minOf(box.bottom, maxOf(box.top, overlay.bottom))
+            }
+            return box
+        }
         if (box.isEmpty || !view.isInside(viewport)) return box
         val viewportBox = g.visible(viewport)
         if (!box.intersect(viewportBox)) return Rect()
@@ -355,7 +364,7 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
                             "glyphs outside visible ${bubble.role} artwork ${region.toShortString()}", outside)
                     }
                     val margin = if (bubble.self) row.right - region.right else region.left - row.left
-                    margins += bubble to margin / density.toDouble()
+                    if (!bubble.checkNativeCard) margins += bubble to margin / density.toDouble()
                 }
                 continue
             }
@@ -365,7 +374,7 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
                 if (!intersect(region)) setEmpty()
             }
             val margin = if (bubble.self) row.right - region.right else region.left - row.left
-            margins += bubble to margin / density.toDouble()
+            if (!bubble.checkNativeCard) margins += bubble to margin / density.toDouble()
             val contentBox = Rect()
             for (content in bubble.content) {
                 val run = textRuns[content]
@@ -377,7 +386,7 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
                     "${bubble.role} content ${allowed.toShortString()}", box)
                 contentBox.union(box)
             }
-            if (contentBox.isEmpty) continue
+            if (contentBox.isEmpty || bubble.checkNativeCard) continue
             val horizontal = abs((contentBox.left - region.left) - (region.right - contentBox.right)) / density
             val vertical = abs((contentBox.top - region.top) - (region.bottom - contentBox.bottom)) / density
             if (horizontal > 2 || vertical > 2) fail(Rule.V8, view, "${bubble.role} inset Δ x=${number(horizontal.toDouble())}dp, " +

@@ -16,6 +16,7 @@ data class ThemeView(
     val model: ThemeModel,
     val rules: List<ThemeRule>,
     val issues: List<ThemeIssue>,
+    val wechatIconsAreHostLocal: Boolean = true,
 ) {
     /** The user override is active only when the theme enables per-conversation backgrounds. */
     fun conversation(key: String): SurfaceStyle {
@@ -197,6 +198,7 @@ class ThemeResolver(private val repository: ThemeRepository) {
         }
         val scopedReferences = assets.keys.toSet()
         val rewritten = rewrite(json, "theme.json:", chain, null, assets, issues, scopedReferences)
+        val sharedInput = if (chain.any { it.id.startsWith("kmeer.compat.") }) rewritten.withKmeerWechatInputField() else rewritten
         val rules = chain.asReversed().flatMap { item ->
             ThemeRules.read(item.rulesJson, "${item.ref}/rules.json", issues).map { input ->
                 ThemeRules.validateStructure(input, issues)
@@ -207,7 +209,29 @@ class ThemeResolver(private val repository: ThemeRepository) {
                 }
             }
         }
-        return Prepared((chain.asReversed() + sectionBases).map { it.ref }.distinct(), rewritten, rules, assets, issues.issues, origin)
+        return Prepared((chain.asReversed() + sectionBases).map { it.ref }.distinct(), sharedInput, rules, assets, issues.issues, origin)
+    }
+
+    /** Composer paint and hints can be shared without importing QQ's control artwork. */
+    private fun JsonObject.withKmeerWechatInputField(): JsonObject {
+        val apps = this[JsonMerge.APPS]?.asObject ?: return this
+        val qq = apps[HostTarget.QQ.key]?.asObject ?: return this
+        val wechat = apps[HostTarget.WECHAT.key]?.asObject ?: return this
+        val configuredComponents = wechat["components"]
+        val wxComponents = configuredComponents?.asObject.orEmpty()
+        val chrome = wechat.toMutableMap()
+        val field = qq["components"]?.asObject?.get("inputField")?.asObject.orEmpty()
+            .filterKeys { it in setOf("background", "textColor", "hintColor", "hintText") }
+        val localField = wxComponents["inputField"]
+        // Share the author's field paint and hint. The native editor owns sizing and padding.
+        if (field.isNotEmpty() && (configuredComponents == null || configuredComponents is JsonObject) &&
+            wxComponents[JsonMerge.REPLACE]?.asBoolean != true && (localField == null || localField is JsonObject) &&
+            localField?.asObject?.get(JsonMerge.REPLACE)?.asBoolean != true
+        ) {
+            val input = JsonObject(field + localField?.asObject.orEmpty())
+            chrome["components"] = JsonObject(wxComponents + ("inputField" to input))
+        }
+        return JsonObject(this + (JsonMerge.APPS to JsonObject(apps + (HostTarget.WECHAT.key to JsonObject(chrome)))))
     }
 
     private fun inheritKmeerLayers(base: JsonObject, patch: JsonObject): JsonObject {

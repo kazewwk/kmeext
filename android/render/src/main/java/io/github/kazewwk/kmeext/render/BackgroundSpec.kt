@@ -79,4 +79,5 @@ data class BackgroundLayer(
     val z: Int = 0,
     val foreground: Boolean = false,
     val wallpaperDim: Float = 0f,
+    val adaptiveDarkening: WallpaperDarkening.Limits? = null,
 )

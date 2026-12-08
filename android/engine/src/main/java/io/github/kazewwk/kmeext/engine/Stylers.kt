@@ -9,6 +9,7 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.Shader
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.DrawableWrapper
 import android.os.Build
 import android.view.View
@@ -19,6 +20,8 @@ import android.widget.ImageView
 import android.widget.TextView
 import io.github.kazewwk.kmeext.render.AvatarStyler as RenderAvatarStyler
 import io.github.kazewwk.kmeext.render.BackgroundLayerView
+import io.github.kazewwk.kmeext.render.BubbleFill
+import io.github.kazewwk.kmeext.render.BubbleSpec
 import io.github.kazewwk.kmeext.render.CornerRadii
 import io.github.kazewwk.kmeext.render.GlassDrawable
 import io.github.kazewwk.kmeext.render.GlassTier
@@ -26,7 +29,21 @@ import io.github.kazewwk.kmeext.render.RenderBudget
 import io.github.kazewwk.kmeext.theme.model.*
 import kotlin.math.roundToInt
 
-class BubbleStyler internal constructor(private val styles: VisualStyles, private val theme: ThemeModel) {
+class BubbleStyler internal constructor(
+    private val styles: VisualStyles, private val theme: ThemeModel, private val dark: Boolean = false,
+) {
+    private val stickerLayout = KmeerStickerLayout(styles)
+
+    // Both adapters use the same compiled NinePatch and preserve its foreground art.
+    private fun withDarkPatch(spec: BubbleSpec): BubbleSpec {
+        if (!dark) return spec
+        val hue = theme.color("primary") ?: theme.color("surface") ?: theme.color("accent") ?: ThemeColor(0xff242934.toInt())
+        val tone = ColorContrast.withHsl(hue, .18, .16).argb or 0xff000000.toInt()
+        fun shade(fill: BubbleFill?) =
+            if (fill is BubbleFill.Patch) fill.copy(darkBody = tone) else fill
+        return spec.copy(fill = checkNotNull(shade(spec.fill)), pressed = shade(spec.pressed))
+    }
+
     fun apply(view: View, self: Boolean, text: TextView? = null, reply: TextView? = null, links: TextView? = text,
               preserveHostPadding: Boolean = false) {
         restore(view, text, reply, links)
@@ -36,10 +53,12 @@ class BubbleStyler internal constructor(private val styles: VisualStyles, privat
         if (bubble.image == null && bubble.pressedImage == null && bubble.padding == null &&
             bubble.background is Background.MaterialFill
         ) {
-            styles.background(view, bubble.background, bubble.radius ?: 18f)
+            styles.background(view, bubble.background, bubble.radius ?: 18f, behindContent = preserveHostPadding)
         } else {
             styles.mapper.bubble(bubble, budget)?.let {
-                styles.bubble(view, it, imageDim = bubble.imageDim, preserveHostPadding = preserveHostPadding)
+                val mapped = withDarkPatch(it)
+                val dim = if ((mapped.fill as? BubbleFill.Patch)?.darkBody == null) bubble.imageDim else 0f
+                styles.bubble(view, mapped, imageDim = dim, preserveHostPadding = preserveHostPadding)
             }
         }
         val targets = set.applyTo ?: BubbleSetStyle.APPLY_TARGETS
@@ -52,33 +71,93 @@ class BubbleStyler internal constructor(private val styles: VisualStyles, privat
         fun normalize(bubble: BubbleStyle?) = bubble?.copy(radius = bubble.radius ?: 16f, padding = null)
         theme.components.bubble?.let { set ->
             val native = set.copy(self = normalize(set.self), peer = normalize(set.peer))
-            BubbleStyler(styles, theme.copy(components = theme.components.copy(bubble = native)))
+            BubbleStyler(styles, theme.copy(components = theme.components.copy(bubble = native)), dark)
         }
     }
 
-    /** Installs the themed drawable while preserving the host's message content geometry. */
     fun applyInHostLayout(view: View, self: Boolean) {
-        val native = hostLayout ?: return
-        val top = view.paddingTop
-        val bottom = view.paddingBottom
-        val relative = view.isPaddingRelative
-        val start = if (relative) view.paddingStart else view.paddingLeft
-        val end = if (relative) view.paddingEnd else view.paddingRight
-        try {
-            native.apply(view, self)
-        } finally {
-            if (relative) view.setPaddingRelative(start, top, end, bottom)
-            else view.setPadding(start, top, end, bottom)
+        hostLayout?.apply(view, self, preserveHostPadding = true)
+    }
+
+    /** Shared entry point for a Kmeer skin drawn inside the host's existing message layout. */
+    fun applyKmeer(
+        view: View, self: Boolean, margins: Insets, usePressed: Boolean = false,
+    ): Boolean {
+        val set = theme.components.bubble ?: return false
+        val skin = (if (self) set.self else set.peer) ?: return false
+        val budget = styles.budget ?: return false
+        val spec = styles.mapper.bubble(skin, budget) ?: return false
+        val mapped = withDarkPatch(spec.copy(pressed = spec.pressed.takeIf { usePressed }, kmeerMargin = styles.mapper.insets(margins)))
+        return styles.bubble(view, mapped, imageDim = skin.imageDim, preserveHostPadding = true)
+    }
+
+    /** Kmeer takes both horizontal pads from the side opposite the native bubble arrow. */
+    fun symmetricKmeerPadding(view: View, self: Boolean): Rect {
+        val original = Rect(view.paddingLeft, view.paddingTop, view.paddingRight, view.paddingBottom)
+        val horizontal = if (self) original.left else original.right
+        if (original.left != horizontal || original.right != horizontal) {
+            val relative = if (view.isPaddingRelative) view.paddingStart to view.paddingEnd else null
+            styles.remember(view, "kmeerBubblePadding") {
+                if (relative == null) it.setPadding(original.left, original.top, original.right, original.bottom)
+                else it.setPaddingRelative(relative.first, original.top, relative.second, original.bottom)
+            }
+            view.setPadding(horizontal, original.top, horizontal, original.bottom)
+        }
+        return Rect(horizontal, original.top, horizontal, original.bottom)
+    }
+
+    private data class Overflow(var users: Int, val children: Boolean, val padding: Boolean)
+    private val overflowOwners = java.util.WeakHashMap<ViewGroup, Overflow>()
+
+    fun allowKmeerOverflow(view: View, row: View) {
+        val stop = row.parent as? ViewGroup
+        val parents = generateSequence(view.parent as? ViewGroup) { group ->
+            if (group === stop) null else group.parent as? ViewGroup
+        }.filter { it.clipChildren || it !== stop && it.clipToPadding || it in overflowOwners }.toList()
+        if (parents.isEmpty()) return
+        for (parent in parents) {
+            val ownership = overflowOwners.getOrPut(parent) { Overflow(0, parent.clipChildren, parent.clipToPadding) }
+            ownership.users++
+            parent.clipChildren = false
+            if (parent !== stop) parent.clipToPadding = false
+        }
+        styles.remember(view, "kmeerBubbleOverflow") {
+            for (parent in parents) {
+                val ownership = checkNotNull(overflowOwners[parent])
+                if (--ownership.users == 0) {
+                    overflowOwners.remove(parent)
+                    parent.clipChildren = ownership.children
+                    parent.clipToPadding = ownership.padding
+                }
+            }
         }
     }
+
+    /**
+     * Keep native ink 10dp from the sides and 7dp from the ends of the authored body, and clear its
+     * sticker. Call after layout. True requests remeasurement before drawing the new padding.
+     */
+    fun avoidKmeerSticker(
+        bubble: View, labels: List<View>, paddingOwner: View = bubble, keepInkOverArtwork: Boolean = false,
+    ): Boolean = stickerLayout.avoid(bubble, labels, paddingOwner, keepInkOverArtwork)
+
+    fun paintedBubbleColors(view: View, requested: StateValue<ThemeColor>, original: ColorStateList, siblingSkin: View? = null) =
+        styles.bubbleColors(view, requested, original, siblingSkin)
+
+    fun bubbleBackdropStamp() = styles.bubbleBackdropStamp()
+
+    fun restoreWechatBubbleGeometry(view: View, restore: (View) -> Unit) =
+        styles.remember(view, "wechatBubbleGeometry", restore)
 
     fun releaseSharedBubbleFill(view: View) = styles.background(view, Background.None)
 
-    fun hostText(view: TextView, color: StateValue<ThemeColor>) = styles.text(view, color)
+    fun hostText(view: TextView, color: StateValue<ThemeColor>, backdrop: Int? = null) =
+        styles.text(view, color, tintedBackground = backdrop)
 
     fun hostText(
-        view: View, color: StateValue<ThemeColor>, original: ColorStateList, setter: (View, ColorStateList) -> Unit,
-    ) = ComponentStyler(styles, theme).customText(view, color, original, setter)
+        view: View, color: StateValue<ThemeColor>, original: ColorStateList, backdrop: Int? = null,
+        setter: (View, ColorStateList) -> Unit,
+    ) = styles.customText(view, color, original, setter, backdrop)
 
     fun hostLink(view: TextView, color: StateValue<ThemeColor>?) = styles.link(view, color)
 
@@ -87,11 +166,11 @@ class BubbleStyler internal constructor(private val styles: VisualStyles, privat
         val set = theme.components.bubble ?: return null
         val bubble = (if (self) set.self else set.peer) ?: return null
         val budget = styles.budget ?: return null
-        val spec = styles.mapper.bubble(bubble, budget) ?: return null
-        if (spec.fill is io.github.kazewwk.kmeext.render.BubbleFill.Glass ||
-            spec.pressed is io.github.kazewwk.kmeext.render.BubbleFill.Glass) return null
+        val spec = styles.mapper.bubble(bubble, budget)?.let(::withDarkPatch) ?: return null
+        if (spec.fill is BubbleFill.Glass ||
+            spec.pressed is BubbleFill.Glass) return null
         return io.github.kazewwk.kmeext.render.BubbleDrawableFactory(styles.assets).create(view, spec)?.drawable?.apply {
-            if (spec.fill is io.github.kazewwk.kmeext.render.BubbleFill.Patch) dimImage(bubble.imageDim)
+            (spec.fill as? BubbleFill.Patch)?.takeIf { it.darkBody == null }?.let { dimImage(bubble.imageDim) }
         }
     }
 
@@ -134,18 +213,27 @@ class AvatarStyler internal constructor(private val render: RenderAvatarStyler, 
         }
     }
 
-    private val hidden = mutableMapOf<View, AutoCloseable>()
+    private val hidden = java.util.Collections.newSetFromMap(java.util.WeakHashMap<View, Boolean>())
+    private val detach = object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(view: View) {}
+        override fun onViewDetachedFromWindow(view: View) { restore(view) }
+    }
 
     fun hide(view: View) {
-        hidden.getOrPut(view) { io.github.kazewwk.kmeext.render.hidePageAvatar(view) }
+        if (view.visibility != View.VISIBLE || !hidden.add(view)) return
+        view.addOnAttachStateChangeListener(detach)
+        view.visibility = View.INVISIBLE
     }
 
     fun restore(view: View) {
-        hidden.remove(view)?.close()
+        if (hidden.remove(view)) {
+            view.removeOnAttachStateChangeListener(detach)
+            if (view.visibility == View.INVISIBLE) view.visibility = View.VISIBLE
+        }
         render.restore(view)
         views -= view
     }
-    internal fun restoreAll() = (views + hidden.keys).forEach(::restore)
+    internal fun restoreAll() = (views + hidden).forEach(::restore)
 }
 
 class BarStyler internal constructor(
@@ -173,6 +261,16 @@ class BarStyler internal constructor(
         val color = glass.material.tint.normal ?: surface.color
         val tint = ThemeColor(color.argb and 0xffffff or (maxOf(color.alpha, surface.color.alpha) shl 24))
         return glass.copy(material = glass.material.copy(tint = glass.material.tint.copy(normal = tint)))
+    }
+
+    internal fun wechatTabSurfaceColor(): Int? {
+        val background = wechatBarBackground(theme.components.tabBar?.background, bottom = true)
+        val color = when (background) {
+            is Background.Color -> background.color
+            is Background.MaterialFill -> background.material.tint.normal
+            else -> null
+        } ?: wechatBottomSurface?.color
+        return color?.argb?.or(0xff000000.toInt())
     }
 
     private fun nativeBackground(view: View, background: Background?, radius: Float = 0f, soften: Boolean = false) {
@@ -217,9 +315,9 @@ class BarStyler internal constructor(
     }
 
     /** Use the window scene as the backdrop for an already positioned native toolbar. */
-    fun titleInNativeLayout(view: View, backing: View? = null) {
+    fun titleInNativeLayout(view: View, backing: View? = null, protectedSurface: Background? = null) {
         if (backing != null) styles.background(view, Background.None) else restore(view)
-        nativeBackground(backing ?: view, wechatBarBackground(theme.components.titleBar?.background))
+        nativeBackground(backing ?: view, protectedSurface ?: wechatBarBackground(theme.components.titleBar?.background))
     }
 
     fun tab(view: View, label: TextView? = null, icon: View? = null) = tab(view, label, icon, nativeLayout = false)
@@ -266,10 +364,12 @@ class BarStyler internal constructor(
         fun ownsTabBackground(view: View) = view.getTag(THEMED_TAB_TAG) == true
     }
 
-    fun input(view: View, field: TextView? = null, send: TextView? = null, icon: View? = null,
-              behindContent: Boolean = false) {
+    fun input(
+        view: View, field: TextView? = null, send: TextView? = null, icon: View? = null,
+        behindContent: Boolean = false, fieldSurface: Background.Color? = null,
+    ) {
         restore(view, field, send, icon)
-        val spec = theme.components.inputBar ?: (if (wechatSurface != null) InputBarStyle() else return)
+        val spec = theme.components.inputBar ?: (if (wechatSurface != null || fieldSurface != null) InputBarStyle() else return)
         if (nativeBackdrop != null) {
             nativeBackground(view, wechatBarBackground(spec.background, bottom = true), soften = wechatSurface != null)
             if (wechatSurface != null) {
@@ -277,7 +377,8 @@ class BarStyler internal constructor(
                 styles.remember(view, "wechatInputSafeArea") { placement.close() }
             }
         } else styles.background(view, spec.background, includeHost = !behindContent, behindContent = behindContent)
-        styles.background(field, spec.fieldBackground ?: wechatSurface, spec.fieldRadius ?: if (wechatSurface != null) 8f else 0f)
+        styles.background(field, fieldSurface ?: spec.fieldBackground ?: wechatSurface,
+            spec.fieldRadius ?: if (wechatSurface != null || fieldSurface != null) 8f else 0f)
         if (wechatSurface == null) {
             styles.text(field, spec.textColor)
             styles.hint(field, spec.hintColor)
@@ -346,6 +447,15 @@ private class WechatChromeFeather(surface: android.graphics.drawable.Drawable, p
     }
 }
 
+internal fun View.navigationBottomInset(): Int = rootWindowInsets?.let {
+    if (Build.VERSION.SDK_INT >= 30) {
+        it.getInsets(WindowInsets.Type.navigationBars() or WindowInsets.Type.mandatorySystemGestures()).bottom
+    } else {
+        @Suppress("DEPRECATION")
+        it.stableInsetBottom
+    }
+} ?: 0
+
 internal class FloatingTabPlacement(private val view: View, margins: Insets) : AutoCloseable {
     private val density = view.resources.displayMetrics.density
     private val params = view.layoutParams as? ViewGroup.MarginLayoutParams
@@ -384,15 +494,7 @@ internal class FloatingTabPlacement(private val view: View, margins: Insets) : A
         val parent = view.parent as? ViewGroup ?: return
         if (view.height == 0 || parent.height == 0) return
         val decor = view.rootView
-        val inset = decor.rootWindowInsets?.let {
-            if (Build.VERSION.SDK_INT >= 30) {
-                it.getInsets(WindowInsets.Type.navigationBars() or WindowInsets.Type.mandatorySystemGestures()).bottom
-            }
-            else {
-                @Suppress("DEPRECATION")
-                it.stableInsetBottom
-            }
-        } ?: 0
+        val inset = decor.navigationBottomInset()
         decor.getLocationInWindow(location)
         val safeBottom = location[1] + decor.height - inset
         parent.getLocationInWindow(location)
@@ -446,7 +548,10 @@ class ComponentStyler internal constructor(private val styles: VisualStyles, pri
 
     fun readableColor(view: View, color: Int, original: Int): Int = styles.readableColor(view, color, original)
 
-    fun conversation(views: ConversationViews, muted: Boolean, pinned: Boolean, nativeSurface: (() -> Unit)? = null) {
+    fun conversation(
+        views: ConversationViews, muted: Boolean, pinned: Boolean, nativeSurface: (() -> Unit)? = null,
+        protectPinnedInk: Boolean = false,
+    ) {
         restore(*views.all().toTypedArray())
         nativeSurface?.invoke()
         val spec = theme.components.listItem ?: return
@@ -471,7 +576,8 @@ class ComponentStyler internal constructor(private val styles: VisualStyles, pri
                     styles.remember(pinnedTag, "text") { (it as TextView).text = original }
                     pinnedTag.text = label
                 }
-                visual(pinnedTag, VisualStyle(tag.background, tag.textColor))
+                styles.background(pinnedTag, tag.background)
+                if (!protectPinnedInk) styles.text(pinnedTag, tag.textColor)
             }
             BarStyler(styles, theme).divider(divider, spec.divider)
             visual(delete, spec.swipe?.delete)
@@ -548,10 +654,12 @@ class ComponentStyler internal constructor(private val styles: VisualStyles, pri
         styles.background(view, spec.background, spec.radius ?: 0f)
     }
 
-    fun inputField(view: TextView, restore: Boolean = true, colorFromBackdrop: Boolean = false) {
+    fun inputField(
+        view: TextView, restore: Boolean = true, colorFromBackdrop: Boolean = false, keepSurface: Boolean = false,
+    ) {
         if (restore) styles.restore(view)
         val spec = theme.components.inputField ?: return
-        styles.background(view, spec.background)
+        if (!keepSurface) styles.background(view, spec.background)
         if (!colorFromBackdrop) styles.text(view, spec.textColor)
         styles.hint(view, spec.hintColor.takeUnless { colorFromBackdrop }, spec.hintText?.get())
     }

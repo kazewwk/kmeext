@@ -21,8 +21,11 @@ data class SceneKey(val host: String, val page: String, val theme: String, val d
     val name get() = "$page-$theme-${if (dark) "dark" else "light"}-$state"
 }
 
-class VisualReport(project: File, private val localSample: Boolean = false) {
-    private val root = project.resolve(".collab/visual-lint").let { if (localSample) it.resolve("local") else it }
+class VisualReport(
+    project: File, private val localSample: Boolean = false,
+    output: File = project.resolve(".collab/visual-lint"),
+) {
+    private val root = if (localSample) output.resolve("local") else output
 
     fun write(key: SceneKey, frame: Frame, extra: List<Finding> = emptyList()) {
         val findings = frame.findings + extra

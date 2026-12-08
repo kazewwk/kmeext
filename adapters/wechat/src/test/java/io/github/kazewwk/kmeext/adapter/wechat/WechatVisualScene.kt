@@ -61,5 +61,5 @@ internal fun Wechat3220Scene.visualScene(decor: View, night: Boolean = dark): Vi
     val ellipsis = listOfNotNull(titleLabel) + columns.filter { it.role in setOf("title", "preview") }.mapNotNull { it.view as? TextView }
     return VisualScene(decor, root, controls, columns, bubbles, seams, ellipsis.toSet(), protected.toSet(),
         setOf(title, tabs) + listOfNotNull(footerView), viewport, night,
-        { messageLabels.filter { it.parent != null }.map(MMNeat7extView::layoutForLint) })
+        { messageLabels.filter { it.parent != null }.mapNotNull(MMNeat7extView::layoutForLint) })
 }

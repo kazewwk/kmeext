@@ -84,7 +84,11 @@ internal fun kmeerDarkStyle(
         dark[key] = JsonObject((dark[key] as? JsonObject).orEmpty() + additions)
     }
     update("titleBar", "background" to chrome, "textColor" to primaryText)
-    update("tabBar", "background" to chrome, "labelColor" to primaryText)
+    val tabs = (components["tabBar"] as? JsonObject).orEmpty()
+    fun darkTabColor(key: String) = (tabs[key] as? JsonObject)?.takeIf { "selected" in it }
+        ?.let { JsonObject(it + ("normal" to primaryText)) }
+    update("tabBar", "background" to chrome, "labelColor" to (darkTabColor("labelColor") ?: primaryText))
+    darkTabColor("iconTint")?.let { update("tabBar", "iconTint" to it) }
     update("chatTitle", "textColor" to primaryText, "nickname" to primaryText, "nicknameExtra" to secondaryText)
     update("card", "background" to surface)
     update("listItem",

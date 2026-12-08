@@ -1,6 +1,9 @@
 package io.github.kazewwk.kmeext.engine
 
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Insets
 import android.graphics.Rect
 import android.view.View
@@ -8,17 +11,69 @@ import android.view.WindowInsets
 import android.widget.FrameLayout
 import io.github.kazewwk.kmeext.render.DecorationSpec
 import io.github.kazewwk.kmeext.render.asset.AssetRef
+import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.model.LayoutSpec
+import io.github.kazewwk.kmeext.theme.model.FadeUnit
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class LayoutTunerTest {
+    @Test fun homeAndChatFadesApplyExplicitZeroBeforeThemeAndContractDefaults() {
+        val override = KmeerLab.Fade(homeTop = 0, chatBottom = 0)
+        val theme = LayoutSpec(listTopFade = 12f, listBottomFade = 15f)
+        val home = resolveWechatFade(theme, override, false, 3f)
+        assertEquals(FadeUnit.PX, home.fadeUnit)
+        assertEquals(0f, home.listTopFade)
+        assertEquals(45f, home.listBottomFade)
+        val chat = resolveWechatFade(theme, override, true, 3f)
+        assertEquals(36f, chat.listTopFade)
+        assertEquals(0f, chat.listBottomFade)
+        val inherited = resolveWechatFade(LayoutSpec(), null, false, 3f)
+        assertEquals(40f, inherited.listTopFade)
+        assertEquals(120f, inherited.listBottomFade)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun replacementRestoresTheOldListAndEachEdgeDrawsOnlyTheNewListContent() {
+        val app = RuntimeEnvironment.getApplication()
+        val first = FrameLayout(app).apply { layout(0, 0, 60, 160) }
+        val next = FrameLayout(app).apply { layout(0, 0, 60, 160) }
+        val tuner = LayoutTuner()
+        val fade = LayoutSpec(listTopFade = 24f, listBottomFade = 32f, fadeUnit = FadeUnit.PX)
+        fun colors(list: FrameLayout): List<Int> {
+            val bitmap = Bitmap.createBitmap(60, 160, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            canvas.drawColor(Color.BLUE)
+            var count = 0
+            LayoutTuner.drawListTopFade(list, canvas) { count++; canvas.drawRect(0f, 0f, 60f, 160f,
+                android.graphics.Paint().apply { color = Color.RED }) }
+            assertEquals(1, count)
+            val pixels = listOf(1, 80, 158).map { bitmap.getPixel(30, it) }
+            bitmap.recycle()
+            return pixels
+        }
+        tuner.apply(PageBindings(listContainer = first), fade, includeBottomFade = true)
+        val faded = colors(first)
+        assertEquals(Color.RED, faded[1])
+        assertTrue(Color.blue(faded[0]) > Color.red(faded[0]))
+        assertTrue(Color.blue(faded[2]) > Color.red(faded[2]))
+        tuner.apply(PageBindings(listContainer = next), fade, includeBottomFade = true)
+        assertEquals(listOf(Color.RED, Color.RED, Color.RED), colors(first))
+        assertEquals(faded, colors(next))
+        tuner.apply(PageBindings(listContainer = next), fade.copy(listTopFade = 0f, listBottomFade = 0f),
+            includeBottomFade = true)
+        assertEquals(listOf(Color.RED, Color.RED, Color.RED), colors(next))
+    }
+
     @Test fun headerHeightAndSystemInsetsDoNotMoveNativeChromeOrTheList() {
         val app = RuntimeEnvironment.getApplication()
         val config = Configuration(app.resources.configuration).apply { densityDpi = 504 }

@@ -59,11 +59,12 @@ object BundleWriter {
         val styles = JsonObject(views.mapKeys { it.key.key }.mapValues { (_, modes) ->
             JsonObject(mapOf("light" to modes.first.json, "dark" to modes.second.json))
         })
-        val resolved = JsonObject(mapOf(
-            "bundleVersion" to JsonPrimitive(bundleVersion),
-            "generatedAt" to JsonPrimitive(generatedAt.toString()),
-            "sources" to JsonArray(theme.sources.map { JsonPrimitive(it.toString()) }),
-        ))
+        val resolved = JsonObject(buildMap {
+            put("bundleVersion", JsonPrimitive(bundleVersion))
+            put("generatedAt", JsonPrimitive(generatedAt.toString()))
+            put("sources", JsonArray(theme.sources.map { JsonPrimitive(it.toString()) }))
+            if (HostTarget.WECHAT in targets) put("wechatIconsAreHostLocal", JsonPrimitive(true))
+        })
         val rules = views.values.flatMap { (light, dark) ->
             light.rules.zip(dark.rules).map { (lightRule, darkRule) ->
                 if (darkRule.apply == lightRule.apply) lightRule.toJson()

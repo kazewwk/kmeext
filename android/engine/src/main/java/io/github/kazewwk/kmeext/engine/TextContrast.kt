@@ -2,6 +2,8 @@ package io.github.kazewwk.kmeext.engine
 
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.ColorDrawable
@@ -21,6 +23,8 @@ import io.github.kazewwk.kmeext.theme.model.ColorContrast
 import io.github.kazewwk.kmeext.theme.model.StateValue
 import io.github.kazewwk.kmeext.theme.model.ThemeColor
 import kotlin.math.ceil
+
+data class PaintedBubbleInk(val colors: ColorStateList, val readable: Boolean)
 
 internal class TextContrast(private val wallpaper: () -> BackgroundLayerView?) {
     private val sample = BackgroundColorSample()
@@ -53,6 +57,102 @@ internal class TextContrast(private val wallpaper: () -> BackgroundLayerView?) {
 
     fun color(view: View, requested: Int, original: Int, pendingGlass: (View) -> Drawable? = { null }): Int =
         protect(ThemeColor(requested), background(view, false, pendingGlass), minimum(view))?.argb ?: original
+
+    /** Kmeer paint bounds can cross the label, so choose ink using the composed pixel range. */
+    fun bubbleColors(
+        view: View, requested: StateValue<ThemeColor>, original: ColorStateList, siblingSkin: View? = null,
+    ): PaintedBubbleInk? {
+        if (view.width <= 0 || view.height <= 0) return null
+        val position = IntArray(2).also(view::getLocationInWindow)
+        val text = view as? TextView
+        val layout = text?.layout
+        val x = position[0] + (text?.compoundPaddingLeft ?: view.paddingLeft) - view.scrollX
+        val y = position[1] + (text?.totalPaddingTop ?: view.paddingTop) - view.scrollY
+        val lines = 0 until (layout?.lineCount ?: 0)
+        val area = if (layout != null && !lines.isEmpty()) {
+            RectF(x + lines.minOf(layout::getLineLeft), y.toFloat(),
+                x + lines.maxOf(layout::getLineRight), (y + layout.height).toFloat())
+        } else RectF(x.toFloat(), y.toFloat(), (position[0] + view.width - view.paddingRight).toFloat(),
+            (position[1] + view.height - view.paddingBottom).toFloat())
+        fun drawAt(canvas: Canvas, host: View, draw: (Canvas) -> Unit) {
+            host.getLocationInWindow(sourcePosition)
+            val saved = canvas.save()
+            try {
+                canvas.translate(sourcePosition[0].toFloat(), sourcePosition[1].toFloat())
+                draw(canvas)
+            } finally {
+                canvas.restoreToCount(saved)
+            }
+        }
+        fun drawBackground(canvas: Canvas, host: View) {
+            val art = host.background ?: return
+            drawAt(canvas, host) {
+                if (art.bounds.isEmpty) art.setBounds(0, 0, host.width, host.height)
+                art.draw(it)
+            }
+        }
+        val hostPainter = if (layout == null) HostGlyphPainter.forView(view) else null
+        val mask: ((Canvas) -> Unit)? = layout?.let { measured ->
+            { canvas ->
+                val saved = canvas.save()
+                val previous = measured.paint.color
+                try {
+                    measured.paint.color = Color.WHITE
+                    canvas.translate(x.toFloat(), y.toFloat())
+                    measured.draw(canvas)
+                } finally {
+                    measured.paint.color = previous
+                    canvas.restoreToCount(saved)
+                }
+            }
+        } ?: { canvas ->
+            drawAt(canvas, view) {
+                if (hostPainter != null) hostPainter.paint(view, it) else view.draw(it)
+            }
+        }
+        val withoutInk: ((Canvas) -> Unit)? = if (layout == null && hostPainter == null && view.background != null) {
+            { canvas -> drawBackground(canvas, view) }
+        } else null
+        val scene = wallpaper()?.takeIf { it.isShown && it.width > 0 && it.height > 0 }
+        val sceneHost = scene?.parent as? View
+        val anchor = sceneHost?.parent as? View
+        val layers = generateSequence(view) { it.parent as? View }.toList().asReversed()
+        val fallback = if (view.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+            Configuration.UI_MODE_NIGHT_YES) Color.BLACK else Color.WHITE
+        val range = sample.composedRange(area, { canvas ->
+            canvas.drawColor(fallback)
+            for (host in layers) {
+                if (host === view && siblingSkin != null) drawBackground(canvas, siblingSkin)
+                drawBackground(canvas, host)
+                if (host === anchor) {
+                    drawBackground(canvas, sceneHost)
+                    drawAt(canvas, scene, scene::drawForContrast)
+                }
+            }
+        }, mask, withoutInk) ?: return null
+        val low = ThemeColor(range.first)
+        val high = ThemeColor(range.second)
+        fun ratio(color: ThemeColor): Double {
+            val light = ColorContrast.luminance(color)
+            return when {
+                light <= ColorContrast.luminance(low) -> ColorContrast.ratio(color, low)
+                light >= ColorContrast.luminance(high) -> ColorContrast.ratio(color, high)
+                else -> 1.0
+            }
+        }
+        fun protect(value: ThemeColor?): ThemeColor? = value?.let { preferred ->
+            if (ratio(preferred) >= 4.7) return@let preferred
+            val candidates = listOfNotNull(ColorContrast.adjust(preferred, low, 4.7),
+                ColorContrast.adjust(preferred, high, 4.7), ThemeColor.BLACK, ThemeColor.WHITE)
+            candidates.firstOrNull { ratio(it) >= 4.7 }
+                ?: preferred.takeIf { ratio(it) >= 4.5 } ?: candidates.maxByOrNull(::ratio)
+        }
+        val normal = protect(requested.normal ?: ThemeColor(original.defaultColor)) ?: return null
+        val colors = StateValue(normal, protect(requested.pressed), protect(requested.selected),
+            protect(requested.disabled), protect(requested.focused), protect(requested.windowFocused),
+            protect(requested.enabledFocused)).colorList(original) ?: return null
+        return PaintedBubbleInk(colors, ratio(normal) >= 4.5)
+    }
 
     private fun background(view: View, hint: Boolean, pendingGlass: (View) -> Drawable?): ThemeColor {
         view.getLocationInWindow(targetPosition)

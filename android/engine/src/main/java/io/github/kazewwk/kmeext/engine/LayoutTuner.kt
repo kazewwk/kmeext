@@ -2,6 +2,12 @@ package io.github.kazewwk.kmeext.engine
 
 import android.app.Activity
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.Shader
 import android.os.Build
 import android.view.View
 import android.view.ViewGroup
@@ -10,6 +16,7 @@ import io.github.kazewwk.kmeext.render.DecorationSpec
 import io.github.kazewwk.kmeext.render.ListTopFade
 import io.github.kazewwk.kmeext.render.clipHeaderTop
 import io.github.kazewwk.kmeext.render.hidePageAvatar
+import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.model.FadeUnit
 import io.github.kazewwk.kmeext.theme.model.LayoutSpec
 import java.util.WeakHashMap
@@ -28,7 +35,7 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
     private var headerClip: AutoCloseable? = null
     private var fadedList: ViewGroup? = null
 
-    fun apply(bindings: PageBindings, spec: LayoutSpec, avatars: List<View> = emptyList()) {
+    fun apply(bindings: PageBindings, spec: LayoutSpec, avatars: List<View> = emptyList(), includeBottomFade: Boolean = false) {
         val value = clamp(spec, warn)
         val list = bindings.listContainer?.takeUnless { it === bindings.headerContainer }
         applied.keys.toList().filter { it !== list }.forEach(::restorePadding)
@@ -48,14 +55,18 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
         hidden.forEach { avatar -> hiddenAvatars.getOrPut(avatar) { hidePageAvatar(avatar) } }
 
         val fade = value.listTopFade ?: 0f
-        val nextList = list?.takeIf { fade > 0f }
+        val bottom = if (includeBottomFade) value.listBottomFade?.takeIf(Float::isFinite)
+            ?.coerceIn(LayoutSpec.TOP_EFFECT_HEIGHT) ?: 0f else 0f
+        val nextList = list?.takeIf { fade > 0f || bottom > 0f }
         if (fadedList !== nextList) {
             fadedList?.setFade(null)
             fadedList = nextList
         }
         nextList?.let {
             val existing = it.getTag(LIST_FADE) as? Fade
-            if (existing?.length != fade || existing.unit != value.fadeUnit) it.setFade(Fade(fade, value.fadeUnit))
+            if (existing?.length != fade || existing.bottom != bottom || existing.unit != value.fadeUnit ||
+                existing.wechat != includeBottomFade)
+                it.setFade(Fade(fade, bottom, value.fadeUnit, includeBottomFade))
         }
     }
 
@@ -135,12 +146,91 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
         invalidate()
     }
 
-    private class Fade(val length: Float, val unit: FadeUnit, val renderer: ListTopFade = ListTopFade()) {
+    private class Fade(val length: Float, val bottom: Float, val unit: FadeUnit, val wechat: Boolean) {
+        private val legacy = if (wechat) null else ListTopFade()
+        private val topPaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
+        private val bottomPaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
+        private var topStart = Float.NaN
+        private var topLength = Float.NaN
+        private var bottomEnd = Float.NaN
+        private var bottomLength = Float.NaN
         var drawing = false
+
+        fun draw(list: ViewGroup, canvas: Canvas, content: () -> Unit) {
+            val density = if (unit == FadeUnit.PX) 1f else list.resources.displayMetrics.density
+            legacy?.let {
+                return it.draw(canvas, list.width, list.height, length * density, content,
+                    list.paddingLeft, list.paddingTop, list.paddingRight, list.paddingBottom)
+            }
+            val left = (list.scrollX + list.paddingLeft).toFloat()
+            val right = (list.scrollX + list.width - list.paddingRight).toFloat()
+            val top = (list.scrollY + list.paddingTop).toFloat()
+            val end = (list.scrollY + list.height - list.paddingBottom).toFloat()
+            val height = (end - top).coerceAtLeast(0f)
+            val topPixels = (length * density).coerceIn(0f, height)
+            val bottomPixels = (bottom * density).coerceIn(0f, height)
+            if (right <= left || topPixels == 0f && bottomPixels == 0f) return content()
+            if (topPixels > 0f && (topStart != top || topLength != topPixels)) {
+                topStart = top
+                topLength = topPixels
+                topPaint.shader = LinearGradient(0f, top, 0f, top + topPixels, Color.BLACK,
+                    Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            }
+            if (bottomPixels > 0f && (bottomEnd != end || bottomLength != bottomPixels)) {
+                bottomEnd = end
+                bottomLength = bottomPixels
+                bottomPaint.shader = LinearGradient(0f, end - bottomPixels, 0f, end,
+                    Color.TRANSPARENT, Color.BLACK, Shader.TileMode.CLAMP)
+            }
+            val x = list.scrollX.toFloat()
+            val y = list.scrollY.toFloat()
+            val save = canvas.saveLayer(x, y, x + list.width, y + list.height, null)
+            try {
+                content()
+                val mask = canvas.save()
+                try {
+                    val protected = list.getTag(LIST_PROTECTED) as? ProtectedContent
+                    protected?.clipOut(list, canvas, top + topPixels, end - bottomPixels)
+                    if (topPixels > 0f) canvas.drawRect(left, top, right, top + topPixels, topPaint)
+                    if (bottomPixels > 0f) canvas.drawRect(left, end - bottomPixels, right, end, bottomPaint)
+                } finally {
+                    canvas.restoreToCount(mask)
+                }
+            } finally {
+                canvas.restoreToCount(save)
+            }
+        }
+    }
+
+    private class ProtectedContent(private val views: () -> Sequence<View>) {
+        private val origin = IntArray(2)
+        private val point = IntArray(2)
+
+        fun clipOut(list: ViewGroup, canvas: Canvas, topEnd: Float, bottomStart: Float) {
+            list.getLocationInWindow(origin)
+            for (view in views()) {
+                if (!view.isShown || view.width == 0 || view.height == 0) continue
+                view.getLocationInWindow(point)
+                val x = point[0] - origin[0] + list.scrollX
+                val y = point[1] - origin[1] + list.scrollY
+                if (y < topEnd || y + view.height > bottomStart) {
+                    canvas.clipOutRect(x, y, x + view.width, y + view.height)
+                }
+            }
+        }
     }
 
     companion object {
         private const val LIST_FADE = 0x76656c06
+        private const val LIST_PROTECTED = 0x76656c07
+
+        fun protectWechatFadeContent(list: ViewGroup, views: () -> Sequence<View>): AutoCloseable {
+            val protected = ProtectedContent(views)
+            list.setTag(LIST_PROTECTED, protected)
+            return AutoCloseable {
+                if (list.getTag(LIST_PROTECTED) === protected) list.setTag(LIST_PROTECTED, null)
+            }
+        }
 
         /** Called from a host list's dispatchDraw, while the page owns the binding. */
         fun drawListTopFade(list: ViewGroup, canvas: Canvas, content: () -> Unit) {
@@ -151,11 +241,7 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
             }
             fade.drawing = true
             try {
-                val pixels = if (fade.unit == FadeUnit.PX) fade.length else fade.length * list.resources.displayMetrics.density
-                fade.renderer.draw(canvas, list.width, list.height, pixels, content,
-                    left = list.paddingLeft, top = list.paddingTop,
-                    right = list.paddingRight, bottom = list.paddingBottom,
-                )
+                fade.draw(list, canvas, content)
             } finally {
                 fade.drawing = false
             }
@@ -177,4 +263,18 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
             )
         }
     }
+}
+
+internal fun resolveWechatFade(spec: LayoutSpec, overrides: KmeerLab.Fade?, chat: Boolean, density: Float): LayoutSpec {
+    val defaults = checkNotNull(KmeerLab.DEFAULTS.fade)
+    val unitScale = if (spec.fadeUnit == FadeUnit.DP) density else 1f
+    val top = if (chat) overrides?.chatTop else overrides?.homeTop
+    val bottom = if (chat) overrides?.chatBottom else overrides?.homeBottom
+    val defaultTop = if (chat) defaults.chatTop else defaults.homeTop
+    val defaultBottom = if (chat) defaults.chatBottom else defaults.homeBottom
+    return spec.copy(
+        listTopFade = top?.toFloat() ?: spec.listTopFade?.times(unitScale) ?: defaultTop?.toFloat(),
+        listBottomFade = bottom?.toFloat() ?: spec.listBottomFade?.times(unitScale) ?: defaultBottom?.toFloat(),
+        fadeUnit = FadeUnit.PX,
+    )
 }

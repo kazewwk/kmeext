@@ -68,7 +68,8 @@ class BundleReader private constructor(private val zip: ZipArchive) : Closeable 
             ThemeRules.bundleRule(input.copy(json = actual), issues)
         }
         val model = ThemeModel.parse(json, issues, "resolved.json:views.${app.key}.$mode")
-        return ThemeView(app, dark, json, model, rules, issues.issues)
+        return ThemeView(app, dark, json, model, rules, issues.issues,
+            wechatIconsAreHostLocal = resolvedJson["wechatIconsAreHostLocal"]?.asBoolean == true)
     }
 
     fun readAsset(path: String, verify: Boolean = false): ByteArray {
