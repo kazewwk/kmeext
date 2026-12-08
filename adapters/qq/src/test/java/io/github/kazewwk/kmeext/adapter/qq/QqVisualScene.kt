@@ -17,11 +17,11 @@ internal fun QqRenderFixture.visualScene(finalRoot: View, page: String, night: B
     val visibleHost = themedDrawer ?: drawer ?: root
     val headers = root.tree().filter { it.javaClass.simpleName in setOf("TitleAreaHeadLayout", "AIOTitleRelativeLayout") }.toSet()
     val actions = listOf("返回", "聊天设置", "添加", "表情", "更多")
-    val navigation = finalRoot.tree().filterIsInstance<QqKmeerNavigationView>().firstOrNull { it.isShown }
-    val replacementHeader = finalRoot.tree().filterIsInstance<QqHomeHeaderView>().firstOrNull { it.isShown }
+    val navigation = finalRoot.renderedTree().filterIsInstance<QqKmeerNavigationView>().firstOrNull { it.isShown }
+    val replacementHeader = finalRoot.renderedTree().filterIsInstance<QqHomeHeaderView>().firstOrNull { it.isShown }
     val controls = buildList {
         if (navigation != null && themedDrawer == null) {
-            navigation.tree().filter { it.isShown && it.isClickable && !it.contentDescription.isNullOrBlank() }
+            navigation.renderedTree().filter { it.isShown && it.isClickable && !it.contentDescription.isNullOrBlank() }
                 .forEachIndexed { index, action -> add(Control(action, "kmeer-navigation-$index", action as? ImageView)) }
         }
         tabButtons.forEachIndexed { i, tab ->
@@ -39,7 +39,7 @@ internal fun QqRenderFixture.visualScene(finalRoot: View, page: String, night: B
                     add(Control(search, "search", search.tree().filterIsInstance<TextView>().firstOrNull(), iconTextLength = 1))
                 }
             } else {
-                replacementHeader.tree().filter { it.isClickable && it.isShown && !it.contentDescription.isNullOrBlank() }
+                replacementHeader.renderedTree().filter { it.isClickable && it.isShown && !it.contentDescription.isNullOrBlank() }
                     .forEachIndexed { i, entry -> add(Control(entry, "kmeer-title-$i")) }
             }
             editor?.let { add(Control(it, "editor")) }
@@ -105,3 +105,11 @@ internal fun QqRenderFixture.visualScene(finalRoot: View, page: String, night: B
 
 internal fun QqRenderFixture.scrollTarget(): View =
     chatViewport ?: list ?: root.tree().firstOrNull { it is android.widget.ScrollView } ?: root.getChildAt(0)
+
+// Host discovery skips the navigation layers that the rendered screen must inspect.
+internal fun View.renderedTree(): Sequence<View> = sequence {
+    yield(this@renderedTree)
+    if (this@renderedTree is ViewGroup) {
+        for (index in 0 until childCount) yieldAll(getChildAt(index).renderedTree())
+    }
+}

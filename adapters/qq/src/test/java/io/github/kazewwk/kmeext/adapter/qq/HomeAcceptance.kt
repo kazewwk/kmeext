@@ -115,13 +115,6 @@ internal class HomeAcceptance(private val module: String, private val dark: Bool
         }
     }
 
-    private fun View.renderedTree(): Sequence<View> = sequence {
-        yield(this@renderedTree)
-        if (this@renderedTree is ViewGroup) {
-            for (index in 0 until childCount) yieldAll(getChildAt(index).renderedTree())
-        }
-    }
-
     private fun add(group: String, feature: String, live: List<Int>, reference: List<Int>) {
         measures += Measurement(group, feature, live, reference)
     }
