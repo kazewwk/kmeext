@@ -4,12 +4,16 @@ import io.github.kazewwk.kmeext.theme.LoadedTheme
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.charset.Charset
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.test.assertContains
 import kotlin.test.assertContentEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -30,7 +34,7 @@ class KmeerDiyProjectTest {
             "资源/hd/兰花图标.png" to png,
             "资源/2k/兰花图标.png" to cover,
         ))
-        val theme = KmeerDiyProject.read(project)
+        val theme = KmeerDiyProject.read(project, Files.createTempDirectory(temporary, "unpacked-"))
         assertEquals(KmeerThemeInfo("雾雨魔理沙", "林间𠀀", "flan", description = "第一行\n第二行"), theme.info)
         assertContentEquals(png, theme.preview)
         assertContentEquals(cover, theme.cover)
@@ -51,12 +55,12 @@ class KmeerDiyProjectTest {
         val project = temporary.resolve("工程.cmoera.png")
         Files.newOutputStream(project).use { KmeerDiyProject.write(original, it) }
         val installed = temporary.resolve("installed.kxtheme")
-        KmeerConverter().convert(KmeerDiyProject.read(project), installed)
+        KmeerConverter().convert(KmeerDiyProject.read(project, Files.createTempDirectory(temporary, "unpacked-")), installed)
         val pkg = LoadedTheme.load(installed)
         val plan = pkg.source.use { KmeerExportMapping.from(pkg) }
         Files.newOutputStream(project).use { KmeerDiyProject.write(plan.theme, it) }
 
-        val next = KmeerDiyProject.read(project)
+        val next = KmeerDiyProject.read(project, Files.createTempDirectory(temporary, "unpacked-"))
         assertEquals(original.info, next.info)
         assertEquals(original.settings, next.settings)
         assertContentEquals(original.exportInfoIni(), next.exportInfoIni())
@@ -93,7 +97,7 @@ class KmeerDiyProjectTest {
             "封面.png" to png,
             "资源/兰花图标.png" to png,
         ))
-        val theme = KmeerDiyProject.read(project)
+        val theme = KmeerDiyProject.read(project, Files.createTempDirectory(temporary, "unpacked-"))
         assertEquals(KmeerThemeInfo("青岚", "林风", description = "第一行"), theme.info)
         assertContentEquals(png, theme.resources.getValue("home_top_ico_logo").variants.getValue(KmeerDensity.QHD))
         assertEquals(mapOf("chat_edit_hint_text" to "请发消息"), theme.settings)
@@ -102,6 +106,46 @@ class KmeerDiyProjectTest {
         assertTrue(DAMAGED_THEME_INFO in report.notices)
         assertTrue(report.notices.any { "索引.ini 含无效编码" in it })
         assertFalse('\uFFFD' in Files.readString(output.resolve("manifest.json")))
+    }
+
+    @Test
+    fun rejectsIniAndTotalBudgetBeforeCreatingStagedFiles() {
+        val png = samplePng()
+        val files = linkedMapOf<String, Any>(
+            "主题信息.ini" to "主题名称=试验",
+            "索引.ini" to "",
+            "封面.png" to png,
+        )
+        repeat(4) { files["资源/unused-$it.bin"] = byteArrayOf(0) }
+        val output = temporary.resolve("unpacked")
+        val badIni = fixture(Charsets.UTF_8, png, files)
+        updateDeclaredSizes(badIni, png.size, mapOf(1 to MIB + 1))
+        assertContains(assertFailsWith<KmeerFormatException> { KmeerDiyProject.read(badIni, output) }
+            .message.orEmpty(), "配置")
+        assertTrue(Files.notExists(output))
+
+        val excess = fixture(Charsets.UTF_8, png, files)
+        updateDeclaredSizes(excess, png.size, (4..7).associateWith { MAX_ASSET })
+        assertContains(assertFailsWith<KmeerFormatException> { KmeerDiyProject.read(excess, output) }
+            .message.orEmpty(), "解压总量")
+        assertTrue(Files.notExists(output))
+    }
+
+    @Test
+    fun rejectsOversizeImageDimensionsWithoutDecodingPixels() {
+        val png = samplePng()
+        val oversizedHeader = ByteBuffer.wrap(png.copyOfRange(16, 29))
+            .putInt(0, 8192).putInt(4, 8192).array()
+        val oversized = png.copyOf(8) + chunk("IHDR", oversizedHeader) + png.copyOfRange(33, png.size)
+        val project = fixture(Charsets.UTF_8, png, mapOf(
+            "主题信息.ini" to "主题名称=试验",
+            "索引.ini" to "home_main_bg_1=big.png",
+            "封面.png" to png,
+            "资源/big.png" to oversized,
+        ))
+        assertContains(assertFailsWith<KmeerFormatException> {
+            KmeerDiyProject.read(project, temporary.resolve("unpacked"))
+        }.message.orEmpty(), "像素上限")
     }
 
     @Test
@@ -137,6 +181,18 @@ class KmeerDiyProjectTest {
         assertEquals("3", mapped.theme.settings.getValue("chat_main_bg_1.mode"))
         val paths = mapped.checklist.omissions.map { it.path }.toSet()
         assertEquals(setOf("components.bubble.self.textColor.pressed", "effects.touch.ripple.radius", "dark"), paths)
+    }
+
+    private fun updateDeclaredSizes(project: Path, pngLength: Int, sizes: Map<Int, Int>) {
+        val bytes = Files.readAllBytes(project)
+        val zip = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        val end = bytes.size - 22
+        var entry = pngLength + zip.getInt(end + 16)
+        repeat(zip.getShort(end + 10).toInt()) { index ->
+            sizes[index + 1]?.let { zip.putInt(entry + 24, it) }
+            entry += 46 + zip.getShort(entry + 28) + zip.getShort(entry + 30) + zip.getShort(entry + 32)
+        }
+        Files.write(project, bytes)
     }
 
     private fun fixture(charset: Charset, png: ByteArray, entries: Map<String, Any>): Path {

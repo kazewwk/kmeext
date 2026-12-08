@@ -2,10 +2,26 @@ package io.github.kazewwk.kmeext.kmeer
 
 import java.io.ByteArrayInputStream
 import java.io.IOException
+import java.nio.file.Path
 import javax.imageio.ImageIO
+import javax.imageio.stream.FileImageInputStream
 import javax.imageio.stream.MemoryCacheImageInputStream
 
 internal object DesktopKmeerPngReader : KmeerPngReader {
+    fun bounds(file: Path): Pair<Int, Int>? = try {
+        FileImageInputStream(file.toFile()).use { input ->
+            val reader = ImageIO.getImageReaders(input).asSequence().firstOrNull() ?: return@use null
+            try {
+                reader.setInput(input, true, true)
+                reader.getWidth(0) to reader.getHeight(0)
+            } finally {
+                reader.dispose()
+            }
+        }
+    } catch (_: IOException) {
+        null
+    }
+
     override fun sample(bytes: ByteArray): KmeerImageSample? = runCatching {
         MemoryCacheImageInputStream(ByteArrayInputStream(bytes)).use { input ->
             val reader = ImageIO.getImageReaders(input).asSequence().firstOrNull() ?: return@use null

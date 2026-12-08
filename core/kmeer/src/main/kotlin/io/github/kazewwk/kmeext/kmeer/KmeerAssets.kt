@@ -91,16 +91,17 @@ internal class KmeerAssets(private val root: Path, private val pngReader: KmeerP
                     KmeerResource(mapOf(KmeerDensity.QHD to loose.bytes))
                 } + theme.resources
                 for ((id, resource) in media) put(id, buildJsonObject {
-                    for ((density, bytes) in resource.variants) {
-                        val kind = Media.detect(bytes)
-                        val png = if (kind == Media.PNG) inspectPng(bytes) else null
-                        val extension = when {
-                            png != null && (png.ninePatch || isSourceNinePatch(bytes, png)) -> "9.png"
-                            else -> kind?.extension ?: "bin"
-                        }
-                        val digest = hash(bytes)
+                    for ((density, asset) in resource.assets) {
+                        val kind = asset.media()
+                        val ninePatch = if (kind == Media.PNG) {
+                            val bytes = asset.bytes()
+                            val png = inspectPng(bytes)
+                            png.ninePatch || isSourceNinePatch(bytes, png)
+                        } else false
+                        val extension = if (ninePatch) "9.png" else kind?.extension ?: "bin"
+                        val digest = asset.digest()
                         val path = originalPaths[digest to extension] ?: "assets/$digest.$extension"
-                        writeFile(path, bytes)
+                        writeFile(path, asset)
                         put(density.field, path)
                     }
                 })
@@ -161,17 +162,18 @@ internal class KmeerAssets(private val root: Path, private val pngReader: KmeerP
     fun write(resource: KmeerResource, kind: MediaKind, forceQhd: Boolean): Reference? {
         var plainImage = false
         val paths = buildMap {
-            for ((density, bytes) in resource.variants) {
-                val media = Media.detect(bytes)?.takeIf { it.kind == kind || (kind == MediaKind.AUDIO && it == Media.MP4) } ?: continue
+            for ((density, asset) in resource.assets) {
+                val media = asset.media()?.takeIf { it.kind == kind || (kind == MediaKind.AUDIO && it == Media.MP4) } ?: continue
                 val ninePatch = if (media == Media.PNG) {
+                    val bytes = asset.bytes()
                     val png = inspectPng(bytes)
                     png.ninePatch || isSourceNinePatch(bytes, png)
                 } else false
                 if (kind == MediaKind.IMAGE && !ninePatch) plainImage = true
                 val extension = if (ninePatch) "9.png" else media.extension
-                val digest = hash(bytes)
+                val digest = asset.digest()
                 val path = originalPaths[digest to extension] ?: "assets/$digest.$extension"
-                writeFile(path, bytes)
+                writeFile(path, asset)
                 put(density.field, JsonPrimitive(path))
             }
         }
@@ -180,7 +182,7 @@ internal class KmeerAssets(private val root: Path, private val pngReader: KmeerP
             listOf("qhd", "fhd", "hd").first { it in paths }
         } else "auto"
         return Reference(JsonObject(paths + ("preferred" to JsonPrimitive(preferred))),
-            plainImage, resource.variants.size - paths.size)
+            plainImage, resource.assets.size - paths.size)
     }
 
     fun cover(bytes: ByteArray): String {
@@ -192,14 +194,16 @@ internal class KmeerAssets(private val root: Path, private val pngReader: KmeerP
         return path
     }
 
-    private fun writeFile(path: String, bytes: ByteArray) {
+    private fun writeFile(path: String, bytes: ByteArray) = writeFile(path, KmeerAsset(bytes))
+
+    private fun writeFile(path: String, asset: KmeerAsset) {
         if (!written.add(path)) return
-        checkFormat(bytes.size <= MAX_ASSET) { "Asset exceeds 64 MiB" }
-        total += bytes.size
+        checkFormat(asset.size <= MAX_ASSET) { "Asset exceeds 64 MiB" }
+        total += asset.size
         checkFormat(total <= MAX_INPUT && written.size <= 4_080) { "Converted theme exceeds size or entry limit" }
         val target = root.resolve(path)
         Files.createDirectories(target.parent)
-        Files.write(target, bytes)
+        asset.open().use { Files.copy(it, target) }
     }
 
     private fun isSourceNinePatch(bytes: ByteArray, png: PngStructure): Boolean {

@@ -19,6 +19,8 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
 import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Instant
@@ -96,6 +98,17 @@ class ZipBundleTest {
         val error = assertFailsWith<ThemeFormatException> { ZipThemeSource.open(zip, limits = limits) }
         assertContains(error.reason, "解压后超过")
         assertEquals("a.dat", error.entry)
+    }
+
+    @Test fun `ZIP read verifies output before allocating for a false huge declaration`() {
+        val zip = makeZip("tiny.dat" to byteArrayOf(42))
+        val directory = ByteBuffer.wrap(zip).order(ByteOrder.LITTLE_ENDIAN)
+        val central = directory.getInt(zip.size - 22 + 16)
+        directory.putInt(central + 24, Int.MAX_VALUE)
+        ZipArchive.open(RandomAccessInput.of(zip), ZipLimits(maxEntryBytes = Int.MAX_VALUE.toLong())).use { archive ->
+            val error = assertFailsWith<ThemeFormatException> { archive.read(archive.entries.single()) }
+            assertContains(error.reason, "实际解压大小 1")
+        }
     }
 
     @Test fun `ZIP rejects the entry that exceeds actual combined output budget`() {

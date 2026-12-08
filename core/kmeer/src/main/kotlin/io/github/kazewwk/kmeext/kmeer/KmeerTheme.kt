@@ -47,9 +47,22 @@ data class KmeerThemeInfo(
 
 enum class KmeerDensity(val field: String) { HD("hd"), FHD("fhd"), QHD("qhd") }
 
-data class KmeerResource(val variants: Map<KmeerDensity, ByteArray>) {
-    fun preferred(density: KmeerDensity): ByteArray? =
-        variants[density] ?: variants[KmeerDensity.QHD] ?: variants[KmeerDensity.FHD] ?: variants[KmeerDensity.HD]
+class KmeerResource private constructor(
+    private val memory: Map<KmeerDensity, ByteArray>?,
+    internal val assets: Map<KmeerDensity, KmeerAsset>,
+) {
+    constructor(variants: Map<KmeerDensity, ByteArray>) : this(variants, variants.mapValues { KmeerAsset(it.value) })
+
+    val variants: Map<KmeerDensity, ByteArray> get() = memory ?: assets.mapValues { it.value.bytes() }
+
+    fun preferred(density: KmeerDensity): ByteArray? = preferredAsset(density)?.bytes()
+
+    internal fun preferredAsset(density: KmeerDensity): KmeerAsset? =
+        assets[density] ?: assets[KmeerDensity.QHD] ?: assets[KmeerDensity.FHD] ?: assets[KmeerDensity.HD]
+
+    companion object {
+        internal fun fromAssets(assets: Map<KmeerDensity, KmeerAsset>) = KmeerResource(null, assets)
+    }
 }
 
 data class KmeerTheme(

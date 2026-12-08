@@ -439,8 +439,7 @@ private class StyleConversion(
         val titleColor = raw("chat_title_bg")?.let(KmeerValues::color)
             ?: raw("chat_titlebar_bg")?.let(KmeerValues::color)
         val artColor = listOf("chat_title_bg", "chat_titlebar_bg", "chat_title0_bg").firstNotNullOfOrNull { key ->
-            val bytes = theme.resources[key]?.preferred(KmeerDensity.QHD) ?: theme.looseMedia[key]?.bytes
-            bytes?.let(assets::titleBackgroundColor)
+            preferredAsset(key)?.takeIf { it.media() == Media.PNG }?.bytes()?.let(assets::titleBackgroundColor)
         }
         val readable = (artColor ?: titleColor)?.let(KmeerValues::contrastingText)
             ?: "#FF202124".takeIf { defaultLibrary }
@@ -548,9 +547,9 @@ private class StyleConversion(
         val input = theme.resources[id] ?: loose?.let { KmeerResource(mapOf(KmeerDensity.QHD to it.bytes)) } ?: return null
         val converted = atStage(KmeerImportStage.MEDIA, loose?.ordinal, loose?.member) {
             val usable = if (path == "components.avatar.frame") {
-                KmeerResource(input.variants.filterValues(assets::isAvatarFrame))
+                KmeerResource.fromAssets(input.assets.filterValues { it.media() == Media.PNG && assets.isAvatarFrame(it.bytes()) })
             } else input
-            if (usable.variants.isEmpty() && path == "components.avatar.frame") {
+            if (usable.assets.isEmpty() && path == "components.avatar.frame") {
                 val reason = "中心区域有不透明像素或缺少有效外圈，避免遮盖宿主头像"
                 resource(id, IGNORED, reason, path, "unsafe_avatar_frame")
                 setting(id, IGNORED, reason, path, "unsafe_avatar_frame")
@@ -654,10 +653,12 @@ private class StyleConversion(
         }
     }
 
+    private fun preferredAsset(id: String): KmeerAsset? =
+        theme.resources[id]?.preferredAsset(KmeerDensity.QHD) ?: theme.looseMedia[id]?.bytes?.let(::KmeerAsset)
+
     private fun imageSample(id: String): KmeerImageSample? {
         if (id !in imageSamples) {
-            val bytes = theme.resources[id]?.preferred(KmeerDensity.QHD) ?: theme.looseMedia[id]?.bytes
-            imageSamples[id] = bytes?.let(assets::sample)
+            imageSamples[id] = preferredAsset(id)?.takeIf { it.media()?.kind == MediaKind.IMAGE }?.bytes()?.let(assets::sample)
         }
         return imageSamples[id]
     }

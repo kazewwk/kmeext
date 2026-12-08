@@ -16,6 +16,7 @@ import io.github.kazewwk.kmeext.kmeer.KmeerThemeInfo
 import io.github.kazewwk.kmeext.kmeer.MiniRealmReader
 import io.github.kazewwk.kmeext.manager.api.HostApp
 import io.github.kazewwk.kmeext.manager.api.ImportResult
+import io.github.kazewwk.kmeext.manager.api.ImageRef
 import io.github.kazewwk.kmeext.manager.api.KmeextManagerProvider
 import io.github.kazewwk.kmeext.theme.LoadedTheme
 import io.realm.DynamicRealm
@@ -36,6 +37,8 @@ import java.nio.file.Files
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.zip.CRC32
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class KmeerInteropTest {
     private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -160,8 +163,100 @@ class KmeerInteropTest {
             assertTrue(preview.theme.toString().contains("置顶=常用"))
             val check = file.outputStream().use { DefaultKmeerExporter(context, manager).exportDiy(scheme.layers.single().themeId, it) }
             assertEquals(theme.resources.keys, check.resourceIds)
-            val roundTrip = KmeerDiyProject.read(file.toPath())
+            val roundTrip = KmeerDiyProject.read(file.toPath(), File(directory, "roundtrip").toPath(), AndroidPngReader::bounds)
             assertEquals(signature(theme), signature(roundTrip))
+        }
+    }
+
+    @Test
+    fun largeDiyVideosAndBudgetRejectionOnTheSameHeap() = runBlocking {
+        temporary { directory ->
+            val manager = KmeextManagerProvider.get(context)
+            val importer = DefaultKmeerDiyImporter(context, manager)
+            fun staging() = context.cacheDir.list().orEmpty().filter { it.startsWith("kmeer-diy-") }.toSet()
+            val initialStaging = staging()
+            fun videoProject(name: String, vararg sizes: Int): File {
+                val ids = listOf("home_anim_bg", "chat_anim_bg", "side_anim_bg")
+                val image = png(0xff354675.toInt())
+                val clip = InstrumentationRegistry.getInstrumentation().context.assets.open("interop-small.mp4")
+                    .use { it.readBytes() }
+                val empty = ByteArray(64 * 1024)
+                return File(directory, "$name.cmoera.png").apply {
+                    outputStream().use { file ->
+                        file.write(image)
+                        // Working ZIP offsets start at zero, independently of the PNG prefix.
+                        ZipOutputStream(file).use { zip ->
+                            fun entry(path: String, data: ByteArray) {
+                                zip.putNextEntry(ZipEntry(path))
+                                zip.write(data)
+                                zip.closeEntry()
+                            }
+                            entry("主题信息.ini", "主题名称=$name\n宿主模块=flower\n作者=测试".toByteArray())
+                            entry("索引.ini", sizes.indices.joinToString("\n") { "${ids[it]}=clip-$it.mp4" }.toByteArray())
+                            entry("封面.png", image)
+                            sizes.forEachIndexed { index, size ->
+                                // A valid ISO BMFF free box enlarges the synthetic playable clip without heap allocation.
+                                val padding = ByteBuffer.allocate(9).putInt(size - clip.size)
+                                    .put("free".toByteArray(Charsets.US_ASCII)).put(index.toByte()).array()
+                                fun chunks(consume: (ByteArray, Int, Int) -> Unit) {
+                                    consume(clip, 0, clip.size)
+                                    consume(padding, 0, padding.size)
+                                    var remaining = size - clip.size - padding.size
+                                    while (remaining > 0) {
+                                        val count = minOf(remaining, empty.size)
+                                        consume(empty, 0, count)
+                                        remaining -= count
+                                    }
+                                }
+                                val checksum = CRC32().also { chunks(it::update) }
+                                zip.putNextEntry(ZipEntry("资源/clip-$index.mp4").apply {
+                                    method = ZipEntry.STORED
+                                    this.size = size.toLong()
+                                    compressedSize = size.toLong()
+                                    crc = checksum.value
+                                })
+                                chunks(zip::write)
+                                zip.closeEntry()
+                            }
+                        }
+                    }
+                }
+            }
+
+            val mib = 1024 * 1024
+            val each = 60 * mib
+            val valid = videoProject("大视频工程", each, each, each)
+            val project = importer.importProject(Uri.fromFile(valid)).getOrThrow()
+            val references = Regex("user-assets/[^\" ]+\\.mp4").findAll(project.overrides.toString())
+                .map { it.value }.toSet()
+            assertEquals(3, references.size)
+            val counter = ByteArray(64 * 1024)
+            for (reference in references) {
+                val length = requireNotNull(manager.themes.openImage(ImageRef.UserAsset(reference))).use { input ->
+                    var count = 0L
+                    while (true) {
+                        val size = input.read(counter)
+                        if (size < 0) break
+                        count += size
+                    }
+                    count
+                }
+                assertEquals(each.toLong(), length)
+            }
+            assertEquals(initialStaging, staging())
+
+            val oversized = videoProject("超出预算的工程", 64 * mib + 1)
+            val rejected = importer.importProject(Uri.fromFile(oversized))
+            assertTrue(rejected.exceptionOrNull()?.message.orEmpty(), rejected.isFailure)
+            assertTrue(rejected.exceptionOrNull()?.message.orEmpty().contains("64 MiB"))
+            assertEquals(initialStaging, staging())
+
+            val installed = importer.install(Uri.fromFile(valid))
+            assertTrue(installed.installation.toString(), installed.installation is ImportResult.Success)
+            assertNotNull(installed.scheme)
+            val retry = videoProject("拒绝后继续导入", 1024 * 1024)
+            assertEquals("拒绝后继续导入", importer.importProject(Uri.fromFile(retry)).getOrThrow().name)
+            assertEquals(initialStaging, staging())
         }
     }
 

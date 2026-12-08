@@ -121,8 +121,10 @@ class ZipArchive private constructor(
 
     /** 读出条目的完整解压内容。 */
     fun read(entry: ZipEntryInfo): ByteArray {
-        if (entry.declaredSize > Int.MAX_VALUE) throw ThemeFormatException("条目过大，无法读入内存", entry.name)
-        val bytes = ByteArray(entry.declaredSize.toInt())
+        // Validate and count the actual output before allocating a contiguous array.
+        val length = stream(entry, null, null)
+        if (length > Int.MAX_VALUE) throw ThemeFormatException("条目过大，无法读入内存", entry.name)
+        val bytes = ByteArray(length.toInt())
         var offset = 0
         stream(entry, null) { chunk, start, length ->
             if (length > bytes.size - offset) throw ThemeFormatException("实际解压大小超过 ZIP 头声明", entry.name)
@@ -145,6 +147,9 @@ class ZipArchive private constructor(
             total += len
             if (total > limits.maxEntryBytes) {
                 throw ThemeFormatException("条目解压后超过 ${limits.maxEntryBytes shr 20} MiB 上限", name)
+            }
+            if (total > entry.declaredSize) {
+                throw ThemeFormatException("实际解压大小超过 ZIP 头声明", name)
             }
             if (name.endsWith(".json", ignoreCase = true) && total > ThemeJson.MAX_JSON_BYTES) {
                 throw ThemeFormatException("JSON 文件超过 1 MiB 上限", name)

@@ -43,18 +43,39 @@ object ThemeExporter {
 
         atomicZip(output) { zip ->
             var totalBytes = 0L
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
             for (path in paths.sorted()) {
                 PathRules.require(path)
-                val raw = source.read(path)
-                val bytes = if (path.endsWith(".json", ignoreCase = true)) {
+                if (path.endsWith(".json", ignoreCase = true)) {
+                    val raw = source.read(path)
                     val json = if (path == LoadedTheme.MANIFEST) {
                         ThemeManifest.canonicalizeIds(ThemeJson.parseObject(raw, path))
                     } else ThemeJson.parse(raw, path)
-                    exportJson(json, path)
-                } else raw
-                totalBytes += bytes.size
-                if (totalBytes > limits.maxTotalBytes) throw ThemeFormatException("主题总大小超过 256 MiB", path)
-                zip.putStored(path, bytes)
+                    val bytes = exportJson(json, path)
+                    totalBytes += bytes.size
+                    if (totalBytes > limits.maxTotalBytes) throw ThemeFormatException("主题总大小超过 256 MiB", path)
+                    zip.putStored(path, bytes)
+                } else {
+                    val length = source.size(path) ?: throw ThemeFormatException("文件不存在", path)
+                    if (length > limits.maxEntryBytes) throw ThemeFormatException("文件超过 64 MiB 上限", path)
+                    totalBytes += length
+                    if (totalBytes > limits.maxTotalBytes) throw ThemeFormatException("主题总大小超过 256 MiB", path)
+                    val crc = CRC32()
+                    source.open(path).use { input ->
+                        var remaining = length
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            remaining -= count
+                            if (remaining < 0) throw ThemeFormatException("打包期间文件大小变化", path)
+                            crc.update(buffer, 0, count)
+                        }
+                        if (remaining != 0L) throw ThemeFormatException("打包期间文件大小变化", path)
+                    }
+                    zip.putNextEntry(ZipEntry(path).apply { configureStored(length, crc.value) })
+                    source.open(path).use { it.copyTo(zip) }
+                    zip.closeEntry()
+                }
             }
         }
     }

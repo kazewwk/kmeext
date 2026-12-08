@@ -17,6 +17,7 @@ import io.github.kazewwk.kmeext.manager.api.KmeextManager
 import io.github.kazewwk.kmeext.manager.api.UserAssetKind
 import io.github.kazewwk.kmeext.theme.AssetRefs
 import io.github.kazewwk.kmeext.theme.LoadedTheme
+import io.github.kazewwk.kmeext.theme.ThemeExporter
 import io.github.kazewwk.kmeext.manager.api.MixLayer
 import io.github.kazewwk.kmeext.manager.api.Scheme
 import kotlinx.coroutines.Dispatchers
@@ -73,6 +74,7 @@ class DefaultKmeerDiyImporter(context: Context, private val manager: KmeextManag
     /** Retains the full editable theme as a library layer, including audio supported by the theme engine. */
     suspend fun install(source: Uri): KmeerDiyImportResult = convert(source) { directory, _, report ->
         val archive = directory.resolve("project.kxtheme")
+        ThemeExporter.pack(directory.resolve("project"), archive)
         val outcome = manager.themes.import(Uri.fromFile(archive.toFile()))
         val scheme = if (outcome is ImportResult.Success) {
             val summary = outcome.theme
@@ -96,10 +98,10 @@ class DefaultKmeerDiyImporter(context: Context, private val manager: KmeextManag
                     check(input.copyToBounded(output) > 0) { "DIY 工程为空" }
                 }
             }
-            val parsed = DiyContainer.read(project)
-            val archive = directory.resolve("project.kxtheme")
-            val report = KmeerConverter(AndroidPngReader).convert(parsed, archive)
-            val loaded = LoadedTheme.load(archive)
+            val parsed = DiyContainer.read(project, directory.resolve("unpacked"), AndroidPngReader::bounds)
+            val converted = directory.resolve("project")
+            val report = KmeerConverter(AndroidPngReader).convert(parsed, converted)
+            val loaded = LoadedTheme.load(converted)
             loaded.source.use { action(directory, loaded, report) }
         } finally {
             directory.toFile().deleteRecursively()
@@ -119,7 +121,13 @@ class DefaultKmeerDiyImporter(context: Context, private val manager: KmeextManag
     }
 }
 
-private object AndroidPngReader : KmeerPngReader {
+internal object AndroidPngReader : KmeerPngReader {
+    fun bounds(file: Path): Pair<Int, Int>? {
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.toString(), options)
+        return if (options.outWidth > 0 && options.outHeight > 0) options.outWidth to options.outHeight else null
+    }
+
     override fun read(bytes: ByteArray, inspect: ((Int, Int) -> Int) -> Boolean): Boolean {
         val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             ?: throw KmeerFormatException("无法解码 Kmeer PNG")
