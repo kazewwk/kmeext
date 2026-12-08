@@ -7,8 +7,11 @@ import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LightingColorFilter
+import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.graphics.RenderNode
 import android.graphics.Shader
@@ -327,7 +330,7 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
             for (child in spec.layers.take(6).sortedBy { it.z }) {
                 if (limit.remaining == 0) break
                 limit.remaining--
-                if (child.visible) add(Layer(child, limit, inGroup = true))
+                if (child.visible) add(Layer(child.copy(shortImageEdgeFadeDp = layer.shortImageEdgeFadeDp), limit, inGroup = true))
             }
         } else emptyList()
         private val foreground = layer.foreground || (spec as? BackgroundSpec.Image)?.particleScale != null
@@ -347,6 +350,8 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
         }
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         private val dest = RectF()
+        private val shortImageFade = layer.shortImageEdgeFadeDp * density
+        private val erase = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
         private val matrix = Matrix()
         private var shader: Shader? = null
         private val gradient = spec as? BackgroundSpec.Gradient
@@ -698,9 +703,34 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
                 canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
                 paint.shader = null
             } else {
-                canvas.drawBitmap(picture.bitmap, null, dest, paint)
+                drawStillBitmap(canvas, picture.bitmap)
             }
             paint.colorFilter = null
+        }
+
+        private fun drawStillBitmap(canvas: Canvas, bitmap: Bitmap) {
+            val top = dest.top > .5f
+            val bottom = dest.bottom < height - .5f
+            if (foreground || spec !is BackgroundSpec.Image || shortImageFade <= 0f || !top && !bottom) {
+                canvas.drawBitmap(bitmap, null, dest, paint)
+                return
+            }
+            // Fade the exposed edge into the underlay before the full-window dim is applied.
+            val fadeSize = minOf(shortImageFade, dest.height() / 2f)
+            if (fadeSize <= 0f) return
+            val saved = canvas.saveLayer(dest, null)
+            canvas.drawBitmap(bitmap, null, dest, paint)
+            if (top) {
+                erase.shader = LinearGradient(0f, dest.top, 0f, dest.top + fadeSize,
+                    Color.TRANSPARENT, Color.BLACK, Shader.TileMode.CLAMP)
+                canvas.drawRect(dest.left, dest.top, dest.right, dest.top + fadeSize, erase)
+            }
+            if (bottom) {
+                erase.shader = LinearGradient(0f, dest.bottom - fadeSize, 0f, dest.bottom,
+                    Color.BLACK, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+                canvas.drawRect(dest.left, dest.bottom - fadeSize, dest.right, dest.bottom, erase)
+            }
+            canvas.restoreToCount(saved)
         }
 
         // AnimatedImageDrawable also schedules its native updates; only the capped frame loop invalidates this View.

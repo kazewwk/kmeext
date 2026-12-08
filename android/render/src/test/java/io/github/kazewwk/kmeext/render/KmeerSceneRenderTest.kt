@@ -107,6 +107,45 @@ class KmeerSceneRenderTest {
         }
     }
 
+    @Test fun shortWallpaperBlendsIntoTheUndimmedGapBeforeTheSharedMask() {
+        val root = temp.newFolder()
+        val square = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+        square.eraseColor(Color.WHITE)
+        File(root, "short.png").outputStream().use { square.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        square.recycle()
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val view = BackgroundLayerView(activity, RenderAssets(activity, DirectoryAssetSource(root)))
+            val image = BackgroundSpec.Image(AssetRef("short.png"),
+                Placement(ScaleMode.SCROLL, anchor = ScrollAnchor.BOTTOM, shortImageAnchor = ScrollAnchor.BOTTOM))
+            view.setBackgroundLayer(BackgroundLayer(BackgroundSpec.Layers(listOf(
+                BackgroundLayer(BackgroundSpec.Color(Color.rgb(128, 128, 128))),
+                BackgroundLayer(image, z = 1),
+            )), wallpaperDim = .40f, shortImageEdgeFadeDp = 24f))
+            val container = FrameLayout(activity).also { it.addView(view, FrameLayout.LayoutParams(80, 160)) }
+            activity.setContentView(container)
+            view.onVisible()
+            size(container, 80, 160)
+            shadowOf(Looper.getMainLooper()).idle()
+            RenderThreads.io.submit {}.get(5, TimeUnit.SECONDS)
+            shadowOf(Looper.getMainLooper()).idle()
+            val rendered = draw(view, 80, 160)
+            try {
+                val gap = Color.red(rendered.getPixel(40, 79))
+                val edge = Color.red(rendered.getPixel(40, 80))
+                val ramp = Color.red(rendered.getPixel(40, 82))
+                val photo = Color.red(rendered.getPixel(40, 120))
+                assertEquals(77, gap)
+                assertTrue("Wallpaper edge step: ${edge - gap}", edge - gap in 0..4)
+                assertTrue(ramp in (edge + 1) until photo)
+                assertEquals(153, photo)
+            } finally {
+                rendered.recycle()
+                view.release()
+            }
+        }
+    }
+
     @Test fun foregroundDecorationUsesIntactDensityTierAfterDecodeFailure() {
         val root = temp.newFolder()
         File(root, "broken.png").writeText("unavailable foreground")

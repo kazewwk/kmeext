@@ -750,13 +750,20 @@ class WindowDecorator internal constructor(
         return wx.place(layer, pictures, width, height, kmeer)
     }
 
+    private fun shortChatWallpaperEdgeFade(): Float {
+        val selected = theme ?: return 0f
+        val layout = selected.model.layout
+        val module = layout["chat"]?.kmeerModule ?: layout["main"]?.kmeerModule
+        return if (!wechat && page.key == "chat" && selected.dark && module != null) 32f else 0f
+    }
+
     private fun scene(key: String, value: Background?, dim: Float?, overlay: Boolean, index: Int = 0): Scene? {
         val mapped = pageWallpaper(value)
         if (mapped.spec == BackgroundSpec.None) {
             if (key == "chat-persistent") scenes.remove(key)?.let(::dispose)
             return null
         }
-        val layer = mapped.copy(wallpaperDim = dim ?: 0f)
+        val layer = mapped.copy(wallpaperDim = dim ?: 0f, shortImageEdgeFadeDp = shortChatWallpaperEdgeFade())
         val previous = scenes[key]
         if (previous != null && previous.spec == layer && previous.overlay == overlay) return previous
         previous?.let(::dispose)
@@ -869,7 +876,8 @@ class WindowDecorator internal constructor(
             val overlay = mode == TransparencyController.Mode.OVERLAY
             val host = if (overlay) overlayBackground else back
             val index = maxOf(host.indexOfChild(activeScene?.view), host.indexOfChild(wallpaper)) + 1
-            Scene(layer.copy(timing = fade, wallpaperDim = it.dim ?: 0f), overlay, index)
+            Scene(layer.copy(timing = fade, wallpaperDim = it.dim ?: 0f,
+                shortImageEdgeFadeDp = shortChatWallpaperEdgeFade()), overlay, index)
         }
         if (old != null) {
             old.visibility(false, 0)
