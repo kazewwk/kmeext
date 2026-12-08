@@ -754,6 +754,10 @@ class WindowDecorator internal constructor(
 
     private fun pageWallpaper(value: Background?): BackgroundLayer {
         val layer = mapper.background(value)
+        val qqModule = darkQqChatModule()
+        if (qqModule != null) {
+            return layer.copy(shortImageEdgeFadeDp = 32f, extendShortSolidImage = qqModule == "ocha")
+        }
         val wx = wechatAssets ?: return layer
         val pictures = assets ?: return layer
         val kmeer = theme?.model?.usesKmeerWechatLayout() == true
@@ -764,11 +768,11 @@ class WindowDecorator internal constructor(
         return wx.place(layer, pictures, width, height, kmeer)
     }
 
-    private fun shortChatWallpaperEdgeFade(): Float {
-        val selected = theme ?: return 0f
+    private fun darkQqChatModule(): String? {
+        val selected = theme ?: return null
+        if (wechat || page.key != "chat" || !selected.dark) return null
         val layout = selected.model.layout
-        val module = layout["chat"]?.kmeerModule ?: layout["main"]?.kmeerModule
-        return if (!wechat && page.key == "chat" && selected.dark && module != null) 32f else 0f
+        return layout["chat"]?.kmeerModule ?: layout["main"]?.kmeerModule
     }
 
     private fun scene(key: String, value: Background?, dim: Float?, overlay: Boolean, index: Int = 0): Scene? {
@@ -777,7 +781,7 @@ class WindowDecorator internal constructor(
             if (key == "chat-persistent") scenes.remove(key)?.let(::dispose)
             return null
         }
-        val layer = mapped.copy(wallpaperDim = dim ?: 0f, shortImageEdgeFadeDp = shortChatWallpaperEdgeFade())
+        val layer = mapped.copy(wallpaperDim = dim ?: 0f)
         val previous = scenes[key]
         if (previous != null && previous.spec == layer && previous.overlay == overlay) return previous
         previous?.let(::dispose)
@@ -890,8 +894,7 @@ class WindowDecorator internal constructor(
             val overlay = mode == TransparencyController.Mode.OVERLAY
             val host = if (overlay) overlayBackground else back
             val index = maxOf(host.indexOfChild(activeScene?.view), host.indexOfChild(wallpaper)) + 1
-            Scene(layer.copy(timing = fade, wallpaperDim = it.dim ?: 0f,
-                shortImageEdgeFadeDp = shortChatWallpaperEdgeFade()), overlay, index)
+            Scene(layer.copy(timing = fade, wallpaperDim = it.dim ?: 0f), overlay, index)
         }
         if (old != null) {
             old.visibility(false, 0)

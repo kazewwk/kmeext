@@ -370,6 +370,7 @@ class QqRenderBenchTest {
                 Host(temp.root, resolver.resolve(themes.first())).use { host ->
                     for (item in themes) {
                         val theme = resolver.resolve(item)
+                        val inputSurfaces = mutableListOf<Bitmap>()
                         val variants = listOf(false, true).map { dark ->
                             RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
                             host.publish(theme)
@@ -390,6 +391,20 @@ class QqRenderBenchTest {
                             assertTrue(host.longPress(send))
                             assertEquals("语音", fixture.lastClickedShortcut)
 
+                            if ("无漂浮" in item.manifest.name.get()) {
+                                val composer = checkNotNull(fixture.composer)
+                                val layers = composer.background as android.graphics.drawable.LayerDrawable
+                                val field = layers.getDrawable(layers.numberOfLayers - 1) as android.graphics.drawable.InsetDrawable
+                                val art = Bitmap.createBitmap(composer.width, composer.height, Bitmap.Config.ARGB_8888)
+                                val bounds = layers.copyBounds()
+                                try {
+                                    layers.setBounds(0, 0, composer.width, composer.height)
+                                    field.draw(Canvas(art))
+                                } finally {
+                                    layers.bounds = bounds
+                                }
+                                inputSurfaces += art
+                            }
                             if ("静态" in item.manifest.name.get()) assertScarletTitleIsTransparent(fixture, dark)
                             val strip = checkNotNull(fixture.shortcuts).tree().filterIsInstance<android.widget.ImageView>()
                                 .map { it.drawable }.toList()
@@ -410,6 +425,28 @@ class QqRenderBenchTest {
                             (strip + send.background).map { glyph ->
                                 assertTrue("${item.id} ($dark) decorates the native QQ control", glyph is QqGlyphDrawable)
                                 (glyph.current as android.graphics.drawable.BitmapDrawable).bitmap
+                            }
+                        }
+                        if (inputSurfaces.isNotEmpty()) {
+                            val (light, dark) = inputSurfaces
+                            try {
+                                assertEquals(light.width, dark.width)
+                                assertEquals(light.height, dark.height)
+                                var visible = 0
+                                for (y in 0 until light.height) for (x in 0 until light.width) {
+                                    val alpha = Color.alpha(light.getPixel(x, y))
+                                    if (alpha >= 128) visible++
+                                    assertEquals("Composer outline at $x,$y", alpha, Color.alpha(dark.getPixel(x, y)))
+                                }
+                                assertTrue("Composer retains its inset capsule", visible in 1 until light.width * light.height)
+                                val y = dark.height / 2
+                                val left = dark.getPixel(dark.width / 3, y)
+                                val right = dark.getPixel(dark.width * 2 / 3, y)
+                                assertTrue("Dark composer retains the authored gradient", left != right)
+                                assertTrue(ColorContrast.luminance(ThemeColor(left)) <
+                                    ColorContrast.luminance(ThemeColor(light.getPixel(light.width / 3, y))))
+                            } finally {
+                                inputSurfaces.forEach(Bitmap::recycle)
                             }
                         }
                         variants[0].zip(variants[1]).forEachIndexed { index, (light, dark) ->
@@ -903,6 +940,11 @@ class QqRenderBenchTest {
         captureKmeerChatFidelity(null)
     }
 
+    @Test fun captureChatFidelitySix() {
+        assumeTrue("Use -PqqShotSuffix=fidelity6 for this capture", suffix == "fidelity6")
+        captureKmeerChatFidelity(null)
+    }
+
     @Test fun qqAttachmentsKeepNativeBackgroundAndPadding() = withThemes { loaded ->
         val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.ocha")
         Host(temp.root, theme).use { host ->
@@ -959,6 +1001,21 @@ class QqRenderBenchTest {
         }
     }
 
+    private fun assertTeaBackdropHasUniformDim(content: View, fixture: QqRenderFixture) {
+        val ys = listOf(90, 138, 152, 180, 233).map(fixture::dp)
+        for ((x, expected) in listOf(
+            fixture.dp(6) to Color.rgb(115, 115, 115),
+            content.width - fixture.dp(6) - 1 to Color.rgb(115, 115, 115),
+            fixture.dp(130) to Color.rgb(114, 109, 110),
+        )) for (y in ys) {
+            val pixel = wallpaperPixel(content, x, y)
+            assertTrue("Tea backdrop at ($x,$y) expected ${expected.toUInt().toString(16)} but was ${pixel.toUInt().toString(16)}",
+                kotlin.math.abs(Color.red(pixel) - Color.red(expected)) <= 1 &&
+                    kotlin.math.abs(Color.green(pixel) - Color.green(expected)) <= 1 &&
+                    kotlin.math.abs(Color.blue(pixel) - Color.blue(expected)) <= 1)
+        }
+    }
+
     private fun captureKmeerChatFidelity(selected: String?) {
         val destination = System.getProperty("kmeext.qq.shotDirectory")?.let(::File)
         val sourceDir = System.getProperty("kmeext.qq.referenceDir")?.let(::File)
@@ -979,9 +1036,11 @@ class QqRenderBenchTest {
                     "marisa" to samples.single { "静态" in it.manifest.name.get() },
                 )
                 val filter = System.getProperty("kmeext.qq.shotThemes").orEmpty().split(',').filter(String::isNotBlank)
-                val active = matrix.filter { (id, _) -> (selected == null || id == selected) && (filter.isEmpty() || id in filter) }
+                val sixth = suffix == "fidelity6"
+                val active = matrix.filter { (id, _) -> (selected == null || id == selected) &&
+                    (filter.isEmpty() || id in filter) && (!sixth || id in setOf("usagi", "ocha", "miku")) }
                 assumeTrue(active.isNotEmpty())
-                val fullMatrix = suffix == "qqchat-all"
+                val fullMatrix = suffix == "qqchat-all" || sixth
                 val fifth = suffix == "fidelity5"
                 val stickerMatrix = suffix == "fidelity3" || fullMatrix
                 val requestedCases = System.getProperty("kmeext.qq.shotCases").orEmpty().split(',').filter(String::isNotBlank)
@@ -998,9 +1057,12 @@ class QqRenderBenchTest {
                         val module = when (sampleId) { "miku" -> "hana"; "marisa" -> "scarlet"; else -> sampleId }
                         val source = references.source(module, manifest.name.get(), qhd = false, tier = "fhd")
                         var lightStickers: List<BubbleSample> = emptyList()
-                        val modes = if (suffix == "fidelity3" && sampleId != "miku" || fifth && sampleId == "miku") {
-                            listOf(false)
-                        } else listOf(false, true)
+                        val modes = when {
+                            sixth && sampleId == "miku" -> listOf(true)
+                            sixth && sampleId == "usagi" -> listOf(false)
+                            suffix == "fidelity3" && sampleId != "miku" || fifth && sampleId == "miku" -> listOf(false)
+                            else -> listOf(false, true)
+                        }
                         for (dark in modes) {
                             RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
                             val mode = if (dark) "dark" else "light"
@@ -1034,6 +1096,7 @@ class QqRenderBenchTest {
                                     failures += chatGeometryFailures("$sampleId-$mode", fixture, reference)
                                     if (ratio < 4.5) failures += "$sampleId-$mode core glyph contrast = $ratio"
                                     assertChatControls(fixture)
+                                    if (sixth && sampleId == "ocha" && dark) assertTeaBackdropHasUniformDim(content, fixture)
                                 } else if (sampleId == "miku") {
                                     assertAuthoredStickerClearance("$sampleId-$name-$mode", fixture, reference)
                                     if (stickerMatrix && name == "default") {
@@ -1624,7 +1687,7 @@ class QqRenderBenchTest {
 
     private fun save(file: File, kmeext: View, reference: View?, caption: String? = phase) {
         val columns = if (reference == null) 1 else 2
-        val width = if (suffix in setOf("r3", "dark", "qq4", "fidelity2", "fidelity3", "qqchat-all", "fidelity5")) 1080 / columns else if (reference == null) 620 else 600
+        val width = if (suffix in setOf("r3", "dark", "qq4", "fidelity2", "fidelity3", "qqchat-all", "fidelity5", "fidelity6")) 1080 / columns else if (reference == null) 620 else 600
         val scale = width.toFloat() / kmeext.width
         val height = (kmeext.height * scale).toInt()
         val bitmap = Bitmap.createBitmap(width * columns, height + 32, Bitmap.Config.ARGB_8888)

@@ -315,7 +315,21 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
     internal fun watchPreblur(drawable: GlassDrawable) { preblurListeners.add(drawable) }
     internal fun unwatchPreblur(drawable: GlassDrawable) { preblurListeners.remove(drawable) }
 
-    private class Picture(val bitmap: Bitmap, val sourceWidth: Float, val sourceHeight: Float, val tile: BitmapShader?)
+    private class Picture(
+        val bitmap: Bitmap, val sourceWidth: Float, val sourceHeight: Float, val tile: BitmapShader?,
+        val solidColor: Int?,
+    )
+
+    private fun Bitmap.uniformOpaqueColor(): Int? {
+        val first = getPixel(0, 0)
+        if (Color.alpha(first) != 255) return null
+        val row = IntArray(width)
+        for (y in 0 until height) {
+            getPixels(row, 0, width, 0, y, width, 1)
+            if (row.any { it != first }) return null
+        }
+        return first
+    }
 
     private class LayerLimit(var remaining: Int = 6)
 
@@ -330,7 +344,10 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
             for (child in spec.layers.take(6).sortedBy { it.z }) {
                 if (limit.remaining == 0) break
                 limit.remaining--
-                if (child.visible) add(Layer(child.copy(shortImageEdgeFadeDp = layer.shortImageEdgeFadeDp), limit, inGroup = true))
+                if (child.visible) add(Layer(child.copy(
+                    shortImageEdgeFadeDp = layer.shortImageEdgeFadeDp,
+                    extendShortSolidImage = layer.extendShortSolidImage,
+                ), limit, inGroup = true))
             }
         } else emptyList()
         private val foreground = layer.foreground || (spec as? BackgroundSpec.Image)?.particleScale != null
@@ -549,7 +566,10 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
                                 BitmapShader(bitmap, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
                             } else null
                             if (spec is BackgroundSpec.Animated) animated = AnimatedLayer.open(assets, path, w, h, mode, this)
-                            Picture(bitmap, DecodeMath.width(size).toFloat(), DecodeMath.height(size).toFloat(), tile)
+                            val solidColor = if (layer.extendShortSolidImage && !foreground && imageSpec != null && tile == null) {
+                                bitmap.uniformOpaqueColor()
+                            } else null
+                            Picture(bitmap, DecodeMath.width(size).toFloat(), DecodeMath.height(size).toFloat(), tile, solidColor)
                         }
                     }
                 } catch (e: Exception) {
@@ -703,18 +723,28 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
                 canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
                 paint.shader = null
             } else {
-                drawStillBitmap(canvas, picture.bitmap)
+                drawStillBitmap(canvas, picture)
             }
             paint.colorFilter = null
         }
 
-        private fun drawStillBitmap(canvas: Canvas, bitmap: Bitmap) {
+        private fun drawStillBitmap(canvas: Canvas, picture: Picture) {
+            val bitmap = picture.bitmap
             val top = dest.top > .5f
             val bottom = dest.bottom < height - .5f
-            if (foreground || spec !is BackgroundSpec.Image || shortImageFade <= 0f || !top && !bottom) {
+            if (foreground || spec !is BackgroundSpec.Image || !top && !bottom) {
                 canvas.drawBitmap(bitmap, null, dest, paint)
                 return
             }
+            // A flat opaque picture can extend into the exposed area before the same window dim.
+            picture.solidColor?.let { color ->
+                val alpha = paint.alpha
+                paint.color = color
+                paint.alpha = alpha
+                canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+                return
+            }
+
             // Fade the exposed edge into the underlay before the full-window dim is applied.
             val fadeSize = minOf(shortImageFade, dest.height() / 2f)
             if (fadeSize <= 0f) return
