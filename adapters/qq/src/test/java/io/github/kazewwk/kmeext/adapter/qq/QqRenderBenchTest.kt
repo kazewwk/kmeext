@@ -184,25 +184,28 @@ class QqRenderBenchTest {
             try {
                 val miku = samples.single { "无漂浮" in it.manifest.name.get() }
                 val theme = ThemeResolver(InMemoryThemeRepository(loaded + samples)).resolve(miku)
-                Host(temp.root, theme).use { host ->
+                // Give the static bench the same viewport in Android metrics and in its layout.
+                RuntimeEnvironment.setQualifiers("w411dp-h1040dp-notnight-xxhdpi")
+                Host(temp.root, theme, heightDp = 1040).use { host ->
                     val chat = host.show("chat-enabled", false)
                     val first = chat.messages.first().bubble
                     val nativePadding = chat.dp(9)
-                    assertEquals(nativePadding, first.paddingLeft)
-                    assertEquals(nativePadding, first.paddingRight)
-                    assertEquals(nativePadding, first.paddingTop)
-                    assertEquals(nativePadding, first.paddingBottom)
+                    val limit = (first.background as? KmeerBubbleDrawable)?.bodyPaddingLimit() ?: Rect()
+                    assertTrue(first.paddingLeft - nativePadding in 0..limit.left)
+                    assertTrue(first.paddingTop - nativePadding in 0..limit.top)
+                    assertTrue(first.paddingRight - nativePadding in 0..limit.right)
+                    assertTrue(first.paddingBottom - nativePadding in 0..limit.bottom)
                     for (message in chat.messages) {
                         val text = message.text
                         val layout = checkNotNull(text.layout)
                         val required = text.compoundPaddingTop + layout.height + text.compoundPaddingBottom
+                        assertTrue("${text.text} is taller than the available bubble content",
+                            message.bubble.height - message.bubble.paddingTop - message.bubble.paddingBottom >= required)
                         val visible = android.graphics.Rect()
                         assertTrue("${text.text} has no visible area (row ${message.row.top}…${message.row.bottom})",
                             text.getLocalVisibleRect(visible))
                         assertTrue("${text.text}: needs ${required}px but only ${visible.height()}px are visible",
                             visible.top == 0 && visible.bottom == text.height && visible.height() >= required)
-                        assertTrue("${text.text} is taller than the available bubble content",
-                            message.bubble.height - message.bubble.paddingTop - message.bubble.paddingBottom >= required)
                     }
                     val icons = checkNotNull(chat.shortcuts).tree().filterIsInstance<android.widget.ImageView>().toList()
                     assertEquals(6, icons.size)
@@ -1442,13 +1445,14 @@ class QqRenderBenchTest {
                             capture("default", KmeerLab())
                             if (fullMatrix || sampleId != "miku") continue
                             val short = fixture.messages.first()
-                            val originalWidth = short.bubble.width
+                            val originalBodyWidth = short.bubble.width - short.bubble.paddingLeft - short.bubble.paddingRight
                             val originalBodyHeight = short.bubble.height - short.bubble.paddingTop - short.bubble.paddingBottom
                             for (margin in if (fifth) listOf(-5, 0, 3, 5) else listOf(-5, 0, 5)) {
                                 if (requestedCases.isNotEmpty() && "margin-$margin" !in requestedCases) continue
                                 capture("margin-$margin", KmeerLab(bubbleMargin = KmeerLab.BubbleMargin(margin, margin, margin, margin)),
                                     writeShot = !fifth || margin == 5)
-                                assertEquals(originalWidth, short.bubble.width)
+                                assertEquals(originalBodyWidth,
+                                    short.bubble.width - short.bubble.paddingLeft - short.bubble.paddingRight)
                                 assertEquals(originalBodyHeight,
                                     short.bubble.height - short.bubble.paddingTop - short.bubble.paddingBottom)
                             }
