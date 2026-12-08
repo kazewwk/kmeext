@@ -7,16 +7,22 @@ import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LightingColorFilter
+import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
+import android.graphics.Rect
 import android.graphics.RenderNode
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.SystemClock
 import android.view.Choreographer
 import android.view.View
+import android.view.ViewGroup
 import androidx.annotation.RequiresApi
 import io.github.kazewwk.kmeext.render.asset.AssetRef
 import io.github.kazewwk.kmeext.render.bitmap.DecodeMath
@@ -31,6 +37,15 @@ import kotlin.math.sin
 class BackgroundLayerView(context: Context, private val assets: RenderAssets) : VisualView(context) {
     private var tree: Layer? = null
     private val pictureListeners = linkedSetOf<() -> Unit>()
+    private var darkeningLimits: WallpaperDarkening.Limits? = null
+    private var darkeningList: ViewGroup? = null
+    private var adaptiveParallax: ParallaxWallpaperView? = null
+    private var sampledOpening: Rect? = null
+    private var adaptiveMeasurementPending = false
+    private val adaptiveMeasurement = Runnable {
+        adaptiveMeasurementPending = false
+        updateAdaptiveMask()
+    }
     private var requestedVisible = false
     private var active = false
     private var released = false
@@ -43,7 +58,7 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
         if (tree?.updateGyro(x, y) == true) changed()
     }
 
-    internal var revision = 0L
+    var revision = 0L
         private set
     private var recordedRevision = -1L
     private var node: RenderNode? = null
@@ -62,8 +77,84 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
 
     init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
 
-    internal fun drawForContrast(canvas: Canvas) {
+    fun drawForContrast(canvas: Canvas) {
         tree?.drawBackdrop(canvas, alpha, stable = true)
+    }
+
+    /** Keep a live wallpaper under the same display and measurement scrim as the base scene. */
+    fun setAdaptiveParallax(wallpaper: ParallaxWallpaperView?) {
+        if (adaptiveParallax === wallpaper) return
+        adaptiveParallax = wallpaper
+        tree?.setAdaptiveParallax(wallpaper)
+    }
+
+    /** The exposed wallpaper below the last row has its own sampling region. */
+    fun setDarkeningList(list: ViewGroup?) {
+        darkeningList = list
+        refreshDarkeningOpening()
+    }
+
+    fun refreshDarkeningOpening() {
+        if (darkeningLimits != null && exposedOpening() != sampledOpening) scheduleAdaptiveMeasurement()
+    }
+
+    private fun exposedOpening(): Rect? {
+        val list = darkeningList?.takeIf { it.isLaidOut && it.isShown } ?: return null
+        val origin = IntArray(2).also(::getLocationInWindow)
+        val listAt = IntArray(2).also(list::getLocationInWindow)
+        val end = (listAt[1] - origin[1] + list.height).coerceIn(0, height)
+        val last = list.wallpaperTailRow() ?: return null
+        val lastAt = IntArray(2).also(last::getLocationInWindow)
+        val start = (lastAt[1] - origin[1] + last.height).coerceIn(0, end)
+        val left = (listAt[0] - origin[0]).coerceIn(0, width)
+        val right = (listAt[0] - origin[0] + list.width).coerceIn(left, width)
+        return Rect(left, start, right, end).takeUnless(Rect::isEmpty)
+    }
+
+    private fun scheduleAdaptiveMeasurement() {
+        if (darkeningLimits != null && !adaptiveMeasurementPending) {
+            adaptiveMeasurementPending = true
+            postOnAnimation(adaptiveMeasurement)
+        }
+    }
+
+    private fun updateAdaptiveMask() {
+        val limits = darkeningLimits ?: return
+        if (width <= 0 || height <= 0 || !active || released) return
+        val layer = tree ?: return
+        val factor = 128f / minOf(width, height)
+        val sampleWidth = (width * factor).roundToInt().coerceAtLeast(1)
+        val sampleHeight = (height * factor).roundToInt().coerceAtLeast(1)
+        val sample = Bitmap.createBitmap(sampleWidth, sampleHeight, Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = Canvas(sample)
+            val backing = (parent as? View)?.background as? ColorDrawable
+            canvas.drawColor(layer.darkeningSurface(backing?.color))
+            canvas.scale(sampleWidth.toFloat() / width, sampleHeight.toFloat() / height)
+            if (limits == WallpaperDarkening.Limits.THEMED) layer.drawBeforeVeil(canvas)
+            else layer.drawBackdrop(canvas, 1f, stable = true, forDarkening = true)
+            val pixels = IntArray(sampleWidth * sampleHeight)
+            sample.getPixels(pixels, 0, sampleWidth, 0, 0, sampleWidth, sampleHeight)
+            val opening = exposedOpening()
+            sampledOpening = opening
+            val exposed = opening?.let { rect ->
+                val sx = sampleWidth.toFloat() / width
+                val sy = sampleHeight.toFloat() / height
+                val x = (rect.left * sx).toInt().coerceIn(0, sampleWidth - 1)
+                val y = (rect.top * sy).toInt().coerceIn(0, sampleHeight - 1)
+                val w = (kotlin.math.ceil(rect.right * sx).toInt() - x).coerceIn(1, sampleWidth - x)
+                val h = (kotlin.math.ceil(rect.bottom * sy).toInt() - y).coerceIn(1, sampleHeight - y)
+                IntArray(w * h).also { sample.getPixels(it, 0, w, x, y, w, h) }
+            } ?: IntArray(0)
+            val required = WallpaperDarkening.requiredAlpha(pixels, exposed, limits, layer.wallpaperTint)
+            // Leave one alpha step for rounding between the reduced sample and the full-size composite.
+            val opacity = if (limits == WallpaperDarkening.Limits.ADJACENT_TO_DARK_SURFACE && required in 1..254) {
+                required + 1
+            } else required
+            if (layer.setAdaptiveMask(opacity)) changed()
+        } finally {
+            sample.recycle()
+        }
     }
 
     /** Runs on main after a decoded image has been posted to the scene. */
@@ -79,9 +170,14 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
         check(!released)
         tree?.close()
         removeAllViews()
+        removeCallbacks(adaptiveMeasurement)
+        adaptiveMeasurementPending = false
+        sampledOpening = null
+        darkeningLimits = layer.adaptiveDarkening
         val next = Layer(layer, LayerLimit())
         tree = next
         addView(next, LayoutParams(-1, -1))
+        next.setAdaptiveParallax(adaptiveParallax)
         next.updateScroll(scrollProgress)
         next.updateAudio()
         next.setActive(active)
@@ -100,7 +196,9 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
         val next = if (value.isFinite()) value.coerceIn(0f, 1f) else 0f
         if (next == scrollProgress) return
         scrollProgress = next
-        if (tree?.updateScroll(next) == true) changed()
+        val updated = tree?.updateScroll(next) == true
+        if (updated) changed()
+        if (updated || adaptiveParallax != null) scheduleAdaptiveMeasurement()
     }
 
     fun onSwipe(direction: Int) { if (active) tree?.swipe(direction) }
@@ -128,6 +226,7 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
         syncVisibility()
         tree?.close()
         tree = null
+        adaptiveParallax = null
         removeAllViews()
         clearPreblur()
         preblurListeners.clear()
@@ -160,6 +259,10 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
         if (active == value) return
         active = value
         tree?.setActive(value)
+        if (value) scheduleAdaptiveMeasurement() else {
+            removeCallbacks(adaptiveMeasurement)
+            adaptiveMeasurementPending = false
+        }
         updateGyro()
     }
 
@@ -312,7 +415,21 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
     internal fun watchPreblur(drawable: GlassDrawable) { preblurListeners.add(drawable) }
     internal fun unwatchPreblur(drawable: GlassDrawable) { preblurListeners.remove(drawable) }
 
-    private class Picture(val bitmap: Bitmap, val sourceWidth: Float, val sourceHeight: Float, val tile: BitmapShader?)
+    private class Picture(
+        val bitmap: Bitmap, val sourceWidth: Float, val sourceHeight: Float, val tile: BitmapShader?,
+        val solidColor: Int?,
+    )
+
+    private fun Bitmap.uniformOpaqueColor(): Int? {
+        val first = getPixel(0, 0)
+        if (Color.alpha(first) != 255) return null
+        val row = IntArray(width)
+        for (y in 0 until height) {
+            getPixels(row, 0, width, 0, y, width, 1)
+            if (row.any { it != first }) return null
+        }
+        return first
+    }
 
     private class LayerLimit(var remaining: Int = 6)
 
@@ -327,18 +444,41 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
             for (child in spec.layers.take(6).sortedBy { it.z }) {
                 if (limit.remaining == 0) break
                 limit.remaining--
-                if (child.visible) add(Layer(child, limit, inGroup = true))
+                if (child.visible) add(Layer(child.copy(
+                    shortImageEdgeFadeDp = layer.shortImageEdgeFadeDp,
+                    extendShortSolidImage = layer.extendShortSolidImage,
+                ), limit, inGroup = true))
             }
         } else emptyList()
         private val foreground = layer.foreground || (spec as? BackgroundSpec.Image)?.particleScale != null
         private val imageDim = if (foreground) 0f else (spec as? BackgroundSpec.Image)?.dim?.coerceIn(0f, 1f) ?: 0f
-        private val imageDimFilter = if (inGroup && imageDim > 0f) {
-            val channel = ((1f - imageDim) * 255).roundToInt()
-            LightingColorFilter(Color.rgb(channel, channel, channel), 0)
+        private val imageDimFilter = layer.imageColorCeiling?.let { LightingColorFilter(it, 0) }
+            ?: if (inGroup && imageDim > 0f) {
+                val channel = ((1f - imageDim) * 255).roundToInt()
+                LightingColorFilter(Color.rgb(channel, channel, channel), 0)
+            } else null
+        val wallpaperTint = layer.wallpaperTint
+        private fun veilColor(alpha: Int) =
+            if (alpha == 0) Color.TRANSPARENT else (wallpaperTint and 0x00ffffff) or (alpha shl 24)
+
+        fun darkeningSurface(backing: Int?) = if (layer.adaptiveDarkening == WallpaperDarkening.Limits.THEMED) {
+            wallpaperTint
+        } else backing ?: Color.BLACK
+
+        private var maskColor = when {
+            foreground -> Color.TRANSPARENT
+            layer.adaptiveDarkening == WallpaperDarkening.Limits.THEMED -> veilColor(230)
+            else -> veilColor((layer.wallpaperDim.coerceIn(0f, 1f) * 255).roundToInt())
+        }
+        private val maskView = if (!foreground && (maskColor != 0 || layer.adaptiveDarkening != null)) {
+            View(context).apply { setBackgroundColor(maskColor) }
         } else null
-        private val maskColor = if (foreground) 0 else (layer.wallpaperDim.coerceIn(0f, 1f) * 255).roundToInt() shl 24
         private val maskIndex = group.indexOfFirst { it.foreground }.takeIf { it >= 0 } ?: group.size
-        private val motion = LayerMotion(this) { changed(false) }
+        private var parallax: ParallaxWallpaperView? = null
+        private val motion = LayerMotion(this) {
+            changed(false)
+            if (alpha >= 1f) scheduleAdaptiveMeasurement()
+        }
         private val containerTiming = if (spec is BackgroundSpec.Video) layer.timing.copy(enter = LayerEnter.NONE) else layer.timing
         private val particles = (spec as? BackgroundSpec.Image)?.let { image ->
             image.particleScale?.let { scale ->
@@ -347,6 +487,8 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
         }
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         private val dest = RectF()
+        private val shortImageFade = layer.shortImageEdgeFadeDp * density
+        private val erase = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
         private val matrix = Matrix()
         private var shader: Shader? = null
         private val gradient = spec as? BackgroundSpec.Gradient
@@ -369,7 +511,7 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
         }
         private val interval = object : Runnable {
             override fun run() {
-                if (!active || spec !is BackgroundSpec.Slideshow) return
+                if (!active || budget.stillFrames || spec !is BackgroundSpec.Slideshow) return
                 if (slide?.interval(SystemClock.uptimeMillis()) == true) load(true)
                 postDelayed(this, spec.intervalMs.coerceAtLeast(1))
             }
@@ -382,16 +524,43 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
 
         init {
             for (child in group) addView(child, LayoutParams(-1, -1))
-            if (maskColor != 0) {
-                val mask = View(context).apply { setBackgroundColor(maskColor) }
-                addView(mask, maskIndex, LayoutParams(-1, -1))
-            }
+            maskView?.let { addView(it, maskIndex, LayoutParams(-1, -1)) }
             particles?.let {
+                it.setTag(0x76656c0a, true) // Theme decoration layer
                 addView(it, LayoutParams(-1, -1))
                 it.applyBudget(budget)
                 it.onHidden()
             }
             visibility = INVISIBLE
+        }
+
+        fun setAdaptiveParallax(wallpaper: ParallaxWallpaperView?) {
+            if (parallax === wallpaper) return
+            parallax?.let {
+                it.onArtworkLoaded = null
+                removeView(it)
+            }
+            parallax = wallpaper
+            wallpaper?.let {
+                (it.parent as? ViewGroup)?.removeView(it)
+                addView(it, maskIndex, LayoutParams(-1, -1))
+                it.onArtworkLoaded = {
+                    changed()
+                    scheduleAdaptiveMeasurement()
+                }
+            }
+            if (!closed) {
+                changed()
+                scheduleAdaptiveMeasurement()
+            }
+        }
+
+        fun setAdaptiveMask(alpha: Int): Boolean {
+            val color = veilColor(alpha)
+            if (layer.adaptiveDarkening == null || maskColor == color || maskView == null) return false
+            maskColor = color
+            maskView.setBackgroundColor(color)
+            return true
         }
 
         fun setActive(value: Boolean) {
@@ -400,9 +569,11 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
             if (value) {
                 motion.show(containerTiming)
                 particles?.onVisible()
-                if (slide?.open(SystemClock.uptimeMillis()) == true) load(true)
-                if (spec is BackgroundSpec.Slideshow && spec.advance == SlideAdvance.INTERVAL) {
-                    postDelayed(interval, spec.intervalMs.coerceAtLeast(1))
+                if (!budget.stillFrames) {
+                    if (slide?.open(SystemClock.uptimeMillis()) == true) load(true)
+                    if (spec is BackgroundSpec.Slideshow && spec.advance == SlideAdvance.INTERVAL) {
+                        postDelayed(interval, spec.intervalMs.coerceAtLeast(1))
+                    }
                 }
             } else {
                 removeCallbacks(interval)
@@ -510,6 +681,7 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
             shader = gradient?.let { gradient(it, w.toFloat(), h.toFloat()) }
             load(false)
             changed()
+            scheduleAdaptiveMeasurement()
         }
 
         private fun load(animateSlide: Boolean) {
@@ -524,6 +696,7 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
             val placement = imagePlacement
             val w = width
             val h = height
+            val decodeMotion = !budget.stillFrames
             val generationAtLoad = ++generation
             pending?.cancel(false)
             pending = RenderThreads.io.submit {
@@ -531,7 +704,7 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
                 var animated: AnimatedLayer? = null
                 var videoPaths = emptyList<String>()
                 try {
-                    if (spec is BackgroundSpec.Video) videoPaths = assets.paths(spec.asset)
+                    if (decodeMotion && spec is BackgroundSpec.Video) videoPaths = assets.paths(spec.asset)
                     if (asset != null) {
                         val mode = decodeMode(placement.scale)
                         val imageSpec = spec as? BackgroundSpec.Image
@@ -543,8 +716,11 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
                             val tile = if (placement.scale == ScaleMode.TILE) {
                                 BitmapShader(bitmap, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
                             } else null
-                            if (spec is BackgroundSpec.Animated) animated = AnimatedLayer.open(assets, path, w, h, mode, this)
-                            Picture(bitmap, DecodeMath.width(size).toFloat(), DecodeMath.height(size).toFloat(), tile)
+                            if (decodeMotion && spec is BackgroundSpec.Animated) animated = AnimatedLayer.open(assets, path, w, h, mode, this)
+                            val solidColor = if (layer.extendShortSolidImage && !foreground && imageSpec != null && tile == null) {
+                                bitmap.uniformOpaqueColor()
+                            } else null
+                            Picture(bitmap, DecodeMath.width(size).toFloat(), DecodeMath.height(size).toFloat(), tile, solidColor)
                         }
                     }
                 } catch (e: Exception) {
@@ -565,6 +741,7 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
                     syncPlayback()
                     invalidate()
                     changed()
+                    updateAdaptiveMask()
                     if (picture != null) pictureListeners.toList().forEach { it() }
                 }
             }
@@ -588,6 +765,7 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
                     if (crossfade == 1f) outgoing = null
                     invalidate()
                     changed(crossfade == 1f)
+                    if (crossfade == 1f) scheduleAdaptiveMeasurement()
                 }
                 start()
             }
@@ -601,13 +779,32 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
             else -> Placement()
         }
 
+        private var samplingVeil = false
+
+        fun drawBeforeVeil(canvas: Canvas) {
+            samplingVeil = true
+            try {
+                draw(canvas)
+            } finally {
+                samplingVeil = false
+            }
+        }
+
+        override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
+            if (samplingVeil && (child === maskView || child === particles || child is Layer && child.foreground)) {
+                return false
+            }
+            return super.drawChild(canvas, child, drawingTime)
+        }
+
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             drawOwn(canvas, 1f, false)
         }
 
-        fun drawBackdrop(canvas: Canvas, parentAlpha: Float, stable: Boolean = false) {
+        fun drawBackdrop(canvas: Canvas, parentAlpha: Float, stable: Boolean = false, forDarkening: Boolean = false) {
             if (stable && !active || !stable && (visibility != VISIBLE || alpha <= 0f)) return
+            if (forDarkening && foreground) return
             val saved = canvas.save()
             if (stable) {
                 canvas.translate(left.toFloat(), top.toFloat())
@@ -619,11 +816,25 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
             val opacity = if (stable) parentAlpha else parentAlpha * alpha
             drawOwn(canvas, opacity, true)
             for (index in group.indices) {
-                if (index == maskIndex && maskColor != 0) drawColor(canvas, maskColor, opacity)
-                group[index].drawBackdrop(canvas, opacity, stable)
+                if (index == maskIndex) drawWallpaperSurface(canvas, opacity, forDarkening)
+                group[index].drawBackdrop(canvas, opacity, stable, forDarkening)
             }
-            if (maskIndex == group.size && maskColor != 0) drawColor(canvas, maskColor, opacity)
+            if (maskIndex == group.size) drawWallpaperSurface(canvas, opacity, forDarkening)
             canvas.restoreToCount(saved)
+        }
+
+        private fun drawWallpaperSurface(canvas: Canvas, opacity: Float, forDarkening: Boolean) {
+            parallax?.takeIf { it.visibility == VISIBLE && it.alpha > 0f }?.let {
+                val alpha = (255 * opacity * it.alpha).roundToInt().coerceIn(0, 255)
+                if (alpha == 255) {
+                    it.draw(canvas)
+                } else if (alpha > 0) {
+                    val saved = canvas.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), alpha)
+                    it.draw(canvas)
+                    canvas.restoreToCount(saved)
+                }
+            }
+            if (!forDarkening && maskColor != 0) drawColor(canvas, maskColor, opacity)
         }
 
         private fun drawOwn(canvas: Canvas, opacity: Float, backdrop: Boolean) {
@@ -698,9 +909,47 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
                 canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
                 paint.shader = null
             } else {
-                canvas.drawBitmap(picture.bitmap, null, dest, paint)
+                drawStillBitmap(canvas, picture)
             }
             paint.colorFilter = null
+        }
+
+        private fun drawStillBitmap(canvas: Canvas, picture: Picture) {
+            val bitmap = picture.bitmap
+            val top = dest.top > .5f
+            val bottom = dest.bottom < height - .5f
+            if (foreground || spec !is BackgroundSpec.Image || !top && !bottom) {
+                canvas.drawBitmap(bitmap, null, dest, paint)
+                return
+            }
+            // A flat opaque picture can extend into the exposed area before the same window dim.
+            picture.solidColor?.let { color ->
+                val alpha = paint.alpha
+                paint.color = color
+                paint.alpha = alpha
+                canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+                return
+            }
+
+            // Fade the exposed edge into the underlay before the full-window dim is applied.
+            val fadeSize = minOf(shortImageFade, dest.height() / 2f)
+            if (fadeSize <= 0f) {
+                canvas.drawBitmap(bitmap, null, dest, paint)
+                return
+            }
+            val saved = canvas.saveLayer(dest, null)
+            canvas.drawBitmap(bitmap, null, dest, paint)
+            if (top) {
+                erase.shader = LinearGradient(0f, dest.top, 0f, dest.top + fadeSize,
+                    Color.TRANSPARENT, Color.BLACK, Shader.TileMode.CLAMP)
+                canvas.drawRect(dest.left, dest.top, dest.right, dest.top + fadeSize, erase)
+            }
+            if (bottom) {
+                erase.shader = LinearGradient(0f, dest.bottom - fadeSize, 0f, dest.bottom,
+                    Color.BLACK, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+                canvas.drawRect(dest.left, dest.bottom - fadeSize, dest.right, dest.bottom, erase)
+            }
+            canvas.restoreToCount(saved)
         }
 
         // AnimatedImageDrawable also schedules its native updates; only the capped frame loop invalidates this View.
@@ -712,6 +961,7 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
             setActive(false)
             stopMotions()
             closed = true
+            setAdaptiveParallax(null)
             pending?.cancel(false)
             particles?.release()
             animation?.setRunning(false)
@@ -726,4 +976,21 @@ internal fun decodeMode(mode: ScaleMode): FitMode = when (mode) {
     ScaleMode.TILE, ScaleMode.NONE -> FitMode.NATIVE
     ScaleMode.SCROLL -> FitMode.WIDTH
     else -> FitMode.FILL
+}
+
+/** Return the terminal visible child only when the list exposes room below it. */
+fun ViewGroup.wallpaperTailRow(): View? {
+    if (!isLaidOut || !isShown || canScrollVertically(1)) return null
+    var lowest: View? = null
+    var bottom = Int.MIN_VALUE
+    for (index in 0 until childCount) {
+        val child = getChildAt(index)
+        if (child.visibility != View.VISIBLE || child.height == 0 || child.alpha == 0f) continue
+        val childBottom = child.bottom + child.translationY.roundToInt() - scrollY
+        if (childBottom > bottom) {
+            lowest = child
+            bottom = childBottom
+        }
+    }
+    return lowest?.takeIf { bottom in 1 until height }
 }

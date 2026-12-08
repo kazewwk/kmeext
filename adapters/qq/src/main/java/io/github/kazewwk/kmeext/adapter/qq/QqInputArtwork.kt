@@ -1,23 +1,35 @@
 package io.github.kazewwk.kmeext.adapter.qq
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ObjectAnimator
+import android.app.Activity
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
-import android.graphics.drawable.DrawableWrapper
 import android.graphics.drawable.InsetDrawable
 import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.ImageView
 import android.widget.TextView
+import io.github.kazewwk.kmeext.engine.Feature
+import io.github.kazewwk.kmeext.engine.HookCallbacks
 import io.github.kazewwk.kmeext.engine.WindowStylers
+import io.github.kazewwk.kmeext.engine.darkPanelColor
+import android.graphics.LightingColorFilter
+import io.github.kazewwk.kmeext.render.ArtworkDrawable
 import io.github.kazewwk.kmeext.render.StateDrawableFactory
 import io.github.kazewwk.kmeext.render.VisualStates
 import io.github.kazewwk.kmeext.theme.model.Background
+import io.github.kazewwk.kmeext.theme.model.ThemeColor
 import io.github.kazewwk.kmeext.theme.model.IconSpec
+import io.github.kazewwk.kmeext.theme.model.StateValue
 import io.github.kazewwk.kmeext.theme.model.Tint
 import io.github.kazewwk.kmeext.theme.model.VisualState
 import kotlin.math.roundToInt
@@ -33,7 +45,7 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
 
     fun apply(styler: WindowStylers, signals: QqViewSignals, icons: Map<String, IconSpec>) {
         val theme = runtime.theme((signals.inputIcons ?: signals.edit)?.context)
-        val module = theme?.model?.layout?.get("main")?.kmeerModule
+        val module = theme?.model?.layout?.get("chat")?.kmeerModule ?: theme?.model?.layout?.get("main")?.kmeerModule
         val strip = signals.inputIcons
         strip?.tree()?.filterIsInstance<ImageView>()?.forEach(images::restore)
         if (strip != null) {
@@ -57,44 +69,88 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
                 } else themeIcon
                 if (artwork == null) return@mapNotNull null
                 val bounds = nativeGlyphBounds(view)
-                Triple(view, artwork, minOf(bounds.width(), bounds.height()).takeIf { it > 0 }
-                    ?: minOf(view.width, view.height))
+                val size = minOf(bounds.width(), bounds.height()).takeIf { it > 0 } ?: minOf(view.width, view.height)
+                InputGlyph(view, artwork, size)
             }
-            val glyphSize = replacements.minOfOrNull { it.third } ?: 0
+            val glyphSize = replacements.minOfOrNull { it.size } ?: 0
             if (glyphSize > 0) {
                 for ((view, artwork) in replacements) {
+                    val originalTint = view.imageTintList
+                    val originalFilter = view.colorFilter
+                    view.imageTintList = null
+                    view.clearColorFilter()
                     images.override(view, QqGlyphDrawable(artwork, glyphSize), image = true)
-                    styler.onVisualRestore(view, "qq:inputIcon") { images.restore(it) }
+                    styler.onVisualRestore(view, "qq:inputIcon") {
+                        images.restore(it)
+                        val icon = it as ImageView
+                        icon.imageTintList = originalTint
+                        icon.colorFilter = originalFilter
+                    }
                 }
             }
             if (theme?.dark == true && module == null) {
                 val tint = theme.model.components.inputBar?.iconTint
                 val colors = (tint as? Tint.Color)?.color ?: theme.model.tokens.colors["icon"]
                 if (tint != Tint.None && colors != null) {
-                    candidates.forEach { (icon, _, _) -> styler.readableIconTint(icon, colors) }
+                    candidates.filter { (icon, _, _) -> replacements.none { it.view === icon } }
+                        .forEach { (icon, _, _) ->
+                            if (icon.drawable?.isMonochrome() != false) styler.readableIconTint(icon, colors)
+                        }
                 }
             }
         }
 
         val send = signals.send as? TextView ?: return
-        if (send.hasQqSendIcon()) return
-        val artwork = icons["input.send"]?.let { drawable(send, it, sendStates = true) } ?: return
+        if (module == null && send.hasQqSendIcon()) return
+        val sendSpec = icons["input.send"]
+        val artwork = sendSpec?.let { drawable(send, it, sendStates = true) }
+        if (artwork == null) {
+            if (theme != null && module != null) {
+                val accent = theme.model.color("accent") ?: ThemeColor(0xfff57882.toInt())
+                styler.bars.restore(send)
+                styler.background(send, Background.Color(accent), 8f)
+                val ink = ThemeColor(qqReadableColor(Color.WHITE, accent.argb))
+                styler.text(send, StateValue(ink))
+                val nativeIcons = send.compoundDrawables.filterNotNull()
+                if (nativeIcons.isNotEmpty() && nativeIcons.all { it.isMonochrome() }) {
+                    styler.tint(send, ColorStateList.valueOf(ink.argb))
+                }
+            }
+            return
+        }
         // The bar's text binding can reapply its foreground on the next wallpaper frame.
         // Move both the label and background to artwork ownership only after decoding succeeds.
         styler.bars.restore(send)
         val colors = send.textColors
         val contentDescription = send.contentDescription
         val density = send.resources.displayMetrics.density
-        val kmeer = runtime.theme(send.context)?.model?.layout?.get("main")?.kmeerModule
-        val padding = if (kmeer == "hana") 0 else (density * 3).roundToInt()
-        val graphic = QqGlyphDrawable(artwork, 0, padding, square = kmeer == "hana")
+        val padding = if (module == "hana") 0 else (density * 3).roundToInt()
+        val graphic = QqGlyphDrawable(artwork, 0, padding, square = module == "hana")
+        if (theme != null && module in setOf("breeze", "ocha", "rrine", "hana")) {
+            val row = signals.inputBar
+            if (row != null && send.visibleOnScreen()) {
+                val area = row.boundsOf(send)
+                if (Rect(0, 0, row.width, row.height).contains(area)) {
+                    val plate = GradientDrawable().apply {
+                        setColor(theme.darkPanelColor(runtime.assets()?.snapshot?.light))
+                        cornerRadius = send.dp(10).toFloat()
+                    }
+                    styler.layerOnBackground(row, InsetDrawable(plate, area.left, area.top,
+                        row.width - area.right, row.height - area.bottom), key = "qq:sendPlate")
+                }
+            }
+        }
+        val nativeTint = send.backgroundTintList
+        send.backgroundTintList = null
+        styler.onVisualRestore(send, "qq:sendBackgroundTint") { it.backgroundTintList = nativeTint }
         styler.backgroundDrawable(send, graphic)
         if (send.background !== graphic) return
+        if (module != null) styler.tint(send, ColorStateList.valueOf(Color.TRANSPARENT))
 
         // QUIButton can refresh its native text color or switch to a compound icon.
         val observer = send.viewTreeObserver
         val onPreDraw = ViewTreeObserver.OnPreDrawListener {
-            if (send.background !== graphic || send.hasQqSendIcon()) styler.bars.restore(send)
+            if (send.background !== graphic || module == null && send.hasQqSendIcon()) styler.bars.restore(send)
             else if (send.currentTextColor != Color.TRANSPARENT) send.setTextColor(Color.TRANSPARENT)
             true
         }
@@ -109,23 +165,15 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
         if (contentDescription.isNullOrBlank()) send.contentDescription = send.text
     }
 
-    fun field(styler: WindowStylers, signals: QqViewSignals, fill: Background) {
+    fun field(styler: WindowStylers, signals: QqViewSignals, fill: Background, radius: Float, darkSurface: Int?) {
         val row = signals.inputBar ?: return
         val editor = signals.edit ?: return
         val send = signals.send ?: return
         if (!editor.visibleOnScreen() || !send.visibleOnScreen()) return
-        val artwork = styler.drawable(row, fill) ?: return
-        val origin = IntArray(2)
-        row.getLocationInWindow(origin)
-        fun bounds(child: View): Rect {
-            val xy = IntArray(2)
-            child.getLocationInWindow(xy)
-            val left = xy[0] - origin[0]
-            val top = xy[1] - origin[1]
-            return Rect(left, top, left + child.width, top + child.height)
-        }
-        val editorBounds = bounds(editor)
-        val sendBounds = bounds(send)
+        val artwork = styler.drawable(row, fill, radius, fitFixedRegions = true) ?: return
+        if (darkSurface != null) artwork.colorFilter = LightingColorFilter(darkSurface, 0)
+        val editorBounds = row.boundsOf(editor)
+        val sendBounds = row.boundsOf(send)
         if (maxOf(editorBounds.top, sendBounds.top) >= minOf(editorBounds.bottom, sendBounds.bottom)) return
         val capsule = Rect(editorBounds).apply { union(sendBounds) }
         if (!Rect(0, 0, row.width, row.height).contains(capsule)) return
@@ -133,6 +181,16 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
             row.width - capsule.right, row.height - capsule.bottom))
         styler.background(editor, Background.None)
     }
+
+    private fun View.boundsOf(child: View): Rect {
+        val origin = IntArray(2).also(::getLocationInWindow)
+        val point = IntArray(2).also(child::getLocationInWindow)
+        val left = point[0] - origin[0]
+        val top = point[1] - origin[1]
+        return Rect(left, top, left + child.width, top + child.height)
+    }
+
+    private data class InputGlyph(val view: ImageView, val artwork: Drawable, val size: Int)
 
     private fun builtIn(view: View, module: String, key: String): Drawable? {
         val slot = shortcuts[key] ?: return null
@@ -147,13 +205,36 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
         fun image(state: VisualState) = (spec.forState(state) as? IconSpec.Image)?.src?.let { runtime.image(view, it) }
         val normal = image(VisualState.NORMAL) ?: return null
         if (spec !is IconSpec.States && !sendStates) return normal
-        val disabled = image(VisualState.DISABLED)?.also {
-            if (sendStates && spec.forState(VisualState.DISABLED) == spec.forState(VisualState.NORMAL)) it.alpha = 120
-        } ?: if (sendStates) return null else null
+        val disabled = image(VisualState.DISABLED)
         return StateDrawableFactory.drawables(
             VisualStates(normal, image(VisualState.PRESSED), image(VisualState.SELECTED), disabled)
         )
     }
+}
+
+/** An authored bitmap with multiple pigments keeps its entire palette. */
+internal fun Drawable.isMonochrome(): Boolean {
+    val bitmap = (current as? BitmapDrawable)?.bitmap ?: return true
+    val row = IntArray(bitmap.width)
+    var first: Int? = null
+    var grey = true
+    var uniform = true
+    for (y in 0 until bitmap.height) {
+        bitmap.getPixels(row, 0, bitmap.width, 0, y, bitmap.width, 1)
+        for (pixel in row) {
+            if (Color.alpha(pixel) < 128) continue
+            val r = Color.red(pixel)
+            val g = Color.green(pixel)
+            val b = Color.blue(pixel)
+            if (maxOf(r, g, b) - minOf(r, g, b) > 3) grey = false
+            val base = first
+            if (base == null) first = pixel
+            else if (maxOf(kotlin.math.abs(r - Color.red(base)), kotlin.math.abs(g - Color.green(base)),
+                    kotlin.math.abs(b - Color.blue(base))) > 5) uniform = false
+            if (!grey && !uniform) return false
+        }
+    }
+    return true
 }
 
 internal fun TextView.hasQqSendIcon(): Boolean =
@@ -184,11 +265,16 @@ internal fun nativeGlyphBounds(view: ImageView): Rect {
 }
 
 /** Ignores the replacement file's intrinsic dimensions when QQ uses CENTER or CENTER_INSIDE. */
-internal class QqGlyphDrawable(private val artwork: Drawable, private val glyphSize: Int, private val inset: Int = 0,
-                               private val square: Boolean = false) :
-    DrawableWrapper(artwork) {
-    override fun getIntrinsicWidth() = glyphSize.takeIf { it > 0 } ?: super.getIntrinsicWidth()
-    override fun getIntrinsicHeight() = glyphSize.takeIf { it > 0 } ?: super.getIntrinsicHeight()
+internal class QqGlyphDrawable(
+    private val artwork: Drawable, private val glyphSize: Int, private val inset: Int = 0,
+    private val square: Boolean = false,
+) : ArtworkDrawable(artwork) {
+    private val drawArea = Rect()
+
+    override fun getIntrinsicWidth() = glyphSize.takeIf { it > 0 } ?: -1
+    override fun getIntrinsicHeight() = intrinsicWidth
+    override fun getMinimumWidth() = glyphSize
+    override fun getMinimumHeight() = glyphSize
     override fun getCurrent(): Drawable = artwork.current
 
     override fun draw(canvas: Canvas) {
@@ -202,8 +288,137 @@ internal class QqGlyphDrawable(private val artwork: Drawable, private val glyphS
         if (scale <= 0f) return
         val left = bounds.exactCenterX() - width * scale / 2
         val top = bounds.exactCenterY() - height * scale / 2
-        artwork.setBounds(left.roundToInt(), top.roundToInt(),
+        drawArea.set(left.roundToInt(), top.roundToInt(),
             (left + width * scale).roundToInt(), (top + height * scale).roundToInt())
+        artwork.bounds = drawArea
         super.draw(canvas)
     }
 }
+
+/** Ported from Kmeer (red.lolita.aoba) with the author's permission. */
+internal class QqChatLab(private val runtime: QqRuntime) {
+    fun install() {
+        installShortcutSlot()
+        val callbacks = HookCallbacks(before = { call ->
+            val send = call.receiver as? View ?: return@HookCallbacks
+            if (!send.isEnabled || !send.isType("${QqFinders.AIO}.input.AIOInputSendBtn")) return@HookCallbacks
+            val activity = send.context.activity() ?: return@HookCallbacks
+            val ctx = runtime.ctx
+            if (ctx.pages.page(activity).key != "chat" || ctx.theme(activity) == null) return@HookCallbacks
+            val signals = QqViewSignals(activity)
+            if (send !== signals.send) return@HookCallbacks
+            if (qqOpenVoice(ctx.kmeerLab.resolve().chat?.longPressSendVoice == true, signals.inputIcons)) {
+                call.returnEarly(true)
+            }
+        })
+        for (params in listOf(emptyArray(), arrayOf(Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!))) {
+            runtime.hook(View::class.java.getMethod("performLongClick", *params), Feature.ADAPTATION, callbacks)
+        }
+    }
+
+    private fun installShortcutSlot() {
+        val pack = "${QqFinders.NT}.aio.shortcutbar"
+        val slot = runtime.named("$pack.c", "d", IntArray::class.java) ?: return
+        if (slot.returnType.name != "$pack.a") return
+        val fields = QqReflect.load(runtime.ctx.hostClassLoader, "$pack.b") ?: return
+        runtime.hook(slot, Feature.ICONS, HookCallbacks(before = { call ->
+            val model = runtime.ctx.themes.current?.view(false)?.model ?: return@HookCallbacks
+            if ((model.layout["chat"]?.kmeerModule ?: model.layout["main"]?.kmeerModule) == null) return@HookCallbacks
+            fun read(name: String) = fields.getDeclaredField(name).apply { isAccessible = true }.get(null) as? IntArray
+            val video = read("k")
+            val packet = read("d")
+            if (video != null && packet != null && call.args.firstOrNull() === video) call.args[0] = packet
+        }))
+    }
+
+    fun apply(activity: Activity, signals: QqViewSignals) {
+        val ctx = runtime.ctx
+        val theme = ctx.theme(activity) ?: return
+        val lab = ctx.kmeerLab.resolve()
+        val kmeer = (theme.model.layout["chat"]?.kmeerModule ?: theme.model.layout["main"]?.kmeerModule) != null
+        ctx.style(activity, Feature.ADAPTATION) { styler ->
+            val send = signals.send
+            val voice = qqInputControl(signals.inputIcons, "input.voice")
+            if (lab.chat?.longPressSendVoice != false && send != null && !send.isLongClickable && voice != null) {
+                send.isLongClickable = true
+                styler.onVisualRestore(send, "qq:sendLongClick") { it.isLongClickable = false }
+            }
+            val hint = lab.chat?.inputHint?.takeIf(String::isNotEmpty) ?: if (kmeer) {
+                theme.model.components.inputField?.hintText?.get()?.takeIf(String::isNotEmpty) ?: "请输入消息内容…"
+            } else null
+            hint?.let { hint ->
+                signals.edit?.let { editor ->
+                    val original = editor.hint
+                    styler.onVisualRestore(editor, "qq:inputHint") {
+                        val input = it as TextView
+                        if (input.hint?.toString() == hint) input.hint = original
+                    }
+                    editor.hint = hint
+                }
+            }
+            if (kmeer) {
+                signals.edit?.let { editor ->
+                    val original = editor.highlightColor
+                    editor.highlightColor = 0x66f57882
+                    styler.onVisualRestore(editor, "qq:selectionColor") { (it as TextView).highlightColor = original }
+                }
+                val input = signals.inputBar
+                signals.blurWrappers.filter { blur ->
+                    input != null && blur.parents().any { it === input } &&
+                        blur.tree().none { it === signals.edit || it === signals.send || it.isClickable }
+                }.forEach { styler.hideChatPaint(it) }
+                signals.notificationContainer?.tree()?.filter {
+                    it.javaClass.simpleName == "AIONotificationBlurView"
+                }?.forEach { styler.hideChatPaint(it) }
+                signals.notificationList?.tree()?.filterIsInstance<TextView>()?.forEach { label ->
+                    styler.background(label, Background.None)
+                    val color = if (theme.dark) 0xfff3f1f6.toInt() else 0xff444444.toInt()
+                    styler.kmeerText(label, StateValue(ThemeColor(color)), minimumRatio = 4.5)
+                }
+            }
+            if (lab.display?.cameraEntry == false) {
+                qqInputControl(signals.inputIcons, "input.camera")?.takeIf { it.visibility == View.VISIBLE }
+                    ?.let { styler.fadeOutCamera(it) }
+            }
+        }
+    }
+}
+
+private fun WindowStylers.fadeOutCamera(camera: View) {
+    val alpha = camera.alpha
+    val enabled = camera.isEnabled
+    var restored = false
+    val fade = ObjectAnimator.ofFloat(camera, View.ALPHA, alpha, 0f).apply {
+        duration = 200L
+        addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                if (!restored && camera.visibility == View.VISIBLE) camera.visibility = View.INVISIBLE
+            }
+        })
+    }
+    onVisualRestore(camera, "qq:cameraEntry") {
+        restored = true
+        fade.cancel()
+        if (it.visibility == View.INVISIBLE) it.visibility = View.VISIBLE
+        it.alpha = alpha
+        it.isEnabled = enabled
+    }
+    camera.isEnabled = false
+    fade.start()
+}
+
+private fun WindowStylers.hideChatPaint(view: View) {
+    val alpha = view.alpha
+    onVisualRestore(view, "qq:hideChatPaint") { if (it.alpha == 0f) it.alpha = alpha }
+    view.alpha = 0f
+}
+
+private fun qqInputControl(strip: android.view.ViewGroup?, key: String): View? =
+    QqIcons.inputTargets(strip, emptyList()).filter { it.key == key }.mapNotNull { target ->
+        target.view.parents().takeWhile { it !== strip }.firstOrNull(View::hasOnClickListeners)
+    }.distinct().singleOrNull()
+
+internal fun qqOpenVoice(enabled: Boolean, strip: android.view.ViewGroup?): Boolean =
+    enabled && qqInputControl(strip, "input.voice")
+        ?.takeIf { it.isEnabled && it.visibleOnScreen() }
+        ?.performClick() == true

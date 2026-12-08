@@ -3,6 +3,7 @@ package io.github.kazewwk.kmeext.manager.data
 import android.content.Context
 import android.net.Uri
 import io.github.kazewwk.kmeext.manager.api.HostApp
+import io.github.kazewwk.kmeext.manager.api.KmeerLabItem
 import io.github.kazewwk.kmeext.manager.api.MixLayer
 import io.github.kazewwk.kmeext.manager.api.PreviewAssets
 import io.github.kazewwk.kmeext.manager.api.PublishState
@@ -10,8 +11,12 @@ import io.github.kazewwk.kmeext.manager.api.ResolvedPreview
 import io.github.kazewwk.kmeext.manager.api.Scheme
 import io.github.kazewwk.kmeext.manager.api.SchemeRepository
 import io.github.kazewwk.kmeext.manager.api.SubThemeExport
+import io.github.kazewwk.kmeext.manager.api.UserAssetImport
 import io.github.kazewwk.kmeext.manager.api.UserAssetKind
 import io.github.kazewwk.kmeext.manager.api.ValidationIssue
+import io.github.kazewwk.kmeext.manager.api.usesTheme
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import io.github.kazewwk.kmeext.theme.AssetLocation
 import io.github.kazewwk.kmeext.theme.BundleWriter
 import io.github.kazewwk.kmeext.theme.LoadedTheme
@@ -28,7 +33,9 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
@@ -41,6 +48,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.File
+import java.io.OutputStream
 import java.nio.file.Files
 
 internal class DefaultSchemeRepository(
@@ -56,24 +64,41 @@ internal class DefaultSchemeRepository(
     private val stored = file.readJson()
     private val _active = MutableStateFlow(stored?.let(::decodeScheme) ?: defaultScheme())
     override val active = _active.asStateFlow()
+    private val _labOverridesReset = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    override val labOverridesReset = _labOverridesReset.asSharedFlow()
+    private var publishBlocked = stored?.flag("publishBlocked") == true
+    private val cleanupRequests = AtomicInteger()
+    private val cleanupEpoch = AtomicLong()
+    override val previewRevision = library.revision
     private val _publish = MutableStateFlow<PublishState>(PublishState.Idle)
     override val publish = _publish.asStateFlow()
     private val _liveSync = MutableStateFlow(stored?.flag("liveSync") ?: false)
     override val liveSync = _liveSync.asStateFlow()
     private val publishing = Mutex()
+    val kmeerLab = DefaultKmeerLabRepository(root, library.lock, delivery, io, ::publishPendingLab)
     private var cachedRevision = -1L
     private var observedRevision = 0L
     private var selectedSubTheme = stored?.text("selectedSubTheme")
     private val previews = mutableMapOf<Pair<HostApp, Boolean>, ResolvedPreview>()
 
     init {
+        val retiredScheduleFile = File(root, "rotation.json")
+        if (retiredScheduleFile.isFile) {
+            // Carry forward the cleanup fence before discarding the retired state file.
+            if (stored?.flag("publishBlocked") == null &&
+                resultOf { retiredScheduleFile.readJson()?.flag("publishBlocked") }.getOrNull() == true
+            ) {
+                store(_active.value, _liveSync.value, blocked = true)
+            }
+            retiredScheduleFile.delete()
+        }
+        library.isActiveTheme = { id -> _active.value.usesTheme(id) || id in delivery.publishedThemeIds() }
         observeLibrary(worker)
         startLiveSync(worker)
     }
 
     private fun observeLibrary(worker: CoroutineScope) = worker.launch {
         library.initialize()
-        var firstObservation = true
         library.revision.collect { revision ->
             val publishKmeerUpdate = synchronized(library.lock) {
                 val repo = library.repository()
@@ -89,11 +114,10 @@ internal class DefaultSchemeRepository(
                     observedRevision = revision
                     previews.clear()
                     cachedRevision = revision
-                    if (repaired == current && (!firstObservation || changed.isNotEmpty())) _active.value = current.touched()
                 }
-                firstObservation = false
-                !_liveSync.value && (migrated != null || changed.isNotEmpty() &&
-                    resultOf { resolve(repaired, repo).sources.any { it.id in changed } }.getOrDefault(false))
+                (migrated != null && !_liveSync.value) || changed.isNotEmpty() && resultOf {
+                    resolve(repaired, repo).sources.any { it.id in changed }
+                }.getOrDefault(false)
             }
             if (publishKmeerUpdate) publish(PublishReason.KMEER_UPDATE)
         }
@@ -129,15 +153,20 @@ internal class DefaultSchemeRepository(
     }
 
     override suspend fun useTheme(themeId: String): Result<Unit> = ioResult(io) {
-        synchronized(library.lock) {
-            val repo = library.repository()
-            val theme = repo.find(themeId) ?: error("找不到主题 $themeId")
-            val base = baseOf(theme, repo)
-            val layers = if (theme != base) listOf(MixLayer(theme.id)) else emptyList()
-            val new = _active.value.copy(name = theme.manifest.name(), baseId = base.id, layers = layers,
-                overrides = emptyJson, perConversation = emptyMap()).touched()
-            store(new, _liveSync.value, theme.id.takeIf { theme != base })
-        }
+        synchronized(library.lock) { selectTheme(themeId) }
+    }
+
+    private fun selectTheme(themeId: String) {
+        val repo = library.repository()
+        val theme = repo.find(themeId) ?: error("找不到主题 $themeId")
+        val base = baseOf(theme, repo)
+        val current = _active.value
+        val selection = theme.id.takeIf { theme != base }
+        val layers = if (selection == null) emptyList() else listOf(MixLayer(selection))
+        val new = current.copy(name = theme.manifest.name(), baseId = base.id, layers = layers,
+            overrides = emptyJson, perConversation = emptyMap()).touched()
+        store(new, _liveSync.value, selection,
+            resetLab = new.baseId != current.baseId || selection != selectedFor(current))
     }
 
     override suspend fun update(transform: (Scheme) -> Scheme): Result<Scheme> = ioResult(io) {
@@ -149,7 +178,9 @@ internal class DefaultSchemeRepository(
             check(next.layers.all { repo.find(it.themeId) != null }) { "方案包含未安装的主题" }
             next.profile()
             if (next.copy(updatedAtMillis = current.updatedAtMillis) == current) current else {
-                next.copy(updatedAtMillis = current.updatedAtMillis).touched().also { store(it, _liveSync.value, selectedFor(it)) }
+                next.copy(updatedAtMillis = current.updatedAtMillis).touched().also {
+                    store(it, _liveSync.value, selectedFor(it), resetLab = it.baseId != current.baseId)
+                }
             }
         }
     }
@@ -157,45 +188,83 @@ internal class DefaultSchemeRepository(
     override suspend fun importUserAsset(source: Uri, kind: UserAssetKind): Result<String> =
         ioResult(io) { assets.import(source, kind) }
 
+    override suspend fun <T> importUserAssets(sources: List<UserAssetImport>, build: (List<String>) -> T): Result<T> =
+        resultOf { assets.importBatch(sources, io, build) }
+
+
     override suspend fun publishNow(): Result<Unit> = publish(PublishReason.MANUAL)
 
-    private enum class PublishReason { MANUAL, LIVE_SYNC, KMEER_UPDATE }
+    suspend fun publishPendingLab() {
+        publish(PublishReason.LAB_CHANGE)
+    }
 
-    private suspend fun publish(reason: PublishReason): Result<Unit> = publishing.withLock {
-        val enabled = when (reason) {
-            PublishReason.MANUAL -> true
-            PublishReason.LIVE_SYNC -> _liveSync.value
-            PublishReason.KMEER_UPDATE -> !_liveSync.value && !delivery.bundleWasCleared()
-        }
-        if (!enabled) return@withLock Result.success(Unit)
-        _publish.value = PublishState.Building
-        try {
-            val published = ioResult(io) {
-                synchronized(library.lock) {
-                    val repo = library.repository()
-                    val resolved = resolve(repair(_active.value, repo), repo)
-                    delivery.publishBundle { version, target ->
-                        BundleWriter.write(resolved, target.toPath(), bundleVersion = version)
+    private enum class PublishReason { MANUAL, LIVE_SYNC, KMEER_UPDATE, LAB_CHANGE }
+
+    private suspend fun publish(reason: PublishReason): Result<Unit> {
+        val epoch = cleanupEpoch.get()
+        if (cleanupRequests.get() != 0) return Result.success(Unit)
+        return publishing.withLock {
+            try {
+                val result = ioResult(io) {
+                    synchronized(library.lock) {
+                        fun canWrite() = cleanupRequests.get() == 0 && cleanupEpoch.get() == epoch
+                        if (!canWrite() || ((publishBlocked || delivery.bundleWasCleared()) && reason != PublishReason.MANUAL)) {
+                            return@synchronized null
+                        }
+                        val enabled = when (reason) {
+                            PublishReason.LIVE_SYNC -> _liveSync.value
+                            PublishReason.LAB_CHANGE -> _liveSync.value && kmeerLab.pendingPublish.value
+                            PublishReason.MANUAL, PublishReason.KMEER_UPDATE -> true
+                        }
+                        if (!enabled) return@synchronized null
+                        val repo = library.repository()
+                        val resolved = resolve(repair(_active.value, repo), repo)
+                        val lab = kmeerLab.settings.value
+                        _publish.value = PublishState.Building
+                        val published = delivery.publishBundle(lab, validate = {
+                            check(canWrite()) { "正在清理宿主交付" }
+                        }) { version, target ->
+                            BundleWriter.write(resolved, target.toPath(), bundleVersion = version, kmeerLab = lab)
+                        }
+                        if (publishBlocked) {
+                            store(_active.value, _liveSync.value, blocked = false)
+                        }
+                        kmeerLab.refreshPending()
+                        published
                     }
                 }
+                result.fold(
+                    onSuccess = { published ->
+                        if (published != null) _publish.value = PublishState.Published(published.atMillis, published.version, published.bytes)
+                    },
+                    onFailure = { _publish.value = PublishState.Failed(it.message ?: "发布方案失败") },
+                )
+                result.map { Unit }
+            } finally {
+                if (_publish.value == PublishState.Building) _publish.value = PublishState.Idle
             }
-            _publish.value = published.fold(
-                onSuccess = { PublishState.Published(it.atMillis, it.version, it.bytes) },
-                onFailure = { PublishState.Failed(it.message ?: "发布方案失败") },
-            )
-            published.map { Unit }
-        } finally {
-            if (_publish.value == PublishState.Building) _publish.value = PublishState.Idle
         }
     }
 
-    suspend fun cleanupHosts(): Result<Unit> = publishing.withLock {
-        ioResult(io) {
-            synchronized(library.lock) {
-                if (_liveSync.value) store(_active.value, false)
-                delivery.cleanupHosts()
-                _publish.value = PublishState.Idle
+    suspend fun cleanupHosts(): Result<Unit> {
+        cleanupRequests.incrementAndGet()
+        cleanupEpoch.incrementAndGet()
+        try {
+            return publishing.withLock {
+                ioResult(io) {
+                    synchronized(library.lock) {
+                        store(_active.value, live = false, blocked = true)
+                        try {
+                            delivery.cleanupHosts()
+                        } finally {
+                            kmeerLab.refreshPending()
+                        }
+                        _publish.value = PublishState.Idle
+                    }
+                }
             }
+        } finally {
+            cleanupRequests.decrementAndGet()
         }
     }
 
@@ -275,12 +344,26 @@ internal class DefaultSchemeRepository(
         }
     }
 
-    private fun store(scheme: Scheme, live: Boolean, selection: String? = selectedSubTheme) {
-        file.writeJson(encodeScheme(scheme, live, selection))
+    private fun store(
+        scheme: Scheme, live: Boolean, selection: String? = selectedSubTheme, blocked: Boolean = publishBlocked,
+        resetLab: Boolean = false,
+    ) {
+        val previous = if (resetLab) file.readJson() else null
+        file.writeJson(encodeScheme(scheme, live, selection, blocked))
+        val labChanged = try {
+            resetLab && kmeerLab.reset(THEME_SWITCH_LAB_ITEMS)
+        } catch (failure: Exception) {
+            resultOf {
+                if (previous == null) Files.deleteIfExists(file.toPath()) else file.writeJson(previous)
+            }.exceptionOrNull()?.let(failure::addSuppressed)
+            throw failure
+        }
+        publishBlocked = blocked
         if (scheme != _active.value || selection != selectedSubTheme) previews.clear()
         selectedSubTheme = selection
         _active.value = scheme
         _liveSync.value = live
+        if (labChanged) _labOverridesReset.tryEmit(Unit)
     }
 
     private class ResolvedAssets(private val entries: Map<String, AssetLocation>) : PreviewAssets {
@@ -289,9 +372,26 @@ internal class DefaultSchemeRepository(
         }.getOrNull()
 
         override fun exists(path: String) = entries[path]?.let { it.source.exists(it.path) } ?: false
+        override fun size(path: String): Long? = entries[path]?.let { it.source.size(it.path) }
+        override fun copyTo(path: String, output: OutputStream): Long =
+            entries[path]?.let { it.source.copyTo(it.path, output) } ?: error("找不到素材 $path")
+
         override fun editorReference(path: String): String? = entries[path]?.toString()
     }
 }
+
+// The nine preferences removed by Kmeer AbstractC1901.m3899.
+private val THEME_SWITCH_LAB_ITEMS = listOf(
+    KmeerLabItem.BUBBLE_MARGIN_TOP,
+    KmeerLabItem.BUBBLE_MARGIN_BOTTOM,
+    KmeerLabItem.BUBBLE_MARGIN_LEFT,
+    KmeerLabItem.BUBBLE_MARGIN_RIGHT,
+    KmeerLabItem.BLUR_CHAT,
+    KmeerLabItem.BLUR_HOME,
+    KmeerLabItem.BLUR_SIDE,
+    KmeerLabItem.BLUR_OTHER,
+    KmeerLabItem.EGG_KEYWORDS,
+)
 
 private fun Scheme.touched() = copy(updatedAtMillis = maxOf(System.currentTimeMillis(), updatedAtMillis + 1))
 private fun defaultScheme() = Scheme("棱镜玻璃", DEFAULT_THEME, emptyList(), emptyJson, emptyMap(), 0)
@@ -301,7 +401,9 @@ private fun Scheme.profile() = MixProfile(
     overrides, JsonObject(perConversation),
 )
 
-private fun encodeScheme(scheme: Scheme, live: Boolean, selectedSubTheme: String?) = buildJsonObject {
+private fun encodeScheme(
+    scheme: Scheme, live: Boolean, selectedSubTheme: String?, publishBlocked: Boolean,
+) = buildJsonObject {
     put("format", 1)
     put("name", scheme.name)
     put("base", scheme.baseId)
@@ -316,6 +418,7 @@ private fun encodeScheme(scheme: Scheme, live: Boolean, selectedSubTheme: String
     put("perConversation", JsonObject(scheme.perConversation))
     put("updatedAtMillis", scheme.updatedAtMillis)
     put("liveSync", live)
+    put("publishBlocked", publishBlocked)
     selectedSubTheme?.let { put("selectedSubTheme", it) }
 }
 

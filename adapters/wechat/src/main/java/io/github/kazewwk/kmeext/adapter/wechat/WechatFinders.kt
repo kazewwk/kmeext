@@ -7,11 +7,12 @@ import org.luckypray.dexkit.query.matchers.MethodMatcher
 
 /** UI anchors from docs/research/wechat.md, verified against the original APK with DexKit. */
 object WechatFinders {
-    const val VERSION = 1
+    const val VERSION = 2
     private const val MM = "com.tencent.mm"
     private const val VIEW = "android.view.View"
     private const val GROUP = "android.view.ViewGroup"
     private const val DRAW = "android.graphics.Canvas"
+    private const val BOUNCE = "$MM.ui.widget.pulldown.WeUIBounceViewV2"
     private const val FROST = "$MM.ui.FrostedContentView"
     private const val FRAGMENT = "$MM.ui.chatting.ChattingUIFragment"
     private const val FRAGMENT_BASE = "$MM.ui.chatting.BaseChattingUIFragment"
@@ -148,8 +149,28 @@ object WechatFinders {
                 usingEqStrings("MicroMsg.MMPopupWindow")
             }
         },
-        known("transparent.bounceColor", "下拉回弹背景", "$MM.ui.widget.pulldown.WeUIBounceViewV2", "setBgColor", "void", "int"),
-        known("transparent.dynamicDraw", "多任务动态背景", "$MM.plugin.multitask.ui.bg.DynamicBgContainer", "onDraw", "void", DRAW),
+        known("transparent.bounceColor", "下拉回弹背景", BOUNCE, "setBgColor", "void", "int"),
+        FinderSpec.field("panel.bounceBackdrop", allowFailure = true, title = "下拉回弹色承载层") {
+            matcher {
+                declaredClass = BOUNCE
+                type = VIEW
+                addReadMethod {
+                    declaredClass = BOUNCE
+                    returns("void", VIEW, "int")
+                    addInvoke { declaredClass = VIEW; name = "setBackground"; returns("void", "android.graphics.drawable.Drawable") }
+                }
+            }
+        },
+        FinderSpec.clazz("transparent.dynamicContainer", allowFailure = true, title = "多任务动态背景容器") {
+            matcher {
+                className("$MM.plugin.multitask.ui.bg.DynamicBgContainer")
+                superClass("android.widget.FrameLayout")
+                addMethod {
+                    name = "getGradientBgView"
+                    returns("$MM.dynamicbackground.view.GradientColorBackgroundView")
+                }
+            }
+        },
         known("transparent.gradientDraw", "渐变背景", "$MM.dynamicbackground.view.GradientColorBackgroundView", "onDraw", "void", DRAW),
         known("transparent.taskDraw", "任务栏背景", "$MM.plugin.taskbar.ui.TaskBarBottomView", "onDraw", "void", DRAW),
         known("transparent.profile", "我页背景", "$MM.ui.MoreTabUI", "onViewCreated", "void", VIEW, "android.os.Bundle"),

@@ -45,7 +45,9 @@ class StatusProvider internal constructor(private val suppliedStorage: ManagerSt
                     payload.getLong("loadedBundleVersion").takeIf { it > 0 }
                 } else current.loadedBundle
                 current.copy(lastSeen = now, loadedBundle = loaded,
-                    versionCode = payload.getLong("versionCode").takeIf { it > 0 } ?: current.versionCode)
+                    versionCode = payload.getLong("versionCode").takeIf { it > 0 } ?: current.versionCode,
+                    hostMode = payload.getString("hostMode")?.take(64) ?: current.hostMode,
+                    transparencyDisabled = payload.getBoolean("transparencyDisabled", current.transparencyDisabled))
             }
             "log" -> storage.logs.add(readLog(app, payload, now))
             "adaptReport" -> {

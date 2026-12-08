@@ -1,10 +1,20 @@
 package io.github.kazewwk.kmeext.adapter.wechat;
 
+import android.graphics.Typeface;
+import android.widget.TextView;
+import io.github.kazewwk.kmeext.engine.FontController;
+import io.github.kazewwk.kmeext.render.RenderAssets;
+import io.github.kazewwk.kmeext.render.bitmap.BitmapCache;
+
 import android.app.Activity;
 import android.graphics.Canvas;
+import android.graphics.Typeface;
+import android.widget.TextView;
 import com.tencent.mm.ui.FrostedContentView;
 import com.tencent.mm.ui.TabIconView;
 import com.tencent.mm.ui.conversation.ConversationListView;
+import com.tencent.mm.ui.widget.pulldown.WeUIBounceViewV2;
+import com.tencent.mm.ui.chatting.view.MMChattingListView;
 import com.tencent.mm.ui.widget.MMNeat7extView;
 import android.os.Handler;
 import android.os.Looper;
@@ -27,7 +37,10 @@ import io.github.kazewwk.kmeext.engine.SafeHook;
 import io.github.kazewwk.kmeext.engine.StatusReporter;
 import io.github.kazewwk.kmeext.engine.ThemeRuntime;
 import io.github.kazewwk.kmeext.engine.WindowDecorator;
+import io.github.kazewwk.kmeext.render.RenderQuality;
 import io.github.kazewwk.kmeext.render.RenderSettings;
+import io.github.kazewwk.kmeext.render.RenderAssets;
+import io.github.kazewwk.kmeext.render.bitmap.BitmapCache;
 import io.github.kazewwk.kmeext.theme.HostTarget;
 import io.github.kazewwk.kmeext.theme.ThemeView;
 import java.io.File;
@@ -53,12 +66,25 @@ final class WechatWindowFixture implements AutoCloseable {
     private final List<String> messages = new ArrayList<>();
     private File publishedBundle;
     private final Method messageBind = member(ChatRows.class, "bind", Holder.class, Message.class);
+    private final Method chatListDraw = method(MMChattingListView.class, "dispatchDraw");
     private final Method listDraw = method(ConversationListView.class, "onDraw");
     private final Method tabSelected = member(Wechat3220Scene.PagerAdapter.class, "selected", int.class);
     private final Method tabDraw = method(TabIconView.class, "onDraw");
     private final Method frostedDraw = method(FrostedContentView.class, "dispatchDraw");
 
     WechatWindowFixture(Activity activity, File directory) {
+        this(activity, directory, true);
+    }
+
+    WechatWindowFixture(Activity activity, File directory, boolean hasRecycle) {
+        this(activity, directory, hasRecycle, true);
+    }
+
+    WechatWindowFixture(Activity activity, File directory, boolean hasRecycle, boolean hasBounceBackdrop) {
+        this(activity, directory, hasRecycle, hasBounceBackdrop, false);
+    }
+
+    WechatWindowFixture(Activity activity, File directory, boolean hasRecycle, boolean hasBounceBackdrop, boolean stillFrames) {
         this.activity = activity;
         this.directory = directory;
         WechatAdapter adapter = new WechatAdapter();
@@ -67,7 +93,7 @@ final class WechatWindowFixture implements AutoCloseable {
         var gate = new FeatureGate(TestBundleSettings.settings(null));
         var fonts = new FontController(activity);
         var safe = new SafeHook(backend, gate, 3, key -> Unit.INSTANCE);
-        governor = new HostRenderGovernor(activity, new RenderSettings());
+        governor = new HostRenderGovernor(activity, new RenderSettings(RenderQuality.HIGH, 60, true, stillFrames));
         var media = new MediaScheduler(() -> 0L, new MediaScheduler.AudioFocus() {
             @Override public boolean getCallActive() { return false; }
             @Override public boolean request() { return false; }
@@ -86,16 +112,20 @@ final class WechatWindowFixture implements AutoCloseable {
             },
             active -> Unit.INSTANCE, () -> activity);
         try {
-            adapter.installHostHooks(context, BubbleFixture.found(Map.ofEntries(
+            var members = new HashMap<String, Object>(Map.ofEntries(
                 Map.entry("tabs.iconDraw", tabDraw), Map.entry("frosted.draw", frostedDraw),
                 Map.entry("frosted.bottomHeight", FrostedContentView.class.getDeclaredField("bottomHeight")),
                 Map.entry("tabs.selected", tabSelected),
                 Map.entry("chat.bind", messageBind),
                 Map.entry("chat.recycle", member(ChatRows.class, "recycle", Holder.class)),
                 Map.entry("chat.direction", Message.class.getDeclaredField("field_isSend")),
+                Map.entry("panel.bounceBackdrop", WeUIBounceViewV2.class.getDeclaredField("backdrop")),
                 Map.entry("chat.renderedText", member(MMNeat7extView.class, "renderedText")),
                 Map.entry("list.backgroundPaint.draw", listDraw),
-                Map.entry("list.backgroundPaint", ConversationListView.class.getDeclaredField("surfacePaint")))));
+                Map.entry("list.backgroundPaint", ConversationListView.class.getDeclaredField("surfacePaint"))));
+            if (!hasRecycle) members.remove("chat.recycle");
+            if (!hasBounceBackdrop) members.remove("panel.bounceBackdrop");
+            adapter.installHostHooks(context, BubbleFixture.found(members));
             runtime.subscribe(snapshot -> {
                 window.update(snapshot, pages.page(activity), false);
                 return Unit.INSTANCE;
@@ -122,8 +152,30 @@ final class WechatWindowFixture implements AutoCloseable {
         if (runtime.getCurrent() == null) throw new AssertionError(messages.toString());
     }
 
+    void refresh() { window.update(runtime.getCurrent(), pages.page(activity), true); }
+
+    Typeface pressureTypeface() {
+        // The window fixture has no Engine lifecycle and the WeChat adapter has no scoped font targets.
+        // Load the installed pressure font through the same controller before feeding it to the host widgets.
+        var controller = new FontController(activity);
+        var assets = new RenderAssets(activity, runtime.getCurrent().getAssets(), BitmapCache.Companion.shared(activity));
+        controller.update(selected().getModel().getTokens().getFont(), assets);
+        var label = new TextView(activity);
+        var original = label.getTypeface();
+        controller.apply(label, "chat");
+        var face = label.getTypeface();
+        if (face == null || face == original) throw new AssertionError("Pressure theme font was not loaded");
+        return face;
+    }
+
+    void rebind(android.view.View row, boolean self) {
+        backend.after(member(ChatRows.class, "recycle", Holder.class), new ChatRows(), new Object[]{new Holder(row)});
+        bind(row, self);
+    }
+
     ThemeView selected() { return window.themeView$engine(); }
     PageTracker.Page page() { return pages.page(activity); }
+    android.view.View wallpaper() { return window.wallpaper(); }
     List<String> diagnostics() { return List.copyOf(messages); }
 
     void showChat() {
@@ -134,8 +186,10 @@ final class WechatWindowFixture implements AutoCloseable {
         backend.after(tabSelected, pager, new Object[]{index});
     }
 
-    void bind(android.view.View row, boolean self) {
-        var args = new Object[]{new Holder(row), new Message(self ? 1 : 0)};
+    void bind(android.view.View row, boolean self) { bindDirection(row, self ? 1 : 0); }
+
+    void bindDirection(android.view.View row, int direction) {
+        var args = new Object[]{new Holder(row), new Message(direction)};
         backend.after(messageBind, new ChatRows(), args);
     }
 
@@ -145,6 +199,10 @@ final class WechatWindowFixture implements AutoCloseable {
 
     void drawFrosted(FrostedContentView view, Canvas canvas, Runnable original) {
         backend.draw(frostedDraw, view, canvas, () -> { original.run(); return null; });
+    }
+
+    void drawChatList(MMChattingListView view, Canvas canvas, Runnable original) {
+        backend.draw(chatListDraw, view, canvas, () -> { original.run(); return null; });
     }
 
     void drawList(ConversationListView view, Canvas canvas, Runnable original) {
@@ -198,7 +256,17 @@ final class WechatWindowFixture implements AutoCloseable {
         private final Map<Executable, HookCallbacks> hooks = new HashMap<>();
 
         void draw(Method method, Object view, Canvas canvas, Function0<Object> nativeDraw) {
-            hooks.get(method).getReplace().invoke(new HookCall(view, new Object[]{canvas}), nativeDraw);
+            var callbacks = hooks.get(method);
+            var call = new HookCall(view, new Object[]{canvas});
+            if (callbacks == null) {
+                nativeDraw.invoke();
+                return;
+            }
+            if (callbacks.getBefore() != null) callbacks.getBefore().invoke(call);
+            if (call.getReturnsEarly()) return;
+            var replace = callbacks.getReplace();
+            if (replace != null) replace.invoke(call, nativeDraw);
+            else nativeDraw.invoke();
         }
 
         void after(Method method, Object receiver, Object[] args) {

@@ -40,6 +40,8 @@ class StackBlur {
 
     fun blur(bmp: Bitmap, radius: Int) = blur(bmp, radius, clampToImage = true)
 
+    fun blurKmeer(bmp: Bitmap) = blur(bmp, 25, clampToImage = false)
+
     internal fun blur(bmp: Bitmap, radius: Int, clampToImage: Boolean) {
         val w = bmp.width
         val h = bmp.height

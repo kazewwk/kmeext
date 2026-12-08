@@ -18,15 +18,33 @@ class StatusReporter(
     private val logs = ArrayDeque<Bundle>()
     private val skips = ArrayDeque<String>()
     private var diagnosticPage: DiagnosticPage? = null
+    private var hostMode: HostMode? = null
+    private var transparencyDisabled = false
 
-    internal data class DiagnosticPage(val key: String, val dark: Boolean?, val version: Long?)
+    internal data class DiagnosticPage(
+        val key: String, val dark: Boolean?, val version: Long?,
+        val hostMode: HostMode = HostMode.DEFAULT, val transparencyDisabled: Boolean = false,
+    )
     internal data class Layer(val key: String, val mounted: Boolean, val width: Int, val height: Int)
 
     internal fun setPage(page: DiagnosticPage?) = synchronized(lock) {
         val changed = page != diagnosticPage
         if (changed) skips.clear()
         diagnosticPage = page
+        if (page != null) setHostMode(page.hostMode, page.transparencyDisabled)
         changed
+    }
+
+    internal fun setHostMode(mode: HostMode, disabled: Boolean) = synchronized(lock) {
+        hostMode = mode
+        transparencyDisabled = disabled
+    }
+
+    private fun Bundle.writeHostMode() {
+        hostMode?.let {
+            putString("hostMode", it.name)
+            putBoolean("transparencyDisabled", transparencyDisabled)
+        }
     }
 
     internal fun skip(reason: String) = synchronized(lock) {
@@ -43,11 +61,15 @@ class StatusReporter(
             this.bundleVersion = bundleVersion ?: 0
             setMode(mode)
         }
-        report("heartbeat", Bundle().apply {
-            putLong("versionCode", versionCode)
-            putLong("loadedBundleVersion", bundleVersion ?: 0)
-            putString("safeMode", mode.name)
-        })
+        val payload = synchronized(lock) {
+            Bundle().apply {
+                putLong("versionCode", versionCode)
+                putLong("loadedBundleVersion", bundleVersion ?: 0)
+                putString("safeMode", mode.name)
+                writeHostMode()
+            }
+        }
+        report("heartbeat", payload)
     }
 
     fun log(message: String, level: String = "warn", tag: String = "Kmeext") {
@@ -116,6 +138,7 @@ class StatusReporter(
         Bundle().apply {
             putLong("versionCode", version)
             putString("kmeextVersion", Engine.KMEEXT_VERSION)
+            writeHostMode()
             putLong("loadedBundleVersion", bundleVersion)
             putString("safeMode", safeMode.name)
             putLong("sinceMillis", safeModeSince)
@@ -127,6 +150,8 @@ class StatusReporter(
                 putBundle("diagnostic", Bundle().apply {
                     putString("page", page.key.take(128))
                     putBoolean("foreground", foreground)
+                    putString("hostMode", page.hostMode.name)
+                    putBoolean("transparencyDisabled", page.transparencyDisabled)
                     page.dark?.let { putString("view", if (it) "dark" else "light") }
                     putParcelableArrayList("layers", ArrayList(layers.map { layer ->
                         Bundle().apply {

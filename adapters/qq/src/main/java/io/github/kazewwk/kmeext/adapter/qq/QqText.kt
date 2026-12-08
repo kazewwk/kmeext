@@ -5,6 +5,7 @@ import android.view.View
 import android.widget.TextView
 import io.github.kazewwk.kmeext.engine.WindowStylers
 import io.github.kazewwk.kmeext.theme.model.Background
+import io.github.kazewwk.kmeext.theme.model.ColorContrast
 import io.github.kazewwk.kmeext.theme.model.StateValue
 import io.github.kazewwk.kmeext.theme.model.ThemeColor
 import io.github.kazewwk.kmeext.theme.model.VisualState
@@ -33,8 +34,24 @@ internal fun QqRuntime.qqTitleSurfaceColor(bar: View, background: Background?, d
 internal fun WindowStylers.qqReadableText(view: TextView, requested: StateValue<ThemeColor>?, background: Int) =
     text(view, qqReadableStates(requested, view.currentTextColor, background))
 
-internal fun qqReadableStates(requested: StateValue<ThemeColor>?, original: Int, background: Int): StateValue<ThemeColor> {
-    fun protect(color: ThemeColor?) = color?.let { ThemeColor(qqReadableColor(it.argb, background)) }
+internal fun WindowStylers.qqForwardLabels(container: View, ink: StateValue<ThemeColor>?) {
+    val labels = container.tree().filterIsInstance<TextView>().filter { it.text.isNotBlank() }.toList()
+    (sequenceOf(container) + labels.asSequence().flatMap { it.parents().takeWhile { parent -> parent !== container } })
+        .distinct().filter { it.background != null }.forEach { background(it, Background.None) }
+    for (label in labels) {
+        val requested = ink ?: StateValue(ThemeColor(label.currentTextColor))
+        // Forward records have no row fill. Keep the halo close to the glyphs on mixed-tone artwork.
+        kmeerText(label, requested, minimumRatio = 4.5, shadowOpacity = 0xcc)
+    }
+}
+
+internal fun WindowStylers.qqWallpaperTextWithShadow(label: TextView, ink: StateValue<ThemeColor>?) =
+    kmeerText(label, ink ?: StateValue(ThemeColor(label.currentTextColor)), minimumRatio = 4.5)
+
+internal fun qqReadableStates(
+    requested: StateValue<ThemeColor>?, original: Int, background: Int, minimum: Double = 4.5,
+): StateValue<ThemeColor> {
+    fun protect(color: ThemeColor?) = color?.let { ThemeColor(qqReadableColor(it.argb, background, minimum)) }
     val state = requested ?: StateValue()
     return StateValue(protect(state.normal ?: ThemeColor(original)), protect(state.pressed), protect(state.selected),
         protect(state.disabled), protect(state.focused), protect(state.windowFocused), protect(state.enabledFocused))
@@ -47,10 +64,10 @@ private fun qqComposite(color: Int, background: Int): Int {
         blend(Color.green(color), Color.green(background)), blend(Color.blue(color), Color.blue(background)))
 }
 
-internal fun qqReadableColor(requested: Int, background: Int): Int {
-    val bg = Color.luminance(background)
-    val fg = Color.luminance(qqComposite(requested, background))
-    val contrast = (maxOf(bg, fg) + .05f) / (minOf(bg, fg) + .05f)
-    if (contrast >= 4.5f) return requested
-    return if ((bg + .05f) / .05f >= 4.5f) Color.BLACK else Color.WHITE
+internal fun qqReadableColor(requested: Int, background: Int, minimum: Double = 4.5): Int {
+    val surface = ThemeColor(background)
+    val ink = ThemeColor(requested)
+    val opaque = ThemeColor(requested or 0xff000000.toInt())
+    return (ColorContrast.adjust(ink, surface, minimum) ?: ColorContrast.adjust(opaque, surface, minimum)
+        ?: if (ColorContrast.ratio(ThemeColor.BLACK, surface) >= minimum) ThemeColor.BLACK else ThemeColor.WHITE).argb
 }

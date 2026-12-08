@@ -53,6 +53,7 @@ internal fun screenshotManager(
     importSucceeds: Boolean = false,
     editBubble: Boolean = false,
     reportedHosts: Boolean = false,
+    elderlyQq: Boolean = false,
 ): KmeextManager {
     val themesDir = File("../themes")
     val compatBases = themesDir.listFiles { file -> file.isDirectory && file.name.startsWith("kmeer.compat.") }
@@ -79,11 +80,12 @@ internal fun screenshotManager(
     val fake = if (reportedHosts) FakeKmeextManager(themes = catalog, hosts = listOf(
         HostState(HostApp.QQ, true, "QQ", "9.3.90", 17090, true,
             Adaptation(Adaptation.Status.READY, 86, 86, emptyList(), 1_764_900_000_000),
-            SafeModeState.Normal, 1_764_900_000_000, 42),
+            SafeModeState.Normal, 1_764_900_000_000, 42,
+            hostMode = "ELDERLY".takeIf { elderlyQq }, transparencyDisabled = elderlyQq),
         HostState(HostApp.WECHAT, true, "微信", "8.0.80", 3220, true,
             Adaptation(Adaptation.Status.PARTIAL, 37, 39, emptyList(), 1_764_900_000_000),
             SafeModeState(SafeModeState.Level.REDUCED, null, 1_764_900_000_000), 1_764_900_000_000, 42),
-    )) else FakeKmeextManager(themes = catalog)
+    ).let { if (elderlyQq) it.take(1) else it }) else FakeKmeextManager(themes = catalog)
     val repo = ThemeResolver(InMemoryThemeRepository(loaded.values))
     return object : KmeextManager by fake {
         override val themes: ThemeLibrary = object : ThemeLibrary by fake.themes {

@@ -3,9 +3,9 @@
   "authorizationSkipped": 0,
   "hostModule": "breeze",
   "counts": {
-    "mapped": 81,
+    "mapped": 84,
     "base": 0,
-    "ignored": 9,
+    "ignored": 6,
     "unmapped": 2
   },
   "entries": [
@@ -42,7 +42,7 @@
       "source": "resource",
       "status": "mapped",
       "reason": "Wrote embedded media",
-      "target": "components.card.background"
+      "target": "decorations.chat"
     },
     {
       "id": "chat_input_ico_menubq",
@@ -229,10 +229,9 @@
     {
       "id": "home_head_ico_frame",
       "source": "resource",
-      "status": "ignored",
-      "reason": "中心区域有不透明像素或缺少有效外圈，避免遮盖宿主头像; original retained in kmeer-resources.json",
-      "reasonCode": "unsafe_avatar_frame",
-      "target": "components.avatar.frame"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.homeHeader.avatarFrame"
     },
     {
       "id": "home_item_bg_top",
@@ -428,10 +427,9 @@
     {
       "id": "setting_top_ico_headbg",
       "source": "resource",
-      "status": "ignored",
-      "reason": "中心区域有不透明像素或缺少有效外圈，避免遮盖宿主头像; original retained in kmeer-resources.json",
-      "reasonCode": "unsafe_avatar_frame",
-      "target": "components.avatar.frame"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.settings.avatarFrame"
     },
     {
       "id": "setting_top_ico_left",
@@ -633,10 +631,9 @@
     {
       "id": "side_top_ico_headbg",
       "source": "resource",
-      "status": "ignored",
-      "reason": "中心区域有不透明像素或缺少有效外圈，避免遮盖宿主头像; original retained in kmeer-resources.json",
-      "reasonCode": "unsafe_avatar_frame",
-      "target": "components.avatar.frame"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.drawer.avatarFrame"
     },
     {
       "id": "side_top_ico_lab",

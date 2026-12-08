@@ -53,17 +53,21 @@ internal class HostQueryClient(private val context: Context, private val timeout
         val level = SafeModeState.Level.valueOf(requireNotNull(payload.getString("safeMode")))
         val mode = if (level == SafeModeState.Level.NORMAL) SafeModeState.Normal
             else SafeModeState(level, null, payload.getLong("sinceMillis", now))
+        val page = payload.getBundle("diagnostic")
+        val modePayload = if (payload.containsKey("hostMode")) payload else page ?: Bundle.EMPTY
         val report = HostReport(
             lastSeen = now,
             loadedBundle = payload.getLong("loadedBundleVersion").takeIf { it > 0 },
             adaptation = if (payload.containsKey("total")) readAdaptation(payload, now) else Adaptation.Unknown,
             safeMode = mode,
             versionCode = payload.getLong("versionCode").takeIf { it > 0 },
+            hostMode = modePayload.getString("hostMode")?.take(64),
+            transparencyDisabled = modePayload.getBoolean("transparencyDisabled"),
         )
         val logs = payload.getParcelableArrayList<Bundle>("logs").orEmpty().take(64).map {
             readLog(app, it, now)
         }
-        val diagnostic = payload.getBundle("diagnostic")?.let { runCatching { decodeDiagnostic(it) }.getOrNull() }
+        val diagnostic = page?.let { runCatching { decodeDiagnostic(it) }.getOrNull() }
         return HostQueryResult(requestedAt, report, logs, diagnostic)
     }
 

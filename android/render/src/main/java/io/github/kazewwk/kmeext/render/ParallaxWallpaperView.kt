@@ -27,6 +27,7 @@ class ParallaxWallpaperView(context: Context, private val assets: RenderAssets) 
     private var generation = 0
     private var released = false
     private var pending: java.util.concurrent.Future<*>? = null
+    internal var onArtworkLoaded: (() -> Unit)? = null
     private val gyro = GyroInput(context) { gx, gy -> x = gx; y = gy; invalidate() }
 
     fun setWallpaper(value: WallpaperSpec) {
@@ -75,6 +76,7 @@ class ParallaxWallpaperView(context: Context, private val assets: RenderAssets) 
                 if (token == generation) {
                     layers = images
                     invalidate()
+                    onArtworkLoaded?.invoke()
                 }
             }
         }

@@ -18,6 +18,10 @@
     "qq.list.recycle": "Lcom/tencent/qqnt/chats/core/adapter/holder/RecentContactItemHolder;->onRecycled()V",
     "qq.list.color": "Lcom/tencent/qqnt/chats/utils/ChatsColorCache;->m(Landroid/content/Context;I)I",
     "qq.list.littleEar": "Lcom/tencent/qqnt/chats/main/func/littleear/j;->a(Landroid/content/Context;Ljava/util/Map;)Landroid/view/View;",
+    "qq.list.hongBaoDraw": "Lcom/tencent/mobileqq/springhb/widget/HongBaoSmartRefreshLayout;->draw(Landroid/graphics/Canvas;)V",
+    "qq.list.hongBaoGuide": "Lcom/tencent/mobileqq/springhb/widget/HongBaoPendantHolder;->draw(Landroid/graphics/Canvas;)Z",
+    "qq.list.miniAppsInit": "Lcom/tencent/mobileqq/activity/home/chats/biz/MiniAppRefreshPart;->onInitView(Landroid/view/View;)V",
+    "qq.list.miniAppsSwitch": "Lcom/tencent/mobileqq/activity/home/chats/biz/MiniAppRefreshPart;->Wa(Z)V",
     "qq.list.twoLevelCreate": "Lcom/tencent/qqnt/chats/view/QQChatListTwoLevelHeader;-><init>(Landroid/content/Context;Landroid/util/AttributeSet;)V",
     "qq.list.twoLevel": "Lcom/tencent/mobileqq/activity/home/chats/biz/MiniAppRefreshPart;->Ya(Lcom/tencent/qqnt/chats/view/QQChatListTwoLevelHeader;)V",
     "qq.badge.red": "Lcom/tencent/mobileqq/quibadge/QUIBadge;->setRedNum(I)V",
@@ -84,5 +88,9 @@
     "qq.skin.tint": "Lcom/tencent/mobileqq/vas/theme/api/QUITintHelper;->tint(Landroid/graphics/Paint;Ljava/lang/String;Ljava/lang/String;)Z",
     "qq.skin.tokenMap": "Lcom/tencent/mobileqq/vas/theme/api/QUIUtil;->getCurrentTokenMap()Ljava/util/Map;",
     "qq.skin.blur": "Lcom/tencent/qui/quiblurview/QQBlurViewWrapper;->setEnableBlur(Z)V",
-    "qq.skin.blurEnabled": "Lcom/tencent/qui/quiblurview/QQBlurViewWrapper;->b()Z"
+    "qq.skin.blurEnabled": "Lcom/tencent/qui/quiblurview/QQBlurViewWrapper;->b()Z",
+    "qq.revoke.capture": "LMsgListUtil;->b(LMsgListUtil;Lcom/tencent/qqnt/kernel/nativeinterface/MsgRecord;Z)Lcom/tencent/mobileqq/aio/msg/AIOMsgItem;",
+    "qq.revoke.bind": "Lcom/tencent/mobileqq/aio/msglist/holder/component/graptips/revoke/RevokeGrayTipsComponent;->P1(ILcom/tencent/aio/data/msglist/a;Ljava/util/List;)V",
+    "qq.revoke.label": "Lcom/tencent/mobileqq/aio/msglist/holder/component/graptips/revoke/RevokeGrayTipsComponent;->S1()Landroid/view/View;",
+    "qq.revoke.item": "Lcom/tencent/mobileqq/aio/msglist/holder/component/BaseContentComponent;->e2()Lcom/tencent/mobileqq/aio/msg/AIOMsgItem;"
 }

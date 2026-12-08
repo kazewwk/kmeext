@@ -86,7 +86,7 @@ internal class DefaultHostRepository(
             val report = reports[app] ?: HostReport()
             val adaptation = if (app in running) report.adaptation.copy(status = Adaptation.Status.RUNNING) else report.adaptation
             HostState(app, pkg != null, label, pkg?.versionName, report.versionCode ?: pkg?.versionCodeCompat(), app.packageName in scope,
-                adaptation, report.safeMode, report.lastSeen, report.loadedBundle)
+                adaptation, report.safeMode, report.lastSeen, report.loadedBundle, report.hostMode, report.transparencyDisabled)
         }
     }
 

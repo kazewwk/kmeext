@@ -23,6 +23,7 @@ class HostQueryTest {
 
     @Test fun orderedQueryReturnsStatusForAuthorizedSenderEvenWhenDisabled() {
         val status = reporter()
+        status.setHostMode(HostMode.SIMPLE, true)
         status.heartbeat(17090, 17, SafeMode.Level.DISABLED)
         status.log("adaptation diagnostic")
         HostQuery.register(app) { status.snapshot() }
@@ -31,6 +32,8 @@ class HostQueryTest {
         assertEquals(HostQuery.SUCCESS, code)
         assertEquals(17L, payload?.getLong("loadedBundleVersion"))
         assertEquals("DISABLED", payload?.getString("safeMode"))
+        assertEquals("SIMPLE", payload?.getString("hostMode"))
+        assertEquals(true, payload?.getBoolean("transparencyDisabled"))
         @Suppress("DEPRECATION")
         val logs = payload?.getParcelableArrayList<Bundle>("logs")
         assertEquals("adaptation diagnostic", logs?.single()?.getString("message"))
@@ -74,6 +77,17 @@ class HostQueryTest {
         @Suppress("DEPRECATION")
         val logs = snapshot.getParcelableArrayList<Bundle>("logs")!!
         assertTrue(logs.first().getString("message")!!.startsWith("entry-69"))
+    }
+
+    @Test fun reportsHostTransparencyPolicyWithTheCurrentPage() {
+        val status = reporter()
+        for (mode in listOf(HostMode.SIMPLE, HostMode.ELDERLY, HostMode.DYNAMIC_THEME, HostMode.DEFAULT)) {
+            val disabled = mode != HostMode.DEFAULT
+            status.setPage(StatusReporter.DiagnosticPage("main", false, 21, mode, disabled))
+            val diagnostic = status.snapshot().getBundle("diagnostic")!!
+            assertEquals(mode.name, diagnostic.getString("hostMode"))
+            assertEquals(disabled, diagnostic.getBoolean("transparencyDisabled"))
+        }
     }
 
     private fun reporter() = StatusReporter(HostProvider({ false }, { null }, { 0 }), app.packageName, Executor(Runnable::run))

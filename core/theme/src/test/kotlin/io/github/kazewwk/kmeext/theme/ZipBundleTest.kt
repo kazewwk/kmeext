@@ -19,6 +19,8 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
 import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Instant
@@ -96,6 +98,17 @@ class ZipBundleTest {
         val error = assertFailsWith<ThemeFormatException> { ZipThemeSource.open(zip, limits = limits) }
         assertContains(error.reason, "解压后超过")
         assertEquals("a.dat", error.entry)
+    }
+
+    @Test fun `ZIP read verifies output before allocating for a false huge declaration`() {
+        val zip = makeZip("tiny.dat" to byteArrayOf(42))
+        val directory = ByteBuffer.wrap(zip).order(ByteOrder.LITTLE_ENDIAN)
+        val central = directory.getInt(zip.size - 22 + 16)
+        directory.putInt(central + 24, Int.MAX_VALUE)
+        ZipArchive.open(RandomAccessInput.of(zip), ZipLimits(maxEntryBytes = Int.MAX_VALUE.toLong())).use { archive ->
+            val error = assertFailsWith<ThemeFormatException> { archive.read(archive.entries.single()) }
+            assertContains(error.reason, "实际解压大小 1")
+        }
     }
 
     @Test fun `ZIP rejects the entry that exceeds actual combined output budget`() {
@@ -191,9 +204,9 @@ class ZipBundleTest {
     @Test fun `bundle round trip deduplicates, preserves dimensions and exposes byte offsets`() {
         val png = Files.readAllBytes(Path.of(System.getProperty("kmeext.root"), "themes/kmeext.base.glass/assets/deco/light.png"))
         val loaded = theme(style = """
-            {"icons":{"tab.message":{"hd":"assets/one.png","qhd":"assets/two.png"}},
+            {"icons":{"tab.message":{"hd":"assets/one.png","qhd":"assets/kmeer/two.png"}},
              "surfaces":{"main":{"background":"assets/one.png"}}}
-        """, assets = mapOf("assets/one.png" to png, "assets/two.png" to png, "assets/unused.png" to byteArrayOf(2)))
+        """, assets = mapOf("assets/one.png" to png, "assets/kmeer/two.png" to png, "assets/unused.png" to byteArrayOf(2)))
         val resolved = ThemeResolver(InMemoryThemeRepository()).resolve(loaded)
         val out = temp.resolve("test.kxbundle")
         BundleWriter.write(resolved, out, HostTarget.QQ, Instant.EPOCH, bundleVersion = 42)
@@ -206,6 +219,7 @@ class ZipBundleTest {
             assertEquals(256, asset.entry.width)
             assertEquals(64, asset.entry.height)
             assertEquals("image/png", asset.entry.mediaType)
+            assertTrue(asset.entry.kmeerArtwork)
             assertEquals(png.size.toLong(), asset.length)
             RandomAccessFile(out.toFile(), "r").use { file ->
                 file.seek(asset.offset)

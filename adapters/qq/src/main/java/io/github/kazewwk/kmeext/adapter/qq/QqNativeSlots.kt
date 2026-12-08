@@ -1,6 +1,8 @@
 // Ported from Kmeer (red.lolita.aoba) with the author's permission.
 package io.github.kazewwk.kmeext.adapter.qq
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
@@ -13,6 +15,8 @@ import android.widget.ImageView
 import android.widget.TextView
 import io.github.kazewwk.kmeext.engine.IconTarget
 import io.github.kazewwk.kmeext.engine.WindowStylers
+import io.github.kazewwk.kmeext.render.NinePatchFactory
+import io.github.kazewwk.kmeext.theme.model.Background
 import io.github.kazewwk.kmeext.theme.model.DrawerPanelStyle
 import io.github.kazewwk.kmeext.theme.model.SearchBarStyle
 import java.util.Locale
@@ -40,6 +44,35 @@ internal fun WindowStylers.searchBar(search: ViewGroup, skin: SearchBarStyle) {
     right?.let { background(it, skin.right) }
 }
 
+internal fun QqRuntime.qqSearchBarPatch(search: View, skin: SearchBarStyle): Drawable? {
+    // Kmeer draws end caps around a repeatable center strip. QQ can expose just one background slot.
+    val pieces = listOf(skin.left, skin.center, skin.right).map { part ->
+        val layer = part as? Background.Image ?: return null
+        val asset = layer.src.normal ?: return null
+        image(search, asset)?.bitmap?.takeUnless { it.config == Bitmap.Config.HARDWARE } ?: return null
+    }
+    val (left, center, right) = pieces
+    val width = left.width + center.width + right.width
+    val height = center.height
+    if (left.height != height || right.height != height) return null
+    val patch = Bitmap.createBitmap(width + 2, height + 2, Bitmap.Config.ARGB_8888).apply {
+        density = center.density
+    }
+    val canvas = Canvas(patch)
+    var x = 1
+    for (piece in pieces) {
+        canvas.drawBitmap(piece, null, Rect(x, 1, x + piece.width, height + 1), null)
+        x += piece.width
+    }
+    for (column in 1..width) {
+        if (column in left.width + 1..left.width + center.width) patch.setPixel(column, 0, Color.BLACK)
+        patch.setPixel(column, height + 1, Color.BLACK)
+    }
+    patch.setPixel(0, height / 2 + 1, Color.BLACK)
+    for (row in 1..height) patch.setPixel(width + 1, row, Color.BLACK)
+    return NinePatchFactory.createFitted(patch, uncompiled = true)
+}
+
 internal fun qqActionRow(view: View, root: View): View =
     view.parents().takeWhile { it !== root }.firstOrNull(View::isClickable) ?: view
 
@@ -52,14 +85,15 @@ internal fun qqTrailingArrow(row: View, leading: View?): ImageView? {
 
 internal fun View.qqDrawerRole(): String? = when (label().lowercase(Locale.ROOT)) {
     "设置", "settings" -> "settings"
+    "切换账号", "切换帐号", "账号切换", "账号管理" -> "account"
     "扫一扫", "扫码", "scan" -> "scan"
     "打卡", "签到", "check in" -> "checkIn"
     "已打卡", "已签到", "checked in" -> "checkedIn"
     "帮助", "帮助与反馈", "help" -> "help"
     "我的钱包", "qq钱包", "钱包", "wallet" -> "wallet"
-    "我的群聊", "群聊", "groups" -> "groups"
-    "我的收藏", "收藏", "favorites" -> "favorites"
-    "我的文件", "文件", "files" -> "files"
+    "我的群聊", "群聊", "发起群聊", "创建群聊", "建群", "groups" -> "groups"
+    "我的收藏", "收藏", "消息收藏", "favorites" -> "favorites"
+    "我的文件", "文件", "文件管理", "files" -> "files"
     "展开", "展开菜单", "expand" -> "expand"
     "刷新", "refresh" -> "refresh"
     else -> null

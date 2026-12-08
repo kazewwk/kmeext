@@ -10,6 +10,7 @@ import io.github.kazewwk.kmeext.render.bitmap.BitmapLoader
 import io.github.kazewwk.kmeext.render.bitmap.DecodeMath
 import io.github.kazewwk.kmeext.render.bitmap.FitMode
 import io.github.kazewwk.kmeext.render.bitmap.StackBlur
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 
@@ -43,12 +44,22 @@ class RenderAssets(context: Context, val source: AssetSource, private val cache:
     internal fun patch(path: String): Bitmap? =
         cache.getOrPut("$namespace/patch/$path") { loader.decodePatch(path) }
 
+    private val bubbleArtwork = ConcurrentHashMap<String, BubbleArtwork>()
+
+    internal fun bubbleArtwork(path: String, image: Bitmap, guides: NinePatchGuides): BubbleArtwork =
+        bubbleArtwork.computeIfAbsent(path) { BubbleArtwork.analyze(image, guides) }
+
+    internal fun darkPatch(path: String, image: Bitmap, guides: NinePatchGuides, color: Int): Bitmap =
+        checkNotNull(cache.getOrPut("$namespace/dark-patch/$color/$path") {
+            darkBubblePatch(image, guides, color, bubbleArtwork(path, image, guides))
+        })
+
     internal fun bitmap(
         path: String, width: Int, height: Int, mode: FitMode, blurPx: Float, blurMode: BlurMode = BlurMode.DISPLAY,
     ): Bitmap? {
         if (blurMode == BlurMode.KMEER) {
             return cache.getOrPut("$namespace/kmeer-blur/$path") {
-                loader.decodeKmeerBlur(path)?.also { StackBlur().blur(it, 25, clampToImage = false) }
+                loader.decodeKmeerBlur(path)?.also { StackBlur().blurKmeer(it) }
             }
         }
         val key = BitmapCache.key("$namespace/$path", width, height, "/$mode/$blurPx")

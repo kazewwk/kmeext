@@ -5,7 +5,6 @@ import android.app.Application
 import android.graphics.drawable.ColorDrawable
 import android.view.View
 import android.view.ViewGroup
-import android.widget.AbsListView
 import android.widget.ImageView
 import android.widget.TextView
 import io.github.kazewwk.kmeext.engine.EngineContext
@@ -17,9 +16,14 @@ import io.github.kazewwk.kmeext.engine.IconTarget
 import io.github.kazewwk.kmeext.engine.PageAvatarSource
 import io.github.kazewwk.kmeext.engine.PageBindings
 import io.github.kazewwk.kmeext.engine.WindowStylers
+import io.github.kazewwk.kmeext.engine.usesKmeerWechatLayout
+import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Background
+import io.github.kazewwk.kmeext.theme.model.MaterialType
 import io.github.kazewwk.kmeext.theme.model.SurfaceStyle
+import io.github.kazewwk.kmeext.theme.model.ThemeColor
+import io.github.kazewwk.kmeext.theme.model.VisualState
 import java.util.Collections
 import java.util.WeakHashMap
 
@@ -50,20 +54,8 @@ class WechatAdapter : HostAdapter, PageAvatarSource {
         val root = activity.window.decorView
         val title = views.title(root, page)
         val footer = if (page == "chat") views.footer(root) else null
-        val icons = title?.let { views.titleIcons(it, page) }.orEmpty() +
-            footer?.let(views::inputIcons).orEmpty()
-        val list = root.tree().filterIsInstance<ViewGroup>().firstOrNull {
-            it.isShownWithin(root) && when (page) {
-                "main" -> it.isHostType(CONVERSATIONS) || it.isHostType(CONVERSATIONS_RECYCLER)
-                "chat" -> it.isHostType(CHAT_LIST)
-                "contacts" -> it is AbsListView || it.isHostType(CONTACTS_LIST)
-                "discover", "profile", "settings" -> it is AbsListView || it.id == android.R.id.list
-                else -> false
-            }
-        }
-        val scrolling = list?.tree()?.filterIsInstance<ViewGroup>()?.firstOrNull {
-            it.isShownWithin(list) && (it is AbsListView || it.isHostType(RECYCLER_VIEW) || it.isHostType(CONTACTS_LIST))
-        }
+        val list = views.pageList(root, page)
+        val scrolling = list?.let(views::scrollingList)
         val conversation = if (page == "chat") host?.conversation(activity) else null
         val scroll = scrolling?.let { view ->
             val existing = scrollSources[view]
@@ -71,7 +63,7 @@ class WechatAdapter : HostAdapter, PageAvatarSource {
             else WechatScrollSource(view).also { scrollSources[view] = ScrollBinding(page, conversation, it) }
         }
         return PageBindings(
-            icons, listContainer = scrolling ?: list, headerContainer = title as? ViewGroup,
+            listContainer = scrolling ?: list, headerContainer = title as? ViewGroup,
             scroll = scroll,
             chatInput = footer?.let(views::edit),
             transparentViews = views.backdropContainers(root, page, list),
@@ -84,24 +76,46 @@ class WechatAdapter : HostAdapter, PageAvatarSource {
     override fun stylePage(activity: Activity, page: String, stylers: WindowStylers, features: FeatureGate) {
         val root = activity.window.decorView
         if (features.allows(Feature.BAR)) {
-            views.title(root, page)?.let { title ->
+            val nativeTitle = views.title(root, page)
+            nativeTitle?.let { title ->
                 val backing = stylers.wechatTitleBacking(title)
                 if (backing != null) views.titleContainers(title).forEach { stylers.background(it, Background.None) }
-                stylers.bars.titleInNativeLayout(title, backing)
-                val labels = title.tree().filterIsInstance<TextView>().filter { it.isShownWithin(title) }.toList()
-                stylers.bars.titleItems(labels, title.tree().filterIsInstance<ImageView>().toList())
-                if (page == "chat") stylers.components.chatTitle(labels.firstOrNull(), labels.getOrNull(1), labels.getOrNull(2), restore = false)
+                val chatTheme = host?.theme(activity).takeIf { page == "chat" }
+                if (chatTheme != null) {
+                    val tint = ThemeColor(WechatPullDownPalette.from(chatTheme).surface)
+                    val fill = chatTheme.model.components.titleBar?.background?.forState(VisualState.NORMAL)
+                    val protectedSurface = if (fill is Background.MaterialFill && fill.material.type != MaterialType.NONE) {
+                        fill.copy(material = fill.material.copy(tint = fill.material.tint.copy(normal = tint)))
+                    } else Background.Color(tint)
+                    stylers.bars.titleInNativeLayout(title, backing, protectedSurface)
+                } else {
+                    stylers.bars.titleInNativeLayout(title, backing)
+                    val labels = title.tree().filterIsInstance<TextView>().filter { it.isShownWithin(title) }.toList()
+                    stylers.bars.titleItems(labels, title.tree().filterIsInstance<ImageView>().toList())
+                }
+            }
+            if (page == "profile" && nativeTitle == null) {
+                host?.theme(activity)?.let { profileTheme ->
+                    stylers.wechatTitleBacking(root, statusOnly = true)?.let { status ->
+                        val tint = WechatPullDownPalette.from(profileTheme).surface
+                        val opaque = androidx.core.graphics.ColorUtils.setAlphaComponent(tint, if (profileTheme.dark) 220 else 199)
+                        stylers.background(status, Background.Color(ThemeColor(opaque)))
+                    }
+                }
             }
             if (page == "chat") views.footer(root)?.let { footer ->
                 val edit = views.edit(footer)
-                stylers.bars.input(footer, edit, views.send(footer))
+                val fieldSurface = host?.theme(activity)?.takeIf { it.dark && it.model.usesKmeerWechatLayout() }
+                    ?.model?.color("surface")?.let { Background.Color(it) }
+                stylers.bars.input(footer, edit, views.send(footer), fieldSurface = fieldSurface)
                 val icons = views.inputIcons(footer).map(IconTarget::view)
                 if (stylers.hasScene) icons.filterIsInstance<ImageView>().forEach { icon ->
                     val nativeTint = icon.imageTintList
                     stylers.onVisualRestore(icon, "tint") { (it as ImageView).imageTintList = nativeTint }
                 }
                 stylers.bars.inputIcons(icons)
-                if (edit != null) stylers.components.inputField(edit, restore = false, colorFromBackdrop = stylers.hasScene)
+                if (edit != null) stylers.components.inputField(edit, restore = false,
+                    colorFromBackdrop = stylers.hasScene, keepSurface = fieldSurface != null)
             }
         }
         host?.styleAfterLayout(activity, page, stylers, features)
@@ -113,21 +127,25 @@ class WechatAdapter : HostAdapter, PageAvatarSource {
             "chat" -> {
                 if (hasCustomChatBackground(activity, host?.chatImage(activity))) {
                     host?.renderDiagnostic("chat wallpaper", "retaining a native wallpaper image")
-                    return style.copy(background = Background.None, transparent = false, special = emptyList())
+                    return style.nativeWechatChat()
                 }
                 val perChat = if (style.perConversation == true) theme.model.perConversation[conversation]?.background else null
                 perChat ?: theme.model.surfaces["chat"]?.background
             }
-            "contacts", "discover", "profile" -> style.background
-                ?: theme.model.color("surface")?.let { Background.Color(it) }
+            "contacts", "discover", "profile" -> theme.model.surfaces[page]?.background
+                ?: theme.model.surfaces["main"]?.background.takeIf { theme.model.usesKmeerWechatLayout() }
+                ?: style.background ?: theme.model.color("surface")?.let { Background.Color(it) }
                 ?: theme.model.surface("main").background
             else -> style.background
         }
         // Converted themes can specify a wallpaper without an explicit transparency flag.
         // The identified WeChat containers are the surfaces the wallpaper replaces.
-        val showsWallpaper = background != null && background != Background.None
-        val transparent = style.transparent ?: (showsWallpaper && (page == "chat" || page in WechatRules.tabPages))
-        return style.copy(background = background, transparent = transparent)
+        val lab = host?.labOverrides() ?: KmeerLab()
+        val resolved = if (page == "chat" && theme.dark) style.withKmeerWechatDarkEgg(host?.lightTheme()) else style
+        val configured = lab.applyWechatSurface(page, theme, resolved.copy(background = background))
+        val showsWallpaper = configured.background != null && configured.background != Background.None
+        val transparent = configured.transparent ?: (showsWallpaper && (page == "chat" || page in WechatRules.tabPages))
+        return configured.copy(transparent = transparent)
     }
 }
 

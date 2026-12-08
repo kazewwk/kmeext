@@ -3,10 +3,10 @@
   "authorizationSkipped": 0,
   "hostModule": "amai",
   "counts": {
-    "mapped": 79,
+    "mapped": 83,
     "base": 0,
-    "ignored": 10,
-    "unmapped": 19
+    "ignored": 8,
+    "unmapped": 17
   },
   "entries": [
     {
@@ -14,7 +14,7 @@
       "source": "resource",
       "status": "mapped",
       "reason": "Wrote embedded media",
-      "target": "components.card.background"
+      "target": "decorations.chat"
     },
     {
       "id": "chat_card_fg",
@@ -513,10 +513,9 @@
     {
       "id": "setting_top_ico_headbg",
       "source": "resource",
-      "status": "ignored",
-      "reason": "同一槽位已有更高优先级的 Kmeer 素材或设置; original retained in kmeer-resources.json",
-      "reasonCode": "slot_priority",
-      "target": "components.avatar.frame"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.settings.avatarFrame"
     },
     {
       "id": "setting_top_ico_left",
@@ -544,31 +543,30 @@
     {
       "id": "side_bottom_bg_downleft",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "官方 QQ 抽屉与微信设置列表没有 Kmeer 抽屉底部左右双面板装饰区; original retained in kmeer-resources.json",
-      "reasonCode": "no_host_surface"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "components.drawerPanel.footerLeftBackground"
     },
     {
       "id": "side_bottom_bg_downright",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "官方 QQ 抽屉与微信设置列表没有 Kmeer 抽屉底部左右双面板装饰区; original retained in kmeer-resources.json",
-      "reasonCode": "no_host_surface"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "components.drawerPanel.footerRightBackground"
     },
     {
       "id": "side_bottom_bg_up",
       "source": "resource",
       "status": "mapped",
       "reason": "Wrote embedded media",
-      "target": "components.drawerPanel.menuBackgrounds.2"
+      "target": "components.drawerPanel.lowerPanelBackground"
     },
     {
       "id": "side_bottom_ico_headbg",
       "source": "resource",
-      "status": "ignored",
-      "reason": "同一槽位已有更高优先级的 Kmeer 素材或设置; original retained in kmeer-resources.json",
-      "reasonCode": "slot_priority",
-      "target": "components.avatar.frame"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.drawer.footerAvatarFrame"
     },
     {
       "id": "side_bottom_ico_help",
@@ -666,7 +664,7 @@
       "source": "resource",
       "status": "mapped",
       "reason": "Wrote embedded media",
-      "target": "components.avatar.frame"
+      "target": "icons.drawer.avatarFrame"
     },
     {
       "id": "side_top_ico_lab",

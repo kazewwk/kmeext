@@ -21,11 +21,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.CleaningServices
-import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.FileDownload
-import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.HealthAndSafety
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.AlertDialog
@@ -43,7 +40,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -92,14 +88,11 @@ private val FeatureLabels = mapOf(
 )
 
 @Composable
-fun SettingsScreen(onOpenLogs: () -> Unit) {
+fun SettingsScreen(onOpenLogs: () -> Unit, onOpenLab: () -> Unit = {}, onOpenAbout: () -> Unit = {}) {
     val manager = LocalManager.current
     val snackbar = LocalSnackbar.current
     val scope = rememberCoroutineScope()
     val settings by manager.settings.settings.collectAsStateWithLifecycle()
-    val uri = LocalUriHandler.current
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val versionName = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty() }
     val msgCleared = stringResource(R.string.settings_cache_cleared)
     val msgImported = stringResource(R.string.settings_override_imported)
     val msgFailed = stringResource(R.string.settings_failed)
@@ -159,6 +152,12 @@ fun SettingsScreen(onOpenLogs: () -> Unit) {
                         { v -> scope.launch { manager.settings.update { it.copy(features = it.features + (f to v)) } } },
                     )
                 }
+            }
+        }
+        item {
+            ControlGroup(modifier = Modifier.widthIn(max = 640.dp)) {
+                ListRow("Kmeer 实验室", onClick = onOpenLab, contentPadding = PaddingValues(vertical = Space.xs),
+                    trailing = { Icon(Icons.Rounded.ChevronRight, null, tint = Kmeext.colors.textTertiary) })
             }
         }
         item {
@@ -233,24 +232,13 @@ fun SettingsScreen(onOpenLogs: () -> Unit) {
             }
         }
         item {
-            ControlGroup(stringResource(R.string.settings_about), Modifier.widthIn(max = 640.dp)) {
-                ListRow("Kmeext", summary = stringResource(R.string.settings_version, versionName), icon = Icons.Outlined.Info, contentPadding = PaddingValues(vertical = Space.xs))
-                Divider(inset = 48.dp)
-                ListRow(
-                    stringResource(R.string.settings_source),
-                    summary = "github.com/kazewwk/velum",
-                    icon = Icons.Outlined.Code,
-                    onClick = { uri.openUri("https://github.com/kazewwk/velum") },
-                    contentPadding = PaddingValues(vertical = Space.xs),
-                )
-                Divider(inset = 48.dp)
-                ListRow(
-                    stringResource(R.string.settings_licenses),
-                    summary = stringResource(R.string.settings_licenses_summary),
-                    icon = Icons.Outlined.Gavel,
-                    onClick = { uri.openUri("https://github.com/kazewwk/velum/blob/main/NOTICE.md") },
-                    contentPadding = PaddingValues(vertical = Space.xs),
-                )
+            ControlGroup(modifier = Modifier.widthIn(max = 640.dp)) {
+                ListRow("Kmeer 实验室", summary = "模糊、渐隐、气泡、彩蛋等 Kmeer 原生选项",
+                    onClick = onOpenLab, contentPadding = PaddingValues(vertical = Space.xs),
+                    trailing = { Icon(Icons.Rounded.ChevronRight, null, tint = Kmeext.colors.textSecondary) })
+                Divider(inset = 0.dp)
+                ListRow("帮助与关于", onClick = onOpenAbout, contentPadding = PaddingValues(vertical = Space.xs),
+                    trailing = { Icon(Icons.Rounded.ChevronRight, null, tint = Kmeext.colors.textSecondary) })
             }
         }
     }

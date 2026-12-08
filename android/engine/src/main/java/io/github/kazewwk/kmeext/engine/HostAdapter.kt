@@ -25,6 +25,7 @@ interface HostAdapter {
     fun installHostHooks(ctx: EngineContext, found: FinderResults) {}
     fun onThemeChanged(ctx: EngineContext) {}
     fun pageBindings(activity: Activity, page: String): PageBindings = PageBindings()
+    fun usesNativePage(page: String, theme: ThemeView): Boolean = false
     fun stylePage(activity: Activity, page: String, stylers: WindowStylers, features: FeatureGate) {}
     fun surface(activity: Activity, page: String, theme: ThemeView, conversation: String?): SurfaceStyle =
         if (page == "chat" && conversation != null) theme.conversation(conversation) else theme.model.surface(page)
@@ -58,6 +59,10 @@ data class PageBindings(
     val showOnlyCurrentWallpaper: Boolean = false,
     /** Lets a host decline a decoration if it would obscure an interactive or message surface. */
     val showDecoration: ((io.github.kazewwk.kmeext.theme.model.Decoration) -> Boolean)? = null,
+    /** Provide measured bounds for a host-positioned decoration. Null leaves that slot empty. */
+    val positionDecoration: ((View, io.github.kazewwk.kmeext.theme.model.Decoration) ->
+        io.github.kazewwk.kmeext.theme.model.Decoration?)? = null,
+    val ownsListFade: Boolean = false,
 )
 
 fun interface ScrollSource {

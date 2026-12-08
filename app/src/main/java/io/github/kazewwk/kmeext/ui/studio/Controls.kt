@@ -1,6 +1,16 @@
 package io.github.kazewwk.kmeext.ui.studio
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,6 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -103,27 +114,133 @@ fun SliderRow(
     overridden: Boolean = false,
     onReset: (() -> Unit)? = null,
     onChangeFinished: (() -> Unit)? = null,
+    enabled: Boolean = true,
 ) {
     // Local state keeps the thumb responsive while the debounced scheme update catches up.
     var local by remember(value) { mutableFloatStateOf(value) }
-    Column(modifier.fillMaxWidth().padding(vertical = Space.xxs)) {
+    Column(modifier.fillMaxWidth().padding(vertical = Space.xxs).alpha(if (enabled) 1f else 0.5f)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.defaultMinSize(minHeight = 32.dp)) {
             RowLabel(label, overridden, onReset, Modifier.weight(1f))
             Text(format(local), style = MaterialTheme.typography.labelMedium, color = Kmeext.colors.textSecondary)
         }
-        Slider(
+        KmeextSlider(
             value = local,
             onValueChange = { local = it; onChange(it) },
-            valueRange = range,
+            range = range,
             steps = steps,
+            enabled = enabled,
             onValueChangeFinished = onChangeFinished,
-            colors = SliderDefaults.colors(
-                thumbColor = Kmeext.colors.accent,
-                activeTrackColor = Kmeext.colors.accent,
-                inactiveTrackColor = Kmeext.colors.divider,
-            ),
             modifier = Modifier.semantics { stateDescription = format(local) },
         )
+    }
+}
+
+/**
+ * The manager's slider: a soft 6dp track and a round white thumb with an accent core.
+ * Replaces Material's split track, bar thumb and stop dot, which read as broken on glass cards.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun KmeextSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    range: ClosedFloatingPointRange<Float>,
+    modifier: Modifier = Modifier,
+    steps: Int = 0,
+    enabled: Boolean = true,
+    onValueChangeFinished: (() -> Unit)? = null,
+) {
+    val c = Kmeext.colors
+    val interaction = remember { MutableInteractionSource() }
+    val dragged by interaction.collectIsDraggedAsState()
+    val pressed by interaction.collectIsPressedAsState()
+    val thumbSize by animateDpAsState(if (dragged || pressed) 26.dp else 22.dp, label = "slider-thumb")
+    val sliderColors = SliderDefaults.colors(
+        thumbColor = c.accent,
+        activeTrackColor = c.accent,
+        inactiveTrackColor = c.track,
+        activeTickColor = Color.Transparent,
+        inactiveTickColor = Color.Transparent,
+        disabledThumbColor = c.textTertiary,
+        disabledActiveTrackColor = c.textTertiary,
+        disabledInactiveTrackColor = c.track,
+        disabledActiveTickColor = Color.Transparent,
+        disabledInactiveTickColor = Color.Transparent,
+    )
+    val state = remember(steps, range) { SliderState(value = value, steps = steps, trackRange = range) }
+    state.value = value
+    Slider(
+        state = state,
+        onValueChange = onValueChange,
+        modifier = modifier,
+        enabled = enabled,
+        onValueChangeFinished = onValueChangeFinished,
+        colors = sliderColors,
+        interactionSource = interaction,
+        thumb = {
+            // Fixed 26dp slot so the grow animation never shifts the track.
+            Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier
+                        .size(thumbSize)
+                        .shadow(if (enabled) 3.dp else 0.dp, CircleShape, ambientColor = c.accent, spotColor = c.accent)
+                        .background(Color.White, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(Modifier.size(8.dp).background(if (enabled) c.accent else c.textTertiary, CircleShape))
+                }
+            }
+        },
+        track = { state ->
+            SliderDefaults.Track(
+                sliderState = state,
+                modifier = Modifier.height(6.dp),
+                enabled = enabled,
+                colors = sliderColors,
+                drawStopIndicator = null,
+                thumbTrackGapSize = 0.dp,
+            )
+        },
+    )
+}
+
+/** Integer stepper with the value between the buttons, inside one recessed pill. */
+@Composable
+fun StepperRow(
+    label: String,
+    value: Int,
+    range: IntRange,
+    onChange: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    unit: String = "",
+    overridden: Boolean = false,
+    onReset: (() -> Unit)? = null,
+) {
+    val c = Kmeext.colors
+    Row(modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp).padding(vertical = Space.xxs), verticalAlignment = Alignment.CenterVertically) {
+        RowLabel(label, overridden, onReset, Modifier.weight(1f))
+        Row(Modifier.clip(CircleShape).background(c.track), verticalAlignment = Alignment.CenterVertically) {
+            StepperButton(Icons.Rounded.Remove, "减小$label", value > range.first) { onChange(value - 1) }
+            Text(
+                if (unit.isEmpty()) value.toString() else "$value $unit",
+                style = MaterialTheme.typography.labelLarge,
+                color = c.textPrimary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.width(52.dp),
+            )
+            StepperButton(Icons.Rounded.Add, "增加$label", value < range.last) { onChange(value + 1) }
+        }
+    }
+}
+
+@Composable
+private fun StepperButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, enabled: Boolean, onClick: () -> Unit) {
+    val c = Kmeext.colors
+    Box(
+        Modifier.size(44.dp).clip(CircleShape).clickable(enabled = enabled, role = Role.Button, onClickLabel = description, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, description, tint = if (enabled) c.accent else c.textTertiary.copy(alpha = 0.5f), modifier = Modifier.size(20.dp))
     }
 }
 
@@ -172,13 +289,14 @@ fun <T> SegmentedRow(
     modifier: Modifier = Modifier,
     overridden: Boolean = false,
     onReset: (() -> Unit)? = null,
+    fillWidth: Boolean = false,
 ) {
     val colors = Kmeext.colors
     Column(modifier.fillMaxWidth().padding(vertical = Space.xxs), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         if (label != null) RowLabel(label, overridden, onReset, Modifier.defaultMinSize(minHeight = 32.dp))
         Row(
             Modifier
-                .horizontalScroll(rememberScrollState())
+                .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState()))
                 .clip(RoundedCornerShape(14.dp))
                 .background(colors.track)
                 .padding(3.dp),
@@ -186,18 +304,20 @@ fun <T> SegmentedRow(
         ) {
             choices.forEach { c ->
                 val isSel = c.value == selected
-                val bg by animateColorAsState(if (isSel) colors.glassStrong else Color.Transparent, label = "seg")
+                val bg by animateColorAsState(if (isSel) colors.raised else Color.Transparent, label = "seg")
                 Text(
                     c.label,
                     style = MaterialTheme.typography.labelLarge,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     color = if (isSel) colors.textPrimary else colors.textSecondary,
                     modifier = Modifier
+                        .then(if (fillWidth) Modifier.weight(1f) else Modifier)
                         .clip(RoundedCornerShape(11.dp))
                         .background(bg)
                         .semantics { this.selected = isSel }
                         .clickable(role = Role.RadioButton) { onSelect(c.value) }
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 40.dp)
-                        .padding(horizontal = Space.s, vertical = 10.dp),
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .padding(horizontal = Space.s, vertical = 14.dp),
                 )
             }
         }

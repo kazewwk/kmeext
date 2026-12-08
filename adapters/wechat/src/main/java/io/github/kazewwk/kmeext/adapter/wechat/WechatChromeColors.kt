@@ -6,11 +6,14 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.RectF
 import android.widget.ImageView
+import android.widget.TextView
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewTreeObserver
 import androidx.core.graphics.ColorUtils
 import io.github.kazewwk.kmeext.engine.WindowStylers
+import io.github.kazewwk.kmeext.theme.model.ColorContrast
+import io.github.kazewwk.kmeext.theme.model.ThemeColor
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -19,15 +22,18 @@ internal class WechatChromeTarget(
     val view: View,
     val requested: Int,
     val minimum: Double,
+    val read: (() -> Int?)? = null,
     val apply: (Int) -> Unit,
 ) {
     var applied: Int? = null
 }
 
-internal fun WindowStylers.bindChromeColors(bar: View, dark: Boolean, targets: List<WechatChromeTarget>) {
+internal fun WindowStylers.bindChromeColors(
+    bar: View, dark: Boolean, targets: List<WechatChromeTarget>, trustUniform: Boolean = false,
+) {
     val backdrop = chromeBackdrop ?: return
     if (targets.isEmpty()) return
-    val colors = WechatChromeColors(bar, backdrop, dark, targets)
+    val colors = WechatChromeColors(bar, backdrop, dark, targets, trustUniform)
     val observer = bar.viewTreeObserver
     observer.addOnPreDrawListener(colors)
     onVisualRestore(bar, "wechatChromeColors") {
@@ -44,6 +50,7 @@ internal class WechatChromeColors(
     private val backdrop: View,
     private val dark: Boolean,
     private val targets: List<WechatChromeTarget>,
+    private val trustUniform: Boolean = false,
 ) : ViewTreeObserver.OnPreDrawListener, AutoCloseable {
     private val position = IntArray(2)
     private val origin = IntArray(2)
@@ -117,6 +124,20 @@ internal class WechatChromeColors(
                 view.imageMatrix.mapRect(ink)
                 ink.offset(view.paddingLeft.toFloat(), view.paddingTop.toFloat())
             }
+            if (view is TextView && view !is android.widget.EditText) view.layout?.let { text ->
+                if (text.lineCount > 0) {
+                    var inkLeft = Float.POSITIVE_INFINITY
+                    var inkRight = Float.NEGATIVE_INFINITY
+                    for (line in 0 until text.lineCount) {
+                        inkLeft = minOf(inkLeft, text.getLineLeft(line))
+                        inkRight = maxOf(inkRight, text.getLineRight(line))
+                    }
+                    ink.set(view.compoundPaddingLeft + inkLeft,
+                        (view.totalPaddingTop + text.getLineTop(0)).toFloat(),
+                        view.compoundPaddingLeft + inkRight,
+                        (view.totalPaddingTop + text.getLineBottom(text.lineCount - 1)).toFloat())
+                }
+            }
             val left = floor((position[0] - origin[0] + ink.left) * scaleX).toInt().coerceIn(0, width)
             val right = ceil((position[0] - origin[0] + ink.right) * scaleX).toInt().coerceIn(left, width)
             val top = floor((position[1] - origin[1] + ink.top) * scaleY).toInt().coerceIn(0, height)
@@ -142,18 +163,21 @@ internal class WechatChromeColors(
             }
             // A uniform frame may be the backing while the cropped picture decodes. Use the
             // same painted panel over both endpoints until local artwork is available.
-            if (!sawArtwork) {
+            if (!sawArtwork && !trustUniform) {
                 darkest = darkLimit
                 lightest = lightLimit
             }
             // Retain headroom for antialiasing and the reduced-resolution backdrop sample.
-            val next = readableChromeColor(target.requested, darkest, lightest, target.minimum + .2)
-            if (target.applied != next) {
-                target.apply(next)
-                target.applied = next
-            }
+            apply(target, readableChromeColor(target.requested, darkest, lightest, target.minimum + .2))
         }
         return true
+    }
+
+    private fun apply(target: WechatChromeTarget, next: Int) {
+        if (target.applied != next || target.read?.invoke()?.let { it != next } == true) {
+            target.apply(next)
+            target.applied = next
+        }
     }
 
     override fun close() {
@@ -166,16 +190,75 @@ internal class WechatChromeColors(
     }
 }
 
-internal fun readableChromeColor(color: Int, darkest: Double, lightest: Double, minimum: Double): Int {
-    val original = ColorUtils.setAlphaComponent(color, 255)
-    fun contrast(value: Int): Double {
-        val luminance = ColorUtils.calculateLuminance(value)
+internal data class ChromeLuminance(val low: Double, val high: Double) {
+    fun lowestContrast(ink: Int): Double {
+        val luminance = ColorUtils.calculateLuminance(ink)
         return when {
-            luminance >= lightest -> (luminance + .05) / (lightest + .05)
-            luminance <= darkest -> (darkest + .05) / (luminance + .05)
+            luminance >= high -> contrast(luminance, high)
+            luminance <= low -> contrast(luminance, low)
             else -> 1.0
         }
     }
+
+    fun highestContrast(ink: Int): Double {
+        val luminance = ColorUtils.calculateLuminance(ink)
+        return maxOf(contrast(luminance, low), contrast(luminance, high))
+    }
+
+    private fun contrast(a: Double, b: Double) = (maxOf(a, b) + .05) / (minOf(a, b) + .05)
+
+    companion object {
+        fun translucent(surface: Int) = ChromeLuminance(
+            ColorUtils.calculateLuminance(ColorUtils.compositeColors(surface, Color.BLACK)),
+            ColorUtils.calculateLuminance(ColorUtils.compositeColors(surface, Color.WHITE)),
+        )
+    }
+}
+
+internal data class WechatTabColors(val selected: Int, val inactive: Int) {
+    fun color(active: Boolean) = if (active) selected else inactive
+}
+
+/** Pick both inks together so the active tab remains strongest across the painted bar. */
+internal fun wechatTabColors(
+    primary: Int, dark: Boolean, selected: ChromeLuminance, inactive: ChromeLuminance = selected,
+    inactiveInk: Int? = null,
+): WechatTabColors {
+    val secondaryInk = inactiveInk ?: if (dark) 0xffa8a6b4.toInt() else 0xff6f6f78.toInt()
+    // Reserve enough contrast for antialiased tab labels and for the stronger active role.
+    val secondary = tabInk(secondaryInk, inactive, 5.2, dark)
+    val accent = tabInk(primary, selected, maxOf(5.2, inactive.highestContrast(secondary) + .65), dark)
+    return WechatTabColors(accent, secondary)
+}
+
+private fun tabInk(color: Int, surface: ChromeLuminance, minimum: Double, dark: Boolean): Int {
+    val ink = ThemeColor(ColorUtils.setAlphaComponent(color, 255))
+    if (surface.lowestContrast(ink.argb) >= minimum) return ink.argb
+    val start = (minOf(ink.red, ink.green, ink.blue) + maxOf(ink.red, ink.green, ink.blue)) / 510.0
+    val light = if (dark) 1.0 else 0.0
+    val endpoint = if (surface.lowestContrast(ColorContrast.lightness(ink, light).argb) >= minimum) light else 1.0 - light
+    if (surface.lowestContrast(ColorContrast.lightness(ink, endpoint).argb) < minimum) {
+        return if (surface.lowestContrast(Color.WHITE) > surface.lowestContrast(Color.BLACK)) Color.WHITE else Color.BLACK
+    }
+    var failing = start
+    var passing = endpoint
+    repeat(13) {
+        val next = (failing + passing) / 2
+        if (surface.lowestContrast(ColorContrast.lightness(ink, next).argb) >= minimum) passing = next
+        else failing = next
+    }
+    return ColorContrast.lightness(ink, passing).argb
+}
+
+internal fun inkOnTranslucentSurface(surface: Int, ink: Int, minimum: Double): Int {
+    val range = ChromeLuminance.translucent(surface)
+    return readableChromeColor(ink, range.low, range.high, minimum)
+}
+
+internal fun readableChromeColor(color: Int, darkest: Double, lightest: Double, minimum: Double): Int {
+    val original = ColorUtils.setAlphaComponent(color, 255)
+    val range = ChromeLuminance(darkest, lightest)
+    fun contrast(value: Int) = range.lowestContrast(value)
     if (contrast(original) >= minimum) return original
     fun towards(endpoint: Int): Pair<Int, Float>? {
         if (contrast(endpoint) < minimum) return null

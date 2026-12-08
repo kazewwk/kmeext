@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.serialization.json.JsonObject
 import java.io.InputStream
+import java.io.OutputStream
 
 /**
  * Contract between the manager UI and the manager data layer.
@@ -19,6 +20,7 @@ interface KmeextManager {
     val hosts: HostRepository
     val themes: ThemeLibrary
     val scheme: SchemeRepository
+    val kmeerLab: KmeerLabRepository
     val settings: SettingsRepository
     val logs: LogRepository
     val legacy: Boolean
@@ -77,7 +79,12 @@ data class HostState(
     val lastSeenMillis: Long?,
     /** Version of the active bundle the host reported as loaded. */
     val loadedBundleVersion: Long?,
+    /** Enum name sent by the host, or null before the host reports its mode. */
+    val hostMode: String? = null,
+    val transparencyDisabled: Boolean = false,
 )
+
+typealias HostStatus = HostState
 
 data class Adaptation(
     val status: Status,
@@ -114,7 +121,7 @@ data class SafeModeState(
 }
 
 interface HostRepository {
-    val hosts: StateFlow<List<HostState>>
+    val hosts: StateFlow<List<HostStatus>>
 
     suspend fun refresh()
 
@@ -213,6 +220,8 @@ sealed interface ImportResult {
         val conversion: ConversionReport? = null,
         /** Additional themes created by the same import, such as Kmeer variants or compatibility bases. */
         val alsoInstalled: List<ThemeSummary> = emptyList(),
+        /** Generations committed by this import. Reusing a matching installation does not count. */
+        val installedCount: Int = 1 + alsoInstalled.size,
     ) : ImportResult
 
     /** The archive is valid but its parent theme is not installed. Nothing was imported. */
@@ -238,6 +247,22 @@ interface ThemeLibrary {
      */
     suspend fun importKmeerLibrary(source: Uri, onProgress: (Float) -> Unit = {}): ImportResult =
         ImportResult.Failure("当前版本还不支持从 Kmeer 适配包生成兼容底包", emptyList())
+
+    /** Inspect a candidate without altering the installed library. Null means unrelated ZIP. */
+    suspend fun inspectKmeer(source: Uri, name: String, size: Long): KmeerScanEntry? = null
+
+    /** Recheck the selected source content before committing an installation. */
+    suspend fun installScanned(entry: KmeerScanEntry, onProgress: (Float) -> Unit = {}): ImportResult =
+        installScanned(entry, shouldStop = { false }, onProgress = onProgress)
+
+    suspend fun installScanned(
+        entry: KmeerScanEntry,
+        shouldStop: () -> Boolean,
+        onProgress: (Float) -> Unit = {},
+    ): ImportResult =
+        import(entry.uri, onProgress)
+
+    suspend fun rebuildIndex(): Result<Unit> = Result.success(Unit)
 
     suspend fun export(id: String, target: Uri): Result<Unit>
 
@@ -283,6 +308,10 @@ data class ResolvedPreview(
 interface PreviewAssets {
     fun open(path: String): InputStream?
     fun exists(path: String): Boolean
+    fun size(path: String): Long? = null
+    fun copyTo(path: String, output: OutputStream): Long =
+        open(path)?.use { it.copyTo(output) } ?: error("找不到素材 $path")
+
     /** Source reference accepted by scheme overrides for a resolved preview asset. */
     fun editorReference(path: String): String? = null
 }
@@ -296,6 +325,8 @@ sealed interface PublishState {
 
 enum class UserAssetKind { IMAGE, ANIMATED, VIDEO, FONT, NINE_PATCH }
 
+data class UserAssetImport(val source: Uri, val kind: UserAssetKind)
+
 data class SubThemeExport(
     val id: String,
     val name: String,
@@ -307,6 +338,10 @@ data class SubThemeExport(
 interface SchemeRepository {
     val active: StateFlow<Scheme>
     val publish: StateFlow<PublishState>
+    val previewRevision: StateFlow<Long>
+
+    /** Emits after a theme switch removes saved laboratory overrides. */
+    val labOverridesReset: Flow<Unit>
 
     /** When true, every scheme change is published to hosts after a short debounce. */
     val liveSync: StateFlow<Boolean>
@@ -321,6 +356,11 @@ interface SchemeRepository {
 
     /** Copies a user-picked file into manager storage and returns its "user-assets/..." path. */
     suspend fun importUserAsset(source: Uri, kind: UserAssetKind): Result<String>
+
+    /** Validate all sources before publishing a batch. The builder receives paths in source order. */
+    suspend fun <T> importUserAssets(sources: List<UserAssetImport>, build: (List<String>) -> T): Result<T> =
+        Result.failure(UnsupportedOperationException("当前素材库不支持批量导入"))
+
 
     suspend fun publishNow(): Result<Unit>
 

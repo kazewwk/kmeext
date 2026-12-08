@@ -43,6 +43,7 @@ object BundleWriter {
         app: HostTarget? = null,
         generatedAt: Instant = Instant.now(),
         bundleVersion: Long = generatedAt.toEpochMilli().coerceAtLeast(1),
+        kmeerLab: KmeerLab = KmeerLab(),
     ) {
         if (bundleVersion <= 0) throw ThemeFormatException("bundleVersion 必须是正整数", "resolved.json")
         theme.issues.firstOrNull(ThemeIssue::isError)?.let { throw ThemeFormatException(it.message, it.location) }
@@ -58,12 +59,12 @@ object BundleWriter {
         val styles = JsonObject(views.mapKeys { it.key.key }.mapValues { (_, modes) ->
             JsonObject(mapOf("light" to modes.first.json, "dark" to modes.second.json))
         })
-        val resolved = JsonObject(mapOf(
-            "bundleVersion" to JsonPrimitive(bundleVersion),
-            "generatedAt" to JsonPrimitive(generatedAt.toString()),
-            "sources" to JsonArray(theme.sources.map { JsonPrimitive(it.toString()) }),
-            "views" to styles,
-        ))
+        val resolved = JsonObject(buildMap {
+            put("bundleVersion", JsonPrimitive(bundleVersion))
+            put("generatedAt", JsonPrimitive(generatedAt.toString()))
+            put("sources", JsonArray(theme.sources.map { JsonPrimitive(it.toString()) }))
+            if (HostTarget.WECHAT in targets) put("wechatIconsAreHostLocal", JsonPrimitive(true))
+        })
         val rules = views.values.flatMap { (light, dark) ->
             light.rules.zip(dark.rules).map { (lightRule, darkRule) ->
                 if (darkRule.apply == lightRule.apply) lightRule.toJson()
@@ -115,6 +116,9 @@ object BundleWriter {
                     }
                     AssetIndexEntry(path, size, hash, AssetMetadata.mediaType(ext), width, height)
                 }
+                if (location.path.startsWith("assets/kmeer/") && !entry.kmeerArtwork) {
+                    byHash[hash] = entry.copy(kmeerArtwork = true)
+                }
                 bundlePaths[ref] = entry.path
             }
 
@@ -126,7 +130,13 @@ object BundleWriter {
                     if (key == "apply" || key == "darkApply") value.mapStrings(transform = replace)!! else value
                 })
             })))
-            zip.putStored("resolved.json", exportJson(resolved.mapStrings(transform = replace)!!, "resolved.json"))
+            val lab = kmeerLab.toJson()
+            val rewrittenViews = JsonObject(styles.mapValues { (_, host) ->
+                val modes = host.mapStrings(transform = replace) as JsonObject
+                JsonObject(modes + ("kmeerLab" to lab))
+            })
+            val rewritten = JsonObject(resolved + ("views" to rewrittenViews))
+            zip.putStored("resolved.json", exportJson(rewritten, "resolved.json"))
             zip.putStored("rules.json", exportJson(rewrittenRules, "rules.json"))
             val index = JsonObject(mapOf("assets" to JsonArray(byHash.values.sortedBy { it.path }.map { it.toJson() })))
             zip.putStored("index.json", exportJson(index, "index.json"))
@@ -169,6 +179,7 @@ data class AssetIndexEntry(
     val mediaType: String,
     val width: Int?,
     val height: Int?,
+    val kmeerArtwork: Boolean = false,
 ) {
     internal fun toJson(): JsonObject = JsonObject(mapOf(
         "path" to JsonPrimitive(path),
@@ -177,7 +188,7 @@ data class AssetIndexEntry(
         "mediaType" to JsonPrimitive(mediaType),
         "width" to (width?.let(::JsonPrimitive) ?: JsonNull),
         "height" to (height?.let(::JsonPrimitive) ?: JsonNull),
-    ))
+    ) + if (kmeerArtwork) mapOf("kmeerArtwork" to JsonPrimitive(true)) else emptyMap())
 }
 
 internal fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).hex()

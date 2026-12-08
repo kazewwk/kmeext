@@ -32,9 +32,12 @@ import io.github.kazewwk.kmeext.manager.api.ThemeSummary
 import io.github.kazewwk.kmeext.manager.api.UserAssetKind
 import io.github.kazewwk.kmeext.manager.api.ValidationIssue
 import io.github.kazewwk.kmeext.manager.api.KmeextManager
+import io.github.kazewwk.kmeext.manager.api.KmeerLabRepository
+import io.github.kazewwk.kmeext.theme.KmeerLab
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -127,7 +130,25 @@ class FakeKmeextManager(
         override fun openImage(ref: ImageRef): InputStream? = null
     }
 
-    override val scheme = object : SchemeRepository {
+    private val labSettings = MutableStateFlow(KmeerLab())
+    private val labPending = MutableStateFlow(false)
+    private var publishedLab = KmeerLab().toJson()
+
+    override val kmeerLab = object : KmeerLabRepository {
+        override val settings = labSettings.asStateFlow()
+        override val pendingPublish = labPending.asStateFlow()
+
+        override suspend fun update(transform: (KmeerLab) -> KmeerLab): Result<KmeerLab> {
+            val previous = labSettings.value
+            val next = transform(previous).normalized()
+            labSettings.value = next
+            if (scheme.liveSync.value && next.toJson() != previous.toJson()) scheme.publishNow()
+            else labPending.value = next.toJson() != publishedLab
+            return Result.success(next)
+        }
+    }
+
+    override val scheme: SchemeRepository = object : SchemeRepository {
         private val flow = MutableStateFlow(
             Scheme(
                 name = "樱花 · 玻璃",
@@ -142,6 +163,8 @@ class FakeKmeextManager(
         private val live = MutableStateFlow(true)
         override val active: StateFlow<Scheme> = flow.asStateFlow()
         override val publish: StateFlow<PublishState> = publishFlow.asStateFlow()
+        override val previewRevision = MutableStateFlow(0L)
+        override val labOverridesReset = emptyFlow<Unit>()
         override val liveSync: StateFlow<Boolean> = live.asStateFlow()
         override suspend fun preview(app: HostApp, dark: Boolean) = ResolvedPreview(
             app = app,
@@ -159,8 +182,15 @@ class FakeKmeextManager(
             return Result.success(flow.value)
         }
         override suspend fun importUserAsset(source: Uri, kind: UserAssetKind) = Result.success("user-assets/demo")
-        override suspend fun publishNow() = Result.success(Unit)
-        override suspend fun setLiveSync(enabled: Boolean) { live.value = enabled }
+        override suspend fun publishNow(): Result<Unit> {
+            publishedLab = labSettings.value.toJson()
+            labPending.value = false
+            return Result.success(Unit)
+        }
+        override suspend fun setLiveSync(enabled: Boolean) {
+            live.value = enabled
+            if (enabled) publishNow()
+        }
         override suspend fun exportAsSubTheme(meta: SubThemeExport, target: Uri) = Result.success(Unit)
     }
 

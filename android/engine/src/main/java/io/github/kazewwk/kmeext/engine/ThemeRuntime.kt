@@ -6,6 +6,7 @@ import io.github.kazewwk.kmeext.render.asset.AssetSource
 import io.github.kazewwk.kmeext.theme.BundleAsset
 import io.github.kazewwk.kmeext.theme.BundleReader
 import io.github.kazewwk.kmeext.theme.HostTarget
+import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.source.RandomAccessInput
 import java.io.EOFException
@@ -23,12 +24,14 @@ class ThemeRuntime(
     private val main: Executor,
     private val log: (String, Throwable?) -> Unit = { _, _ -> },
 ) : AutoCloseable {
-    class Snapshot internal constructor(
+    class Snapshot @JvmOverloads internal constructor(
         val version: Long,
         val light: ThemeView,
         val dark: ThemeView,
         internal val files: BundleAssets,
+        val kmeerLab: KmeerLab = KmeerLab(),
     ) {
+        val kmeerLabView = KmeerLabView(kmeerLab)
         val assets: AssetSource get() = files
         fun view(dark: Boolean) = if (dark) this.dark else light
     }
@@ -160,7 +163,9 @@ class ThemeRuntime(
                         val light = bundle.view(target)
                         val dark = bundle.view(target, dark = true)
                         (light.issues + dark.issues).distinct().forEach { log("Kmeext theme: ${it.location} ${it.message}", null) }
-                        snapshot = Snapshot(bundle.bundleVersion, light, dark, BundleAssets(pfd, bundle.assets))
+                        snapshot = Snapshot(
+                            bundle.bundleVersion, light, dark, BundleAssets(pfd, bundle.assets), bundle.kmeerLab(target),
+                        )
                     }
                 }
             }
@@ -223,6 +228,7 @@ internal class BundleAssets(private val fd: ParcelFileDescriptor, private val as
     AssetSource, AutoCloseable {
     private var closed = false
     @Synchronized override fun exists(path: String) = !closed && path in assets
+    override fun isKmeerArtwork(path: String) = assets[path]?.entry?.kmeerArtwork == true
 
     @Synchronized override fun openFd(path: String): AssetFd? {
         if (closed) return null

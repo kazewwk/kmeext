@@ -27,11 +27,13 @@ import io.github.kazewwk.kmeext.render.bitmap.DecodeMath
 import io.github.kazewwk.kmeext.render.bitmap.FitMode
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.ConcurrentHashMap
+import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Background
+import io.github.kazewwk.kmeext.theme.model.FadeUnit
+import io.github.kazewwk.kmeext.theme.model.LayoutSpec
 import io.github.kazewwk.kmeext.theme.model.BarStyle
 import io.github.kazewwk.kmeext.theme.model.BurstTrigger
-import io.github.kazewwk.kmeext.theme.model.LayoutSpec
 import io.github.kazewwk.kmeext.theme.model.MessageScope
 import io.github.kazewwk.kmeext.theme.model.ParticleLayer
 import io.github.kazewwk.kmeext.theme.model.SpecialBackground
@@ -39,6 +41,7 @@ import io.github.kazewwk.kmeext.theme.model.SpecialBackgroundTrigger as ThemeSpe
 import io.github.kazewwk.kmeext.theme.model.SpecialDisplay
 import io.github.kazewwk.kmeext.theme.model.SpecialKeywordEdit
 import io.github.kazewwk.kmeext.theme.model.SurfaceStyle
+import io.github.kazewwk.kmeext.theme.model.ThemeColor
 
 class OverlayLayer(context: android.content.Context) : FrameLayout(context), EngineLayer {
     init {
@@ -81,6 +84,20 @@ private class WechatTopSurface(context: android.content.Context) : View(context)
     }
 }
 
+/** Blend the bottom of the tab surface into an opaque theme color behind system gestures. */
+private class WechatGestureSurface(context: android.content.Context, private val color: Int) : View(context) {
+    private val paint = Paint()
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        val fade = minOf(8 * resources.displayMetrics.density, h.coerceAtLeast(1).toFloat())
+        paint.shader = LinearGradient(0f, 0f, 0f, fade, color and 0x00ffffff, color, Shader.TileMode.CLAMP)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+    }
+}
+
 class WindowStylers internal constructor(
     val bubble: BubbleStyler,
     val avatar: AvatarStyler,
@@ -91,15 +108,25 @@ class WindowStylers internal constructor(
 ) {
     /** Applies a theme slot to a host-specific view with the window's normal restore lifecycle. */
     fun background(view: View, value: Background?, radius: Float = 0f,
-                   insets: io.github.kazewwk.kmeext.theme.model.Insets? = null, behindContent: Boolean = false) =
-        visuals.background(view, value, radius, insets, behindContent = behindContent)
+                   insets: io.github.kazewwk.kmeext.theme.model.Insets? = null, behindContent: Boolean = false,
+                   fitFixedRegions: Boolean = false) =
+        visuals.background(view, value, radius, insets, behindContent = behindContent, fitFixedRegions = fitFixedRegions)
 
-    fun drawable(view: View, value: Background?) = value?.let { visuals.drawable(view, it) }
+    fun drawable(view: View, value: Background?, radius: Float = 0f, fitFixedRegions: Boolean = false) =
+        value?.let { visuals.drawable(view, it, radius, fitFixedRegions) }
 
     fun backgroundDrawable(view: View, drawable: Drawable) = visuals.setDrawable(view, drawable)
 
     fun text(view: TextView, color: io.github.kazewwk.kmeext.theme.model.StateValue<io.github.kazewwk.kmeext.theme.model.ThemeColor>) =
         visuals.text(view, color)
+
+    fun kmeerText(view: TextView, color: io.github.kazewwk.kmeext.theme.model.StateValue<io.github.kazewwk.kmeext.theme.model.ThemeColor>,
+                  hint: Boolean = false, onBubble: Boolean = false,
+                  minimumRatio: Double? = null, shadowOpacity: Int = SOFT_CONTRAST_SHADOW_OPACITY,
+                  fallbackShade: Pair<View, ThemeColor>? = null) =
+        visuals.kmeerText(view, color, hint, onBubble, minimumRatio, shadowOpacity, fallbackShade)
+
+    fun refreshTextContrast() = visuals.refreshTextContrast()
 
     var hasScene: Boolean = false
         internal set
@@ -122,8 +149,8 @@ class WindowStylers internal constructor(
         }
     }
 
-    fun wechatTitleBacking(title: View): View? {
-        val host = wechatBackdrop ?: return null
+    fun wechatTitleBacking(title: View, statusOnly: Boolean = false): View? {
+        val host = wechatBackdrop?.takeIf { hasScene } ?: return null
         val surface = WechatTopSurface(title.context)
         val root = title.rootView
         val observer = root.viewTreeObserver
@@ -133,8 +160,18 @@ class WindowStylers internal constructor(
         val listener = ViewTreeObserver.OnGlobalLayoutListener {
             host.getLocationInWindow(origin)
             title.getLocationInWindow(target)
-            val fade = (14 * title.resources.displayMetrics.density).roundToInt()
-            val height = (target[1] - origin[1] + title.height + fade).coerceIn(0, host.height)
+            val density = title.resources.displayMetrics.density
+            val fade = (14 * density).roundToInt()
+            val bottom = if (statusOnly) {
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    title.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.statusBars())?.top
+                        ?.takeIf { it > 0 } ?: (24 * density).roundToInt()
+                } else {
+                    @Suppress("DEPRECATION")
+                    title.rootWindowInsets?.stableInsetTop?.takeIf { it > 0 } ?: (24 * density).roundToInt()
+                }
+            } else target[1] + title.height
+            val height = (bottom - origin[1] + fade).coerceIn(0, host.height)
             if (params.height != height) {
                 params.height = height
                 surface.layoutParams = params
@@ -145,7 +182,10 @@ class WindowStylers internal constructor(
                 surface.layout(0, 0, host.width, height)
             }
         }
-        host.addView(surface, params)
+        // Rebinding can retain the decoration views while replacing the chrome.
+        // Keep the same order used when the window mounts both for the first time.
+        val artwork = (0 until host.childCount).firstOrNull { host.getChildAt(it) is DecorationLayerView }
+        host.addView(surface, artwork ?: host.childCount, params)
         observer.addOnGlobalLayoutListener(listener)
         listener.onGlobalLayout()
         onVisualRestore(title, "wechatTitleBacking") {
@@ -157,8 +197,50 @@ class WindowStylers internal constructor(
         return surface
     }
 
+    fun wechatGestureBacking(bar: View) {
+        val host = wechatBackdrop?.takeIf { hasScene } ?: return
+        val color = bars.wechatTabSurfaceTint()?.or(0xff000000.toInt()) ?: return
+        val surface = WechatGestureSurface(bar.context, color)
+        val root = bar.rootView
+        val observer = root.viewTreeObserver
+        val hostPosition = IntArray(2)
+        val windowPosition = IntArray(2)
+        val barPosition = IntArray(2)
+        val params = FrameLayout.LayoutParams(-1, 0)
+        val listener = ViewTreeObserver.OnGlobalLayoutListener {
+            host.getLocationInWindow(hostPosition)
+            root.getLocationInWindow(windowPosition)
+            bar.getLocationInWindow(barPosition)
+            val windowBottom = windowPosition[1] + root.height
+            val bottom = (windowBottom - hostPosition[1]).coerceIn(0, host.height)
+            val inset = root.navigationBottomInset().takeIf { it > 0 }
+                ?: (windowBottom - barPosition[1] - bar.height).coerceIn(0, bar.height)
+            val fade = (8 * root.resources.displayMetrics.density).roundToInt()
+            val height = if (inset > 0) minOf(bottom, inset + fade) else 0
+            val top = bottom - height
+            if (params.topMargin != top || params.height != height) {
+                params.topMargin = top
+                params.height = height
+                surface.layoutParams = params
+            }
+            surface.visibility = if (height > 0) View.VISIBLE else View.GONE
+            if (height > 0 && host.width > 0) {
+                surface.measure(View.MeasureSpec.makeMeasureSpec(host.width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+                surface.layout(0, top, host.width, bottom)
+            }
+        }
+        host.addView(surface, params)
+        observer.addOnGlobalLayoutListener(listener)
+        listener.onGlobalLayout()
+        onVisualRestore(bar, "wechatGestureBacking") {
+            (if (observer.isAlive) observer else root.viewTreeObserver).removeOnGlobalLayoutListener(listener)
+            host.removeView(surface)
+        }
+    }
+
     /** Paint artwork on top of a bar fill while retaining its restore lifecycle. */
-    fun layerOnBackground(view: View, artwork: Drawable) {
+    fun layerOnBackground(view: View, artwork: Drawable, key: String = "layeredBackground") {
         val original = view.background
         if (original == null) {
             backgroundDrawable(view, artwork)
@@ -167,7 +249,7 @@ class WindowStylers internal constructor(
         val combined = android.graphics.drawable.LayerDrawable(arrayOf(original, artwork))
         combined.paddingMode = android.graphics.drawable.LayerDrawable.PADDING_MODE_STACK
         val installed = InstalledVisualBackground.isInstalled(view)
-        visuals.remember(view, "layeredBackground") {
+        visuals.remember(view, key) {
             if (it.background === combined) {
                 TransparencyController.setVisualBackground(it, original)
                 if (installed) InstalledVisualBackground.mark(it, original)
@@ -185,8 +267,12 @@ class WindowStylers internal constructor(
     fun hint(view: android.widget.TextView, colors: io.github.kazewwk.kmeext.theme.model.StateValue<io.github.kazewwk.kmeext.theme.model.ThemeColor>,
              minimumRatio: Double? = null) = visuals.hint(view, colors, minimumRatio = minimumRatio)
 
-    fun readableIconTint(view: android.widget.ImageView, colors: io.github.kazewwk.kmeext.theme.model.StateValue<io.github.kazewwk.kmeext.theme.model.ThemeColor>) =
-        visuals.readableIconTint(view, colors)
+    fun readableIconTint(
+        view: android.widget.ImageView, colors: io.github.kazewwk.kmeext.theme.model.StateValue<ThemeColor>,
+        sourceColor: ThemeColor? = null, backdrop: Int? = null,
+    ) = visuals.readableIconTint(view, colors, sourceColor, backdrop)
+
+    fun paintedColor(view: View, excluding: View? = null) = visuals.paintedColor(view, excluding)
 
     fun onVisualRestore(view: View, key: String, action: (View) -> Unit) =
         visuals.remember(view, key, action)
@@ -289,6 +375,7 @@ class WindowDecorator internal constructor(
     private var touch: TouchEffects? = null
     private var burst: TouchEffectLayer? = null
     private var wallpaper: ParallaxWallpaperView? = null
+    private var wallpaperScene: BackgroundLayerView? = null
     private var particleSpecs = emptyList<Pair<ParticleLayer, ParticleSpec>>()
     private val particles = mutableListOf<ParticleLayerView>()
     private var decorationSpecs = emptyMap<ParticleLayer, List<DecorationSpec>>()
@@ -298,6 +385,7 @@ class WindowDecorator internal constructor(
     private val scenes = linkedMapOf<String, Scene>()
     private var activeScene: Scene? = null
     private var specialScene: Scene? = null
+    private var persistentScene: Scene? = null
     private var swapsBackground = false
     private var transition: android.animation.Animator? = null
     private val fading = mutableSetOf<Scene>()
@@ -309,6 +397,7 @@ class WindowDecorator internal constructor(
     private val layoutListener = ViewTreeObserver.OnGlobalLayoutListener {
         safe.isolate("window") {
             refreshDecorations()
+            activeScene?.view?.refreshDarkeningOpening()
             updateVisibility(prioritize = true)
         }
         scanFonts()
@@ -356,7 +445,10 @@ class WindowDecorator internal constructor(
             else -> reportWechat("selection", "bundle ${snapshot.version}, ${if (dark) "dark" else "light"}, page=${tracked.key}",
                 verbose = true)
         }
-        val next = selected.takeIf { !tracked.excluded && tracked.key !in adapter.transparency.excluded && gate.mode != SafeMode.Level.DISABLED }
+        val next = selected?.takeUnless {
+            tracked.excluded || tracked.key in adapter.transparency.excluded || gate.mode == SafeMode.Level.DISABLED ||
+                adapter.usesNativePage(tracked.key, it)
+        }
         val pageChanged = next !== theme || tracked.copy(visible = page.visible) != page
         val appearanceChanged = force || pageChanged
         page = tracked
@@ -403,14 +495,22 @@ class WindowDecorator internal constructor(
         signals = adapter.pageBindings(activity, page.key)
         val parent = signals.backgroundContainer ?: content
         mount(parent)
-        val layoutSpec = model.layout[page.key]?.takeIf { gate.allows(Feature.LAYOUT) }?.let { spec ->
-            if (wechat) spec.copy(headerClipTop = null, listOffset = null,
-                listInset = spec.listInset.takeUnless {
-                    page.key == "chat" || page.key == "main" &&
-                        (model.usesKmeerWechatLayout() || model.components.listItem?.card != null)
-                }) else spec
+        val wechatChat = wechat && page.key == "chat"
+        val wechatFade = wechat && (wechatChat || page.key == "main")
+        val declaredLayout = model.layout[page.key] ?: if (wechatFade) LayoutSpec() else null
+        val layoutSpec = declaredLayout?.takeIf { gate.allows(Feature.LAYOUT) }?.let { spec ->
+            if (!wechat) spec else {
+                val light = generation?.light?.model ?: model
+                val geometry = spec.copy(headerClipTop = null, listOffset = null,
+                    listInset = spec.listInset.takeUnless {
+                        wechatChat || page.key == "main" &&
+                            (light.usesKmeerWechatLayout() || light.components.listItem?.card != null)
+                    })
+                if (wechatFade) resolveWechatFade(geometry, generation?.kmeerLabView?.overrides?.fade,
+                    wechatChat, activity.resources.displayMetrics.density) else geometry
+            }
         }
-        layoutSpec?.let { layout.apply(signals, it, pageAvatars()) }
+        layoutSpec?.let { layout.apply(signals, it, pageAvatars(), wechatFade) }
 
         if (background != null && background != Background.None) {
             if (mode == TransparencyController.Mode.BACKGROUND) {
@@ -431,7 +531,15 @@ class WindowDecorator internal constructor(
             }
         }
         val overlay = mode == TransparencyController.Mode.OVERLAY
+        val darkSurface = theme?.takeIf { it.dark }?.darkPanelColor(generation?.light)
+        if (darkSurface != null && background != null && background != Background.None &&
+            mode != TransparencyController.Mode.OFF && !overlay) {
+            back.setBackgroundColor(darkSurface)
+        }
         activeScene = scene(page.key, background, surface.dim, overlay)
+        persistentScene = scene("chat-persistent", surface.persistentBackground.takeIf {
+            page.key == "chat" && gate.allows(Feature.BACKGROUND) && mode != TransparencyController.Mode.OFF
+        }, null, overlay, if (overlay) overlayBackground.childCount else back.childCount)
         if (wechat && activeScene == null) {
             reportWechat("scene", "no renderable background on ${page.key} (mode=$mode)", verbose = true)
         }
@@ -445,14 +553,26 @@ class WindowDecorator internal constructor(
                 surface.liveWallpaper != false && gate.allows(Feature.BACKGROUND) && mode != TransparencyController.Mode.OFF
             }
             ?.let(mapper::wallpaper)
-        if (live != wallpaperSpec || wallpaper?.parent?.let { it !== if (overlay) overlayBackground else back } == true) {
+        if (live != wallpaperSpec) {
+            wallpaperScene?.setAdaptiveParallax(null)
             wallpaper?.let { it.release(); (it.parent as? ViewGroup)?.removeView(it) }
             wallpaperSpec = live
-            wallpaper = live?.let { spec ->
-                ParallaxWallpaperView(activity, renderAssets).also {
-                    it.setWallpaper(spec)
-                    (if (overlay) overlayBackground else back).addView(it, full())
-                }
+            wallpaper = live?.let { spec -> ParallaxWallpaperView(activity, renderAssets).also { it.setWallpaper(spec) } }
+        }
+        val adaptiveScene = activeScene?.takeIf {
+            !overlay && wallpaper != null && it.spec.adaptiveDarkening != null
+        }?.view
+        if (wallpaperScene !== adaptiveScene) {
+            wallpaperScene?.setAdaptiveParallax(null)
+            wallpaperScene = adaptiveScene
+        }
+        if (adaptiveScene != null) {
+            adaptiveScene.setAdaptiveParallax(wallpaper)
+        } else {
+            val target = if (overlay) overlayBackground else back
+            wallpaper?.takeUnless { it.parent === target }?.let {
+                (it.parent as? ViewGroup)?.removeView(it)
+                target.addView(it, full())
             }
         }
 
@@ -463,17 +583,19 @@ class WindowDecorator internal constructor(
         }
 
         val backdrop = { specialScene?.view ?: activeScene?.view }
-        val visual = VisualStyles(renderAssets, mapper, backdrop, { safe.failed(Feature.GLASS.key, it) })
+        val visual = VisualStyles(renderAssets, mapper, backdrop) { safe.failed(Feature.GLASS.key, it) }
+        if (activeScene != null) visual.paintedBackdrop = { back.takeUnless { mode == TransparencyController.Mode.OVERLAY } }
         styles = visual
         visual.budget = gatedBudget()
-        stylers = WindowStylers(BubbleStyler(visual, model), AvatarStyler(io.github.kazewwk.kmeext.render.AvatarStyler(renderAssets),
+        stylers = WindowStylers(BubbleStyler(visual, model, dark = theme?.dark == true,
+            wechatGeometry = generation?.light?.model.takeIf { wechat && theme?.dark == true }), AvatarStyler(io.github.kazewwk.kmeext.render.AvatarStyler(renderAssets),
             model.components.avatar, mapper), BarStyler(visual, model, backdrop.takeIf { wechat }),
             ComponentStyler(visual, model), IconStyler(renderAssets), visual)
             .also {
                 it.hasScene = activeScene != null && mode == TransparencyController.Mode.BACKGROUND
-                if (wechat && it.hasScene) {
-                    it.bars.prepareWechatSurface(theme!!.dark)
+                if (wechat) {
                     it.wechatBackdrop = back
+                    if (it.hasScene) it.bars.prepareWechatSurface(darkSurface)
                 }
             }
         stylers?.let { safe.run(Feature.ADAPTATION) { adapter.stylePage(activity, page.key, it, gate) } }
@@ -481,7 +603,7 @@ class WindowDecorator internal constructor(
             val icons = IconStyler.mapping(model)
             signals.icons.forEach { target ->
                 safe.run(Feature.ICONS) {
-                    if (!stylers!!.icons.apply(target, icons) && icons[target.key] != null &&
+                    if (!stylers!!.icons.apply(target, icons, preserveArtworkColors = !wechat && page.key == "chat") && icons[target.key] != null &&
                         icons[target.key] != io.github.kazewwk.kmeext.theme.model.IconSpec.None) {
                         log("Kmeext icon target unavailable: ${target.key}")
                     }
@@ -503,6 +625,7 @@ class WindowDecorator internal constructor(
             particleSpecs = nextParticles
             for ((layer, spec) in nextParticles) {
                 val view = ParticleLayerView(activity, spec, renderAssets)
+                view.setTag(0x76656c0a, true) // Theme decoration layer
                 (if (layer == ParticleLayer.FRONT) front else back).addView(view, full())
                 particles += view
             }
@@ -513,7 +636,10 @@ class WindowDecorator internal constructor(
         if (nextBurst != burstSpec) {
             burst?.let { it.release(); front.removeView(it) }
             burstSpec = nextBurst
-            burst = nextBurst?.let { TouchEffectLayer(activity, it, renderAssets).also { layer -> front.addView(layer, full()) } }
+            burst = nextBurst?.let { TouchEffectLayer(activity, it, renderAssets).also { layer ->
+                layer.setTag(0x76656c0a, true) // Theme decoration layer
+                front.addView(layer, full())
+            } }
         }
         touchSpec?.let { spec ->
             touch = TouchEffects(parent, burst, spec, mapper) { direction -> if (page.key == "main") activeScene?.view?.onSwipe(direction) }
@@ -540,11 +666,13 @@ class WindowDecorator internal constructor(
                     }
                 }
                 if (layoutSpec != null) safe.run(Feature.LAYOUT) {
-                    layout.apply(current, layoutSpec, pageAvatars())
+                    layout.apply(current, layoutSpec, pageAvatars(), wechatFade)
                 }
                 if (current.scroll != signals.scroll) bindScroll(current.scroll)
                 if (listensForInput && current.chatInput !== signals.chatInput) bindInput(current.chatInput)
                 signals = current
+                activeScene?.takeIf { it.spec.adaptiveDarkening != null }
+                    ?.view?.setDarkeningList(current.listContainer)
             }
         }
         if (gate.allows(Feature.BAR)) applySystemBars(activity.window, surface, model)
@@ -578,27 +706,58 @@ class WindowDecorator internal constructor(
             ?.coerceIn(LayoutSpec.HEADER_HEIGHT)?.let { value ->
                 if (wechat) layout.nativeHeaderHeight(signals.headerContainer, value) else value
             }
+        fun behindWechatChat(decoration: io.github.kazewwk.kmeext.theme.model.Decoration) =
+            wechat && page.key == "chat" && decoration.width == null && decoration.height == null &&
+                (model.usesKmeerWechatLayout() ||
+                    decoration.scale == io.github.kazewwk.kmeext.theme.model.ScaleMode.STRETCH)
+        val qqChatModule = (model.layout["chat"]?.kmeerModule ?: model.layout["main"]?.kmeerModule)
+            .takeIf { !wechat && page.key == "chat" }
         val next = if (gate.allows(Feature.DECORATIONS)) {
             model.decorationsFor(page.key)
                 .filter { signals.showDecoration?.invoke(it) != false }
-                .groupBy({ decoration ->
-                    if (wechat && page.key == "chat" && decoration.width == null && decoration.height == null &&
-                        decoration.scale == io.github.kazewwk.kmeext.theme.model.ScaleMode.STRETCH
-                    ) ParticleLayer.BACK else decoration.layer
-                }, { mapper.decoration(it) })
-                .mapValues { (_, specs) -> specs.filterNotNull().mapNotNull { layout.headerDecoration(parent, header, it) } }
+                .mapNotNull { decoration ->
+                    val custom = signals.positionDecoration.takeIf { decoration.kmeerHomeCard != null }
+                    val placed = if (custom != null) custom(parent, decoration) ?: return@mapNotNull null else decoration
+                    val spec = mapper.decoration(placed) ?: return@mapNotNull null
+                    val fillsQqChat = qqChatModule != null && placed.width == null && placed.height == null
+                    val isWechatChatBackdrop = behindWechatChat(placed)
+                    val tone = theme?.takeIf { it.dark }?.darkPanelColor(generation?.light)
+                    val fitted = when {
+                        fillsQqChat -> {
+                            val inset = if (qqChatModule == "breeze" && spec.insetDp == io.github.kazewwk.kmeext.render.Insets()) {
+                                io.github.kazewwk.kmeext.render.Insets(7f, 0f, 7f, 70f)
+                            } else spec.insetDp
+                            spec.copy(fillBounds = true, colorMultiplier = tone ?: spec.colorMultiplier, insetDp = inset,
+                                imageOpacity = if (tone != null) .42f else spec.imageOpacity)
+                        }
+                        custom != null -> spec
+                        else -> layout.headerDecoration(parent, header, spec)?.let {
+                            if (isWechatChatBackdrop && tone != null) it.copy(colorMultiplier = tone) else it
+                        } ?: return@mapNotNull null
+                    }
+                    val layer = if (isWechatChatBackdrop || fillsQqChat) ParticleLayer.BACK else placed.layer
+                    Triple(layer, fitted, placed.paintOrder)
+                }.sortedBy { it.third }.groupBy({ it.first }, { it.second })
                 .filterValues { it.isNotEmpty() }
         } else emptyMap()
+        val chatArtworkAlpha = if (wechat && page.key == "chat" && theme?.dark == true) 0.16f else 1f
+        decorations[ParticleLayer.BACK]?.alpha = chatArtworkAlpha
         if (next == decorationSpecs) return
         (decorations.keys - next.keys).forEach { key -> decorations.remove(key)?.let(::removeDecoration) }
         for ((layer, specs) in next) {
             if (specs == decorationSpecs[layer]) continue
             val view = decorations[layer]?.also { it.setDecorations(specs) }
-                ?: DecorationLayerView(activity, renderAssets).also {
+                ?: DecorationLayerView(activity, renderAssets) {
+                    if (layer == ParticleLayer.BACK && (page.key == "chat" || !wechat && page.key == "main")) {
+                        styles?.paintedBackdropChanged()
+                    }
+                }.also {
                     it.setDecorations(specs)
+                    it.setTag(0x76656c0a, true) // Theme decoration layer
                     (if (layer == ParticleLayer.FRONT) front else back).addView(it, full())
                     decorations[layer] = it
                 }
+            if (layer == ParticleLayer.BACK) view.alpha = chatArtworkAlpha
             view.setScrollProgress(progress)
         }
         decorationSpecs = next
@@ -719,6 +878,10 @@ class WindowDecorator internal constructor(
 
     private fun pageWallpaper(value: Background?): BackgroundLayer {
         val layer = mapper.background(value)
+        val qqModule = darkQqChatModule()
+        if (qqModule != null) {
+            return layer.copy(shortImageEdgeFadeDp = 32f, extendShortSolidImage = qqModule == "ocha")
+        }
         val wx = wechatAssets ?: return layer
         val pictures = assets ?: return layer
         val kmeer = theme?.model?.usesKmeerWechatLayout() == true
@@ -729,14 +892,48 @@ class WindowDecorator internal constructor(
         return wx.place(layer, pictures, width, height, kmeer)
     }
 
-    private fun scene(key: String, value: Background?, dim: Float?, overlay: Boolean): Scene? {
+    private fun BackgroundLayer.withWallpaperDim(dim: Float?): BackgroundLayer {
+        val selected = theme?.takeIf { it.dark } ?: return copy(wallpaperDim = dim ?: 0f)
+        val tint = selected.darkPanelColor(generation?.light)
+        return withDarkWallpaper(tint).copy(wallpaperTint = tint, adaptiveDarkening = WallpaperDarkening.Limits.THEMED)
+    }
+
+    private fun BackgroundLayer.withDarkWallpaper(tint: Int): BackgroundLayer {
+        if (foreground && spec !is BackgroundSpec.Image || (spec as? BackgroundSpec.Image)?.particleScale != null) return this
+        val dark = when (val value = spec) {
+            is BackgroundSpec.Color -> BackgroundSpec.Color(tint and 0x00ffffff or (value.color and 0xff000000.toInt()))
+            is BackgroundSpec.Image -> value.copy(dim = 0f)
+            is BackgroundSpec.Layers -> value.copy(layers = value.layers.map { it.withDarkWallpaper(tint) })
+            else -> value
+        }
+        // Static wall artwork belongs below the veil. Particle layers retain their own z-order.
+        val ceiling = if (dark is BackgroundSpec.Image && timing.enter != LayerEnter.NONE) darkArtworkCeiling(tint) else null
+        return copy(spec = dark, foreground = false, imageColorCeiling = ceiling)
+    }
+
+    private fun darkQqChatModule(): String? {
+        val selected = theme ?: return null
+        if (wechat || page.key != "chat" || !selected.dark) return null
+        val layout = selected.model.layout
+        return layout["chat"]?.kmeerModule ?: layout["main"]?.kmeerModule
+    }
+
+    private fun scene(key: String, value: Background?, dim: Float?, overlay: Boolean, index: Int = 0): Scene? {
         val mapped = pageWallpaper(value)
-        if (mapped.spec == BackgroundSpec.None) return null
-        val layer = mapped.copy(wallpaperDim = dim ?: 0f)
+        if (mapped.spec == BackgroundSpec.None) {
+            if (key == "chat-persistent") scenes.remove(key)?.let(::dispose)
+            return null
+        }
+        val layer = mapped.withWallpaperDim(dim)
         val previous = scenes[key]
-        if (previous != null && previous.spec == layer && previous.overlay == overlay) return previous
+        if (previous != null && previous.spec == layer && previous.overlay == overlay) {
+            if (layer.adaptiveDarkening != null) {
+                previous.view.setDarkeningList(signals.listContainer)
+            }
+            return previous
+        }
         previous?.let(::dispose)
-        val new = Scene(layer, overlay)
+        val new = Scene(layer, overlay, index)
         scenes[key] = new
         return new
     }
@@ -751,6 +948,9 @@ class WindowDecorator internal constructor(
         init {
             view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             view.setBackgroundLayer(spec)
+            if (spec.adaptiveDarkening != null) {
+                view.setDarkeningList(signals.listContainer)
+            }
             view.setScrollProgress(progress)
             val host = if (overlay) overlayBackground else back
             host.addView(view, index.coerceAtMost(host.childCount), full())
@@ -814,7 +1014,10 @@ class WindowDecorator internal constructor(
 
     private fun setScrollProgress(value: Float) {
         progress = if (value.isFinite()) value.coerceIn(0f, 1f) else 0f
-        activeScene?.view?.setScrollProgress(progress)
+        activeScene?.view?.let {
+            it.setScrollProgress(progress)
+            it.refreshDarkeningOpening()
+        }
         specialScene?.view?.setScrollProgress(progress)
         wallpaper?.setScrollProgress(progress)
         decorations.values.forEach { it.setScrollProgress(progress) }
@@ -845,7 +1048,7 @@ class WindowDecorator internal constructor(
             val overlay = mode == TransparencyController.Mode.OVERLAY
             val host = if (overlay) overlayBackground else back
             val index = maxOf(host.indexOfChild(activeScene?.view), host.indexOfChild(wallpaper)) + 1
-            Scene(layer.copy(timing = fade, wallpaperDim = it.dim ?: 0f), overlay, index)
+            Scene(layer.withWallpaperDim(it.dim).copy(timing = fade), overlay, index)
         }
         if (old != null) {
             old.visibility(false, 0)
@@ -861,6 +1064,10 @@ class WindowDecorator internal constructor(
             }
         }
         updateVisibility()
+        val current = styles
+        delay(820) {
+            if (styles === current) current?.refreshTextContrast()
+        }
     }
 
     fun message(text: CharSequence, received: Boolean): Boolean =
@@ -898,12 +1105,12 @@ class WindowDecorator internal constructor(
         for ((key, scene) in scenes) {
             val visibleArea = when {
                 !show -> 0
-                scene === activeScene -> area
+                scene === activeScene || scene === persistentScene -> area
                 else -> signals.visibleLayers[key] ?: 0
             }
-            val visible = show && (scene === activeScene || visibleArea > 0)
+            val visible = show && (scene === activeScene || scene === persistentScene || visibleArea > 0)
             if (signals.showOnlyCurrentWallpaper) scene.view.visibility = if (visible) View.VISIBLE else View.INVISIBLE
-            scene.visibility(visible, if (swapsBackground) 0 else visibleArea)
+            scene.visibility(visible, if (swapsBackground && scene !== persistentScene) 0 else visibleArea)
         }
         specialScene?.visibility(show, area)
         if (show) {
@@ -960,7 +1167,7 @@ class WindowDecorator internal constructor(
         stylers = null
         layout.restoreAll()
         transparency.restoreAll()
-        if (wechat) back.background = null
+        back.background = null
         restoreSurface?.invoke()
         restoreSurface = null
         restoreBars?.invoke()
@@ -974,6 +1181,8 @@ class WindowDecorator internal constructor(
     }
 
     private fun clearLayers() {
+        wallpaperScene?.setAdaptiveParallax(null)
+        wallpaperScene = null
         wallpaper?.let { it.release(); (it.parent as? ViewGroup)?.removeView(it) }
         wallpaper = null
         wallpaperSpec = null
@@ -1004,6 +1213,7 @@ class WindowDecorator internal constructor(
         scenes.values.toList().forEach(::dispose)
         scenes.clear()
         activeScene = null
+        persistentScene = null
     }
 
     private fun clearContent() { cancelForcedUpdate(); clearStyling(); clearScenes(); clearLayers(); unmount() }
@@ -1043,7 +1253,6 @@ private class WechatWallpaperAssets(
     private val onReady: () -> Unit,
 ) : AssetSource by source {
     private data class Geometry(val size: Long, val variant: String? = null)
-
     private val loader = BitmapLoader.forContext(context, source)
     private val geometry = mutableMapOf<String, Geometry>()
     private val pending = mutableSetOf<String>()
@@ -1062,6 +1271,12 @@ private class WechatWallpaperAssets(
                 else place(child, assets, width, height, kmeer)
             }))
             is BackgroundSpec.Image -> {
+                if (layer.foreground) {
+                    // Module accents such as Ocha's top glow are artwork, not a full-screen bitmap fill.
+                    return if (kmeer && spec.placement.scale == ScaleMode.STRETCH)
+                        layer.copy(spec = spec.copy(placement = Placement(ScaleMode.INSIDE, Alignment.TOP)))
+                    else layer
+                }
                 val path = assets.path(spec.asset) ?: return layer
                 // The converter encodes Kmeer modes 0/1/4 as scroll plus a short-image anchor.
                 val canScroll = kmeer && spec.placement.scale == ScaleMode.SCROLL && spec.placement.shortImageAnchor != null
@@ -1092,27 +1307,31 @@ private class WechatWallpaperAssets(
     private fun preparePicture(path: String): Geometry {
         val size = loader.bounds(path) ?: return Geometry(0)
         val sample = loader.decode(path, 48, 120, FitMode.FIT) ?: return Geometry(size)
-        val keep = try { artworkRows(sample) } finally { sample.recycle() }
-        if (keep == 1f) return Geometry(size)
+        val hasMatte = try { artworkRows(sample) < sample.height } finally { sample.recycle() }
+        if (!hasMatte) return Geometry(size)
+
+        // Reframe the original artwork using its actual pixels. A preview is only a cheap
+        // way to screen for exports with an extended, flat footer.
         val bitmap = loader.decode(path, 0, 0, FitMode.NATIVE) ?: return Geometry(size)
         try {
-            val rows = (bitmap.height * keep).roundToInt().coerceIn(1, bitmap.height)
-            val crop = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, rows)
+            val rows = artworkRows(bitmap)
+            if (rows == bitmap.height) return Geometry(size)
+            val artwork = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, rows)
             try {
                 val output = ByteArrayOutputStream()
-                if (!crop.compress(Bitmap.CompressFormat.PNG, 100, output)) return Geometry(size)
+                if (!artwork.compress(Bitmap.CompressFormat.PNG, 100, output)) return Geometry(size)
                 val key = "wechat-artwork/$path.png"
                 variants[key] = output.toByteArray()
-                return Geometry(DecodeMath.pack(crop.width, crop.height), key)
+                return Geometry(DecodeMath.pack(artwork.width, artwork.height), key)
             } finally {
-                if (crop !== bitmap) crop.recycle()
+                artwork.recycle()
             }
         } finally {
             bitmap.recycle()
         }
     }
 
-    private fun artworkRows(bitmap: Bitmap): Float {
+    private fun artworkRows(bitmap: Bitmap): Int {
         val width = bitmap.width
         val height = bitmap.height
         val reference = bitmap.getPixel(width / 2, height - 1)
@@ -1121,13 +1340,16 @@ private class WechatWallpaperAssets(
         }
         var first = height
         val pixels = IntArray(width)
+        // Ignore the narrow export gutter, which can carry a transparent edge even
+        // when the matte extends across the entire illustrated region.
+        val gutter = (width / 100).coerceAtLeast(1).coerceAtMost((width - 1) / 2)
         while (first > 0) {
             bitmap.getPixels(pixels, 0, width, 0, first - 1, width, 1)
-            if (pixels.any { !same(it) }) break
+            if ((gutter until width - gutter).any { !same(pixels[it]) }) break
             first--
         }
         // Require a substantial, uniform terminal region and a substantial illustrated area.
-        return if (first in height / 4..height * 3 / 4 && first > 0) first.toFloat() / height else 1f
+        return if (first in height / 4..height * 3 / 4 && first > 0) first else height
     }
 }
 
@@ -1163,4 +1385,4 @@ private fun View.doOnFirstFrame(action: () -> Unit) {
 
 /** Converted WeChat compatibility layouts carry the original pixel-based fade distances. */
 fun io.github.kazewwk.kmeext.theme.model.ThemeModel.usesKmeerWechatLayout(): Boolean =
-    layout.values.any { it.kmeerModule != null || it.fadeUnit == io.github.kazewwk.kmeext.theme.model.FadeUnit.PX }
+    layout.values.any { it.kmeerModule != null || it.fadeUnit == FadeUnit.PX }

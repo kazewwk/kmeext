@@ -1,13 +1,18 @@
 package io.github.kazewwk.kmeext.adapter.qq
 
 import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.drawable.BitmapDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ImageView
 import com.tencent.mobileqq.activity.recent.cur.DragFrameLayout
 import com.tencent.qqnt.chats.view.ConversationPullRefreshHeaderView
 import com.tencent.qqnt.chats.view.QQChatListTwoLevelHeader
 import io.github.kazewwk.kmeext.engine.TransparencyController
+import io.github.kazewwk.kmeext.render.ArtworkDrawable
 import io.github.kazewwk.kmeext.theme.HostTarget
 import io.github.kazewwk.kmeext.theme.InMemoryThemeRepository
 import io.github.kazewwk.kmeext.theme.LoadedTheme
@@ -25,14 +30,50 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class QqHomeViewsTest {
+    @Test fun authorMonochromeGroupUsesInkAndKeepsTinyAccents() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        fun icon(accentRows: Int, color: Int = Color.BLACK): ImageView {
+            val source = Bitmap.createBitmap(10, 10, Bitmap.Config.ARGB_8888)
+            source.eraseColor(color)
+            for (y in 0 until accentRows) for (x in 0 until 10) source.setPixel(x, y, Color.RED)
+            return ImageView(activity).apply {
+                setImageDrawable(ArtworkDrawable(
+                    BitmapDrawable(resources, source),
+                ))
+            }
+        }
+        fun pixel(view: ImageView, y: Int): Int {
+            val art = view.drawable as ArtworkDrawable
+            return (art.drawable as BitmapDrawable).bitmap.getPixel(5, y)
+        }
+        val search = icon(0)
+        val bell = icon(1)
+        qqApplyMonochromeIconInk(listOf(search, bell), Color.WHITE, Color.BLACK)
+        assertEquals(Color.WHITE, pixel(search, 5))
+        assertEquals(Color.WHITE, pixel(bell, 5))
+        assertEquals(Color.RED, pixel(bell, 0))
+        assertNull(search.background)
+        assertNull(bell.background)
+
+        val illustration = icon(2)
+        val other = icon(0)
+        qqApplyMonochromeIconInk(listOf(illustration, other), Color.WHITE, Color.BLACK)
+        assertEquals(Color.BLACK, pixel(illustration, 5))
+        assertEquals(Color.BLACK, pixel(other, 5))
+        val blue = icon(0, Color.BLUE)
+        qqApplyMonochromeIconInk(listOf(blue, other), Color.WHITE, Color.BLACK)
+        assertEquals(Color.BLUE, pixel(blue, 5))
+        assertEquals(Color.BLACK, pixel(other, 5))
+    }
+
     @Test fun wallpaperMountCoversHomeAndTwoLevelAndClearsOnlyPanelBackdrops() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val host = FrameLayout(activity).also(activity::setContentView)
         val home = DragFrameLayout(activity)
         val panel = QQChatListTwoLevelHeader(activity)
-        val nativeUnderlay = View(activity).apply { setBackgroundColor(android.graphics.Color.BLUE) }
-        val refreshRoot = ConversationPullRefreshHeaderView(activity).apply { setBackgroundColor(android.graphics.Color.WHITE) }
-        val tile = View(activity).apply { setBackgroundColor(android.graphics.Color.RED) }
+        val nativeUnderlay = View(activity).apply { setBackgroundColor(Color.BLUE) }
+        val refreshRoot = ConversationPullRefreshHeaderView(activity).apply { setBackgroundColor(Color.WHITE) }
+        val tile = View(activity).apply { setBackgroundColor(Color.RED) }
         host.addView(home)
         host.addView(panel)
         panel.addView(nativeUnderlay, ViewGroup.LayoutParams(-1, -1))

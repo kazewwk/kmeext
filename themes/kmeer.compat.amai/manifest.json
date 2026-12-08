@@ -3,7 +3,7 @@
   "id": "kmeer.compat.amai",
   "name": "Kmeer amai",
   "version": "3.14.4",
-  "versionCode": 6,
+  "versionCode": 9,
   "kind": "base",
   "targets": [
     "qq",

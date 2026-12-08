@@ -34,7 +34,7 @@ internal object QqColors {
     }
 
     fun decode(json: String): ColorMapSpec = JSONObject(json).let {
-        ColorMapSpec(table(it, "resources"), table(it, "tokens"))
+        ColorMapSpec(table(it, "resources"), table(it, "tokens"), setOf("qui_common_border_light"))
     }
 
     private fun table(root: JSONObject, key: String): Map<String, String> = root.getJSONObject(key).let { values ->
@@ -53,13 +53,15 @@ internal object QqColors {
         if (id <= 0) null else runCatching { resources.getResourceEntryName(id) }.getOrNull()
 
     fun remapTokens(host: Map<*, *>, model: ThemeModel): Map<*, *> {
+        val mapper = ColorMapper(spec)
         var new: MutableMap<Any?, Any?>? = null
         for ((key, old) in host) {
             if (key !is String) continue
-            val replacement = tokenKey(key)?.let { model.color(it)?.argb } ?: continue
+            val clear = mapper.transparent(key, model)
+            val replacement = if (clear) 0 else tokenKey(key)?.let { model.color(it)?.argb } ?: continue
             val value = when (old) {
-                is Int -> ColorMapper.replaceRgb(old, replacement)
-                is String -> remapHex(old, replacement) ?: continue
+                is Int -> if (clear) 0 else ColorMapper.replaceRgb(old, replacement)
+                is String -> if (clear) "#00000000" else remapHex(old, replacement) ?: continue
                 else -> continue
             }
             if (value != old) {
@@ -93,6 +95,12 @@ internal object QqColors {
                     val id = call.args.lastOrNull() as? Int ?: return@HookCallbacks result
                     val name = resourceName(context?.resources ?: ctx.app.resources, id) ?: return@HookCallbacks result
                     val model = runtime.colorTheme(context) ?: return@HookCallbacks result
+                    if (ctx.colors.transparent(name, model)) return@HookCallbacks when (result) {
+                        is Int -> 0
+                        is ColorStateList -> ColorStateList.valueOf(0)
+                        is Drawable -> ColorDrawable(0)
+                        else -> result
+                    }
                     when (result) {
                         is Int -> if (key == "list.color") conversationColor(name, result, model)
                             else ctx.colors.resource(name, result, model)
@@ -117,7 +125,12 @@ internal object QqColors {
                 val name = (call.args.getOrNull(1) as? String)?.substringAfterLast('/')?.substringBefore(".9.")?.substringBeforeLast(".")
                     ?: return@after
                 val key = drawableKeys[name] ?: tokenKey(name) ?: return@after
-                val rgb = runtime.colorTheme()?.color(key)?.argb ?: return@after
+                val model = runtime.colorTheme() ?: return@after
+                if (ctx.colors.transparent(name, model)) {
+                    paint.colorFilter = PorterDuffColorFilter(0, android.graphics.PorterDuff.Mode.SRC_IN)
+                    return@after
+                }
+                val rgb = model.color(key)?.argb ?: return@after
                 val filter = paint.colorFilter
                 paint.colorFilter = when (filter) {
                     is LightingColorFilter -> LightingColorFilter(filter.colorMultiply, ColorMapper.replaceRgb(filter.colorAdd, rgb))

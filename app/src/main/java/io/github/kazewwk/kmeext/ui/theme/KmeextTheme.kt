@@ -43,6 +43,8 @@ data class KmeextColors(
     val danger: Color,
     val divider: Color,
     val scrim: Color,
+    /** Raised fill for the selected segment and chips: lighter than [track] in both modes. */
+    val raised: Color,
 )
 
 private val LightColors = KmeextColors(
@@ -58,14 +60,15 @@ private val LightColors = KmeextColors(
     textPrimary = Color(0xFF1B1A22),
     textSecondary = Color(0xFF5F5C6E),
     textTertiary = Color(0xFF8D8A9C),
-    accent = Color(0xFF7C6CF2),
+    accent = Color(0xFF6551D5),
     accentSoft = Color(0x1F7C6CF2),
     onAccent = Color(0xFFFFFFFF),
-    success = Color(0xFF30A46C),
-    warning = Color(0xFFD9901A),
-    danger = Color(0xFFE5484D),
+    success = Color(0xFF236A48),
+    warning = Color(0xFF905000),
+    danger = Color(0xFFAC2A37),
     divider = Color(0x14000000),
     scrim = Color(0x52000000),
+    raised = Color(0xF7FFFFFF),
 )
 
 private val DarkColors = KmeextColors(
@@ -89,6 +92,7 @@ private val DarkColors = KmeextColors(
     danger = Color(0xFFFF6369),
     divider = Color(0x14FFFFFF),
     scrim = Color(0x8C000000),
+    raised = Color(0x33FFFFFF),
 )
 
 val LocalKmeextColors = staticCompositionLocalOf { LightColors }

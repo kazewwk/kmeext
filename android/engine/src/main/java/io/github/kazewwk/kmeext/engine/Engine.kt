@@ -53,6 +53,8 @@ class EngineContext internal constructor(
 ) {
     private var hookRegistration: MutableList<AutoCloseable>? = null
 
+    val kmeerLab: KmeerLabView get() = themes.current?.kmeerLabView ?: KmeerLabView.DEFAULT
+
     fun theme(activity: Activity): ThemeView? = window(activity)?.themeView()
     fun decorate(activity: Activity) = refresh(activity)
     fun foregroundActivity(): Activity? = foreground()
@@ -160,6 +162,12 @@ private class HostEngine(private val adapter: HostAdapter, private val framework
         override fun run() {
             safe.isolate("config") { readSettings() }
             safe.isolate("media") { media.tick(); scheduleMedia() }
+            safe.isolate("window") {
+                foreground.get()?.takeIf { !it.isDestroyed }?.let { activity ->
+                    val mode = adapter.hostMode(activity)
+                    status.setHostMode(mode, adapter.transparencyPolicy(mode) == TransparencyPolicy.DISABLE)
+                }
+            }
             status.heartbeat(versionCode, runtime.current?.version, gate.mode)
             main.postDelayed(this, 10_000)
         }
@@ -549,7 +557,9 @@ private class HostEngine(private val adapter: HostAdapter, private val framework
         val selected = snapshot?.takeIf {
             !page.excluded && page.key !in adapter.transparency.excluded && gate.mode != SafeMode.Level.DISABLED
         }?.view(adapter.isDark(activity))
-        return StatusReporter.DiagnosticPage(page.key, selected?.dark, snapshot?.version)
+        val mode = adapter.hostMode(activity)
+        return StatusReporter.DiagnosticPage(page.key, selected?.dark, snapshot?.version, mode,
+            adapter.transparencyPolicy(mode) == TransparencyPolicy.DISABLE)
     }
 
     private fun querySnapshot(): Bundle {

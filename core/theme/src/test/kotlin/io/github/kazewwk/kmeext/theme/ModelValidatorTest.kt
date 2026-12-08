@@ -221,6 +221,15 @@ class ModelValidatorTest {
         assertTrue(style.warnings.any { it.location.endsWith("tabBar.icons.bogus") })
     }
 
+    @Test fun `image tinting requires an explicit declaration`() {
+        val icons = model("""
+            {"icons":{"input.voice":{"qhd":"assets/voice.png","tintable":true},
+                      "input.album":{"qhd":"assets/album.png"}}}
+        """).icons
+        assertTrue(assertIs<IconSpec.Image>(icons["input.voice"]).tintable)
+        assertFalse(assertIs<IconSpec.Image>(icons["input.album"]).tintable)
+    }
+
     @Test fun `bubble patch state and ordinary-image inset requirements preserve fallbacks`() {
         val style = model("""
             {"components":{"bubble":{
@@ -346,6 +355,15 @@ class ModelValidatorTest {
         for (key in listOf("rules[0]", ".app", ".surface", ".match.new", ".match.depth", ".apply")) {
             assertTrue(result.errors.any { it.location.endsWith(key) }, result.issues.toString())
         }
+    }
+
+    @Test fun `explicit background layers take precedence over inherited density shorthand`() {
+        val base = json("""{"components":{"titleBar":{"background":{"qhd":"assets/base.png"}}}}""")
+        val patch = json("""{"components":{"titleBar":{"background":{"type":"layers","layers":["#000",{"qhd":"assets/override.png"}]}}}}""")
+        val theme = ThemeModel.parse(JsonMerge.merge(base, patch))
+        val layers = assertIs<Background.Layers>(theme.components.titleBar?.background)
+        assertEquals(ThemeColor.BLACK, assertIs<Background.Color>(layers.layers.first()).color)
+        assertEquals("assets/override.png", assertIs<Background.Image>(layers.layers.last()).src.normal?.qhd)
     }
 
     private fun model(input: String) = ThemeModel.parse(json(input))

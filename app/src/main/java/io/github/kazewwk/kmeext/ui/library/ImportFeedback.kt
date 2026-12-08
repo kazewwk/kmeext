@@ -76,6 +76,8 @@ private fun ImportStage.title() = when (this) {
     ImportStage.VALIDATION -> R.string.import_stage_validation
     ImportStage.VERSION_CONFLICT -> R.string.import_stage_conflict
     ImportStage.INSTALLATION -> R.string.import_stage_installation
+    ImportStage.UNREADABLE -> R.string.import_stage_unreadable
+    ImportStage.TOO_LARGE -> R.string.import_stage_too_large
 }
 
 @Composable

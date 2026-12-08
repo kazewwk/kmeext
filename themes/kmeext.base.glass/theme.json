@@ -12,6 +12,7 @@
       "link": "@color/primary",
       "divider": "#33525792",
       "badge": "#C13C73",
+      "wechatUnread": "#AB3566",
       "icon": "#304A7F",
       "iconSelected": "#515BBE",
       "background": "#CEEBFD",
@@ -58,6 +59,7 @@
         "link": "#C2D5FF",
         "divider": "#60BCCCE7",
         "badge": "#9F315C",
+        "wechatUnread": "@color/badge",
         "icon": "#D0E7FF",
         "iconSelected": "#CCC1FF",
         "background": "#182642",
@@ -91,6 +93,7 @@
           "fhd": "assets/bg/light-fhd.png",
           "qhd": "assets/bg/light-qhd.png"
         },
+        "blur": 8,
         "scale": "crop",
         "align": "center",
         "parallax": 0.025,
@@ -126,6 +129,7 @@
               "fhd": "assets/bg/light-fhd.png",
               "qhd": "assets/bg/light-qhd.png"
             },
+            "blur": 8,
             "scale": "scroll",
             "align": "center",
             "anchor": "top",
@@ -183,6 +187,7 @@
           "fhd": "assets/bg/light-fhd.png",
           "qhd": "assets/bg/light-qhd.png"
         },
+        "blur": 8,
         "scale": "inside",
         "align": "top",
         "enter": "fade",
@@ -249,6 +254,7 @@
           "fhd": "assets/bg/light-fhd.png",
           "qhd": "assets/bg/light-qhd.png"
         },
+        "blur": 8,
         "scale": "crop",
         "align": "center",
         "dim": 0.14,
@@ -327,6 +333,7 @@
           "fhd": "assets/bg/light-fhd.png",
           "qhd": "assets/bg/light-qhd.png"
         },
+        "blur": 8,
         "scale": "crop",
         "align": "center",
         "enter": "fade",
@@ -1138,6 +1145,11 @@
     },
     "wechat": {
       "components": {
+        "listItem": {
+          "badge": {
+            "color": "@color/wechatUnread"
+          }
+        },
         "tabBar": {
           "style": "docked"
         }

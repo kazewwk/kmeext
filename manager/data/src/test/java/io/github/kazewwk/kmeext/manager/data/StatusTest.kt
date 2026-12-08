@@ -62,6 +62,35 @@ class StatusTest : ManagerTest() {
         assertEquals(report, StatusStore(storage.root).reports.value[HostApp.QQ])
     }
 
+    @Test fun heartbeatModeSurvivesReloadAndReachesHostStatus() = runTest {
+        val (storage, provider) = provider()
+        setCaller(HostApp.QQ)
+        val registry = DefaultFrameworkRepository(backgroundScope)
+        fun send(mode: String, disabled: Boolean) {
+            provider.call("heartbeat", null, Bundle().apply {
+                putString("hostMode", mode)
+                putBoolean("transparencyDisabled", disabled)
+            })
+        }
+
+        send("SIMPLE", true)
+        provider.call("heartbeat", null, Bundle())
+        val durable = StatusStore(storage.root)
+        val hosts = DefaultHostRepository(context, registry, durable, storage.delivery, FinderCatalog.Empty, backgroundScope)
+        hosts.refresh()
+        val qq = hosts.hosts.value.first { it.app == HostApp.QQ }
+        assertEquals("SIMPLE", qq.hostMode)
+        assertTrue(qq.transparencyDisabled)
+        assertNull(hosts.hosts.value.first { it.app == HostApp.WECHAT }.hostMode)
+
+        send("ELDERLY", true)
+        assertEquals("ELDERLY", StatusStore(storage.root).reports.value.getValue(HostApp.QQ).hostMode)
+        send("DEFAULT", false)
+        val cleared = StatusStore(storage.root).reports.value.getValue(HostApp.QQ)
+        assertEquals("DEFAULT", cleared.hostMode)
+        assertFalse(cleared.transparencyDisabled)
+    }
+
     @Test fun heartbeatWithoutBundleVersionPreservesLastReportedVersion() {
         val (storage, provider) = provider()
         setCaller(HostApp.WECHAT)

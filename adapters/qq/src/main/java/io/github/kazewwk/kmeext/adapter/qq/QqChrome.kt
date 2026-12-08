@@ -1,27 +1,36 @@
+// Ported from Kmeer (red.lolita.aoba) with the author's permission.
 package io.github.kazewwk.kmeext.adapter.qq
 
 import android.app.Activity
 import android.app.Dialog
 import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LightingColorFilter
+import android.graphics.Rect
+import android.graphics.PorterDuff
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
 import android.widget.ImageView
 import android.widget.PopupWindow
 import android.widget.TextView
 import io.github.kazewwk.kmeext.engine.Feature
 import io.github.kazewwk.kmeext.engine.HookCallbacks
 import io.github.kazewwk.kmeext.engine.WindowStylers
+import io.github.kazewwk.kmeext.engine.darkPanelColor
+import io.github.kazewwk.kmeext.render.InsetCardDrawable
 import io.github.kazewwk.kmeext.render.StateDrawableFactory
 import io.github.kazewwk.kmeext.render.VisualStates
 import io.github.kazewwk.kmeext.theme.model.AssetRef
 import io.github.kazewwk.kmeext.theme.model.Background
 import io.github.kazewwk.kmeext.theme.model.StateValue
 import io.github.kazewwk.kmeext.theme.model.ThemeColor
+import io.github.kazewwk.kmeext.theme.model.VisualState
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
@@ -30,9 +39,14 @@ internal class QqChrome(private val runtime: QqRuntime) {
     private val splash = QqDrawableOverrides()
     private val inputArtwork = QqInputArtwork(runtime)
     private val surfaces = QqChromeSurfaces(runtime)
+    private val homeMisc = QqHomeMisc()
     private val contactImages = QqDrawableOverrides()
+    private val contactsChrome = QqContactsChrome(runtime)
     private val contactColors = QqRowColors()
+    private val contactRows = WeakHashMap<View, QqContactRowKind>()
     private val overlays = QqSlotOverlays()
+    private val themedRefresh = WeakHashMap<View, Boolean>()
+    private val paintingRefresh = ThreadLocal<Boolean>()
     private val homeTitleAreas = WeakHashMap<Activity, WeakReference<View>>()
     private var nextInputBarWarning = 0L
 
@@ -53,13 +67,31 @@ internal class QqChrome(private val runtime: QqRuntime) {
         for (key in listOf("main.listBg", "main.handleSuperThemeBg", "main.initDynamicTheme",
             "contacts.controller", "contacts.superBg", "contacts.skinBg", "contacts.themeChanged",
             "aio.root", "tab.legacy", "tab.modern", "tab.changed",
-            "drawer.scale", "drawer.position", "aio.sessionResume", "aio.sessionIntent")) {
+            "drawer.position", "aio.sessionResume", "aio.sessionIntent")) {
             runtime.after(key, Feature.ADAPTATION) { call, result ->
                 val view = call.receiver as? View ?: result as? View
                 val activity = view?.context?.activity() ?: QqReflect.call(call.receiver, "getActivity") as? Activity
-                runtime.schedule(activity, key !in setOf("drawer.scale", "drawer.position", "main.listBg"))
+                runtime.schedule(activity, key !in setOf("drawer.position", "main.listBg"))
             }
         }
+        runtime.after("drawer.scale", Feature.LAYOUT) { call, _ ->
+            val drawer = call.receiver as? View ?: return@after
+            val activity = drawer.context.activity() ?: return@after
+            if (kmeerHomeEnabled(activity)) {
+                val home = QqReflect.read(drawer, "w") as? View
+                    ?: drawer.tree().firstOrNull { it.isType("com.tencent.mobileqq.activity.recent.cur.DragFrameLayout") }
+                home?.let { QqHomeMisc.resetDrawerScale(it) }
+            }
+            runtime.schedule(activity)
+        }
+        runtime.hook(runtime.named("com.tencent.biz.qui.noticebar.QUINoticeBarManager", "f", View::class.java),
+            Feature.LAYOUT, HookCallbacks(before = { call ->
+                val view = call.args.firstOrNull() as? View ?: return@HookCallbacks
+                val activity = view.context.activity() ?: return@HookCallbacks
+                if (view.isQqNoticeBar() && ctx.pages.page(activity).key == "main" && kmeerHomeEnabled(activity)) {
+                    call.returnEarly(false)
+                }
+            }))
         runtime.after("aio.notification", Feature.ADAPTATION) { call, _ ->
             val notifications = QqReflect.call(call.receiver, "getHostView") as? View ?: return@after
             runtime.schedule(notifications.context)
@@ -86,6 +118,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
                 if (guide != null) style(guide) { it.components.card(guide) }
             }
         }
+        installRefreshGuide()
         for (name in listOf("refreshTip", "refreshTipLegacy")) {
             runtime.after("main.$name", Feature.BAR) { call, _ ->
                 val root = call.receiver as? View ?: return@after
@@ -94,6 +127,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
         }
         runtime.after("list.littleEar", Feature.COMPONENTS) { _, value ->
             val root = value as? View ?: return@after
+            homeMisc.rememberEar(root)
             style(root) { it.components.card(root) }
         }
         for ((key, convert) in mapOf("troopHeader" to 0, "friendHeader" to 0, "troopGroup" to 2,
@@ -104,7 +138,12 @@ internal class QqChrome(private val runtime: QqRuntime) {
                 },
                 after = { call, value ->
                     val row = value as? View ?: call.args.getOrNull(convert) as? View
-                    if (row != null) contactRow(row, key.endsWith("Header") || key.endsWith("Group"))
+                    if (row != null) contactRow(row, when {
+                        row.qqInactiveGroupRow() -> QqContactRowKind.INACTIVE
+                        key == "friendChild" -> QqContactRowKind.FRIEND
+                        key == "troopChild" -> QqContactRowKind.GROUP
+                        else -> QqContactRowKind.HEADING
+                    })
                     value
                 },
             ))
@@ -139,8 +178,70 @@ internal class QqChrome(private val runtime: QqRuntime) {
         runtime.after("splash.image", Feature.BACKGROUND) { call, _ -> runtime.schedule((call.receiver as? View)?.context, true) }
     }
 
+    private fun installRefreshGuide() {
+        val layout = runtime.method("list.hongBaoDraw") ?: return
+        val guide = runtime.method("list.hongBaoGuide") ?: return
+        runtime.hook(layout, Feature.TRANSPARENCY, HookCallbacks(replace = { call, next ->
+            val view = call.receiver as? View
+            val activity = view?.context?.activity()
+            if (activity == null || themedRefresh[view] != true || ctx.pages.page(activity).key != "main") next()
+            else {
+                paintingRefresh.set(true)
+                try { next() } finally { paintingRefresh.remove() }
+            }
+        }))
+        runtime.hook(guide, Feature.TRANSPARENCY, HookCallbacks(replace = { call, next ->
+            val canvas = call.args.firstOrNull() as? Canvas
+            if (paintingRefresh.get() != true || canvas == null) next()
+            else {
+                // The holiday painter can keep advancing the original QQ refresh animation.
+                val save = canvas.save()
+                try {
+                    canvas.clipRect(0, 0, 0, 0)
+                    next()
+                } finally {
+                    canvas.restoreToCount(save)
+                }
+            }
+        }))
+    }
+
+    private val qzsRows = QqConversationRowGeometry()
+    private val backplates = QqAvatarBackplates(runtime)
+    private val kmeerDrawer = QqKmeerDrawer(runtime)
+    private val header = QqHomeHeader(runtime)
+    private val shortcuts = QqHomeShortcuts(runtime, header)
+
+    private fun kmeerHomeEnabled(activity: Activity) =
+        runtime.allowsWallpaper(activity) && ctx.features.allows(Feature.LAYOUT) &&
+            runtime.theme(activity)?.model?.layout?.get("main")?.kmeerModule != null
+
+    fun homeNavigation(activity: Activity, page: String, signals: QqViewSignals) {
+        homeMisc.apply(activity, signals.content, signals.homeList, page == "main" && !signals.twoLevelOpen &&
+            kmeerHomeEnabled(activity))
+        val theme = runtime.theme(activity).takeIf { ctx.features.allows(Feature.ICONS) }
+        // Release the title proxy before the mini-app panel takes ownership of the original views.
+        if (page == "main" && signals.twoLevelOpen) header.remove(activity)
+        val area = homeTitleArea(activity)
+        val add = if (page == "main" && theme?.model?.layout?.get("main")?.kmeerModule != null)
+            header.findAdd(activity, signals, area) else null
+        shortcuts.bind(activity, page, signals, theme, add)
+        header.bind(activity, page, signals, theme, area, add, shortcuts.hasHomeMenu(activity))
+    }
+
+    fun syncHomeHeader(activity: Activity) = header.syncUnread(activity)
+
+    fun restoreNavigation(activity: Activity) {
+        kmeerDrawer.remove(activity)
+        header.remove(activity)
+        shortcuts.remove(activity)
+        homeMisc.apply(activity, null, null, false)
+    }
+
     fun apply(activity: Activity, page: String, signals: QqViewSignals) {
+        if (page != "drawer" || signals.drawer == null || ctx.pages.page(activity).excluded) kmeerDrawer.remove(activity)
         if (page == "login") {
+            restoreSplash(activity)
             applyLogin(activity, signals)
             return
         }
@@ -171,16 +272,26 @@ internal class QqChrome(private val runtime: QqRuntime) {
                 if (theme != null) style(bar, Feature.BAR) { surfaces.tab(it, bar, theme) }
             }
             signals.homeAvatar?.let { avatar ->
-                style(avatar, Feature.AVATAR) { it.avatar.qqAvatar(avatar) }
+                style(avatar, Feature.AVATAR) {
+                    if (runtime.theme(activity)?.model?.layout?.get("main")?.kmeerModule == null) it.avatar.qqAvatar(avatar)
+                    else it.avatar.restore(avatar)
+                }
             }
         }
         when (page) {
             "main" -> {
                 val theme = runtime.theme(activity)
                 val model = theme?.model
+                signals.hongBaoRefresh?.let { refresh ->
+                    val hasBackdrop = theme != null && runtime.allowsWallpaper(activity) && ctx.features.allows(Feature.BACKGROUND) &&
+                        theme.qqDefaultTransparency("main", theme.model.surface("main")).let {
+                            it.transparent == true && it.background != null && it.background != Background.None
+                        }
+                    if (hasBackdrop) themedRefresh[refresh] = true else themedRefresh.remove(refresh)
+                }
                 val search = signals.homeSearch
                 if (search != null && theme != null) style(search) { surfaces.search(it, search, theme) }
-                if (theme != null) ctx.style(activity, Feature.ICONS) { surfaces.homeLauncher(it, signals, theme) }
+                if (theme != null) ctx.style(activity, Feature.COMPONENTS) { surfaces.refresh(it, signals, theme) }
                 val title = homeTitleArea(activity) as? ViewGroup ?: signals.homeTitle
                 if (title != null && ctx.features.allows(Feature.LAYOUT)) {
                     model?.layout?.get("main")?.menuAtRight?.let { end -> style(title, Feature.LAYOUT) {
@@ -189,8 +300,23 @@ internal class QqChrome(private val runtime: QqRuntime) {
                 }
             }
             "chat" -> {
+                signals.notificationContainer?.takeIf(View::visibleOnScreen)?.let { todo ->
+                    val theme = runtime.theme(activity)
+                    if (theme?.model?.layout?.get("main")?.kmeerModule != null) style(todo) {
+                        surfaces.groupTodo(it, todo, theme)
+                    }
+                }
                 signals.chatTitle?.let { bar ->
-                    title(bar)
+                    val model = runtime.theme(activity)?.model
+                    val module = model?.layout?.get("chat")?.kmeerModule ?: model?.layout?.get("main")?.kmeerModule
+                    if (module == null) title(bar) else {
+                        val authored = ctx.themes.current?.light?.model?.components?.titleBar?.background
+                            ?.forState(VisualState.NORMAL)
+                        val darkSurface = runtime.theme(activity)?.takeIf { it.dark }?.darkPanelColor(ctx.themes.current?.light)
+                        style(bar, Feature.BAR) { styler ->
+                            styleKmeerChatTitle(styler, bar, module, authored, darkSurface)
+                        }
+                    }
                     val label = bar.tree().filterIsInstance<TextView>()
                         .filter { it.isShown && it.text.isNotBlank() && it.javaClass.simpleName == "CommonTextView" }
                         .maxByOrNull { it.textSize }
@@ -198,22 +324,42 @@ internal class QqChrome(private val runtime: QqRuntime) {
                         val theme = runtime.theme(activity) ?: return@style
                         styler.components.chatTitle(label, null, null)
                         val title = theme.model.components.titleBar
-                        val base = runtime.qqTitleSurfaceColor(bar, title?.background, theme.dark)
-                        styler.qqReadableText(label, theme.model.components.chatTitle?.textColor ?: title?.textColor, base)
+                        val color = theme.model.components.chatTitle?.textColor
+                            ?: if (module != null) StateValue(ThemeColor(0xff666666.toInt())) else title?.textColor
+                        if (module != null && color != null) styler.kmeerText(label, color)
+                        else styler.qqReadableText(label, color, runtime.qqTitleSurfaceColor(bar, title?.background, theme.dark))
                     }
                     style(bar, Feature.ICONS) { styler ->
                         runtime.theme(activity)?.let { surfaces.chatActions(styler, bar, it) }
                     }
                 }
+                val chatTheme = runtime.theme(activity)
+                val chatLayout = chatTheme?.model?.layout
+                val chatModule = chatLayout?.get("chat")?.kmeerModule ?: chatLayout?.get("main")?.kmeerModule
                 val inputBar = signals.inputBar
+                val authoredInput = if (chatModule == null) null else ctx.themes.current?.light?.model?.components
+                val inputStyle = if (chatModule != null) authoredInput?.inputBar else chatTheme?.model?.components?.inputBar
+                val darkSurface = chatTheme?.takeIf { it.dark }?.darkPanelColor(ctx.themes.current?.light)
+                val sharedField = chatModule == "hana" || chatModule == "amai"
                 if (inputBar != null) {
-                    style(inputBar, Feature.BAR) { it.bars.input(inputBar, signals.edit, signals.send as? TextView, behindContent = true) }
+                    style(inputBar, Feature.BAR) {
+                        if (chatModule == null) {
+                            it.bars.input(inputBar, signals.edit, signals.send as? TextView, behindContent = true)
+                        } else {
+                            it.bars.restore(inputBar, signals.edit, signals.send)
+                            // The default Flower and Sweet row shows only chat_edit_bg behind the editor and send button.
+                            val rowArtwork = inputStyle?.background?.takeUnless { sharedField } ?: Background.None
+                            it.chatInputBackground(inputBar, rowArtwork, darkSurface, opaque = chatModule == "scarlet")
+                        }
+                    }
                     val shortcuts = signals.inputIcons
-                    val inputStyle = runtime.theme(activity)?.model?.components?.inputBar
                     if (shortcuts != null && shortcuts !== inputBar) {
                         val nested = shortcuts.parents().any { it === inputBar }
                         val fill = inputStyle?.buttonsBackground ?: inputStyle?.background.takeUnless { nested }
-                        if (fill != null) style(shortcuts, Feature.BAR) { it.background(shortcuts, fill, behindContent = true) }
+                            ?: Background.None.takeIf { chatModule != null }
+                        if (fill != null) style(shortcuts, Feature.BAR) {
+                            it.chatInputBackground(shortcuts, fill, darkSurface, opaque = chatModule == "scarlet")
+                        }
                     }
                 } else if ((signals.edit?.visibleOnScreen() == true || signals.chatList?.visibleOnScreen() == true) &&
                     ctx.features.allows(Feature.BAR) &&
@@ -227,22 +373,44 @@ internal class QqChrome(private val runtime: QqRuntime) {
                 }
                 signals.edit?.let { input ->
                     style(input) { styler ->
-                        styler.components.inputField(input, restore = false)
                         val theme = runtime.theme(activity) ?: return@style
                         val field = theme.model.components.inputField
                         val bar = theme.model.components.inputBar
-                        val module = theme.model.layout["main"]?.kmeerModule
-                        val background = field?.background ?: bar?.fieldBackground ?: return@style
-                        if (module == "hana" && field?.background != null) {
-                            inputArtwork.field(styler, signals, background)
-                        } else if (theme.dark && module == null && bar?.fieldBackground != null) {
-                            // Use the chat field's surface instead of the generic input
-                            // NinePatch when the example supplies a dedicated dark field.
-                            styler.background(input, bar.fieldBackground, bar.fieldRadius ?: 0f, behindContent = true)
+                        val module = theme.model.layout["chat"]?.kmeerModule ?: theme.model.layout["main"]?.kmeerModule
+                        if (module != null) {
+                            val fill = authoredInput?.inputField?.background ?: inputStyle?.fieldBackground
+                                ?: kmeerChatFieldDefault(module)
+                            val artwork = if (fill is Background.Color && fill.color.alpha == 0) Background.None else fill
+                            if (artwork != Background.None && sharedField) {
+                                inputArtwork.field(styler, signals, artwork, radius = 20f, darkSurface = darkSurface)
+                            } else {
+                                styler.chatInputBackground(input, artwork, darkSurface, radius = 20f)
+                            }
+                            styler.kmeerEditorPadding(input, module)
+                            field?.hintText?.get()?.let { hint ->
+                                val original = input.hint
+                                styler.onVisualRestore(input, "qq:inputThemeHint") { (it as TextView).hint = original }
+                                input.hint = hint
+                            }
+                        } else {
+                            styler.components.inputField(input, restore = false)
+                            if (theme.dark && bar?.fieldBackground != null) {
+                                // The example's dark field includes its own native-size fill.
+                                styler.background(input, bar.fieldBackground, bar.fieldRadius ?: 0f, behindContent = true)
+                            }
                         }
-                        styler.text(input, field?.textColor ?: bar?.textColor ?: StateValue(ThemeColor(input.currentTextColor)))
-                        styler.hint(input, field?.hintColor ?: bar?.hintColor ?: StateValue(ThemeColor(input.currentHintTextColor)),
-                            minimumRatio = 4.5)
+                        val kmeerLight = module != null && !theme.dark
+                        val nativeText = if (kmeerLight) 0xff444444.toInt() else input.currentTextColor
+                        val nativeHint = if (kmeerLight) 0x88444444.toInt() else input.currentHintTextColor
+                        val text = field?.textColor ?: bar?.textColor ?: StateValue(ThemeColor(nativeText))
+                        val hint = field?.hintColor ?: bar?.hintColor ?: StateValue(ThemeColor(nativeHint))
+                        if (module != null) {
+                            styler.kmeerText(input, text, minimumRatio = 5.0)
+                            styler.kmeerText(input, hint, hint = true, minimumRatio = 5.0)
+                        } else {
+                            styler.text(input, text)
+                            styler.hint(input, hint, minimumRatio = 4.5)
+                        }
                     }
                 }
                 ctx.style(activity, Feature.ICONS) {
@@ -253,34 +421,84 @@ internal class QqChrome(private val runtime: QqRuntime) {
             "channel" -> signals.channelRoot?.let { channel ->
                 val theme = runtime.theme(activity) ?: return@let
                 val model = theme.model
-                val darkPanel = model.color("surface").takeIf { theme.dark && model.layout["main"]?.kmeerModule != null }
                 style(channel) { styler ->
                     val labels = channel.tree().filterIsInstance<TextView>().filter { it.visibleOnScreen() && it.text.isNotBlank() }
-                    if (darkPanel != null) {
-                        styler.background(channel, Background.Color(darkPanel))
-                        val ink = model.components.listItem?.titleColor ?: model.tokens.colors["textPrimary"]
-                        if (ink != null) labels.forEach { styler.text(it, ink) }
-                    } else {
-                        val pageColor = runtime.qqTitleSurfaceColor(channel, theme.qqChannelSurface().background, theme.dark)
-                        for (label in labels) {
-                            val surface = label.parents().takeWhile { it !== channel }.firstNotNullOfOrNull {
-                                (it.background as? ColorDrawable)?.color?.takeIf { color -> Color.alpha(color) == 255 }
-                            } ?: pageColor
-                            styler.components.restore(label)
-                            styler.qqReadableText(label, model.components.listItem?.titleColor, surface)
-                        }
+                    val pageColor = runtime.qqTitleSurfaceColor(channel, theme.qqChannelSurface().background, theme.dark)
+                    for (label in labels) {
+                        val surface = label.parents().takeWhile { it !== channel }.firstNotNullOfOrNull {
+                            (it.background as? ColorDrawable)?.color?.takeIf { color -> Color.alpha(color) == 255 }
+                        } ?: pageColor
+                        styler.components.restore(label)
+                        styler.qqReadableText(label, model.components.listItem?.titleColor, surface)
                     }
                 }
             }
             "contacts" -> applyContacts(activity, signals)
             "drawer" -> signals.drawer?.let { drawer(it, signals.drawerList) }
             "settings", "secondary" -> {
+                val theme = runtime.theme(activity)
+                if (page == "settings" && theme != null) ctx.style(activity, Feature.AVATAR) {
+                    backplates.settings(it, signals.views, theme)
+                }
+                val backdrop = theme?.takeIf { page == "secondary" }?.qqSecondarySurface()?.background
+                val itemBackground = theme?.model?.components?.secondary?.itemBackground
+                val kmeer = theme?.model?.layout?.get("main")?.kmeerModule != null
+                val forward = kmeer && activity.javaClass.name == QqPages.FORWARD_HISTORY
+                val qzsModule = theme?.model?.layout?.get("main")?.kmeerModule.takeIf {
+                    page == "secondary" && signals.isGroupAssistant && runtime.allowsWallpaper(activity)
+                }
+                val darkFill = (itemBackground?.forState(VisualState.NORMAL) as? Background.Color)?.takeIf {
+                    page == "secondary" && theme?.dark == true && theme.model.layout["main"]?.kmeerModule != null
+                }
+                val lightShape = if (darkFill != null) runtime.assets()?.snapshot?.light?.model?.components
+                    ?.secondary?.itemBackground?.forState(VisualState.NORMAL) as? Background.Image else null
+                if (page == "secondary" && theme != null) signals.secondaryNav?.let { nav ->
+                    style(nav) { styler ->
+                        val ink = theme.model.tokens.colors["textPrimary"]
+                        if (forward) styler.qqForwardLabels(nav, ink)
+                        else {
+                            val base = runtime.qqTitleSurfaceColor(nav, backdrop, theme.dark)
+                            nav.tree().filterIsInstance<TextView>().forEach {
+                                styler.qqReadableText(it, ink, base)
+                            }
+                        }
+                    }
+                }
                 for (row in signals.views) {
                     if (page == "settings" && !QqIcons.settingRow(row)) continue
                     if (page == "secondary" && !row.isType(QqFinders.SWIPE) &&
                         !row.javaClass.simpleName.endsWith("RecentContactItemLayout")) continue
                     style(row) {
-                        if (page == "settings") it.components.settingsItem(row) else it.components.secondaryItem(row)
+                        if (page == "settings") it.components.settingsItem(row)
+                        else if (forward && theme != null) {
+                            it.qqForwardLabels(row, theme.model.tokens.colors["textPrimary"])
+                        } else {
+                            val shape = if (lightShape != null && darkFill != null) {
+                                it.qqTintedShape(row, lightShape, darkFill.color.argb)
+                            } else null
+                            val qzsInset = if (qzsModule == null) 0 else row.dp(if (qzsModule == "breeze") 15 else 18)
+                            val qzsShape = if (qzsModule == null) null else shape ?: it.drawable(row, itemBackground)
+                            if (qzsModule != null && qzsShape != null) {
+                                it.backgroundDrawable(row, InsetCardDrawable(qzsShape, Rect(qzsInset, 0, qzsInset, 0)))
+                            } else if (shape == null) it.components.secondaryItem(row)
+                            else it.backgroundDrawable(row, shape)
+                            if (qzsModule != null && ctx.features.allows(Feature.LAYOUT)) {
+                                val rowLabels = row.tree().filterIsInstance<TextView>().filter { it.text.isNotBlank() }.take(2).toList()
+                                val avatar = row.tree().filterIsInstance<ImageView>().firstOrNull { it.isQqAvatarImage() }
+                                val views = listOfNotNull(row, avatar) + rowLabels
+                                views.forEach { view -> it.onVisualRestore(view, "qq:qzs-row") { child -> qzsRows.restore(child) } }
+                                qzsRows.apply(row, row, qzsModule, avatar, rowLabels.getOrNull(0), rowLabels.getOrNull(1), null,
+                                    rowInset = qzsInset)
+                                // The authored Qzs row binds the group's name; QQ's stock acknowledgment duplicates the page title.
+                                rowLabels.getOrNull(1)?.takeIf { it.text.toString() == "已收进群助手" }?.let(qzsRows::hide)
+                            }
+                            if (theme != null) {
+                                val base = runtime.qqTitleSurfaceColor(row, itemBackground ?: backdrop, theme.dark)
+                                row.tree().filterIsInstance<TextView>().forEach { label ->
+                                    it.qqReadableText(label, theme.model.tokens.colors["textPrimary"], base)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -288,14 +506,59 @@ internal class QqChrome(private val runtime: QqRuntime) {
     }
 
     private fun applyLogin(activity: Activity, signals: QqViewSignals) {
-        val spec = runtime.assets()?.snapshot?.view(QqColors.nightTheme(activity.classLoader) == true)
-            ?.model?.surface("splash")?.loginButton
-        val button = signals.views.firstOrNull {
-            it is Button && (it.label().lowercase() in setOf("登录", "登 录", "log in", "login") ||
-                it.idName() in setOf("login", "login_btn", "login_button"))
-        } ?: return
-        if (ctx.features.allows(Feature.ICONS)) splash.override(button, spec?.let { drawable(button, it) }, false)
-        else splash.restore(button)
+        val theme = runtime.theme(activity) ?: return
+        val spec = theme.qqLoginSurface()
+        val button = signals.loginButton
+        val darkPanel = theme.takeIf { it.dark }?.darkPanelColor(ctx.themes.current?.light)
+        val graphic = if (button != null && darkPanel == null && ctx.features.allows(Feature.ICONS)) {
+            spec.loginButton?.let { drawable(button, it) }?.let { QqGlyphDrawable(it, glyphSize = 1) }
+        } else null
+        if (button != null) {
+            splash.override(button, graphic, false)
+            if (darkPanel != null) style(button) { styler ->
+                val plate = GradientDrawable().apply {
+                    setColor(darkPanel)
+                    cornerRadius = button.dp(26).toFloat()
+                }
+                val ink = theme.model.color("accent")?.argb ?: Color.WHITE
+                val feedback = qqReadableColor(ink, darkPanel)
+                styler.backgroundDrawable(button, RippleDrawable(
+                    ColorStateList.valueOf(0x33000000 or (feedback and 0xffffff)), plate, null))
+            }
+        }
+        signals.loginLogo?.let { logo ->
+            val image = spec.logo?.takeIf { ctx.features.allows(Feature.ICONS) }?.let { drawable(logo, it) }
+            splash.override(logo, image, true)
+        }
+        signals.loginFields.forEach { view ->
+            style(view) { styler ->
+                val surface = darkPanel ?: qqChromeTint(theme)
+                val fill = Background.Color(ThemeColor(surface))
+                styler.background(view, fill, radius = 40f)
+                val readable = qqSurfaceColor(fill, theme.dark)
+                view.tree().filterIsInstance<android.widget.EditText>().forEach { field ->
+                    val primary = theme.model.tokens.colors["textPrimary"]
+                    val hint = theme.model.tokens.colors["textSecondary"]
+                    styler.qqReadableText(field, primary, readable)
+                    styler.hint(field, qqReadableStates(hint, field.currentHintTextColor, readable))
+                }
+            }
+        }
+        if (button is TextView) style(button) { styler ->
+            if (graphic != null) {
+                val original = button.textColors
+                styler.onVisualRestore(button, "qq:login-glyph") { (it as TextView).setTextColor(original) }
+                button.setTextColor(Color.TRANSPARENT)
+            } else if (darkPanel != null) {
+                val ink = theme.model.tokens.colors["textPrimary"] ?: StateValue(ThemeColor(button.textColors.defaultColor))
+                val disabled = ink.disabled ?: theme.model.color("textSecondary")
+                    ?: ThemeColor(button.textColors.getColorForState(intArrayOf(-android.R.attr.state_enabled), button.currentTextColor))
+                styler.qqReadableText(button, ink.copy(disabled = disabled), darkPanel)
+            } else if (spec.background != null && spec.background != Background.None) {
+                val ink = theme.model.tokens.colors["textPrimary"] ?: StateValue(ThemeColor(button.currentTextColor))
+                styler.kmeerText(button, ink, minimumRatio = 4.7)
+            }
+        }
     }
 
     fun restoreSplash(activity: Activity) = splash.restore(activity)
@@ -303,6 +566,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
     fun restoreContacts(activity: Activity) {
         contactImages.restore(activity)
         contactColors.restore(activity)
+        contactsChrome.restore(activity)
     }
 
     private fun drawable(view: View, style: StateValue<AssetRef>): Drawable? {
@@ -331,6 +595,78 @@ internal class QqChrome(private val runtime: QqRuntime) {
         }
     }
 
+    private fun styleKmeerChatTitle(
+        styler: WindowStylers, bar: ViewGroup, module: String, authored: Background?, darkSurface: Int?,
+    ) {
+        styler.bars.restore(bar)
+        // C1942 paints Rabbit/Flan on the title strip. Ccon uses chat_title0_bg on
+        // the inner action group, while Ling's art comes from ChatFG.
+        val fill = when (module) {
+            "usagi", "breeze", "rrine" -> authored
+            "scarlet" -> when (authored) {
+                is Background.Layers -> authored.layers.filterIsInstance<Background.Image>().lastOrNull()
+                is Background.Image -> authored
+                else -> null
+            }
+            else -> null
+        }
+        val bitmap = (fill as? Background.Image)?.src?.normal?.let { runtime.image(bar, it)?.bitmap }
+        val drawable = if (bitmap?.hasVisiblePixels() != false) styler.drawable(bar, fill, fitFixedRegions = true) else null
+        if (darkSurface != null) {
+            val darkDrawable = drawable?.apply {
+                colorFilter = LightingColorFilter(darkSurface, 0)
+            }
+            styler.backgroundDrawable(bar, darkDrawable ?: ColorDrawable(
+                if (module == "rrine") darkSurface else Color.TRANSPARENT,
+            ))
+        } else styler.backgroundDrawable(bar, drawable ?: ColorDrawable(Color.TRANSPARENT))
+    }
+
+    private fun WindowStylers.chatInputBackground(
+        view: View, fill: Background, darkSurface: Int?, radius: Float = 0f, opaque: Boolean = false,
+    ) {
+        if (opaque && darkSurface != null) {
+            background(view, Background.Color(ThemeColor(darkSurface)), radius, behindContent = true)
+            if (fill != Background.None) drawable(view, fill, radius, fitFixedRegions = true)?.let { artwork ->
+                artwork.colorFilter = LightingColorFilter(darkSurface, 0)
+                layerOnBackground(view, artwork, key = "qq:composerArtwork")
+            }
+        } else if (fill is Background.Image || fill is Background.Layers || darkSurface != null && fill != Background.None) {
+            drawable(view, fill, radius, fitFixedRegions = true)?.let { artwork ->
+                if (darkSurface != null) artwork.colorFilter = LightingColorFilter(darkSurface, 0)
+                backgroundDrawable(view, artwork)
+            }
+        } else background(view, fill, radius, behindContent = true)
+    }
+
+    private fun kmeerChatFieldDefault(module: String): Background {
+        // C1950 setRabbit/setFlower/setSweet, setCcon and setTea call m4108 with these fills.
+        return when (module) {
+            "scarlet", "rrine" -> Background.None
+            "breeze" -> Background.Color(ThemeColor(0xfff4f4f4.toInt()))
+            "ocha" -> Background.Color(ThemeColor(0xefffffff.toInt()))
+            else -> Background.Color(ThemeColor(0xeffff1ed.toInt()))
+        }
+    }
+
+    private fun WindowStylers.kmeerEditorPadding(editor: TextView, module: String) {
+        val density = editor.resources.displayMetrics.density
+        val side = ((if (module == "rrine") 12f else 16f) * density).toInt()
+        val vertical = (6f * density).toInt()
+        if (editor.paddingLeft == side && editor.paddingRight == side &&
+            editor.paddingTop == vertical && editor.paddingBottom == vertical) return
+        val relative = editor.isPaddingRelative
+        val leading = if (relative) editor.paddingStart else editor.paddingLeft
+        val trailing = if (relative) editor.paddingEnd else editor.paddingRight
+        val top = editor.paddingTop
+        val bottom = editor.paddingBottom
+        onVisualRestore(editor, "qq:inputPadding") {
+            if (relative) it.setPaddingRelative(leading, top, trailing, bottom)
+            else it.setPadding(leading, top, trailing, bottom)
+        }
+        editor.setPadding(side, vertical, side, vertical)
+    }
+
     private fun title(view: View, divider: View? = null) {
         val labels = view.tree().filterIsInstance<TextView>().filter { it.text.isNotEmpty() }.take(8).toList()
         style(view, Feature.BAR) { styler ->
@@ -349,6 +685,16 @@ internal class QqChrome(private val runtime: QqRuntime) {
         if (revealWallpaper) signals.contactBackdrops.forEach {
             contactImages.override(it, ColorDrawable(Color.TRANSPARENT), image = true)
         }
+        if (theme.model.layout["main"]?.kmeerModule != null) {
+            if (runtime.allowsWallpaper(activity)) {
+                ctx.style(activity, Feature.COMPONENTS) { styler -> contactsChrome.apply(activity, signals, theme, styler) }
+                val pager = signals.contactsPager
+                contactRows.entries.map { it.key to it.value }.forEach { (row, kind) ->
+                    if (row.isAttachedToWindow && row.parents().any { it === pager }) contactRow(row, kind)
+                }
+            } else contactsChrome.restore(activity)
+            return
+        }
         val card = signals.contactTopCard ?: return
         style(card) { stylers ->
             stylers.components.contactTopCard(card)
@@ -360,18 +706,32 @@ internal class QqChrome(private val runtime: QqRuntime) {
         }
     }
 
-    private fun contactRow(row: View, header: Boolean) {
+    private fun contactRow(row: View, kind: QqContactRowKind) {
         val activity = row.context.activity() ?: return
-        val model = runtime.theme(activity)?.model ?: return
+        val theme = runtime.theme(activity) ?: return
+        val model = theme.model
+        if (model.layout["main"]?.kmeerModule != null) {
+            contactRows[row] = kind
+            if (ctx.pages.page(activity).key == "contacts" && runtime.allowsWallpaper(activity)) {
+                style(row) { styler ->
+                    row.tree().forEach { child ->
+                        contactColors.restore(child)
+                        styler.components.restore(child)
+                    }
+                    runtime.styleKmeerContactRow(row, kind, theme, contactColors, styler)
+                }
+            }
+            return
+        }
+        val header = kind == QqContactRowKind.HEADING
         val spec = model.components.contacts ?: return
         val layout = model.layout["contacts"]
-        val module = model.layout["main"]?.kmeerModule
-        val rowHeight = layout?.contactRowHeight ?: 80f.takeIf { module != null }
-        val cardInset = layout?.contactCardInset ?: 15f.takeIf { module in setOf("usagi", "ocha", "breeze", "rrine") }
+        val rowHeight = layout?.contactRowHeight
+        val cardInset = layout?.contactCardInset
         style(row) { styler ->
             if (header) {
                 styler.components.restore(row)
-                val inset = layout?.contactGroupInset ?: 20f.takeIf { module != null }
+                val inset = layout?.contactGroupInset
                 if (inset != null && ctx.features.allows(Feature.LAYOUT)) qqContactGroupInset(row, inset, styler)
             } else {
                 styler.components.card(row)
@@ -395,23 +755,52 @@ internal class QqChrome(private val runtime: QqRuntime) {
     }
 
     private fun drawer(root: ViewGroup, content: ViewGroup?) {
+        val activity = root.context.activity() ?: return
+        val theme = runtime.theme(activity)
+        if (theme == null) {
+            kmeerDrawer.remove(activity)
+            return
+        }
+        val layout = theme.model.layout["drawer"]
+        val module = theme.qqDrawerModule()
+        if (module in QQ_REPLACEMENT_DRAWERS) {
+            if (!ctx.features.allows(Feature.LAYOUT) || !runtime.allowsWallpaper(activity)) {
+                kmeerDrawer.remove(activity)
+                return
+            }
+            style(root, Feature.LAYOUT) { styler ->
+                kmeerDrawer.bind(activity, root, theme, styler, checkNotNull(module), layout?.preset ?: 0)
+            }
+            return
+        }
+        kmeerDrawer.remove(activity)
         val labels = root.tree().filterIsInstance<TextView>().filter { it.isShown && it.text.isNotBlank() }.toList()
         val menu = if (content is android.widget.ScrollView) content.getChildAt(0) as? ViewGroup else content
-        val parts = qqDrawerParts(menu, labels)
-        val skin = runtime.theme(root.context)?.model?.components?.drawerPanel
+        val header = root.tree().firstOrNull { it.isType(QqPages.DRAWER_STATUS) }?.parent as? View
+        val parts = qqDrawerParts(menu, labels, header)
+        val skin = theme.model.components.drawerPanel
+        style(root, Feature.AVATAR) { backplates.drawer(it, root, theme) }
         style(root) { styler ->
+            if (module != null) surfaces.drawerActions(styler, root, menu, theme)
             parts.profile?.let { styler.components.drawerProfile(it, parts.nickname) }
             parts.groups.forEachIndexed { index, group ->
                 styler.components.drawerMenu(group, index)
-                val text = skin?.menuTextColor
+                val base = runtime.qqTitleSurfaceColor(group, skin?.menuBackgrounds?.getOrNull(index), theme.dark)
                 group.tree().filterIsInstance<TextView>().forEach { label ->
-                    styler.components.customText(label, text, label.textColors) {
-                        host, colors -> (host as TextView).setTextColor(colors)
-                    }
+                    styler.qqReadableText(label, skin?.menuTextColor, base)
                 }
             }
             parts.footer?.let(styler.components::drawerBottom)
-            if (skin != null) styler.drawerDetails(root, parts, skin, overlays)
+            if (skin != null) {
+                styler.drawerDetails(root, parts, skin, overlays)
+                if (theme.dark && (skin.profileCardTop != null || skin.profileCardBottom != null)) {
+                    // Recolor only the newly constructed Kmeer profile backing and retain the authored shape.
+                    parts.profile?.background?.mutate()?.apply {
+                        setTint(qqChromeTint(theme) or 0xff000000.toInt())
+                        setTintMode(PorterDuff.Mode.SRC_IN)
+                    }
+                }
+            }
         }
     }
 
@@ -464,15 +853,22 @@ internal data class QqDrawerParts(
     val footer: View?,
 )
 
-internal fun qqDrawerParts(menu: ViewGroup?, labels: List<TextView>): QqDrawerParts {
+internal fun qqDrawerParts(menu: ViewGroup?, labels: List<TextView>, header: View? = null): QqDrawerParts {
     val nickname = labels.firstOrNull { it.idName() == "pr3" || it.idName()?.contains("nickname") == true }
-    val profile = nickname?.parent as? View
+        ?: header?.tree()?.filterIsInstance<TextView>()?.filter { it in labels }?.maxByOrNull { it.textSize }
+    val profile = header ?: nickname?.parent as? View
     // A Settings entry in the scrollable list is a menu item; the fixed entry is the footer.
-    val footer = labels.firstOrNull { label ->
-        label.label() in setOf("设置", "Settings") && label.parents().none { it === menu }
-    }?.parent as? View
+    val settings = labels.firstOrNull { label ->
+        label.qqDrawerRole() == "settings" && label.parents().none { it === menu }
+    }
+    val holder = settings?.parent as? View
+    val container = holder?.parent as? ViewGroup
+    val footer = container?.takeIf {
+        holder.hasOnClickListeners() && it.childCount == 2 &&
+            (0 until it.childCount).all { index -> it.getChildAt(index).hasOnClickListeners() }
+    } ?: holder
     val groups = if (menu == null) emptyList() else (0 until menu.childCount).map(menu::getChildAt).filter { group ->
-        labels.any { label -> label !== nickname && label.parents().any { it === group } }
+        group !== profile && labels.any { label -> label !== nickname && label.parents().any { it === group } }
     }
     return QqDrawerParts(profile, nickname, groups, footer)
 }

@@ -6,7 +6,7 @@ import org.luckypray.dexkit.query.matchers.MethodMatcher
 
 /** Shared by the host, manager and desktop verifier. Keys form the adaptation cache schema. */
 object QqFinders {
-    const val VERSION = 2
+    const val VERSION = 5
     const val PACKAGE = "com.tencent.mobileqq"
     const val MOBILE = PACKAGE
     const val NT = "com.tencent.qqnt"
@@ -14,6 +14,7 @@ object QqFinders {
     const val SKIN_INFO = "$AIO.msglist.holder.skin.AIOBubbleSkinInfo"
     const val MSG = "$AIO.msg.AIOMsgItem"
     const val CONVERSATION = "$MOBILE.activity.home.Conversation"
+    const val HONG_BAO_REFRESH = "$MOBILE.springhb.widget.HongBaoSmartRefreshLayout"
     const val TWO_LEVEL_HEADER = "$NT.chats.view.QQChatListTwoLevelHeader"
     const val SEARCH_BAR = "$MOBILE.widget.search.QUISearchBar"
     const val CONTACTS_PAGER = "$MOBILE.activity.contacts.base.tabs.ContactsViewPager"
@@ -114,7 +115,16 @@ object QqFinders {
             method("list.littleEar", "会话列表小耳朵", null, VIEW, CTX, "java.util.Map", pkg = "$NT.chats.main.func.littleear") {
                 usingStrings("MainChatOldEarCreator", "recentTabNotificationBarTv")
             }
+            val canvas = "android.graphics.Canvas"
+            method("list.hongBaoDraw", "红包刷新容器绘制", HONG_BAO_REFRESH, "void", canvas, name = "draw")
+            method("list.hongBaoGuide", "红包刷新引导绘制", "$MOBILE.springhb.widget.HongBaoPendantHolder",
+                "boolean", canvas, name = "draw")
             val twoLevel = TWO_LEVEL_HEADER
+            val miniApps = "$MOBILE.activity.home.chats.biz.MiniAppRefreshPart"
+            method("list.miniAppsInit", "小程序刷新容器绑定", miniApps, "void", VIEW, name = "onInitView")
+            method("list.miniAppsSwitch", "切换原生二楼刷新头", miniApps, "void", "boolean") {
+                usingStrings("MiniApp|switchTwoLevel: enableTwoLevel=")
+            }
             method("list.twoLevelCreate", "会话列表二层页头", twoLevel, "void", CTX, "android.util.AttributeSet", name = "<init>")
             method("list.twoLevel", "会话列表二层页头绑定", "$MOBILE.activity.home.chats.biz.MiniAppRefreshPart", "void", twoLevel) {
                 modifiers(java.lang.reflect.Modifier.PRIVATE)
@@ -267,6 +277,31 @@ object QqFinders {
                     }
                 }.filterNot { it.name == "isPaused" }.map { it.descriptor }
             })
+        }
+        Region("聊天 / 撤回展示（实验）", this).apply {
+            val record = "com.tencent.qqnt.kernel.nativeinterface.MsgRecord"
+            val base = "$AIO.msglist.holder.component.BaseContentComponent"
+            val grayTip = "$AIO.msglist.holder.component.graptips.revoke.RevokeGrayTipsComponent"
+            val label = "com.tencent.biz.qui.blend.QUIBlendTextView"
+            fun MethodMatcher.revokeBind() {
+                declaredClass(grayTip)
+                paramTypes("int", "com.tencent.aio.data.msglist.a", "java.util.List")
+                returnType("void")
+                usingEqStrings("text_secondary", "small_gray_service_id")
+            }
+            method("revoke.capture", "撤回前文本观察", "MsgListUtil", MSG, "MsgListUtil", record, "boolean") {
+                usingStrings("[createMsgItemByType] err. msgType=")
+                addInvoke { declaredClass("$AIO.msg.GrayTipsMsgItem"); name("<init>"); paramTypes(record) }
+            }
+            method("revoke.bind", "撤回灰条绑定", grayTip, "void", "int", "com.tencent.aio.data.msglist.a", "java.util.List") {
+                revokeBind()
+            }
+            method("revoke.label", "撤回灰条正文控件", grayTip, VIEW) {
+                addInvoke { declaredClass("$grayTip\$a"); returnType(label); paramCount(0) }
+            }
+            method("revoke.item", "撤回灰条消息项", base, MSG) {
+                addCaller { revokeBind() }
+            }
         }
     }
 }

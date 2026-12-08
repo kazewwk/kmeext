@@ -42,6 +42,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -70,6 +71,7 @@ import io.github.kazewwk.kmeext.ui.home.HomeScreen
 import io.github.kazewwk.kmeext.ui.library.LibraryScreen
 import io.github.kazewwk.kmeext.ui.library.ThemeDetailScreen
 import io.github.kazewwk.kmeext.ui.settings.LogsScreen
+import io.github.kazewwk.kmeext.ui.settings.DrawerHelpScreen
 import io.github.kazewwk.kmeext.ui.settings.SettingsScreen
 import io.github.kazewwk.kmeext.ui.studio.StudioScreen
 import io.github.kazewwk.kmeext.ui.theme.AuroraBackground
@@ -77,6 +79,14 @@ import io.github.kazewwk.kmeext.ui.theme.GlassLevel
 import io.github.kazewwk.kmeext.ui.theme.Space
 import io.github.kazewwk.kmeext.ui.theme.Kmeext
 import io.github.kazewwk.kmeext.ui.theme.glass
+
+import io.github.kazewwk.kmeext.manager.api.KmeerModule
+import io.github.kazewwk.kmeext.ui.library.KmeerModuleScreen
+import io.github.kazewwk.kmeext.ui.library.KmeerScanScreen
+import io.github.kazewwk.kmeext.ui.library.KmeerDiyScreen
+import io.github.kazewwk.kmeext.ui.settings.KmeerLabScreen
+import io.github.kazewwk.kmeext.ui.settings.AboutScreen
+import kotlinx.coroutines.flow.collectLatest
 
 val LocalManager = staticCompositionLocalOf<KmeextManager> { error("KmeextManager not provided") }
 val LocalSnackbar = staticCompositionLocalOf<SnackbarHostState> { error("SnackbarHostState not provided") }
@@ -96,7 +106,15 @@ enum class TopDestination(
 object Routes {
     const val THEME_DETAIL = "theme/{id}"
     const val LOGS = "logs"
+    const val MODULE = "module/{host}"
+    const val SCAN = "scan"
+    const val DIY = "diy"
+    const val LAB = "kmeerLab"
+    const val ABOUT = "about"
+    const val OPEN_THEME_PICKER = "openThemePicker"
+    const val DRAWER_HELP = "drawer-help"
     const val OPEN_KMEER_IMPORT = "openKmeerImport"
+    fun module(module: KmeerModule) = "module/${module.host}"
     fun themeDetail(id: String) = "theme/$id"
 }
 
@@ -109,8 +127,13 @@ fun KmeextApp(
     startDestination: String = TopDestination.Home.route,
     animateBackground: Boolean = true,
     navController: NavHostController = rememberNavController(),
+    onCloseStartDestination: () -> Unit = {},
 ) {
     val snackbar = remember { SnackbarHostState() }
+    val labResetMessage = stringResource(R.string.theme_switch_lab_defaults_restored)
+    LaunchedEffect(manager.scheme, labResetMessage) {
+        manager.scheme.labOverridesReset.collectLatest { snackbar.showSnackbar(labResetMessage) }
+    }
     CompositionLocalProvider(LocalManager provides manager, LocalSnackbar provides snackbar) {
         AuroraBackground(Modifier.fillMaxSize(), animate = animateBackground) {
             val backStack by navController.currentBackStackEntryAsState()
@@ -136,16 +159,59 @@ fun KmeextApp(
                 composable(TopDestination.Library.route) { entry ->
                     val openImport by entry.savedStateHandle
                         .getStateFlow(Routes.OPEN_KMEER_IMPORT, false).collectAsStateWithLifecycle()
+                    val openPicker by entry.savedStateHandle
+                        .getStateFlow(Routes.OPEN_THEME_PICKER, false).collectAsStateWithLifecycle()
                     LibraryScreen(
                         onOpenTheme = { navController.navigate(Routes.themeDetail(it)) },
                         openKmeerImport = openImport,
                         onKmeerImportOpened = { entry.savedStateHandle[Routes.OPEN_KMEER_IMPORT] = false },
+                        openThemePicker = openPicker,
+                        onThemePickerOpened = { entry.savedStateHandle[Routes.OPEN_THEME_PICKER] = false },
+                        onOpenModule = { navController.navigate(Routes.module(it)) },
+                        onOpenScan = { navController.navigate(Routes.SCAN) },
+                        onOpenDiy = { navController.navigate(Routes.DIY) },
                     )
                 }
                 composable(TopDestination.Studio.route) { StudioScreen() }
                 composable(TopDestination.Settings.route) {
-                    SettingsScreen(onOpenLogs = { navController.navigate(Routes.LOGS) })
+                    SettingsScreen(
+                        onOpenLogs = { navController.navigate(Routes.LOGS) },
+                        onOpenLab = { navController.navigate(Routes.LAB) },
+                        onOpenAbout = { navController.navigate(Routes.ABOUT) },
+                    )
                 }
+                composable(Routes.MODULE) { entry ->
+                    val module = KmeerModule.entries.firstOrNull { it.host == entry.arguments?.getString("host") }
+                    if (module != null) KmeerModuleScreen(
+                        module, onBack = {
+                            if (!navController.popBackStack()) onCloseStartDestination()
+                        },
+                        onTheme = { navController.navigate(Routes.themeDetail(it)) },
+                        onImport = {
+                            if (!navController.popBackStack(TopDestination.Library.route, inclusive = false)) {
+                                navController.navigateTop(TopDestination.Library)
+                            }
+                            navController.getBackStackEntry(TopDestination.Library.route)
+                                .savedStateHandle[Routes.OPEN_THEME_PICKER] = true
+                        },
+                    )
+                }
+                composable(Routes.SCAN) { KmeerScanScreen { navController.popBackStack() } }
+                composable(Routes.DIY) {
+                    KmeerDiyScreen(
+                        onBack = { navController.popBackStack() },
+                        onStudio = { navController.navigateTop(TopDestination.Studio) },
+                    )
+                }
+                composable(Routes.LAB) {
+                    val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+                    KmeerLabScreen {
+                        if (navController.previousBackStackEntry != null) navController.popBackStack()
+                        else activity?.finish()
+                    }
+                }
+                composable(Routes.ABOUT) { AboutScreen { navController.popBackStack() } }
+                composable(Routes.DRAWER_HELP) { DrawerHelpScreen() }
                 composable(Routes.THEME_DETAIL) { entry ->
                     ThemeDetailScreen(
                         themeId = entry.arguments?.getString("id").orEmpty(),

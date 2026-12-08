@@ -27,12 +27,14 @@ internal fun kmeerMentionAccent(color: Int): Int {
         else -> .10f to .20f
     }
     hsv[1] = (hsv[1] + saturation).coerceAtMost(1f)
-    hsv[2] = (hsv[2] + value).coerceAtMost(1f)
+    hsv[2] = (hsv[2] + value).coerceIn(0f, 1f)
     val alpha = Color.alpha(color).let { if (it < 200) it + 40 else it }
     return Color.HSVToColor(alpha, hsv)
 }
 
-internal fun recolorMention(text: SpannableString, color: Int): SpannableString {
+internal fun recolorMention(text: SpannableString, color: Int): SpannableString = recolorMention(text) { color }
+
+internal fun recolorMention(text: SpannableString, color: (Int) -> Int): SpannableString {
     val spans = text.getSpans(0, text.length, ForegroundColorSpan::class.java)
     if (spans.isEmpty()) return text
     val result = SpannableString(text)
@@ -41,7 +43,7 @@ internal fun recolorMention(text: SpannableString, color: Int): SpannableString 
         val end = result.getSpanEnd(span)
         val flags = result.getSpanFlags(span)
         result.removeSpan(span)
-        result.setSpan(ForegroundColorSpan(color), start, end, flags)
+        result.setSpan(ForegroundColorSpan(color(span.foregroundColor)), start, end, flags)
     }
     return result
 }

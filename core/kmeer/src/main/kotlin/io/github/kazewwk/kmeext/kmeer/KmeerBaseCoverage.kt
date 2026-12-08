@@ -33,7 +33,6 @@ internal class KmeerBaseCoverage(repository: ThemeRepository, private val info: 
             id.endsWith("_float_img") && section.isNotEmpty() -> "surfaces.$section.background.layers[30]"
             id.endsWith("_anim_bg") && section.isNotEmpty() -> "surfaces.$section.background.layers[10]"
             KmeerSlots.rule(id)?.kind == KmeerSlots.Kind.ICON -> "icons.${KmeerSlots.rule(id)?.path}"
-            id in KmeerSlots.avatarFrameIds -> "components.avatar.frame"
             else -> reportedTarget
         } ?: return false
         val value = if (target.startsWith("icons.")) {

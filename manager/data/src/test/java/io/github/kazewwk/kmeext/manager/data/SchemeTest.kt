@@ -110,11 +110,13 @@ class SchemeTest : ManagerTest() {
         assertEquals("#abcdef", color(f))
     }
 
-    @Test fun removingSelectedThemeFallsBackToBundledBase() = runTest {
+    @Test fun repairingAfterSelectedThemeFilesAreMissingFallsBackToBundledBase() = runTest {
         val f = fixture(backgroundScope)
         f.library.import(archive())
         f.scheme.useTheme(THEME_ID).getOrThrow()
-        f.library.delete(THEME_ID).getOrThrow()
+        assertTrue(f.library.delete(THEME_ID).isFailure)
+        assertTrue(f.root.resolve("themes/$THEME_ID").deleteRecursively())
+        f.library.rebuildIndex().getOrThrow()
         runCurrent()
         assertEquals(DEFAULT_THEME, f.scheme.active.value.baseId)
     }

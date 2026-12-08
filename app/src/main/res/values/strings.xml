@@ -66,6 +66,13 @@
         <item quantity="other">%1$d 项未定位</item>
     </plurals>
     <string name="alert_safe_mode">%1$s 进入安全模式</string>
+    <string name="host_transparency_paused">透明背景已暂停</string>
+    <string name="alert_mode_simple">%1$s 处于简洁模式</string>
+    <string name="alert_mode_elderly">%1$s 处于长辈模式</string>
+    <string name="alert_mode_dynamic">%1$s 正在使用动态主题</string>
+    <string name="alert_mode_simple_body">已暂停透明背景，以免页面错位。在 QQ 设置中关闭简洁模式即可恢复。</string>
+    <string name="alert_mode_elderly_body">已暂停透明背景，以免页面错位。在 QQ 设置中关闭长辈模式即可恢复。</string>
+    <string name="alert_mode_dynamic_body">动态主题自带背景，已暂停透明背景。在 QQ 个性装扮中换回普通主题即可恢复。</string>
     <!-- Library -->
     <string name="library_all">全部</string>
     <string name="library_base">底包</string>
@@ -122,7 +129,7 @@
     <string name="detail_builtin">内置</string>
     <string name="detail_byline">%1$s · v%2$s · %3$s</string>
     <string name="detail_edit_in_studio">在工作室中编辑</string>
-    <string name="detail_now_using">已切换到“%1$s”</string>
+    <string name="theme_switch_lab_defaults_restored">已切换主题，气泡边距等实验室设置已恢复为主题默认</string>
     <string name="detail_added_to_mix">已把“%1$s”加入混搭</string>
     <string name="detail_exported">已导出</string>
     <string name="detail_delete_failed">删除失败</string>
@@ -333,6 +340,8 @@
     <string name="settings_logs">日志</string>
     <string name="settings_logs_summary">宿主进程写回的加载与适配记录</string>
     <string name="settings_verbose">详细日志</string>
+    <string name="drawer_help_about">帮助与关于</string>
+    <string name="drawer_help_installation">安装与使用说明</string>
     <string name="settings_about">关于</string>
     <string name="settings_version">版本 %1$s</string>
     <string name="settings_source">源代码</string>
@@ -537,7 +546,9 @@
     <string name="studio_inherit">沿用宿主</string>
     <string name="studio_color_value">颜色 %1$s</string>
     <string name="import_theme_file">导入主题文件</string>
-    <string name="import_theme_file_hint">Kmeext .kxtheme、Kmeer 发行 ZIP 或 .cmo.png</string>
+    <string name="import_theme_file_hint">Kmeext .kxtheme、Kmeer 发行 ZIP、.cmo.png 或 .cmoera.png</string>
+    <string name="import_kmeer_diy">导入 DIY 工程</string>
+    <string name="import_diy_ready">工程已导入，可以在工作室继续编辑。</string>
     <string name="import_kmeer_library">导入 Kmeer 适配包</string>
     <string name="import_kmeer_library_hint">从你的适配包生成 Kmeer 兼容底包</string>
     <string name="import_success_kmeer">已转换 Kmeer 主题“%1$s”：映射 %2$d 项，%3$d 项未能映射</string>
@@ -571,4 +582,7 @@
     <string name="special_scope_sent">发出的消息</string>
     <string name="special_scope_any">全部</string>
     <string name="pages_special_case">区分大小写</string>
+    <string name="library_kmeer">Kmeer</string>
+    <string name="import_stage_unreadable">无法读取</string>
+    <string name="import_stage_too_large">文件过大</string>
 </resources>

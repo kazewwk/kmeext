@@ -1,6 +1,7 @@
 package io.github.kazewwk.kmeext.adapter.wechat
 
 import android.graphics.Canvas
+import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
@@ -18,16 +19,24 @@ internal class WechatTabIcon(
     resolve: (IconSpec.Image) -> Drawable?,
 ) {
     var readableTint: Int? = null
+    private data class Filter(val image: Drawable, val ink: Int, val colorFilter: ColorFilter)
+    private var appliedFilter: Filter? = null
 
-    fun requestedTint(selected: Boolean, fallback: Int): Int {
+    fun requestedTint(selected: Boolean, fallback: Int?): Int? {
         val state = if (selected) VisualState.SELECTED else VisualState.NORMAL
-        return (spec?.forState(state) as? IconSpec.Tint)?.color?.get(state)?.argb
-            ?: barTint?.get(state)?.argb ?: fallback
+        return (iconSpec(state) as? IconSpec.Tint)?.color?.get(state)?.argb ?: barColor(state) ?: fallback
     }
+
+    private fun iconSpec(state: VisualState): IconSpec? = spec?.forState(state)
+
+    private fun barColor(state: VisualState): Int? =
+        (if (state == VisualState.SELECTED) barTint?.selected else barTint?.get(state))?.argb
 
     private val images = VisualState.entries.associateWith { state ->
-        (spec?.forState(state) as? IconSpec.Image)?.let(resolve)
+        (iconSpec(state) as? IconSpec.Image)?.let(resolve)
     }
+
+    val hasArtwork: Boolean get() = images.values.all { it != null }
 
     fun draw(
         icon: ImageView,
@@ -57,13 +66,18 @@ internal class WechatTabIcon(
             val left = icon.paddingLeft + (width - drawWidth) / 2
             val top = icon.paddingTop + (height - drawHeight) / 2
             image.setBounds(left, top, left + drawWidth, top + drawHeight)
+            val ink = contrast?.takeUnless { WechatIconContrast.hasAuthoredColor(image) }
             val previous = image.colorFilter
-            if (contrast != null) image.colorFilter = PorterDuffColorFilter(contrast, PorterDuff.Mode.SRC_IN)
-            try { image.draw(canvas) } finally { if (contrast != null) image.colorFilter = previous }
+            if (ink != null) {
+                val filtered = appliedFilter?.takeIf { it.image === image && it.ink == ink }
+                    ?: Filter(image, ink, WechatIconContrast.filter(image, ink)).also { appliedFilter = it }
+                image.colorFilter = filtered.colorFilter
+            }
+            try { image.draw(canvas) } finally { if (ink != null) image.colorFilter = previous }
             return null
         }
-        val tint = if (iconsEnabled) (spec?.forState(state) as? IconSpec.Tint)?.color?.get(state) else null
-        val color = contrast ?: tint?.argb ?: barTint?.get(state)?.argb?.takeIf { barEnabled } ?: return native()
+        val tint = if (iconsEnabled) (iconSpec(state) as? IconSpec.Tint)?.color?.get(state) else null
+        val color = contrast ?: tint?.argb ?: barColor(state)?.takeIf { barEnabled } ?: return native()
         val filter = PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN)
         val previous = brushes().map { it to it.colorFilter }
         previous.forEach { (paint, _) -> paint.colorFilter = filter }

@@ -339,6 +339,7 @@ class ManagerScreenshotTest {
 
     private fun baseGroup(dark: Boolean, expanded: Boolean = false) {
         app(TopDestination.Library.route, dark)
+        click("我的主题")
         compose.onNodeWithText("花翼").assertDoesNotExist()
         compose.onAllNodesWithTag("kmeer-base-cover", useUnmergedTree = true).assertCountEquals(0)
         compose.onNodeWithText("棱镜玻璃").assertIsDisplayed()

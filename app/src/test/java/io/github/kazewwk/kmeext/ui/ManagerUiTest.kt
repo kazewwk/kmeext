@@ -8,6 +8,8 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import io.github.kazewwk.kmeext.manager.api.HostApp
 import io.github.kazewwk.kmeext.manager.api.PreviewAssets
@@ -22,6 +24,7 @@ import io.github.kazewwk.kmeext.ui.theme.KmeextTheme
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -48,6 +51,18 @@ class ManagerUiTest {
         compose.onNodeWithText("输入栏").assert(
             SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On),
         )
+    }
+
+    @Test fun labDisplayCanEnableMiniApps() {
+        val manager = FakeKmeextManager()
+        compose.setContent {
+            KmeextTheme { KmeextApp(manager, startDestination = Routes.LAB, animateBackground = false) }
+        }
+        val toggle = compose.onNodeWithText("下拉进入小程序")
+        toggle.assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Off))
+        toggle.performScrollTo().performClick()
+        toggle.assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
+        compose.runOnIdle { assertEquals(true, manager.kmeerLab.settings.value.display?.pullDownMiniApps) }
     }
 
     @Test fun chatPreviewReadsTheChatWallpaper() {

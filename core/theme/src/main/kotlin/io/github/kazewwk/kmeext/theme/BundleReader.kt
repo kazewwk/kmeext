@@ -18,7 +18,7 @@ data class BundleAsset(val entry: AssetIndexEntry, val offset: Long, val length:
 }
 
 /**
- * A bundle carries final light/dark JSON objects under `resolved.json.views.<app>`.
+ * A bundle carries final light/dark JSON objects and shared Kmeer Lab settings under `resolved.json.views.<app>`.
  * Rules have a light `apply` and an optional `darkApply` replacement. All asset paths are ZIP-relative.
  */
 class BundleReader private constructor(private val zip: ZipArchive) : Closeable {
@@ -41,7 +41,9 @@ class BundleReader private constructor(private val zip: ZipArchive) : Closeable 
     }
 
     init {
-        checkReferences(views, "resolved.json:views")
+        for ((app, view) in views) {
+            view.asObject?.without("kmeerLab")?.let { checkReferences(it, "resolved.json:views.$app") }
+        }
         val issues = IssueCollector()
         ThemeRules.read(rulesJson, "rules.json", issues).forEach { rule ->
             for (mode in listOf("apply", "darkApply")) {
@@ -50,6 +52,9 @@ class BundleReader private constructor(private val zip: ZipArchive) : Closeable 
         }
         issues.errors.firstOrNull()?.let { throw ThemeFormatException(it.message, it.location) }
     }
+
+    fun kmeerLab(app: HostTarget): KmeerLab =
+        KmeerLab.fromJson(views[app.key]?.asObject?.get("kmeerLab"))
 
     fun view(app: HostTarget, dark: Boolean = false): ThemeView {
         val mode = if (dark) "dark" else "light"
@@ -63,7 +68,8 @@ class BundleReader private constructor(private val zip: ZipArchive) : Closeable 
             ThemeRules.bundleRule(input.copy(json = actual), issues)
         }
         val model = ThemeModel.parse(json, issues, "resolved.json:views.${app.key}.$mode")
-        return ThemeView(app, dark, json, model, rules, issues.issues)
+        return ThemeView(app, dark, json, model, rules, issues.issues,
+            wechatIconsAreHostLocal = resolvedJson["wechatIconsAreHostLocal"]?.asBoolean == true)
     }
 
     fun readAsset(path: String, verify: Boolean = false): ByteArray {
@@ -137,7 +143,8 @@ class BundleReader private constructor(private val zip: ZipArchive) : Closeable 
                 return value.asLong?.takeIf { it in 1..Int.MAX_VALUE.toLong() }?.toInt()
                     ?: throw ThemeFormatException("素材尺寸必须为正整数", "$location.$key")
             }
-            val data = AssetIndexEntry(name, size, hash, type, dimension("width"), dimension("height"))
+            val data = AssetIndexEntry(name, size, hash, type, dimension("width"), dimension("height"),
+                kmeerArtwork = info["kmeerArtwork"]?.asBoolean == true)
             output[name] = BundleAsset(data, file.dataOffset, size)
         }
         val expected = output.keys + setOf("resolved.json", "rules.json", "index.json")

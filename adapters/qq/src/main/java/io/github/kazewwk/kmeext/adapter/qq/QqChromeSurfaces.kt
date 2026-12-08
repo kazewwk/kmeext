@@ -1,25 +1,37 @@
+// Ported from Kmeer (red.lolita.aoba) with the author's permission.
 package io.github.kazewwk.kmeext.adapter.qq
 
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.ColorFilter
+import android.graphics.PixelFormat
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
-import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.kazewwk.kmeext.engine.WindowStylers
+import io.github.kazewwk.kmeext.engine.darkPanelColor
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Background
+import io.github.kazewwk.kmeext.theme.model.ColorContrast
 import io.github.kazewwk.kmeext.theme.model.IconSpec
 import io.github.kazewwk.kmeext.theme.model.Insets
 import io.github.kazewwk.kmeext.theme.model.MaterialType
 import io.github.kazewwk.kmeext.theme.model.SearchBarStyle
+import io.github.kazewwk.kmeext.theme.model.StateValue
 import io.github.kazewwk.kmeext.theme.model.ThemeColor
 import io.github.kazewwk.kmeext.theme.model.VisualState
 import java.lang.ref.WeakReference
@@ -29,11 +41,7 @@ import kotlin.math.roundToInt
 internal class QqChromeSurfaces(private val runtime: QqRuntime) {
     private val overlays = QqSlotOverlays()
     private val titleImages = QqDrawableOverrides()
-    private val homeLaunchers = WeakHashMap<FrameLayout, WeakReference<ImageView>>()
-    private val flanLauncher by lazy {
-        javaClass.getResourceAsStream("/kmeext-qq-home/home_popmenu_ico_open.qhd.png")
-            ?.use { BitmapFactory.decodeStream(it) }
-    }
+    private val flowerTitleDefaults = mutableMapOf<String, Bitmap?>()
 
     fun tab(styler: WindowStylers, bar: ViewGroup, theme: ThemeView) {
         val spec = theme.model.components.tabBar
@@ -80,12 +88,17 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
         val fallback = Background.Color(ThemeColor(qqChromeTint(theme)))
         val fill = skin?.center ?: fallback
         val base = runtime.qqTitleSurfaceColor(field, fill, theme.dark)
-        if (field !== search && search.background != null) {
+        if (center != null && field !== search && search.background != null) {
             // Some native search layouts draw both an outer shell and a center fill.
             styler.background(search, Background.None)
         }
         styler.searchBar(search, SearchBarStyle(skin?.left, fill, skin?.right))
-        if (center == null) styler.background(field, fill, radius = 12f)
+        if (center == null) {
+            if (field !== search && field.background != null) styler.background(field, Background.None)
+            val wholeBar = skin?.let { runtime.qqSearchBarPatch(search, it) }
+            if (wholeBar != null) styler.backgroundDrawable(search, wholeBar)
+            else styler.background(search, fill, radius = 12f, fitFixedRegions = true)
+        }
         if (left != null && skin?.left == null && left.background != null) styler.background(left, Background.None)
         if (right != null && skin?.right == null && right.background != null) styler.background(right, Background.None)
 
@@ -102,105 +115,228 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
             .forEach { styler.tint(it, ColorStateList.valueOf(ink)) }
     }
 
-    fun homeLauncher(styler: WindowStylers, signals: QqViewSignals, theme: ThemeView) {
-        val bar = signals.tab ?: return
-        val mount = bar.parent as? FrameLayout ?: signals.content as? FrameLayout ?: return
-        val layout = theme.model.layout["main"]
-        val spec = layout?.floatingTabButton ?: when (layout?.kmeerModule) {
-            "hana" -> io.github.kazewwk.kmeext.theme.model.FloatingTabButtonSpec(76f, 40f, 40f)
-            "ocha" -> io.github.kazewwk.kmeext.theme.model.FloatingTabButtonSpec(76f, 40f, 25f)
-            "rrine" -> io.github.kazewwk.kmeext.theme.model.FloatingTabButtonSpec(80f, 40f, 40f)
-            "scarlet" -> io.github.kazewwk.kmeext.theme.model.FloatingTabButtonSpec(80f, 30f)
-            else -> null
-        }
-        val previous = homeLaunchers[mount]?.get()
-        if (signals.twoLevelOpen || spec == null) {
-            previous?.visibility = View.INVISIBLE
-            return
-        }
-        val icon = (theme.model.icons["tab.expand"]?.forState(VisualState.NORMAL) as? IconSpec.Image)
-            ?.src?.let { runtime.image(mount, it) }
-            ?: if (layout?.kmeerModule == "scarlet") flanLauncher?.let { BitmapDrawable(mount.resources, it) } else null
-        if (icon == null) {
-            previous?.visibility = View.INVISIBLE
-            return
-        }
-        val density = mount.resources.displayMetrics.density
-        val size = (spec.size * density).roundToInt()
-        val side = ((spec.end ?: 0f) * density).roundToInt()
-        val gravity = Gravity.BOTTOM or if (spec.end == null) Gravity.CENTER_HORIZONTAL else Gravity.END
-        val launcher = previous ?: ImageView(mount.context).apply {
-            id = View.NO_ID
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            isClickable = false
-            isLongClickable = false
-            isFocusable = false
-            scaleType = ImageView.ScaleType.FIT_CENTER
-        }.also { view ->
-            mount.addView(view, FrameLayout.LayoutParams(size, size, gravity))
-            homeLaunchers[mount] = WeakReference(view)
-            styler.onVisualRestore(mount, "qq:home-launcher") { host ->
-                (host as FrameLayout).removeView(view)
-                homeLaunchers.remove(host)
+    fun refresh(styler: WindowStylers, signals: QqViewSignals, theme: ThemeView) {
+        val item = theme.model.components.listItem
+        val tokens = theme.model.tokens.colors
+        val titleInk = (if (theme.dark) tokens["textPrimary"] else item?.titleColor)
+            ?: tokens["textPrimary"] ?: StateValue(ThemeColor(qqDefaultForeground(theme.dark)))
+        val hintInk = (if (theme.dark) tokens["textSecondary"] else item?.contentColor)
+            ?: tokens["textSecondary"] ?: StateValue(ThemeColor(0xff888888.toInt()))
+        val kmeer = theme.model.layout["main"]?.kmeerModule != null
+        val accent = theme.model.color("accent")?.argb ?: qqDefaultForeground(theme.dark)
+        for (header in signals.refreshHeaders.filter(View::isShown)) {
+            if (kmeer && header.isType(QqPages.PULL_REFRESH_HEADER)) {
+                // Kmeer leaves the artwork exposed while the host processes the pull.
+                val original = header.alpha
+                styler.onVisualRestore(header, "qq:pull-refresh-header") { it.alpha = original }
+                header.alpha = 0f
+                continue
+            }
+            val wallpaper by lazy { runtime.qqTitleSurfaceColor(header, theme.model.surface("main").background, theme.dark) }
+            for (view in header.tree()) when {
+                view is TextView && view.text.isNotBlank() -> {
+                    styler.background(view, Background.None)
+                    styler.kmeerText(view, hintInk, minimumRatio = 4.7)
+                }
+                kmeer -> Unit
+                view is ImageView && view.drawable?.isMonochrome() == true ->
+                    styler.tint(view, ColorStateList.valueOf(qqReadableColor(accent, wallpaper)))
+                view is android.widget.ProgressBar || view.isType("com.tencent.biz.qui.dragrefresh.QUIDragRefreshView") -> {
+                    // QQ's animated indicator paints its own bitmap. Tint its output without replacing its state machine.
+                    if (view.layerType != View.LAYER_TYPE_NONE) continue
+                    val paint = Paint().apply { colorFilter = PorterDuffColorFilter(qqReadableColor(accent, wallpaper), PorterDuff.Mode.SRC_IN) }
+                    styler.onVisualRestore(view, "qq:refresh-indicator") {
+                        if (it.layerType == View.LAYER_TYPE_HARDWARE) it.setLayerType(View.LAYER_TYPE_NONE, null)
+                    }
+                    view.setLayerType(View.LAYER_TYPE_HARDWARE, paint)
+                }
             }
         }
-        val params = launcher.layoutParams as FrameLayout.LayoutParams
-        val bottom = maxOf((spec.bottom * density).roundToInt(),
-            bar.height.takeIf { it > 0 } ?: (54 * density).roundToInt())
-        if (params.width != size || params.height != size || params.gravity != gravity ||
-            params.marginEnd != side || params.bottomMargin != bottom) {
-            params.width = size
-            params.height = size
-            params.gravity = gravity
-            params.marginEnd = side
-            params.bottomMargin = bottom
-            launcher.layoutParams = params
+        val panel = signals.twoLevel ?: return
+        if (signals.twoLevelOpen) {
+            val scrim = if (theme.dark) theme.darkPanelColor(runtime.ctx.themes.current?.light, alpha = 200)
+            else (theme.model.color("surface")?.argb ?: Color.WHITE) and 0xffffff or 0x91000000.toInt()
+            styler.background(panel, Background.Color(ThemeColor(scrim)))
         }
-        if ((launcher.drawable as? BitmapDrawable)?.bitmap !== icon.bitmap) launcher.setImageDrawable(icon)
-        launcher.visibility = View.VISIBLE
+        val labels = panel.tree().filterIsInstance<TextView>().filter { it.text.isNotBlank() &&
+            signals.refreshHeaders.none { header -> it.parents().any { parent -> parent === header } } }.toList()
+        labels.asSequence().flatMap { it.parents().takeWhile { parent -> parent !== panel } }
+            .distinct().filter { it.background != null }.forEach { styler.background(it, Background.None) }
+        labels.forEach { label ->
+            val titleSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 18f, label.resources.displayMetrics)
+            val ink = if (label.textSize >= titleSize) titleInk else hintInk
+            styler.kmeerText(label, ink, minimumRatio = 5.3)
+        }
+    }
+
+    fun drawerActions(styler: WindowStylers, root: ViewGroup, menu: ViewGroup?, theme: ThemeView) {
+        val activity = root.context.activity() ?: return
+        val module = theme.model.layout["drawer"]?.kmeerModule
+            ?: theme.model.layout["main"]?.kmeerModule ?: return
+        val skin = theme.model.components.drawerPanel
+        val roles = mapOf(
+            "profile" to setOf("个人资料", "查看个人资料", "我的资料"),
+            "account" to setOf("切换账号", "切换帐号", "账号切换", "账号管理"),
+            "signature" to setOf("编辑签名", "编辑个性签名", "个性签名", "添加个性签名"),
+            "checkIn" to setOf("打卡", "签到", "去打卡", "已打卡", "已签到"),
+            "scan" to setOf("扫一扫", "扫码", "扫二维码"),
+            "groups" to setOf("我的群聊", "群聊", "发起群聊", "创建群聊", "建群"),
+            "wallet" to setOf("我的钱包", "QQ钱包", "钱包"),
+            "files" to setOf("我的文件", "文件管理", "文件"),
+            "favorites" to setOf("我的收藏", "消息收藏", "收藏"),
+        )
+        val native = roles.mapValues { (role, names) ->
+            root.qqNativeAction { it.label() in names || (it as? TextView)?.text?.toString()?.trim() in names }
+                ?: when (role) {
+                    "profile" -> root.qqNativeAction(View::isQqAvatarImage)
+                    "account" -> root.qqNativeAction { it.idName() in setOf("switch_account", "account_switch") }
+                    "signature" -> root.qqNativeAction { it.idName() in setOf("signature", "signature_text", "signature_layout") }
+                    else -> null
+                }
+        }
+        for ((role, target) in native) {
+            target ?: continue
+            if (runtime.ctx.features.allows(io.github.kazewwk.kmeext.engine.Feature.ICONS)) {
+                val glyph = target.tree().filterIsInstance<ImageView>()
+                    .firstOrNull { it.drawable != null && !it.isQqAvatarImage() }
+                glyph?.icon("drawer.$role")?.let { styler.icons.apply(it, theme.model.icons) }
+            }
+        }
+        val column = (menu as? LinearLayout)?.takeIf {
+            it.orientation == LinearLayout.VERTICAL && it.layoutParams?.height == ViewGroup.LayoutParams.WRAP_CONTENT
+        } ?: return
+        val groups = when (module) {
+            "breeze", "rrine", "amai" -> listOf(listOf("scan", "groups"), listOf("wallet", "files", "favorites"))
+            else -> listOf(listOf("scan"), listOf("groups", "wallet", "files", "favorites"))
+        }.map { group -> group.mapNotNull { role ->
+            if (native[role] != null) null else activity.qqDrawerRoute(role)?.let { role to it }
+        } }.filter { it.isNotEmpty() }
+        if (groups.isEmpty()) return
+        if ((0 until column.childCount).any { column.getChildAt(it) is QqNavigationLayer }) return
+        val tail = object : LinearLayout(activity), QqNavigationLayer {}.apply { orientation = LinearLayout.VERTICAL }
+        val publicLabels = mapOf("scan" to "扫一扫", "groups" to "发起群聊", "wallet" to "我的钱包",
+            "files" to "我的文件", "favorites" to "我的收藏")
+        for (group in groups) {
+            val row = LinearLayout(activity)
+            tail.addView(row, LinearLayout.LayoutParams(-1, -2))
+            for ((role, action) in group) {
+                val entry = TextView(activity).apply {
+                    text = publicLabels.getValue(role)
+                    textSize = 16f
+                    gravity = android.view.Gravity.CENTER
+                    minHeight = (52 * resources.displayMetrics.density).roundToInt()
+                    isFocusable = true
+                    setOnClickListener { action.open(activity) }
+                }
+                row.addView(entry, LinearLayout.LayoutParams(0, -2, 1f))
+                val spec = skin?.actions?.get(role)
+                val fill = spec?.background
+                if (fill != null) styler.background(entry, fill)
+                styler.qqReadableText(entry, spec?.textColor ?: skin?.menuTextColor,
+                    runtime.qqTitleSurfaceColor(entry, fill, theme.dark))
+                if (runtime.ctx.features.allows(io.github.kazewwk.kmeext.engine.Feature.ICONS)) {
+                    val icon = theme.model.icons["drawer.$role"]?.forState(VisualState.NORMAL) as? IconSpec.Image
+                    val image = icon?.let { runtime.image(entry, it.src) }
+                    val size = (24 * entry.resources.displayMetrics.density).roundToInt()
+                    image?.setBounds(0, 0, size, size)
+                    entry.setCompoundDrawablesRelative(null, image, null, null)
+                }
+            }
+        }
+        // Append to the existing scroll range, leaving the original rows and footer in place.
+        column.addView(tail, LinearLayout.LayoutParams(-1, -2))
+        styler.onVisualRestore(column, "qq:drawer-shortcuts") { (it as LinearLayout).removeView(tail) }
+    }
+
+    fun groupTodo(styler: WindowStylers, panel: ViewGroup, theme: ThemeView) {
+        styler.background(panel, Background.None)
+        panel.tree().filterIsInstance<TextView>().filter { it.text.isNotBlank() }.forEach {
+            styler.qqWallpaperTextWithShadow(it, theme.model.components.listItem?.titleColor)
+        }
     }
 
     fun chatActions(styler: WindowStylers, bar: ViewGroup, theme: ThemeView) {
-        val module = theme.model.layout["main"]?.kmeerModule ?: return
-        val surface = runtime.qqTitleSurfaceColor(bar, theme.model.components.titleBar?.background, theme.dark)
-        val ink = qqReadableColor(theme.model.color("textPrimary")?.argb ?: qqDefaultForeground(theme.dark), surface)
-        for (view in bar.tree()) {
-            val key = QqIcons.chatAction(view) ?: continue
+        val module = theme.model.layout["chat"]?.kmeerModule ?: theme.model.layout["main"]?.kmeerModule ?: return
+        val tint = (theme.model.components.titleBar?.iconTint as? io.github.kazewwk.kmeext.theme.model.Tint.Color)
+            ?.color?.normal ?: theme.model.color("textPrimary")
+        val actions = bar.tree().filter(View::isShown).mapNotNull { view ->
+            QqIcons.chatAction(view)?.let { key -> view to key }
+        }.toList()
+        actions.forEach { (view, key) ->
+            if (view is ImageView) titleImages.restore(view)
+            else view.icon(key)?.let(styler.icons::restore)
+        }
+        val bitmaps = actions.mapNotNull { (view, key) ->
+            val image = view as? ImageView ?: return@mapNotNull null
+            val icon = theme.model.icons[key]?.forState(VisualState.NORMAL) as? IconSpec.Image ?: return@mapNotNull null
+            val themed = runtime.image(image, icon.src)?.bitmap
+            val bitmap = if (module == "hana" && themed != null && isLegacyFlowerGlyph(themed)) flowerTitleDefault(key) else themed
+            bitmap?.visibleGlyph()?.let { image to it }
+        }.toMap()
+        // Use the native set if the theme cannot supply every visible action.
+        val complete = actions.all { (view, key) ->
+            if (view is ImageView) bitmaps.containsKey(view) && !nativeGlyphBounds(view).isEmpty
+            else {
+                val icon = theme.model.icons[key]?.forState(VisualState.NORMAL) as? IconSpec.Image
+                icon != null && view.icon(key) != null && styler.icons.image(view, icon) != null
+            }
+        }
+        for ((view, key) in actions) {
             val image = view as? ImageView
             if (image == null) {
-                if (view is TextView && view.compoundDrawables.any { it != null }) {
-                    styler.tint(view, ColorStateList.valueOf(ink))
-                }
+                val target = view.icon(key)
+                if (complete && target != null &&
+                    styler.icons.apply(target, theme.model.icons, preserveArtworkColors = true)) continue
+                if (view is TextView && view.compoundDrawables.filterNotNull().let {
+                    it.isNotEmpty() && it.all { drawable -> drawable.isMonochrome() }
+                }) styleNativeChatAction(styler, view, theme.dark, tint)
                 continue
             }
-            titleImages.restore(image)
-            val themed = (theme.model.icons[key]?.forState(VisualState.NORMAL) as? IconSpec.Image)
-                ?.src?.let { runtime.image(image, it)?.bitmap }
-            val visible = themed?.takeUnless { module == "hana" && isLegacyFlowerGlyph(it) }?.visibleGlyph(surface)
+            val visible = bitmaps[image].takeIf { complete }
             val bounds = nativeGlyphBounds(image)
             if (visible != null && !bounds.isEmpty) {
                 val artwork = BitmapDrawable(image.resources, visible)
+                val originalTint = image.imageTintList
+                val originalFilter = image.colorFilter
+                image.imageTintList = null
+                image.clearColorFilter()
                 titleImages.override(image, QqGlyphDrawable(artwork, minOf(bounds.width(), bounds.height())), true)
-                styler.onVisualRestore(image, "qq:chat-action") { titleImages.restore(it) }
-            } else if (image.drawable != null) {
-                styler.tint(image, ColorStateList.valueOf(ink))
+                styler.onVisualRestore(image, "qq:chat-action") {
+                    titleImages.restore(it)
+                    val restored = it as ImageView
+                    restored.imageTintList = originalTint
+                    restored.colorFilter = originalFilter
+                }
+            } else if (image.drawable?.isMonochrome() == true) {
+                styleNativeChatAction(styler, image, theme.dark, tint)
             }
         }
     }
 
-    private fun Bitmap.visibleGlyph(surface: Int): Bitmap? {
+    // C1942 reads Flower's embedded artwork. Older conversions used the loose monochrome files.
+    private fun flowerTitleDefault(key: String): Bitmap? = flowerTitleDefaults.getOrPut(key) {
+        val slot = if (key == "titleBar.backUnread") "backun" else key.substringAfterLast('.')
+        javaClass.getResourceAsStream("/kmeext-qq-input/hana/chat_titlebar_ico_$slot.qhd.png")
+            ?.use(BitmapFactory::decodeStream)
+    }
+
+    private fun styleNativeChatAction(styler: WindowStylers, view: View, dark: Boolean, tint: ThemeColor?) {
+        val surface = styler.paintedColor(view).argb
+        val ink = qqReadableColor(tint?.argb ?: qqDefaultForeground(dark), surface, minimum = 3.0)
+        styler.tint(view, ColorStateList.valueOf(ink))
+    }
+
+    private fun Bitmap.visibleGlyph(): Bitmap? {
         val step = maxOf(1, maxOf(width, height) / 96)
         val bounds = Rect(width, height, 0, 0)
         var opaque = 0
-        var readable = 0
         for (y in 0 until height step step) for (x in 0 until width step step) {
             val pixel = getPixel(x, y)
             if (Color.alpha(pixel) < 128) continue
             bounds.set(minOf(bounds.left, x), minOf(bounds.top, y), maxOf(bounds.right, x + step), maxOf(bounds.bottom, y + step))
             opaque++
-            if (qqReadableColor(pixel, surface) == pixel) readable++
         }
-        if (opaque == 0 || readable * 2 < opaque) return null
+        if (opaque == 0) return null
         bounds.intersect(0, 0, width, height)
         return Bitmap.createBitmap(this, bounds.left, bounds.top, bounds.width(), bounds.height())
     }
@@ -233,12 +369,18 @@ internal fun ViewGroup.qqNativeTabBacking() = (parent as? ViewGroup)?.let { host
     }
 }
 
+internal fun WindowStylers.qqTintedShape(
+    view: View, shape: Background.Image, color: Int, fitFixedRegions: Boolean = false,
+): Drawable? =
+    drawable(view, shape, fitFixedRegions = fitFixedRegions)?.mutate()?.apply {
+        setTint(color)
+        setTintMode(PorterDuff.Mode.SRC_IN)
+    }
+
 internal fun qqChromeTint(theme: ThemeView): Int {
-    val color = theme.model.color("surface")?.argb ?: qqSurfaceColor(null, theme.dark)
-    val strength = if (theme.dark && Color.luminance(color) > .3f) .2f else 1f
-    val alpha = if (theme.dark) 184 else 204
-    return Color.argb(alpha, (Color.red(color) * strength).roundToInt(),
-        (Color.green(color) * strength).roundToInt(), (Color.blue(color) * strength).roundToInt())
+    if (theme.dark) return theme.darkPanelColor(alpha = 184)
+    val color = theme.model.color("surface")?.argb ?: qqSurfaceColor(null, false)
+    return Color.argb(204, Color.red(color), Color.green(color), Color.blue(color))
 }
 
-private fun qqDefaultForeground(dark: Boolean) = if (dark) Color.WHITE else 0xff202124.toInt()
+internal fun qqDefaultForeground(dark: Boolean) = if (dark) Color.WHITE else 0xff202124.toInt()

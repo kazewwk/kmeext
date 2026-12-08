@@ -8,6 +8,7 @@
       "textPrimary": "#46263D",
       "textSecondary": "#70435B",
       "badge": "#B8346A",
+      "wechatUnread": "@color/badge",
       "textOnBubblePeer": "#48263A",
       "icon": "#733A59",
       "iconSelected": "#A7446D",
@@ -105,7 +106,7 @@
           {
             "type": "image",
             "src": "assets/bg/bloom.png",
-            "scale": "inside",
+            "scale": "crop",
             "align": "center",
             "dark": {
               "dim": 0.52

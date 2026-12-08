@@ -19,3 +19,20 @@ The fixture uses an 891dp-tall portrait viewport, a 56dp title and tab area, and
 ## Capture
 
 Set `KMEEXT_WECHAT_SHOT_PHASE=before` at the baseline or `after` at the verification revision. Run `:adapters:wechat:testDebugUnitTest --tests '*WechatScreenshotTest*'`. Set `KMEEXT_KMEER_SAMPLES` to the user sample directory to include Miku. Optionally use `KMEEXT_WECHAT_MIKU_THEME` for the already converted no-floating variant from that sample. To prepare it with the project converter, run `:core:kmeer:run --args='convert <sample.zip> <ignored-output-dir> --base-dir themes'` and point to the variant directory containing its manifest. PNGs and trace logs go to `.collab/shots/wx/`.
+
+## Finder and pull-down panel
+
+DexKit 2.3.1 found 37 of the previous 39 queries on Tencent-signed 8.0.80 (3220). The APK used here has SHA-256 `c35a05d5c13bd43cf1f7ff42c13fab070d21509ab2e233596f776d1afcae52f5`. The revised catalogue finds [39 of 40](src/test/resources/finder-snapshots/3220.json).
+
+- `list.conversation.recycler` has no candidate. The 3220 launcher layout uses `ConversationListView`, with rows bound by `cp5.a1.getView`. The legacy ListView hook and visible-row pass continue to apply the row theme. A host variant that introduces a different RecyclerView adapter needs a separate binding anchor for newly recycled rows.
+- `DynamicBgContainer` extends FrameLayout without declaring `onDraw` or `dispatchDraw`. It owns a gradient and optional GL child. `transparent.dynamicContainer` resolves the container directly and removes the need to hook ViewGroup drawing for this panel.
+- `TaskBarContainer` inflates `r/p/cxv.xml` and `r/p/cxw.xml`. The first contains the title TextView (`0x7f0a0473`) and the TaskBarView list (`0x7f0a0474`). The second contains the native painted bottom. The mini-program holder uses separate ImageView and TextView members for the icon and name. The section header layout `r/p/rq.xml` uses a TextView (`0x7f0a6a4a`). The adapter updates visible panel TextViews and leaves the loaded app icon drawables in their native views.
+- `setBgColor(int)` supplies the two directional bounce colors. On 3220 those drawables are applied to the view resolved by `panel.bounceBackdrop`. The panel path replaces the visible backing when the panel is open and restores the native drawables on close or theme change.
+
+The panel keeps the active homepage wallpaper behind a theme surface color at 70% in dark mode and 78% in light mode. App names and headings are checked against the same surface over white and black wallpaper pixels. The fixture exercises the three reveal heights, the foreground click targets, theme teardown, and return to native tab navigation. Device testing is still needed for the actual drag controller, GL composition and server-selected layout.
+
+## Lab settings
+
+WeChat reads `kmeerLab` from the published bundle. The viewport fades are pixel lengths. Bubble margins adjust drawable bounds in dp, including negative offsets. Avatar changes are based on the message's confirmed send direction and restored on rebind. The wallpaper toggle preserves the native chat image. The Gaussian switch applies to static wallpaper layers, while foreground artwork and animated or video backgrounds retain their rendering path. Easter egg reversal swaps the resolved theme's primary and matching special art. Kmeer imports carry the same keywords and alternate artwork into both modes, with the dark wallpaper dim retained. An imported theme whose asset order was already reversed retains that order when the Lab reversal switch is off.
+
+The screenshot tests `pullDown` and `lab` capture the launcher panel and individual Lab settings. Set `KMEEXT_WECHAT_MIKU_THEME` to a converted copy of the source sample to share it across the baseline and updated captures. The profile blur test uses the sample's main wallpaper in the profile slot to exercise the Other setting.

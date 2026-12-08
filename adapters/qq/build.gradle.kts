@@ -26,16 +26,18 @@ val qqSampleConverter by configurations.creating
 dependencies {
     api(project(":android:engine"))
     implementation(project(":manager:data"))
+    implementation(libs.androidx.core.ktx)
     compileOnly(libs.libxposed.api)
     add(qqSampleConverter.name, project(":core:kmeer"))
     add(qqSampleConverter.name, libs.imageio.webp)
+    testImplementation(project(":android:visual-lint"))
     testImplementation(libs.junit4)
     testImplementation(libs.robolectric)
 }
 
 
 // The module can restore Kmeer's default shortcuts even when an older converted bundle
-// replaced every inherited asset reference. The Flan launcher also lacks a published QQ slot.
+// replaced every inherited asset reference. Package the Flan menu's base artwork for the same reason.
 abstract class PackQqInputFallbacks : Sync() {
     @get:OutputDirectory abstract val resourceDirectory: DirectoryProperty
 }
@@ -50,8 +52,23 @@ val qqInputFallbacks = tasks.register<PackQqInputFallbacks>("packQqInputFallback
             into("kmeext-qq-input/$module")
         }
     }
+    from(rootProject.layout.projectDirectory.dir("themes/kmeer.compat.hana/assets/kmeer")) {
+        include("chat_titlebar_ico_back.qhd.png", "chat_titlebar_ico_backun.qhd.png", "chat_titlebar_ico_menu.qhd.png")
+        into("kmeext-qq-input/hana")
+    }
+    // Some source slots predate the theme schema or were unused in earlier installed bundles.
+    for (module in listOf("hana", "scarlet", "usagi", "rrine", "amai", "ocha", "breeze")) {
+        from(rootProject.layout.projectDirectory.dir("themes/kmeer.compat.$module/assets/kmeer")) {
+            include("side_top_*.qhd.*", "side_bottom_*.qhd.*", "side_center_*.qhd.*",
+                "side_card_*.qhd.*", "side_head_fg.qhd.*", "side_slide_control_ico.qhd.*", "side_main_bg_2.qhd.*",
+                "side_bar_*.qhd.*", "side_name_bg.qhd.*", "side_top_re_ico.qhd.*", "side_menu_assist_bg.qhd.*", "side_more.svg")
+            into("kmeext-qq-drawer/$module")
+        }
+    }
     from(rootProject.layout.projectDirectory.dir("themes/kmeer.compat.scarlet/assets/kmeer")) {
-        include("home_popmenu_ico_open.qhd.png")
+        include("home_popmenu_ico_open.qhd.png", "home_popmenu_ico_scan.qhd.png",
+            "home_popmenu_ico_mod.qhd.png", "home_popmenu_ico_set.qhd.png",
+            "home_popmenu_ico_channel.svg")
         into("kmeext-qq-home")
     }
 }
@@ -60,6 +77,7 @@ androidComponents.onVariants { variant ->
 }
 
 val qqSamples = providers.environmentVariable("KMEEXT_KMEER_SAMPLES").orNull
+    ?: providers.environmentVariable("VELUM_KMEER_SAMPLES").orNull
 val qqSampleOutput = layout.buildDirectory.dir("qq-kmeer-samples")
 val qqThemes = rootProject.layout.projectDirectory.dir("themes")
 val prepareQqSamples = if (qqSamples == null) emptyList() else listOf(
@@ -95,14 +113,14 @@ tasks.withType<Test>().configureEach {
 
 val qqShotPhase = providers.gradleProperty("qqShotPhase")
 tasks.withType<Test>().configureEach {
+    providers.gradleProperty("qqKmeerReferenceDir").orNull?.let {
+        systemProperty("kmeext.qq.referenceDir", file(it).absolutePath)
+    }
     if (qqShotPhase.isPresent) {
         val phase = qqShotPhase.get()
         require(phase == "before" || phase == "after")
         val directory = providers.gradleProperty("qqShotDirectory").orNull?.let(::file)
             ?: rootProject.layout.projectDirectory.dir(".collab/shots/qq").asFile
-        providers.gradleProperty("qqKmeerReferenceDir").orNull?.let {
-            systemProperty("kmeext.qq.referenceDir", file(it).absolutePath)
-        }
         val themes = providers.gradleProperty("qqShotThemes").orElse("").get()
         systemProperty("kmeext.qq.shotThemes", themes)
         systemProperty("kmeext.qq.shotPages", providers.gradleProperty("qqShotPages").orElse("").get())
@@ -113,5 +131,17 @@ tasks.withType<Test>().configureEach {
         maxHeapSize = "1g"
         outputs.cacheIf { false }
         outputs.upToDateWhen { false }
+    }
+}
+
+tasks.withType<Test>().configureEach {
+    providers.gradleProperty("qqHostVoiceIcon").orNull?.let { path ->
+        inputs.file(file(path))
+        systemProperty("kmeext.qq.hostVoiceIcon", file(path).absolutePath)
+    }
+    for ((name, default) in mapOf("kmeext.visualLint" to "enforce", "kmeext.visualLintOutput" to "",
+        "kmeext.visualLintShots" to "", "kmeext.visualLintRedlines" to "true")) {
+        val value = providers.gradleProperty(name).orElse(default).get()
+        if (value.isNotEmpty()) systemProperty(name, value)
     }
 }

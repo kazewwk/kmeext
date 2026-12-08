@@ -11,6 +11,19 @@ import android.graphics.Shader
 import android.view.View
 import kotlin.math.roundToInt
 
+/** A bound fade exposes its painted bands in view coordinates. Clearing its tag skips the mask. */
+interface ListFadeGeometry {
+    fun bands(view: View): List<Rect>
+
+    /** Optional viewport clip applied by the renderer in the same coordinate space as the bands. */
+    val viewportClip: Rect? get() = null
+
+    companion object {
+        const val ENGINE_TAG = 0x76656c06
+        const val QQ_TAG = 0x76656c08
+    }
+}
+
 /** Clips a bound header without changing its layout or any pre-existing clip. */
 fun clipHeaderTop(header: View, topDp: Float): AutoCloseable {
     val original = header.clipBounds

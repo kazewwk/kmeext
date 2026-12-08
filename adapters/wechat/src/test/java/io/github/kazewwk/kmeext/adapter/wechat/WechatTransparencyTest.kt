@@ -22,10 +22,10 @@ class WechatTransparencyTest {
     private val context get() = RuntimeEnvironment.getApplication()
     private val spec = WechatRules.transparency
 
-    @Test fun onlyKnownHomeDrawablesAreInTheList() {
+    @Test fun launcherTransparencyLeavesPanelArtworkToItsOwnBinding() {
         val names = spec.containers.getValue("main").map { it.className }
-        assertTrue(names.containsAll(listOf(CONVERSATIONS, WX_PAGER, BOUNCE, DYNAMIC_BG, GRADIENT_BG, TASK_BOTTOM)))
-        assertTrue(names.none { it == "android.view.View" })
+        assertTrue(names.containsAll(listOf(CONVERSATIONS, WX_PAGER, BOUNCE)))
+        assertTrue(names.none { it in setOf("android.view.View", DYNAMIC_BG, GRADIENT_BG, TASK_BOTTOM) })
     }
 
     @Test fun profileIncludesBounceContainer() {
