@@ -328,6 +328,39 @@ class QqRenderBenchTest {
         }
     }
 
+    @Test fun kmeerSendWithoutArtworkKeepsTheNativeActionWithTheThemeAccent() = withThemes { loaded ->
+        val directory = temp.newFolder("no-send-art")
+        File(directory, "manifest.json").writeText("""
+            {"format":1,"id":"kmeext.test.no-send-art","name":"QQ send fallback","kind":"sub","version":"1.0.0",
+             "extends":{"id":"kmeer.compat.hana","version":"^3.14.4"},"targets":["qq"]}
+        """.trimIndent())
+        File(directory, "theme.json").writeText("""
+            {"apps":{"qq":{"icons":{"input.send":"none"},"tokens":{"color":{"accent":"#B83B62"}}}}}
+        """.trimIndent())
+        val item = LoadedTheme.load(directory.toPath())
+        try {
+            val theme = ThemeResolver(InMemoryThemeRepository(loaded + item)).resolve(item)
+            Host(temp.root, theme).use { host ->
+                val fixture = host.show("chat-enabled", false)
+                host.awaitArtwork()
+                val send = checkNotNull(fixture.send)
+                val accent = 0xffb83b62.toInt()
+                val fill = send.background as android.graphics.drawable.GradientDrawable
+                assertEquals(accent, fill.color?.defaultColor)
+                assertEquals("发送", send.text.toString())
+                assertTrue(ColorContrast.ratio(ThemeColor(send.currentTextColor), ThemeColor(accent)) >= 4.5)
+                var clicked = false
+                send.setOnClickListener { clicked = true }
+                assertTrue(send.performClick())
+                assertTrue(clicked)
+                assertTrue(host.longPress(send))
+                assertEquals("语音", fixture.lastClickedShortcut)
+            }
+        } finally {
+            item.source.close()
+        }
+    }
+
     private fun assertScarletTitleIsTransparent(fixture: QqRenderFixture, dark: Boolean) {
         val strip = checkNotNull(fixture.title).parent as View
         val background = strip.background ?: return
