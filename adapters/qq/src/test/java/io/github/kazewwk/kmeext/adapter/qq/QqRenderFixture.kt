@@ -271,7 +271,7 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
 
     private fun contacts(page: FrameLayout) {
         title = text("联系人", 22f)
-        page.put(checkNotNull(title), height = 50, start = 18)
+        page.put(checkNotNull(title), width = -2, height = 50, start = 18)
         val add = text("+", 24f).apply {
             gravity = Gravity.CENTER
             contentDescription = "添加好友"

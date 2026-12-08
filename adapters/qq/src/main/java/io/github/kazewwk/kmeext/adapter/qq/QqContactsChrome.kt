@@ -3,7 +3,12 @@ package io.github.kazewwk.kmeext.adapter.qq
 
 import android.app.Activity
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.ColorDrawable
 import android.view.Gravity
 import android.view.View
@@ -44,9 +49,22 @@ internal class QqContactsChrome(private val runtime: QqRuntime) {
 
     private val switches = WeakHashMap<Activity, Map<View, SwitchPart>>()
     private val switchColors = QqRowColors()
+    private data class ActionPart(val view: View, val original: Drawable?, val plate: Drawable, val pigment: Int)
+    private val actionParts = WeakHashMap<Activity, ActionPart>()
 
     fun apply(activity: Activity, signals: QqViewSignals, theme: ThemeView, styler: WindowStylers) {
         val header = signals.contactsHeader ?: return restore(activity)
+        if (theme.dark && theme.model.layout["main"]?.kmeerModule == "ocha") {
+            val refresh = header.parents().firstOrNull {
+                it.isType("com.tencent.mobileqq.activity.contacts.pullrefresh.CommonRefreshLayout")
+            }
+            val toolbarRoot = (refresh?.parent ?: header.parent) as? View
+            val action = toolbarRoot?.tree { it === (refresh ?: header) }?.firstOrNull { view ->
+                view.isShown && (view.idName() == "ivTitleBtnRightImage" || view.label() == "添加好友")
+            }
+            if (action != null) styleDarkTeaAction(activity, action, theme, styler)
+            else restoreAction(activity)
+        } else restoreAction(activity)
         val bar = header.tree().firstOrNull { it.isType("com.tencent.biz.qui.quipagetabbar.QUIPageTabBar") }
         if (bar != null) styleSwitch(activity, bar, theme)
 
@@ -130,6 +148,7 @@ internal class QqContactsChrome(private val runtime: QqRuntime) {
         restoreCards(activity)
         switches.remove(activity)?.forEach(::restoreSwitchPart)
         switchColors.restore(activity)
+        restoreAction(activity)
     }
 
     private fun restoreCards(activity: Activity) {
@@ -180,6 +199,38 @@ internal class QqContactsChrome(private val runtime: QqRuntime) {
         bar.tree().filterIsInstance<TextView>().forEach { label ->
             switchColors.override(label, -1, label.textColors, ink)
         }
+    }
+
+    private fun styleDarkTeaAction(activity: Activity, action: View, theme: ThemeView, styler: WindowStylers) {
+        // The Tea foreground illustration places a pale disc behind this native control.
+        val surface = theme.model.color("surface")?.argb ?: 0xff302623.toInt()
+        val pigment = (surface and 0xffffff) or 0xe0000000.toInt()
+        val current = actionParts[activity]
+        val part = if (current?.view === action && current.pigment == pigment) current else {
+            restoreAction(activity)
+            ActionPart(action, action.background, ActionPlate(pigment), pigment).also { actionParts[activity] = it }
+        }
+        if (action.background !== part.plate) action.background = part.plate
+        styler.chromeForeground(action, 0xfff3f1f6.toInt())
+    }
+
+    private fun restoreAction(activity: Activity) {
+        val part = actionParts.remove(activity) ?: return
+        if (part.view.background === part.plate) part.view.background = part.original
+    }
+
+    private class ActionPlate(pigment: Int) : Drawable() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pigment }
+
+        override fun draw(canvas: Canvas) {
+            canvas.drawCircle(bounds.exactCenterX(), bounds.exactCenterY(),
+                minOf(bounds.width(), bounds.height()) * .42f, paint)
+        }
+
+        override fun setAlpha(alpha: Int) { paint.alpha = alpha; invalidateSelf() }
+        override fun setColorFilter(colorFilter: ColorFilter?) { paint.colorFilter = colorFilter; invalidateSelf() }
+        @Deprecated("Translucent title action surface")
+        override fun getOpacity() = PixelFormat.TRANSLUCENT
     }
 
     private fun restoreSwitchPart(view: View, part: SwitchPart) {

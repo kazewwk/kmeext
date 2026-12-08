@@ -1535,10 +1535,15 @@ class QqRenderBenchTest {
                         content.findViewWithTag<View>("kmeext-contact-entry-friends"),
                         content.findViewWithTag<View>("kmeext-contact-entry-groups"),
                         fixture.title,
+                        content.control("添加好友"),
                         fixture.contactTabs,
                     ).filterNotNull().flatMap { it.tree() }
                     val audit = output.resolve("audit").apply { mkdirs() }
                     auditQqText(audit.resolve("$key.tsv"), content, 540, (rows + controls).asIterable())
+                    if (dark) {
+                        tap(content, checkNotNull(content.control("添加好友")))
+                        assertEquals("添加好友", fixture.lastClickedHostControl)
+                    }
                     host.assertNoHostErrors(key)
                 }
             }
