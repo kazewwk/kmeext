@@ -16,6 +16,7 @@ import io.github.kazewwk.kmeext.visuallint.Frame
 import io.github.kazewwk.kmeext.visuallint.VisualNinePatchShadow
 import io.github.kazewwk.kmeext.visuallint.VisualReport
 import io.github.kazewwk.kmeext.visuallint.referenceBubbleEdges
+import io.github.kazewwk.kmeext.visuallint.withoutFrameworkAnimations
 import io.github.kazewwk.kmeext.visuallint.withPressureFont
 import com.tencent.mobileqq.activity.SplashActivity
 import io.github.kazewwk.kmeext.engine.AdaptationCache
@@ -407,7 +408,12 @@ class QqRenderBenchTest {
         try { block(loaded) } finally { loaded.forEach { it.source.close() } }
     }
 
-    private fun capture(themes: List<ShotTheme>, local: Boolean = false) {
+    private fun capture(themes: List<ShotTheme>, local: Boolean = false) =
+        withoutFrameworkAnimations(RuntimeEnvironment.getApplication()) {
+            captureStill(themes, local)
+        }
+
+    private fun captureStill(themes: List<ShotTheme>, local: Boolean) {
         val filters = System.getProperty("kmeext.qq.shotThemes").orEmpty().split(',').filter { it.isNotBlank() }
         val pageFilters = System.getProperty("kmeext.qq.shotPages").orEmpty().split(',').filter { it.isNotBlank() }
         val cases = System.getProperty("kmeext.qq.shotCases").orEmpty().split(',').filter { it.isNotBlank() }
@@ -418,7 +424,7 @@ class QqRenderBenchTest {
         val output = File(checkNotNull(System.getProperty("kmeext.qq.shotDirectory")))
         check(output.isDirectory || output.mkdirs())
         val report = VisualReport(checkNotNull(this.themes.parentFile), local)
-        Host(temp.root, selected.first().theme).use { host ->
+        Host(temp.root, selected.first().theme, stillFrames = true).use { host ->
             for ((index, shot) in selected.withIndex()) {
                 val (label, name, theme) = shot
                 if (index > 0) host.publish(theme)
@@ -482,7 +488,7 @@ class QqRenderBenchTest {
         } finally { bitmap.recycle() }
     }
 
-    internal class Host(private val folder: File, initial: ResolvedTheme) : AutoCloseable {
+    internal class Host(private val folder: File, initial: ResolvedTheme, private val stillFrames: Boolean = false) : AutoCloseable {
         private val app = RuntimeEnvironment.getApplication()
         private val backend = Backend()
         private lateinit var ctx: EngineContext
@@ -526,7 +532,7 @@ class QqRenderBenchTest {
             version++
             val file = folder.resolve("bench-$version.kxbundle")
             BundleWriter.write(theme, file.toPath(), app = HostTarget.QQ, bundleVersion = version)
-            EngineSettings(file.name, bundleVersion = version, render = RenderSettings(quality = RenderQuality.MEDIUM))
+            EngineSettings(file.name, bundleVersion = version, render = RenderSettings(quality = RenderQuality.MEDIUM, stillFrames = stillFrames))
         }
 
         fun newFixture(screen: String, dark: Boolean, stress: Boolean = false) = QqRenderFixture(activity, dark, stress).apply {

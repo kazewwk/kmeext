@@ -29,6 +29,7 @@ import io.github.kazewwk.kmeext.engine.SafeHook;
 import io.github.kazewwk.kmeext.engine.StatusReporter;
 import io.github.kazewwk.kmeext.engine.ThemeRuntime;
 import io.github.kazewwk.kmeext.engine.WindowDecorator;
+import io.github.kazewwk.kmeext.render.RenderQuality;
 import io.github.kazewwk.kmeext.render.RenderSettings;
 import io.github.kazewwk.kmeext.render.RenderAssets;
 import io.github.kazewwk.kmeext.render.bitmap.BitmapCache;
@@ -63,6 +64,10 @@ final class WechatWindowFixture implements AutoCloseable {
     private final Method frostedDraw = method(FrostedContentView.class, "dispatchDraw");
 
     WechatWindowFixture(Activity activity, File directory) {
+        this(activity, directory, false);
+    }
+
+    WechatWindowFixture(Activity activity, File directory, boolean stillFrames) {
         this.activity = activity;
         this.directory = directory;
         WechatAdapter adapter = new WechatAdapter();
@@ -71,7 +76,7 @@ final class WechatWindowFixture implements AutoCloseable {
         var gate = new FeatureGate(TestBundleSettings.settings(null));
         var fonts = new FontController(activity);
         var safe = new SafeHook(backend, gate, 3, key -> Unit.INSTANCE);
-        governor = new HostRenderGovernor(activity, new RenderSettings());
+        governor = new HostRenderGovernor(activity, new RenderSettings(RenderQuality.HIGH, 60, true, stillFrames));
         var media = new MediaScheduler(() -> 0L, new MediaScheduler.AudioFocus() {
             @Override public boolean getCallActive() { return false; }
             @Override public boolean request() { return false; }

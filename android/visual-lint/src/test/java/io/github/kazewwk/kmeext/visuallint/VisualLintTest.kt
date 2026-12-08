@@ -1,5 +1,6 @@
 package io.github.kazewwk.kmeext.visuallint
 
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -16,6 +17,9 @@ import io.github.kazewwk.kmeext.render.BackgroundSpec
 import io.github.kazewwk.kmeext.render.BlurMode
 import io.github.kazewwk.kmeext.render.KmeerAuthorBubblePatch
 import io.github.kazewwk.kmeext.render.RenderAssets
+import io.github.kazewwk.kmeext.render.RenderConditions
+import io.github.kazewwk.kmeext.render.RenderSettings
+import io.github.kazewwk.kmeext.render.decideRenderBudget
 import io.github.kazewwk.kmeext.render.RenderThreads
 import io.github.kazewwk.kmeext.render.ScaleMode
 import io.github.kazewwk.kmeext.render.asset.AssetRef
@@ -346,6 +350,40 @@ class VisualLintTest {
             setTileModeXY(Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
         }
         inspect(VisualScene(root)).expect(Rule.V11, false)
+    }
+
+    @Test fun v12ComparesTerminalFramesAfterDisablingMotion() {
+        val root = root()
+        val text = label("Message")
+        root.place(text, 10, 10, 100, 40)
+        val scene = VisualScene(root)
+        val baseline = inspect(scene)
+        fun animation() = ValueAnimator.ofFloat(30f, 0f).apply {
+            duration = 1000
+            addUpdateListener { text.translationX = it.animatedValue as Float }
+            start()
+        }
+        animation().apply {
+            currentPlayTime = 500
+            assertTrue(VisualLint.compareReuse(baseline, inspect(scene), "intermediate").isNotEmpty())
+            cancel()
+        }
+        val originalScale = ValueAnimator.getDurationScale()
+        val settled = withoutFrameworkAnimations(context) {
+            assertEquals(0f, ValueAnimator.getDurationScale())
+            animation()
+            shadowOf(Looper.getMainLooper()).idleFor(64, TimeUnit.MILLISECONDS)
+            inspect(scene)
+        }
+        assertEquals(originalScale, ValueAnimator.getDurationScale())
+        assertTrue(VisualLint.compareReuse(baseline, settled, "settled").isEmpty())
+
+        val device = RenderConditions(35)
+        val live = decideRenderBudget(device, RenderSettings())
+        val still = decideRenderBudget(device, RenderSettings(stillFrames = true))
+        assertEquals(live.glassTier, still.glassTier)
+        assertEquals(0, still.fps)
+        assertFalse(still.animated || still.video || still.particles || still.parallax)
     }
 
     @Test fun v12ComparesUnchangedPixelsAndRuleResultsAcrossReuse() {

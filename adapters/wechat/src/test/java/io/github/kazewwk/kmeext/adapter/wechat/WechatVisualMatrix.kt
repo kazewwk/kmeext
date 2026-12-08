@@ -5,10 +5,14 @@ import io.github.kazewwk.kmeext.visuallint.Frame
 import io.github.kazewwk.kmeext.visuallint.SceneKey
 import io.github.kazewwk.kmeext.visuallint.VisualLint
 import io.github.kazewwk.kmeext.visuallint.VisualReport
+import io.github.kazewwk.kmeext.visuallint.withoutFrameworkAnimations
 import org.robolectric.RuntimeEnvironment
 import java.nio.file.Path
 
-internal fun WechatScreenshotTest.matrix(name: String, id: String, directory: Path, local: Boolean) {
+internal fun WechatScreenshotTest.matrix(name: String, id: String, directory: Path, local: Boolean) =
+    withoutFrameworkAnimations(RuntimeEnvironment.getApplication()) { stillMatrix(name, id, directory, local) }
+
+private fun WechatScreenshotTest.stillMatrix(name: String, id: String, directory: Path, local: Boolean) {
     val themeFilter = System.getenv("KMEEXT_VISUAL_LINT_THEMES").orEmpty().split(',').filter(String::isNotBlank)
     if (themeFilter.isNotEmpty() && name !in themeFilter) return
     val pageFilter = System.getenv("KMEEXT_VISUAL_LINT_PAGES").orEmpty().split(',').filter(String::isNotBlank)
@@ -29,7 +33,7 @@ internal fun WechatScreenshotTest.matrix(name: String, id: String, directory: Pa
                     else { light[state] = frame; emptyList() }
                 report.write(SceneKey("wechat", page, name, dark, state), frame, modes + extra)
             }
-            scene(hostPage, dark, pull = pull) { scene, window, decor ->
+            scene(hostPage, dark, pull = pull, stillFrames = true) { scene, window, decor ->
                 var native = VisualLint.controlGeometry(scene.visualScene(decor))
                 val scroll = checkNotNull(scene.viewport)
                 scroll.scrollTo(0, scene.dp(50))
@@ -70,7 +74,7 @@ internal fun WechatScreenshotTest.matrix(name: String, id: String, directory: Pa
                 }
                 record("scrolled", rebound, reuse)
             }
-            scene(hostPage, dark, stress = true, pull = pull) { scene, window, decor ->
+            scene(hostPage, dark, stress = true, pull = pull, stillFrames = true) { scene, window, decor ->
                 val native = VisualLint.controlGeometry(scene.visualScene(decor))
                 window.publish(stress)
                 scene.applyPressureFont(window.pressureTypeface())

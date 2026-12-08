@@ -285,7 +285,8 @@ class WechatScreenshotTest {
         }
     }
 
-    internal fun scene(page: String, dark: Boolean, stress: Boolean = false, pull: String? = null, block: (Wechat3220Scene, WechatWindowFixture, ViewGroup) -> Unit) {
+    internal fun scene(page: String, dark: Boolean, stress: Boolean = false, pull: String? = null,
+                       stillFrames: Boolean = false, block: (Wechat3220Scene, WechatWindowFixture, ViewGroup) -> Unit) {
         RuntimeEnvironment.setQualifiers("+${if (dark) "night" else "notnight"}")
         Robolectric.buildActivity(LauncherUI::class.java).setup().use { controller ->
             val activity = controller.get()
@@ -296,7 +297,7 @@ class WechatScreenshotTest {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(34))
             frame(decor)
             scene.dispatchGestureInset(decor)
-            WechatWindowFixture(activity, temporary.root).use { window ->
+            WechatWindowFixture(activity, temporary.root, stillFrames).use { window ->
                 scene.connect(window)
                 block(scene, window, decor)
             }
