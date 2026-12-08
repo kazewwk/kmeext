@@ -1,5 +1,11 @@
 package io.github.kazewwk.kmeext.adapter.wechat;
 
+import android.graphics.Typeface;
+import android.widget.TextView;
+import io.github.kazewwk.kmeext.engine.FontController;
+import io.github.kazewwk.kmeext.render.RenderAssets;
+import io.github.kazewwk.kmeext.render.bitmap.BitmapCache;
+
 import android.app.Activity;
 import android.graphics.Canvas;
 import com.tencent.mm.ui.FrostedContentView;
@@ -135,6 +141,20 @@ final class WechatWindowFixture implements AutoCloseable {
         publishedBundle = bundle;
         runtime.loadInitial(backend.getConfig().settings());
         if (runtime.getCurrent() == null) throw new AssertionError(messages.toString());
+    }
+
+    void refresh() { window.update(runtime.getCurrent(), pages.page(activity), true); }
+
+    Typeface pressureTypeface() {
+        var controller = new FontController(activity);
+        var assets = new RenderAssets(activity, runtime.getCurrent().getAssets(), BitmapCache.Companion.shared(activity));
+        controller.update(selected().getModel().getTokens().getFont(), assets);
+        var label = new TextView(activity);
+        var original = label.getTypeface();
+        controller.apply(label, "chat");
+        var face = label.getTypeface();
+        if (face == null || face == original) throw new AssertionError("Pressure theme font was not loaded");
+        return face;
     }
 
     ThemeView selected() { return window.themeView$engine(); }

@@ -24,6 +24,7 @@ include(
     ":core:theme",
     ":core:kmeer",
     ":android:render",
+    ":android:visual-lint",
     ":android:engine",
     ":adapters:qq",
     ":adapters:wechat",

@@ -1,6 +1,9 @@
 package io.github.kazewwk.kmeext.adapter.wechat
 
 import android.graphics.Canvas
+import android.text.TextUtils
+import android.view.ViewGroup
+import io.github.kazewwk.kmeext.visuallint.PressureContent
 import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.Paint
@@ -51,6 +54,7 @@ internal class Wechat3220Scene(
     val dark: Boolean,
     private val tallChat: Boolean = false,
     private val geometryChat: Boolean = false,
+    private val audit: Boolean = false,
 ) {
     val chrome = color(if (dark) 0x111111 else 0xededed)
     val panel = color(if (dark) 0x191919 else 0xffffff)
@@ -79,6 +83,10 @@ internal class Wechat3220Scene(
     var fileSize: TextView? = null
     var tabClicked: Int? = null
     var backClicked = false
+    val conversationRows = mutableListOf<ViewGroup>()
+    val menuRows = mutableListOf<ViewGroup>()
+    var auditViewport: View? = null
+    var auditFooter: ViewGroup? = null
     private var messageList: MMChattingListView? = null
     private var conversationList: ConversationListView? = null
 
@@ -266,6 +274,7 @@ internal class Wechat3220Scene(
             "profile" -> profile()
             else -> error(page)
         }
+        auditViewport = conversationList ?: pageView
         pager.addView(pageView, sized(top = if (page == "profile") statusHeight else statusHeight + titleHeight,
             bottom = systemBottom + tabHeight))
         val tabNative = color(if (dark) 0x1e1e1e else 0xf7f7f7)
@@ -305,13 +314,28 @@ internal class Wechat3220Scene(
         for ((index, name) in names.withIndex()) {
             val row = FrameLayout(activity).apply { setBackgroundColor(panel) }
             row.addView(avatar(index, 48), sized(48, 48, Gravity.CENTER_VERTICAL, left = 14))
-            row.addView(label(name, 16f, ink), sized(-1, 24, top = 9, left = 76, right = 82))
-            row.addView(label(snippets[index], 13f, secondary), sized(-1, 22, top = 35, left = 76, right = 62))
+            val title = if (audit && index == 0) PressureContent.nickname else if (audit && index == 1) PressureContent.shortName else name
+            row.addView(label(title, 16f, ink).apply { if (audit) ellipsize = TextUtils.TruncateAt.END },
+                sized(-1, 24, top = 9, left = 76, right = 82))
+            row.addView(label(if (audit && index == 2) PressureContent.mention else snippets[index], 13f, secondary).apply {
+                if (audit) ellipsize = TextUtils.TruncateAt.END
+            }, sized(-1, 22, top = 35, left = 76, right = 62))
             row.addView(label("10:${14 + index}", 11f, secondary).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL },
                 sized(48, 20, Gravity.TOP or Gravity.END, top = 10, right = 14))
             row.addView(View(activity).apply { setBackgroundColor(if (dark) color(0x272727) else color(0xeeeeee)) },
                 sized(-1, 1, Gravity.BOTTOM, left = 76))
+            if (audit && index in 0..2) {
+                val role = listOf("pinned", "unread", "muted")[index]
+                val badge = label(listOf(PressureContent.pinned, PressureContent.unread, PressureContent.muted)[index],
+                    10f, if (index == 1) Color.WHITE else ink).apply {
+                    contentDescription = role
+                    gravity = Gravity.CENTER
+                    if (index == 1) background = fill(color(0xb9233b), 9f)
+                }
+                row.addView(badge, sized(38, 19, Gravity.END, top = 39, right = 14))
+            }
             list.addView(row, sized(height = 67, top = index * 67))
+            conversationRows += row
         }
         return main
     }
@@ -328,6 +352,7 @@ internal class Wechat3220Scene(
     }
 
     private fun menuRow(name: String, index: Int) = FrameLayout(activity).apply {
+        menuRows += this
         setBackgroundColor(panel)
         addView(icon(name, listOf("compass", "chat", "person")[index % 3], color(0x549b92)),
             sized(30, 30, Gravity.CENTER_VERTICAL, left = 16))
@@ -375,6 +400,7 @@ internal class Wechat3220Scene(
             orientation = LinearLayout.VERTICAL
         }
         messageList = log
+        auditViewport = log
         chat.addView(log, sized(bottom = 56))
         fun time(text: String) = label(text, 12f, secondary).apply {
             id = 0x7f0a0fee
@@ -388,7 +414,13 @@ internal class Wechat3220Scene(
             chatRow(log, false, "The gallery opens on Friday. I moved the taller pieces next to the window so visitors can see the paper details in daylight.", 246)
             chatRow(log, true, "I will bring the printouts.", 222, reply = "The gallery opens on Friday.")
             chatRow(log, false, "Let's meet at the entrance.", 224, reply = "I will bring the printouts.")
-            chatRow(log, true, "Layout notes.pdf", 203, file = true)
+            chatRow(log, true, if (audit) PressureContent.file else "Layout notes.pdf", 203, file = true)
+            if (audit) {
+                chatRow(log, true, "Voice message · 0:12", 170, voice = true)
+                time(PressureContent.system)
+                chatRow(log, false, PressureContent.emoji, 180)
+                chatRow(log, true, PressureContent.longMessage, 272)
+            }
         } else {
             chatRow(log, false, "Did you see the new sketches?", 246)
             chatRow(log, false, "Here is the revised version.", 226, continued = true)
@@ -409,6 +441,7 @@ internal class Wechat3220Scene(
         val footer = ChatFooter(activity).apply {
             setBackgroundColor(color(if (dark) 0x1e1e1e else 0xf7f7f7))
         }
+        auditFooter = footer
         footer.addView(icon("Voice", "voice", ink), sized(44, -1))
         footer.addView(EditText(activity).apply {
             textSize = 15f
@@ -426,20 +459,28 @@ internal class Wechat3220Scene(
     }
 
     private fun chatRow(list: LinearLayout, self: Boolean, text: String, width: Int,
-                        continued: Boolean = false, reply: String? = null, file: Boolean = false) {
+                        continued: Boolean = false, reply: String? = null, file: Boolean = false, voice: Boolean = false) {
         val row = FrameLayout(activity)
         val side = if (self) Gravity.END else Gravity.START
-        val height = if (file) 70 else 0
+        val height = if (file && !audit) 70 else 0
         if (!continued) row.addView(avatar(if (self) 2 else 0, 40),
             sized(40, 40, side, top = 1, left = if (self) 0 else 12, right = if (self) 12 else 0))
         val bubbleColor = if (self) color(if (dark) 0x2e7529 else 0x95ec69) else color(if (dark) 0x292929 else 0xffffff)
         val bubble = if (file) LinearLayout(activity).apply {
             id = 0x7f0a1677
             orientation = LinearLayout.VERTICAL
-            addView(label(text, 16f, ink).apply { id = 0x7f0a69bd }, LinearLayout.LayoutParams(-1, dp(31)))
+            addView(label(text, 16f, ink).apply {
+                id = 0x7f0a69bd
+                if (audit) isSingleLine = false
+            }, LinearLayout.LayoutParams(-1, if (audit) -2 else dp(31)))
             fileSize = label("128 KB", 12f, secondary).apply { id = 0x7f0a65da }
             addView(fileSize, LinearLayout.LayoutParams(-1, dp(24)))
             setPadding(dp(12), dp(8), dp(12), dp(8))
+        } else if (voice) LinearLayout(activity).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            addView(icon("Play voice message", "voice", ink).apply { setOnClickListener {} }, LinearLayout.LayoutParams(dp(25), dp(25)))
+            addView(label(text, 14f, ink))
         } else LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             val body = MMNeat7extView(activity).apply {
@@ -461,7 +502,8 @@ internal class Wechat3220Scene(
                 setPadding(dp(if (self) 12 else 16), dp(8), dp(if (self) 16 else 12), dp(8))
             } else setPadding(dp(12), dp(2), dp(12), dp(2))
         }
-        bubble.background = fill(if (file && geometryChat) panel else bubbleColor, 5f)
+        bubble.contentDescription = when { file -> "file"; voice -> "voice"; reply != null -> "quote"; else -> "text" }
+        bubble.background = fill(if ((file || voice) && geometryChat) panel else bubbleColor, 5f)
         row.addView(bubble, sized(width, if (height > 0) height else -2, side,
             left = if (self) 0 else 62, right = if (self) 62 else 0))
         row.tag = BubbleHolder(bubble)
@@ -493,6 +535,7 @@ internal class Wechat3220Scene(
 
     private fun icon(description: String, symbol: String, tint: Int) = ImageView(activity).apply {
         contentDescription = description
+        if (audit && description in setOf("Back", "Search", "Add", "More", "Emoji", "Voice", "Chat info")) setOnClickListener {}
         setImageDrawable(Glyph(symbol, tint))
         scaleType = ImageView.ScaleType.CENTER
     }

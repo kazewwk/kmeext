@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Typeface
+import io.github.kazewwk.kmeext.visuallint.HostText
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -37,6 +39,16 @@ class MMNeat7extView(context: Context) : View(context) {
         canvas.translate(paddingLeft.toFloat(), paddingTop.toFloat())
         lines?.draw(canvas)
         canvas.restoreToCount(save)
+    }
+
+    fun layoutForLint(): HostText? = lines?.let { layout ->
+        paint.color = color
+        HostText(this, layout, paddingLeft, paddingTop)
+    }
+
+    fun setPressureTypeface(typeface: Typeface) {
+        paint.typeface = typeface
+        requestLayout()
     }
 
     fun getCurrentTextColor() = color

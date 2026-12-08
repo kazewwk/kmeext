@@ -1,0 +1,364 @@
+package io.github.kazewwk.kmeext.visuallint
+
+import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Rect
+import android.graphics.Shader
+import android.os.Looper
+import android.graphics.drawable.ColorDrawable
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.TextView
+import io.github.kazewwk.kmeext.render.BackgroundLayerView
+import io.github.kazewwk.kmeext.render.BackgroundSpec
+import io.github.kazewwk.kmeext.render.BlurMode
+import io.github.kazewwk.kmeext.render.RenderAssets
+import io.github.kazewwk.kmeext.render.RenderThreads
+import io.github.kazewwk.kmeext.render.ScaleMode
+import io.github.kazewwk.kmeext.render.asset.AssetRef
+import io.github.kazewwk.kmeext.render.asset.DirectoryAssetSource
+import io.github.kazewwk.kmeext.render.NinePatchFactory
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.Rule as JUnitRule
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.util.concurrent.TimeUnit
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34, 35], qualifiers = "mdpi", shadows = [VisualNinePatchShadow::class])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class VisualLintTest {
+    @get:JUnitRule val temp = TemporaryFolder()
+
+    private val context get() = RuntimeEnvironment.getApplication()
+    private fun root(color: Int = Color.WHITE) = FrameLayout(context).apply { setBackgroundColor(color) }
+    private fun box(color: Int) = View(context).apply { setBackgroundColor(color) }
+
+    private fun label(value: String, color: Int = Color.BLACK) = TextView(context).apply {
+        text = value
+        textSize = 14f
+        gravity = Gravity.CENTER
+        setTextColor(color)
+    }
+
+    private fun FrameLayout.place(view: View, x: Int, y: Int, width: Int, height: Int) {
+        addView(view, FrameLayout.LayoutParams(width, height).apply { leftMargin = x; topMargin = y })
+    }
+
+    private fun inspect(scene: VisualScene, original: Map<String, NativeControl> = emptyMap()): Frame {
+        val root = scene.root
+        root.measure(View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY))
+        root.layout(0, 0, 200, 200)
+        val bitmap = screenshot(root)
+        return try { VisualLint(scene, bitmap, original).inspect() } finally { bitmap.recycle() }
+    }
+
+    private fun Frame.expect(rule: Rule, failure: Boolean) =
+        assertEquals(findings.joinToString("\n"), failure, findings.any { it.rule == rule })
+
+    @Test fun v1UsesCompositedGlyphAndBackgroundPixels() {
+        for ((color, bad) in listOf(Color.BLACK to false, Color.WHITE to true)) {
+            val root = root()
+            root.place(label("Read me", color), 12, 12, 110, 36)
+            inspect(VisualScene(root)).expect(Rule.V1, bad)
+        }
+    }
+
+    @Test fun v1IgnoresTextUnderTheNativeComposer() {
+        val root = root()
+        val viewport = root(Color.WHITE)
+        val composer = box(Color.WHITE)
+        root.place(viewport, 0, 0, 200, 200)
+        viewport.place(label("Visible"), 10, 10, 100, 36)
+        viewport.place(label("Scrolled below the composer"), 10, 145, 180, 45)
+        root.place(composer, 0, 130, 200, 70)
+        inspect(VisualScene(root, viewport = viewport, chrome = setOf(composer),
+            bubbles = listOf(Bubble(root, viewport, emptyList(), false)))).expect(Rule.V1, false)
+    }
+
+    @Test fun v2MeasuresOperationIcon() {
+        for ((color, bad) in listOf(Color.BLACK to false, Color.WHITE to true)) {
+            val root = root()
+            val icon = object : android.widget.ImageView(context) {
+                init {
+                    setImageDrawable(ColorDrawable(Color.RED))
+                    isClickable = true
+                }
+
+                override fun onDraw(canvas: android.graphics.Canvas) {
+                    val paint = android.graphics.Paint().apply { this.color = color }
+                    canvas.drawRect(10f, 10f, 22f, 22f, paint)
+                }
+            }
+            root.place(icon, 16, 16, 32, 32)
+            inspect(VisualScene(root, controls = listOf(Control(icon, "return", icon)))).expect(Rule.V2, bad)
+        }
+    }
+
+    @Test fun v3UsesRealTypefaceAndRejectsMojibake() {
+        val font = java.io.File.createTempFile("visual-lint-", ".ttf", context.cacheDir)
+        val face = try {
+            checkNotNull(PressureContent::class.java.getResourceAsStream("/visual-lint/latin-only.ttf")).use { source ->
+                font.outputStream().use { source.copyTo(it) }
+            }
+            checkNotNull(android.graphics.Typeface.Builder(font).build())
+        } finally {
+            font.delete()
+        }
+        for ((text, bad) in listOf("A 中文 😀" to false, "Broken \uFFFD" to true,
+            "Missing " + String(Character.toChars(0x10ffff)) to true, "锟斤拷" to true, "bad\u0001" to true)) {
+            val root = root()
+            root.place(label(text).apply { typeface = face }, 10, 10, 160, 52)
+            inspect(VisualScene(root)).expect(Rule.V3, bad)
+        }
+    }
+
+    @Test fun v4FindsTextOutsideBubbleAndUnexpectedEllipsis() {
+        for ((x, bad) in listOf(8 to false, 72 to true)) {
+            val root = root()
+            val bubble = root(Color.LTGRAY)
+            val text = label("Text")
+            root.place(bubble, 12, 12, 100, 52)
+            bubble.place(text, x, 8, 82, 36)
+            inspect(VisualScene(root, bubbles = listOf(Bubble(root, bubble, listOf(text), false)))).expect(Rule.V4, bad)
+        }
+        val root = root()
+        val title = label("A long title that ellipsizes").apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        root.place(title, 12, 12, 100, 36)
+        inspect(VisualScene(root)).expect(Rule.V4, true)
+        inspect(VisualScene(root, ellipsisAllowed = setOf(title))).expect(Rule.V4, false)
+    }
+
+    @Test fun v4AllowsWhitespaceConsumedByAWordWrap() {
+        val root = root()
+        val content = PressureContent.longMessage
+        val width = 720
+        val paint = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textSize = 48f }
+        val layout = android.text.StaticLayout.Builder.obtain(content, 0, content.length, paint, width)
+            .setIncludePad(false).build()
+        val text = object : View(context) {
+            override fun onDraw(canvas: android.graphics.Canvas) = layout.draw(canvas)
+        }
+        root.place(text, 0, 0, width, layout.height)
+        val frame = inspect(VisualScene(root, hostText = { listOf(HostText(text, layout, 0, 0)) }))
+        val widest = (0 until layout.lineCount).maxOf(layout::getLineWidth)
+        assertTrue("$width px available, full line width $widest", widest > width + 1)
+        frame.expect(Rule.V4, false)
+    }
+
+    @Test fun v5RequiresNativeCenterHitAndTouchSize() {
+        val root = root()
+        val control = box(Color.DKGRAY).apply { isClickable = true }
+        val overlayParent = root(Color.TRANSPARENT).apply { clipChildren = true }
+        val overlay = box(Color.BLACK).apply { setTag(DECORATION_TAG, true) }
+        root.place(control, 10, 10, 50, 50)
+        root.place(overlayParent, 0, 0, 28, 60)
+        overlayParent.place(overlay, 20, 20, 40, 40)
+        overlayParent.elevation = 4f
+        val scene = VisualScene(root, controls = listOf(Control(control, "return")))
+        inspect(scene).expect(Rule.V5, false)
+        inspect(scene, mapOf("return" to NativeControl(Rect(0, 0, 51, 50), true, true))).expect(Rule.V5, true)
+        overlayParent.clipChildren = false
+        root.clipChildren = false
+        inspect(scene).expect(Rule.V5, true)
+        overlayParent.visibility = View.INVISIBLE
+        inspect(scene).expect(Rule.V5, false)
+    }
+
+    @Test fun v6CountsDecorationPaintOnUnreadBadge() {
+        for ((x, bad) in listOf(110 to false, 20 to true)) {
+            val root = root()
+            val badge = label("99+").apply { setBackgroundColor(Color.LTGRAY) }
+            val charm = box(Color.RED).apply { setTag(DECORATION_TAG, true); elevation = 1f }
+            root.place(badge, 18, 18, 52, 42)
+            root.place(charm, x, 20, 40, 40)
+            inspect(VisualScene(root, protected = setOf(badge))).expect(Rule.V6, bad)
+        }
+    }
+
+    @Test fun v7RejectsOneAvatarThreeDpLeft() {
+        for ((offset, bad) in listOf(0 to false, 3 to true)) {
+            val root = root()
+            val columns = (0..2).map { i ->
+                val avatar = box(Color.BLUE)
+                root.place(avatar, 24 - if (i == 1) offset else 0, 10 + i * 50, 34, 34)
+                Column("conversations", "avatar", avatar)
+            }
+            inspect(VisualScene(root, columns = columns)).expect(Rule.V7, bad)
+        }
+    }
+
+    @Test fun v8RejectsFourDpMirrorDifference() {
+        for ((offset, bad) in listOf(0 to false, 4 to true)) {
+            val root = root()
+            val bubbles = listOf(false, true).mapIndexed { index, self ->
+                val row = root(Color.TRANSPARENT)
+                val bubble = root(Color.LTGRAY)
+                val text = label("Hello")
+                root.place(row, 0, index * 60, 200, 60)
+                row.place(bubble, if (self) 86 - offset else 14, 6, 100, 46)
+                bubble.place(text, 10, 6, 80, 34)
+                Bubble(row, bubble, listOf(text), self)
+            }
+            inspect(VisualScene(root, bubbles = bubbles)).expect(Rule.V8, bad)
+        }
+    }
+
+    private fun authoredBubble(sticker: Boolean = false) = root(Color.TRANSPARENT).apply {
+        val bitmap = Bitmap.createBitmap(40, 40, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.LTGRAY)
+            if (sticker) setPixels(IntArray(12 * 12) { Color.RED }, 0, 12, 0, 0, 12, 12)
+        }
+        background = AuthorPatchFixture(checkNotNull(NinePatchFactory.create(bitmap,
+            autoNinePatch = true, insets = Rect(12, 12, 12, 12))))
+    }
+
+    @Test fun v8AuthorInsetsDeferToReferenceEdges() {
+        val root = root()
+        val bubble = authoredBubble()
+        val text = label("偏")
+        root.place(bubble, 14, 6, 100, 46)
+        bubble.place(text, 0, 0, 48, 24)
+        val original = Bubble(root, bubble, listOf(text), self = false)
+        inspect(VisualScene(root, bubbles = listOf(original.copy(reference = Rect(16, 6, 114, 52))))).expect(Rule.V8, false)
+        inspect(VisualScene(root, bubbles = listOf(original.copy(reference = Rect(17, 6, 114, 52))))).expect(Rule.V8, true)
+        inspect(VisualScene(root, bubbles = listOf(original))).expect(Rule.V8, false)
+        bubble.background = ColorDrawable(Color.LTGRAY)
+        inspect(VisualScene(root, bubbles = listOf(original))).expect(Rule.V8, true)
+    }
+
+    @Test fun v8bRejectsCornerStickerOverGlyphsOnly() {
+        for ((left, bad) in listOf(0 to true, 28 to false)) {
+            val root = root()
+            val bubble = authoredBubble(sticker = true)
+            val text = label("I")
+            root.place(bubble, 14, 6, 100, 46)
+            bubble.setPadding(0, 0, 0, 0)
+            bubble.place(text, left, 0, 12, 18)
+            val entry = Bubble(root, bubble, listOf(text), self = false)
+            inspect(VisualScene(root, bubbles = listOf(entry))).expect(Rule.V8b, bad)
+        }
+    }
+
+    @Test fun v9ScansFullWidthLightnessAndAllowsDesignedDivider() {
+        for ((color, bad) in listOf(0xffeeeeee.toInt() to false, Color.BLACK to true)) {
+            val root = root()
+            val above = box(Color.WHITE)
+            val below = box(color)
+            root.place(above, 0, 0, 200, 80)
+            root.place(below, 0, 80, 200, 120)
+            inspect(VisualScene(root, seams = listOf(Seam(above, below)))).expect(Rule.V9, bad)
+            inspect(VisualScene(root, seams = listOf(Seam(above, below, designedDivider = true)))).expect(Rule.V9, false)
+        }
+    }
+
+    @Test fun v10FindsTwoDpMovementAndDarkLightPatch() {
+        fun frame(dark: Boolean, x: Int, backdrop: Int): Frame {
+            val root = root(backdrop)
+            root.place(label("Status", Color.LTGRAY).apply { id = 123 }, x, 10, 96, 30)
+            return inspect(VisualScene(root, dark = dark))
+        }
+        val light = frame(false, 10, Color.WHITE)
+        val stable = frame(true, 10, Color.BLACK)
+        stable.expect(Rule.V10, false)
+        assertTrue(VisualLint.compareModes(light, stable).isEmpty())
+        assertTrue(VisualLint.compareModes(light, frame(true, 12, Color.BLACK)).single().measured.contains("2.00dp"))
+        frame(true, 10, Color.WHITE).expect(Rule.V10, true)
+    }
+
+    @Test fun v11RejectsTwoTimesWallpaperUpscaleAndArtworkInStretchBand() {
+        for ((size, bad) in listOf(200 to false, 100 to true)) {
+            val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val root = root().apply { background = android.graphics.drawable.BitmapDrawable(resources, bitmap) }
+            inspect(VisualScene(root)).expect(Rule.V11, bad)
+        }
+        val source = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+        fun sceneWithPatch(): VisualScene {
+            val patch = checkNotNull(io.github.kazewwk.kmeext.render.NinePatchFactory.create(
+                source, autoNinePatch = true, insets = Rect(4, 4, 4, 4),
+            ))
+            return VisualScene(root().apply { background = patch })
+        }
+        assertFalse(stretchCrossesArtwork(source, intArrayOf(4, 12), intArrayOf(4, 12)))
+        inspect(sceneWithPatch()).expect(Rule.V11, false)
+        source.setPixels(IntArray(16) { Color.BLACK }, 0, 1, 8, 0, 1, 16)
+        assertTrue(stretchCrossesArtwork(source, intArrayOf(4, 12), intArrayOf(4, 12)))
+        inspect(sceneWithPatch()).expect(Rule.V11, true)
+    }
+
+    @Test fun v11ExemptsBlurredResolutionButChecksDistortion() {
+        val file = temp.newFile("wall.png")
+        val bitmap = Bitmap.createBitmap(60, 40, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.MAGENTA) }
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap.recycle()
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val root = FrameLayout(activity)
+            val wall = BackgroundLayerView(activity, RenderAssets(activity, DirectoryAssetSource(file.parentFile!!)))
+            root.place(wall, 0, 0, 200, 200)
+            activity.setContentView(root)
+            wall.onVisible()
+            fun capture(radius: Float, mode: ScaleMode, blurMode: BlurMode = BlurMode.DISPLAY): Frame {
+                wall.setBackgroundSpec(BackgroundSpec.Image(AssetRef("wall.png"),
+                    io.github.kazewwk.kmeext.render.Placement(mode), blurDp = radius, blurMode = blurMode))
+                inspect(VisualScene(root))
+                RenderThreads.io.submit {}.get(5, TimeUnit.SECONDS)
+                shadowOf(Looper.getMainLooper()).idle()
+                return inspect(VisualScene(root)).also { assertEquals(Color.MAGENTA, it.pixels[100, 100]) }
+            }
+            capture(7f, ScaleMode.CROP).expect(Rule.V11, true)
+            capture(8f, ScaleMode.CROP).expect(Rule.V11, false)
+            capture(0f, ScaleMode.CROP, BlurMode.KMEER).expect(Rule.V11, false)
+            capture(8f, ScaleMode.STRETCH).expect(Rule.V11, true)
+            wall.release()
+        }
+    }
+
+    @Test fun v11MeasuresOnlyFixedPatchArtwork() {
+        for ((width, bad) in listOf(160 to false, 20 to true)) {
+            val root = root()
+            val patch = authoredBubble()
+            root.place(patch, 0, 0, width, 120)
+            inspect(VisualScene(root)).expect(Rule.V11, bad)
+        }
+    }
+
+    @Test fun v11UsesOneTileForDeclaredBitmapPattern() {
+        val root = root()
+        val tile = Bitmap.createBitmap(40, 14, Bitmap.Config.ARGB_8888)
+        root.background = android.graphics.drawable.BitmapDrawable(root.resources, tile).apply {
+            setTileModeXY(Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+        }
+        inspect(VisualScene(root)).expect(Rule.V11, false)
+    }
+
+    @Test fun v12ComparesUnchangedPixelsAndRuleResultsAcrossReuse() {
+        val root = root()
+        val text = label("Before")
+        root.place(text, 10, 10, 100, 40)
+        val before = inspect(VisualScene(root))
+        assertTrue(VisualLint.compareReuse(before, inspect(VisualScene(root)), "rebind").isEmpty())
+        text.text = "After"
+        val after = inspect(VisualScene(root))
+        assertTrue(VisualLint.compareReuse(before, after, "rebind").any { it.rule == Rule.V12 })
+        assertTrue(VisualLint.compareReuse(before, after, "rebind", listOf(Rect(10, 10, 110, 50))).isEmpty())
+        text.setTextColor(Color.WHITE)
+        assertTrue(VisualLint.compareReuse(after, inspect(VisualScene(root)), "rebind",
+            listOf(Rect(10, 10, 110, 50))).any { it.measured.contains("V1 changed") })
+    }
+}

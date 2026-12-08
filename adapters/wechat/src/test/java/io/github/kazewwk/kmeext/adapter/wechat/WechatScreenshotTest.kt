@@ -28,6 +28,7 @@ import io.github.kazewwk.kmeext.engine.BarStyler
 import java.util.concurrent.TimeUnit
 import io.github.kazewwk.kmeext.theme.BundleWriter
 import io.github.kazewwk.kmeext.theme.HostTarget
+import io.github.kazewwk.kmeext.visuallint.withPressureFont
 import io.github.kazewwk.kmeext.theme.InMemoryThemeRepository
 import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.LoadedTheme
@@ -68,8 +69,8 @@ internal object TestBundleSettings {
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class WechatScreenshotTest {
     @get:Rule val temporary = TemporaryFolder()
-    private val project get() = Path.of(System.getProperty("kmeext.root"))
-    private val themes get() = project.resolve("themes")
+    internal val project get() = Path.of(System.getProperty("kmeext.root"))
+    internal val themes get() = project.resolve("themes")
     private val output get() = Files.createDirectories(project.resolve(".collab/shots/wx"))
     private fun phase(): String {
         ShadowChoreographer.setPaused(true)
@@ -153,6 +154,24 @@ class WechatScreenshotTest {
             tap(decor, scene.title.tree().first { it.contentDescription == "Back" })
             assertTrue(scene.backClicked)
         }
+    }
+
+    @Test fun w5BuiltIns() {
+        phase()
+        check(!System.getenv("KMEEXT_W5_STAGE").isNullOrBlank())
+        for (name in listOf("usagi", "hana", "amai", "ocha", "scarlet", "breeze", "rrine")) {
+            val id = "kmeer.compat.$name"
+            w5Matrix(name, id, themes.resolve(id), local = false)
+        }
+    }
+
+    @Test fun w5Samples() {
+        phase()
+        check(!System.getenv("KMEEXT_W5_STAGE").isNullOrBlank())
+        val miku = mikuDirectory()
+        val marisa = Path.of(checkNotNull(System.getenv("KMEEXT_W5_MARISA")))
+        w5Matrix("miku", miku.fileName.toString(), miku, local = true)
+        w5Matrix("marisa", marisa.fileName.toString(), marisa, local = true)
     }
 
     @Test fun r4DarkWallpaper() {
@@ -682,9 +701,9 @@ class WechatScreenshotTest {
         }
     }
 
-    private fun bundle(
+    internal fun bundle(
         id: String, name: String, directory: Path = themes.resolve(id), floating: Boolean = false,
-        lab: KmeerLab = KmeerLab(), profileWallpaper: Boolean = false, legacyField: Boolean = false,
+        lab: KmeerLab = KmeerLab(), profileWallpaper: Boolean = false, legacyField: Boolean = false, pressure: Boolean = false,
     ): java.io.File {
         val installed = Files.list(themes).use { stream -> stream.filter(Files::isDirectory).map(LoadedTheme::load).toList() }
         val extra = if (directory.parent != themes) LoadedTheme.load(directory) else null
@@ -728,6 +747,7 @@ class WechatScreenshotTest {
                 repository.add(LoadedTheme(selected.manifest, JsonObject(selected.theme + ("apps" to updatedApps)),
                     selected.rulesJson, selected.source))
             }
+            if (pressure) repository.add(checkNotNull(repository.find(id)).withPressureFont())
             val file = temporary.root.toPath().resolve("$name.kxbundle")
             BundleWriter.write(ThemeResolver(repository).resolve(id), file, HostTarget.WECHAT,
                 generatedAt = Instant.EPOCH, bundleVersion = if (floating) 2 else 1, kmeerLab = lab)
@@ -737,8 +757,8 @@ class WechatScreenshotTest {
         }
     }
 
-    private fun scene(
-        page: String, dark: Boolean, tallChat: Boolean = false, geometryChat: Boolean = false,
+    internal fun scene(
+        page: String, dark: Boolean, tallChat: Boolean = false, geometryChat: Boolean = false, audit: Boolean = false,
         block: (Wechat3220Scene, WechatWindowFixture, ViewGroup) -> Unit,
     ) {
         RuntimeEnvironment.setQualifiers("+${if (dark) "night" else "notnight"}")
@@ -746,7 +766,7 @@ class WechatScreenshotTest {
             val activity = controller.get()
             assertEquals(dark, activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
                 Configuration.UI_MODE_NIGHT_YES)
-            val scene = Wechat3220Scene(activity, page, dark, tallChat, geometryChat)
+            val scene = Wechat3220Scene(activity, page, dark, tallChat, geometryChat, audit)
             val decor = activity.window.decorView as ViewGroup
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(34))
             frame(decor)
@@ -760,7 +780,7 @@ class WechatScreenshotTest {
 
     private fun windowTop(view: View): Int = IntArray(2).also(view::getLocationInWindow)[1]
 
-    private fun drag(scene: Wechat3220Scene, delta: Int) {
+    internal fun drag(scene: Wechat3220Scene, delta: Int) {
         val start = scene.dp(if (delta > 0) 12 else 805).toFloat()
         val x = scene.dp(200).toFloat()
         val down = SystemClock.uptimeMillis()
@@ -795,7 +815,7 @@ class WechatScreenshotTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(160))
     }
 
-    private fun frame(decor: ViewGroup) {
+    internal fun frame(decor: ViewGroup) {
         val density = decor.resources.displayMetrics.density
         fun measure(dp: Int) = View.MeasureSpec.makeMeasureSpec((density * dp).toInt(), View.MeasureSpec.EXACTLY)
         decor.measure(measure(411), measure(891))
