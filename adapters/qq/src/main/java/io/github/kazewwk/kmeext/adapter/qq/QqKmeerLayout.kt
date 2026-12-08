@@ -394,12 +394,7 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
                 root.qqStatusBarHeight(), lab.topScale, root.qqImeVisible())
             val binding = layouts.getOrPut(list) { QqViewGeometry(list) }
             val module = home.kmeerModule
-            val topCardBottom = geometry.wideTopCardBottom?.takeIf {
-                runtime.hasHomeArtwork(activity) && theme?.model?.decorationsFor("main")?.any { card ->
-                    card.kmeerHomeCard == KmeerHomeCard.TOP && card.src.normal != null
-                } == true
-            }
-            val viewportTop = maxOf(geometry.viewportTop, topCardBottom ?: 0)
+            val viewportTop = geometry.viewportTop
             val bottom = root.height - geometry.bottomReserve
             if (module.qqHasKmeerFold()) {
                 val rows = lab.fold?.cutSize ?: home.collapsedListHeight?.let { ((it - 5f) / 80f).toInt() } ?: 5

@@ -26,7 +26,6 @@ import io.github.kazewwk.kmeext.engine.ConversationViews
 import io.github.kazewwk.kmeext.engine.Feature
 import io.github.kazewwk.kmeext.engine.HookCallbacks
 import io.github.kazewwk.kmeext.engine.WindowStylers
-import io.github.kazewwk.kmeext.engine.darkPanelColor
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.render.StateDrawableFactory
 import io.github.kazewwk.kmeext.render.VisualStates
@@ -755,7 +754,10 @@ internal class QqRows(private val runtime: QqRuntime) {
         (model.icons[key]?.forState(VisualState.NORMAL) as? IconSpec.Image)?.src?.let { runtime.image(view, it) }
 
     private fun flanTimeBackground(theme: ThemeView): Background {
-        if (theme.dark) return Background.Color(ThemeColor(theme.darkPanelColor()))
+        if (theme.dark) {
+            val panel = theme.qqHomePanelColor()
+            return Background.Color(ThemeColor(qqRaisedDarkCardColor(panel, panel)))
+        }
         return theme.model.components.listItem?.timeBackground?.forState(VisualState.NORMAL)
             ?.takeUnless { it == Background.None } ?: Background.Color(ThemeColor(0xfff0f0f0.toInt()))
     }
@@ -765,6 +767,7 @@ internal class QqRows(private val runtime: QqRuntime) {
         return GradientDrawable().apply {
             setColor((fill as? Background.Color)?.color?.argb ?: 0xfff0f0f0.toInt())
             cornerRadius = view.dp(12).toFloat()
+            setStroke(view.dp(5), Color.TRANSPARENT)
         }
     }
 

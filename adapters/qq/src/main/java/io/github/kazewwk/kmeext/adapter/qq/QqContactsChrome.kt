@@ -39,7 +39,7 @@ internal class QqContactsChrome(private val runtime: QqRuntime) {
     private val contactSwitch = QqContactsSwitch()
     fun apply(activity: Activity, signals: QqViewSignals, theme: ThemeView, styler: WindowStylers) {
         val header = signals.contactsHeader ?: return restore(activity)
-        if (theme.dark && theme.model.layout["main"]?.kmeerModule == "ocha") {
+        if (theme.model.layout["main"]?.kmeerModule != null) {
             val refresh = header.parents().firstOrNull {
                 it.isType("com.tencent.mobileqq.activity.contacts.pullrefresh.CommonRefreshLayout")
             }

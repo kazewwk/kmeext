@@ -159,12 +159,8 @@ internal class QqHomeHeaderView(
             val backing = plateColor(style?.center, plate)
             val hint = (theme.layoutFields("main")?.get("kmeerSearchText") as? JsonPrimitive)
                 ?.content?.takeIf { it.isNotBlank() } ?: "搜索一下"
-            val glyphSize = dp(19)
-            rawPlace(icon(HeaderGlyph("search", qqReadableColor(ink, backing), density)),
-                side - glyphSize, (height - glyphSize) / 2, glyphSize, glyphSize)
-            rawPlace(label(if (center < dp(61) && hint == "搜索一下") "搜索" else hint,
-                16f, theme.model.color("qqHomeSearch")?.argb ?: 0xff666666.toInt(), backing),
-                side, 0, center, height)
+            rawPlace(label(hint, 16f, theme.model.color("qqHomeSearch")?.argb ?: 0xff666666.toInt(), backing),
+                0, 0, width, height)
         }
     }
 

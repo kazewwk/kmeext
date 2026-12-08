@@ -555,7 +555,8 @@ internal class QqChrome(private val runtime: QqRuntime) {
                     ?: ThemeColor(button.textColors.getColorForState(intArrayOf(-android.R.attr.state_enabled), button.currentTextColor))
                 styler.qqReadableText(button, ink.copy(disabled = disabled), darkPanel)
             } else if (spec.background != null && spec.background != Background.None) {
-                styler.qqReadableText(button, null, runtime.qqTitleSurfaceColor(button, spec.background, theme.dark))
+                val ink = theme.model.tokens.colors["textPrimary"] ?: StateValue(ThemeColor(button.currentTextColor))
+                styler.kmeerText(button, ink, minimumRatio = 4.7)
             }
         }
     }
