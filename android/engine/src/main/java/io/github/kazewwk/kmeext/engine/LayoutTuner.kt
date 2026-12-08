@@ -7,6 +7,7 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
+import android.graphics.Rect
 import android.graphics.Shader
 import android.os.Build
 import android.view.View
@@ -203,19 +204,18 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
     }
 
     private class ProtectedContent(var views: () -> Sequence<View>) {
-        private val origin = IntArray(2)
-        private val point = IntArray(2)
+        private val position = android.graphics.Point()
+        private val visible = Rect()
 
         fun clipOut(list: ViewGroup, canvas: Canvas, topEnd: Float, bottomStart: Float) {
-            list.getLocationInWindow(origin)
+            if (!list.getGlobalVisibleRect(visible, position)) return
             for (view in views()) {
-                if (!view.isShown || view.width == 0 || view.height == 0) continue
-                view.getLocationInWindow(point)
-                val x = point[0] - origin[0] + list.scrollX
-                val y = point[1] - origin[1] + list.scrollY
-                if (y < topEnd || y + view.height > bottomStart) {
-                    canvas.clipOutRect(x, y, x + view.width, y + view.height)
-                }
+                if (!view.isShown || !view.getGlobalVisibleRect(visible)) continue
+                visible.offset(-position.x, -position.y)
+                // Cover the resampled boundary when a host animates a row by a
+                // fractional pixel. The fade itself still stays inside the viewport.
+                visible.inset(-1, -1)
+                if (visible.top < topEnd || visible.bottom > bottomStart) canvas.clipOutRect(visible)
             }
         }
     }

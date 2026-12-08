@@ -74,6 +74,42 @@ class LayoutTunerTest {
         assertEquals(listOf(Color.RED, Color.RED, Color.RED), colors(next))
     }
 
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun fadingAScrolledWechatViewportLeavesTheVisibleProtectedChildUnchanged() {
+        val activity = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
+        val root = FrameLayout(activity)
+        val list = FrameLayout(activity)
+        val avatar = View(activity)
+        root.addView(list)
+        list.addView(avatar)
+        activity.setContentView(root)
+        root.layout(0, 0, 100, 200)
+        list.layout(17, 13, 77, 173)
+        avatar.layout(8, 38, 28, 58)
+        list.scrollTo(0, 35)
+
+        val tuner = LayoutTuner()
+        tuner.apply(PageBindings(listContainer = list),
+            LayoutSpec(listTopFade = 24f, fadeUnit = FadeUnit.PX), includeBottomFade = true)
+        LayoutTuner.protectWechatFadeContent(list) { sequenceOf(avatar) }.use {
+            val bitmap = Bitmap.createBitmap(60, 160, Bitmap.Config.ARGB_8888)
+            try {
+                val canvas = Canvas(bitmap)
+                canvas.drawColor(Color.BLUE)
+                canvas.translate(0f, -list.scrollY.toFloat())
+                LayoutTuner.drawListTopFade(list, canvas) {
+                    val paint = android.graphics.Paint().apply { color = Color.RED }
+                    canvas.drawRect(0f, 35f, 60f, 195f, paint)
+                }
+                assertEquals(Color.RED, bitmap.getPixel(15, 6))
+                assertTrue(Color.blue(bitmap.getPixel(40, 6)) > Color.red(bitmap.getPixel(40, 6)))
+            } finally {
+                bitmap.recycle()
+            }
+        }
+    }
+
     @Test fun headerHeightAndSystemInsetsDoNotMoveNativeChromeOrTheList() {
         val app = RuntimeEnvironment.getApplication()
         val config = Configuration(app.resources.configuration).apply { densityDpi = 504 }
