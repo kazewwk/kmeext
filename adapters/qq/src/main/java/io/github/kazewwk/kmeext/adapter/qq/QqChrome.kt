@@ -389,11 +389,11 @@ internal class QqChrome(private val runtime: QqRuntime) {
     }
 
     private fun kmeerChatFieldDefault(module: String, dark: Boolean, surface: ThemeColor?): Background {
-        if (module == "scarlet" || module == "rrine") return Background.None
         // C1950 setRabbit/setFlower/setSweet, setCcon and setTea call m4108 with these fills.
         val color = if (dark) surface ?: ThemeColor(0xff292630.toInt()) else ThemeColor(when (module) {
             "breeze" -> 0xfff4f4f4.toInt()
             "ocha" -> 0xefffffff.toInt()
+            "scarlet", "rrine" -> 0xeff0f0f2.toInt()
             else -> 0xeffff1ed.toInt()
         })
         return Background.Color(color)

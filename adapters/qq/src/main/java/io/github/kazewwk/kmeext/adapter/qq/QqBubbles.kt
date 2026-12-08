@@ -242,7 +242,7 @@ internal class QqBubbles(private val runtime: QqRuntime) {
             val theme = ctx.theme(activity) ?: return@style
             val skin = theme.model.components.chatTitle
             if (theme.model.layout["chat"]?.kmeerModule != null || theme.model.layout["main"]?.kmeerModule != null) {
-                nickname?.let { styler.kmeerText(it, skin?.nickname ?: kmeerNickname) }
+                nickname?.let { styler.kmeerText(it, skin?.nickname ?: kmeerNickname, contrastHalo = true) }
             } else styler.components.chatTitle(null, nickname, extra)
         }
         ctx.style(activity, Feature.AVATAR) { styler ->
@@ -328,7 +328,9 @@ internal class QqBubbles(private val runtime: QqRuntime) {
                 if (!stylers.bubble.applyKmeer(owner, self, paintMargins)) return@style
                 stylers.symmetricQqPadding(nativeOwner, self)
                 val labels = listOfNotNull(text, reply).distinct()
-                val textColors = labels.associateWith { spec.textColor ?: StateValue(ThemeColor(it.currentTextColor)) }
+                val darkImageInk = if (theme.dark && spec.image?.normal != null) model.color("textPrimary")?.let(::StateValue)
+                    else null
+                val textColors = labels.associateWith { darkImageInk ?: spec.textColor ?: StateValue(ThemeColor(it.currentTextColor)) }
                 fun styleText() {
                     if (text != null && "text" in targets) {
                         stylers.kmeerText(text, textColors.getValue(text), onBubble = true)
@@ -381,7 +383,7 @@ internal class QqBubbles(private val runtime: QqRuntime) {
             val style = theme.model.components.chatTitle
             val color = style?.nickname ?: kmeerNickname
             if ((theme.model.layout["chat"]?.kmeerModule ?: theme.model.layout["main"]?.kmeerModule) != null) {
-                styler.kmeerText(label, color)
+                styler.kmeerText(label, color, contrastHalo = true)
             } else styler.text(label, color)
             styler.linkSpans(label, style?.linkColor?.normal?.argb ?: 0xfff57882.toInt())
             val params = view.layoutParams as? ViewGroup.MarginLayoutParams ?: return@style

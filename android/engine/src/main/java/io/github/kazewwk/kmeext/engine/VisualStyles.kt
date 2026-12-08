@@ -111,7 +111,7 @@ internal class VisualStyles(
         }
     }
 
-    fun kmeerTextShadow(view: TextView, ink: ThemeColor?) {
+    fun kmeerTextShadow(view: TextView, ink: ThemeColor?, contrastHalo: Boolean) {
         if (ink == null) {
             changes[view]?.remove("kmeerShadow")?.invoke(view)
             return
@@ -122,13 +122,16 @@ internal class VisualStyles(
         val color = view.shadowColor
         remember(view, "kmeerShadow") { (it as TextView).setShadowLayer(radius, dx, dy, color) }
         val density = view.resources.displayMetrics.density
-        val inverse = if (ColorContrast.luminance(ink) < .179) 0x66ffffff else 0x66000000
-        view.setShadowLayer(2f * density, 0f, density, inverse)
+        val inverse = if (ColorContrast.luminance(ink) < .179) 0xffffff else 0
+        if (contrastHalo) view.setShadowLayer(1.25f * density, 0f, .33f * density, 0xd9000000.toInt() or inverse)
+        else view.setShadowLayer(2f * density, 0f, density, 0x66000000 or inverse)
     }
 
-    fun kmeerText(view: TextView, color: StateValue<ThemeColor>, hint: Boolean, onBubble: Boolean = false) {
+    fun kmeerText(view: TextView, color: StateValue<ThemeColor>, hint: Boolean, onBubble: Boolean = false,
+                  contrastHalo: Boolean = false) {
         val original = if (hint) view.hintTextColors else view.textColors
-        applyText(view, color, original, if (hint) "hintColor" else "textColor", textured = true, onBubble = onBubble) { host, next ->
+        applyText(view, color, original, if (hint) "hintColor" else "textColor", textured = true, onBubble = onBubble,
+            contrastHalo = contrastHalo) { host, next ->
             val label = host as TextView
             if (hint) label.setHintTextColor(next) else if (next != null) label.setTextColor(next)
         }
@@ -164,7 +167,7 @@ internal class VisualStyles(
     private fun applyText(
         view: View, color: StateValue<ThemeColor>?, original: ColorStateList?, key: String,
         tintedBackground: Int? = null, minimumRatio: Double? = null, textured: Boolean = false,
-        onBubble: Boolean = false, setter: (View, ColorStateList?) -> Unit,
+        onBubble: Boolean = false, contrastHalo: Boolean = false, setter: (View, ColorStateList?) -> Unit,
     ) {
         color ?: return
         val changesForView = changes.getOrPut(view, ::linkedMapOf)
@@ -173,8 +176,8 @@ internal class VisualStyles(
         val hint = key == "hintColor"
         fun resolve(host: View): ColorStateList? {
             if (textured && host is TextView) {
-                return contrast.texturedColors(host, color, original, hint, onBubble, pendingGlass::get) { ink ->
-                    if (host !is android.widget.EditText || hint == host.text.isNullOrEmpty()) kmeerTextShadow(host, ink)
+                return contrast.texturedColors(host, color, original, hint, onBubble, contrastHalo, pendingGlass::get) { ink ->
+                    if (host !is android.widget.EditText || hint == host.text.isNullOrEmpty()) kmeerTextShadow(host, ink, contrastHalo)
                 } ?: original
             }
             return contrast.colors(host, color, original, hint, minimumRatio) {

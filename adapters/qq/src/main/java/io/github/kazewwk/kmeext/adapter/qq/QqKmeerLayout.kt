@@ -254,7 +254,12 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
                 insets.qqStatusBarHeight(), insets.qqImeVisible())
             val origin = IntArray(2).also(decor::getLocationInWindow)
             val viewport = IntArray(2).also(list::getLocationInWindow)
-            val gap = if (height == 0) 0 else (height - (viewport[1] - origin[1])).coerceAtLeast(0)
+            val notificationBottom = notification?.takeIf { it.isShown && it.height > 0 }?.let { todo ->
+                val position = IntArray(2).also(todo::getLocationInWindow)
+                position[1] + todo.height - origin[1]
+            } ?: 0
+            val edge = maxOf(height, notificationBottom)
+            val gap = (edge - (viewport[1] - origin[1])).coerceAtLeast(0)
             layouts.getOrPut(list) { QqViewGeometry(list) }.chatEdges(list,
                 (20f * density).toInt() + gap, (10f * density).toInt())
         } else if (collapsedHeight != null || layouts[list] != null || hideScrollBar || spacer === list && preset != null) {

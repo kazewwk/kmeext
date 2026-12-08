@@ -398,7 +398,10 @@ internal class KmeerRenderReference(
             }
             val contentY = IntArray(2).also(page.activity.findViewById<View>(android.R.id.content)::getLocationInWindow)[1]
             val decorY = IntArray(2).also(page.activity.window.decorView::getLocationInWindow)[1]
-            val gap = (target - page.dp(60) - (contentY - decorY)).coerceAtLeast(0)
+            val nativeNoticeEdge = page.todo?.let { todo ->
+                page.dp(60 + 23) + todo.paddingTop + todo.paddingBottom + contentY - decorY
+            } ?: 0
+            val gap = (maxOf(target, nativeNoticeEdge) - page.dp(60) - (contentY - decorY)).coerceAtLeast(0)
             list.setPadding(list.paddingLeft, list.paddingTop + page.dp(20) + gap,
                 list.paddingRight, list.paddingBottom + page.dp(10))
             list.clipToPadding = false

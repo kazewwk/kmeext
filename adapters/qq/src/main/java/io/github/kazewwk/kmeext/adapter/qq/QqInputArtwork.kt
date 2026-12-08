@@ -227,13 +227,13 @@ internal class QqArtworkContrast {
             val color = ThemeColor.argb(ink.alpha, adjust(ink.red), adjust(ink.green), adjust(ink.blue))
             ColorContrast.ratio(color, background) >= ratio
         } * 5 >= pixels.size * 4
-        if (readable(0, 3.0)) return null
+        if (readable(0, 3.4)) return null
         // Blend toward the closer readable endpoint without tinting away the authored hue.
         var low = 0
         var high = 255
         while (high - low > 1) {
             val middle = (low + high) / 2
-            if (readable(middle, 3.2)) high = middle else low = middle
+            if (readable(middle, 3.6)) high = middle else low = middle
         }
         val multiply = 255 - high
         val add = if (target == 255) high else 0
@@ -379,8 +379,18 @@ internal class QqChatLab(private val runtime: QqRuntime) {
                     it.javaClass.simpleName == "AIONotificationBlurView"
                 }?.forEach { styler.hideChatPaint(it) }
                 signals.notificationList?.tree()?.filterIsInstance<TextView>()?.forEach { label ->
-                    val color = theme.model.components.chatTitle?.nickname ?: StateValue(ThemeColor(0xe6666666.toInt()))
-                    styler.kmeerText(label, color)
+                    val dark = theme.dark
+                    val base = if (dark) 0xff302932.toInt() else 0xfff8eff1.toInt()
+                    val color = if (dark) 0xfff3f1f6.toInt() else 0xff444444.toInt()
+                    val measured = label.layout?.getLineWidth(0)?.roundToInt() ?: return@forEach
+                    val empty = (label.width - label.compoundPaddingLeft - measured - (8 * label.resources.displayMetrics.density).roundToInt())
+                        .coerceAtLeast(0)
+                    val capsule = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(base)
+                        cornerRadius = 6 * label.resources.displayMetrics.density
+                    }
+                    styler.backgroundDrawable(label, InsetDrawable(capsule, 0, 0, empty, 0))
+                    styler.kmeerText(label, StateValue(ThemeColor(color)), contrastHalo = true)
                 }
             }
             if (lab.display?.cameraEntry == false) {

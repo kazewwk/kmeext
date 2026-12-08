@@ -102,7 +102,8 @@ class WindowStylers internal constructor(
         visuals.text(view, color)
 
     fun kmeerText(view: TextView, color: io.github.kazewwk.kmeext.theme.model.StateValue<io.github.kazewwk.kmeext.theme.model.ThemeColor>,
-                  hint: Boolean = false, onBubble: Boolean = false) = visuals.kmeerText(view, color, hint, onBubble)
+                  hint: Boolean = false, onBubble: Boolean = false, contrastHalo: Boolean = false) =
+        visuals.kmeerText(view, color, hint, onBubble, contrastHalo)
 
     var hasScene: Boolean = false
         internal set
