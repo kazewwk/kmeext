@@ -19,7 +19,7 @@ import java.util.WeakHashMap
 /** The two clock arrangements that differ from the ordinary trailing time label. */
 internal class QqHomeClocks(private val runtime: QqRuntime, private val geometry: QqConversationRowGeometry) {
     private data class Time(val text: String, val native: TextView? = null, val extent: Any? = null)
-    private data class Clock(val view: View, val time: Time, val title: View?)
+    private data class Clock(val view: View, val time: Time, val title: View?, val indentedSummary: View?)
     private val clocks = WeakHashMap<View, Clock>()
     private val extentOwners = WeakHashMap<View, Clock>()
     var canReplaceExtents = false
@@ -97,7 +97,7 @@ internal class QqHomeClocks(private val runtime: QqRuntime, private val geometry
             }, LinearLayout.LayoutParams(row.dp(14), row.dp(14)))
             val metrics = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
             clock.measure(metrics, View.MeasureSpec.makeMeasureSpec(row.dp(28), View.MeasureSpec.EXACTLY))
-            checkNotNull(summary).let { geometry.prependIcon(it, clock.measuredWidth) }
+            geometry.prependIcon(checkNotNull(summary), clock.measuredWidth)
         }
         val height = row.dp(if (split) 58 else 28)
         val width = if (split) row.dp(30) else ViewGroup.LayoutParams.WRAP_CONTENT
@@ -128,7 +128,7 @@ internal class QqHomeClocks(private val runtime: QqRuntime, private val geometry
             title?.let { geometry.reserveSummary(it, row.dp(54)) }
             summary?.let { geometry.reserveSummary(it, row.dp(54)) }
         }
-        val binding = Clock(clock, time, title)
+        val binding = Clock(clock, time, title, summary.takeUnless { split })
         clocks[row] = binding
         if (time.extent != null && title != null) extentOwners[title] = binding
         styler.onVisualRestore(clock, "qq:author-clock") { if (clocks[row] === binding) remove(row) }
@@ -137,6 +137,7 @@ internal class QqHomeClocks(private val runtime: QqRuntime, private val geometry
     fun remove(row: View) {
         val clock = clocks.remove(row) ?: return
         clock.time.native?.let(geometry::restore)
+        clock.indentedSummary?.let { geometry.prependIcon(it, 0) }
         clock.title?.let(extentOwners::remove)
         (clock.view.parent as? ViewGroup)?.removeView(clock.view)
     }

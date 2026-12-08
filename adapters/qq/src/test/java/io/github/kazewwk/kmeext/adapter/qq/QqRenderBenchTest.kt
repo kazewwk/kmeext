@@ -1810,6 +1810,24 @@ class QqRenderBenchTest {
 
     @Test fun allSevenHomesMeetKmeerGeometryWithinFourDp() = compareHomeHeaders(fullHome = true)
 
+    @Test fun clearSkyReturnsTheSummaryIndentWhenNativeTimeClears() = withThemes { loaded ->
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.breeze")
+        Host(temp.root, theme).use { host ->
+            val fixture = host.show("home", false)
+            host.awaitArtwork()
+            val row = fixture.rows.first()
+            val labels = row.fill.tree().filterIsInstance<TextView>().toList()
+            val summary = labels.single { it.text == "周末的计划发给你了" }
+            val native = labels.single { it.text == "09:42" && it.visibility == View.GONE }
+            assertTrue(summary.paddingStart > 0)
+            native.text = ""
+            host.bindConversation(row)
+            host.awaitArtwork()
+            assertEquals(0, summary.paddingStart)
+            assertNull(row.fill.findViewWithTag<View>("qq-kmeer-conversation-clock"))
+        }
+    }
+
     @Test fun captureHomepageAcceptanceN9() {
         assumeTrue("Run only the N9 captures", phase == "after" && suffix == "qqnav-n9")
         val originals = KmeerReferenceAssets(File(checkNotNull(System.getProperty("kmeext.qq.referenceDir"))))
