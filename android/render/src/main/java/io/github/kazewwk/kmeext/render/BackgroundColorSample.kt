@@ -7,6 +7,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import java.util.WeakHashMap
+import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -31,6 +32,49 @@ class BackgroundColorSample {
                 if (original.isEmpty) drawable.bounds = original
             }
         }
+    }
+
+    private val contrastTile by lazy { Bitmap.createBitmap(192, 96, Bitmap.Config.ARGB_8888) }
+    private val contrastPixels = IntArray(192 * 96)
+    private val inkPixels = IntArray(192 * 96)
+    private val inkBackground = IntArray(192 * 96)
+
+    /** Sample a composed backdrop in window coordinates, optionally only under drawn glyphs. */
+    fun composedRange(
+        region: RectF, drawBackground: (Canvas) -> Unit, drawInk: ((Canvas) -> Unit)? = null,
+        drawWithoutInk: ((Canvas) -> Unit)? = null,
+    ): Pair<Int, Int>? {
+        if (region.isEmpty) return null
+        fun capture(output: IntArray, draw: (Canvas) -> Unit) {
+            val tile = contrastTile
+            tile.eraseColor(Color.TRANSPARENT)
+            val canvas = Canvas(tile)
+            canvas.scale(tile.width / region.width(), tile.height / region.height())
+            canvas.translate(-region.left, -region.top)
+            draw(canvas)
+            tile.getPixels(output, 0, tile.width, 0, 0, tile.width, tile.height)
+        }
+        capture(contrastPixels, drawBackground)
+        if (drawInk != null) capture(inkPixels, drawInk)
+        if (drawWithoutInk != null) capture(inkBackground, drawWithoutInk)
+        fun differs(a: Int, b: Int): Boolean = maxOf(abs(Color.alpha(a) - Color.alpha(b)),
+            abs(Color.red(a) - Color.red(b)), abs(Color.green(a) - Color.green(b)), abs(Color.blue(a) - Color.blue(b))) > 24
+        var darkest = Color.WHITE
+        var lightest = Color.BLACK
+        var low = 1f
+        var high = 0f
+        var found = false
+        for (index in contrastPixels.indices) {
+            if (drawWithoutInk != null) {
+                if (!differs(inkPixels[index], inkBackground[index])) continue
+            } else if (drawInk != null && Color.alpha(inkPixels[index]) < 96) continue
+            found = true
+            val color = contrastPixels[index]
+            val light = Color.luminance(color)
+            if (light < low) { low = light; darkest = color }
+            if (light > high) { high = light; lightest = color }
+        }
+        return if (found) darkest to lightest else null
     }
 
     fun scene(scene: BackgroundLayerView, region: RectF): Int? {

@@ -100,6 +100,14 @@ internal class VisualStyles(
     fun readableColor(view: View, color: Int, original: Int): Int =
         contrast.color(view, color, original, pendingGlass::get)
 
+    fun bubbleColors(view: View, requested: StateValue<ThemeColor>, original: ColorStateList): PaintedBubbleInk? =
+        contrast.bubbleColors(view, requested, original)
+
+    fun bubbleBackdropStamp(): Pair<BackgroundLayerView?, Long> {
+        val layer = wallpaper()
+        return layer to (layer?.revision ?: 0L)
+    }
+
     fun text(view: TextView?, color: StateValue<ThemeColor>?, tintedBackground: Int? = null) {
         if (view == null || color == null) return
         applyText(view, color, view.textColors, "textColor", tintedBackground) { host, next ->

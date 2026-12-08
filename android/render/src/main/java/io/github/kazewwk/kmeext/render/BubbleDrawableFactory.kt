@@ -21,7 +21,7 @@ sealed interface BubbleFill {
         val asset: AssetRef, val insetsPx: Rect? = null, val uncompiled: Boolean? = null,
         val autoNinePatch: Boolean = false, val darkBody: Int? = null,
     ) : BubbleFill
-    data class Color(val color: Int) : BubbleFill
+    data class Color(val color: Int, val coverPaintBounds: Boolean = false) : BubbleFill
     data class Gradient(val spec: BackgroundSpec.Gradient) : BubbleFill
     data class Glass(val material: MaterialSpec) : BubbleFill
 }
@@ -54,7 +54,7 @@ class BubbleDrawableFactory(private val assets: RenderAssets) {
                     colorFilter = LightingColorFilter(Color.rgb(channel, channel, channel), 0)
                 }
             }
-            is BubbleFill.Color -> if (margins != null) kmeerSolidBubble(density, fill.color)
+            is BubbleFill.Color -> if (margins != null) kmeerSolidBubble(density, fill.color, fill.coverPaintBounds)
                 else GradientDrawable().apply { setColor(fill.color); cornerRadius = spec.radiusDp * density }
             is BubbleFill.Gradient -> GradientBubble(fill.spec, spec.radiusDp * density)
             is BubbleFill.Glass -> GlassDrawable(target, wallpaper, fill.material, tier, CornerRadii(spec.radiusDp)).also { glass.add(it) }

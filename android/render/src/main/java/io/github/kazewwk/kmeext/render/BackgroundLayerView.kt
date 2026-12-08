@@ -43,7 +43,7 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
         if (tree?.updateGyro(x, y) == true) changed()
     }
 
-    internal var revision = 0L
+    var revision = 0L
         private set
     private var recordedRevision = -1L
     private var node: RenderNode? = null
@@ -62,7 +62,7 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
 
     init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
 
-    internal fun drawForContrast(canvas: Canvas) {
+    fun drawForContrast(canvas: Canvas) {
         tree?.drawBackdrop(canvas, alpha, stable = true)
     }
 

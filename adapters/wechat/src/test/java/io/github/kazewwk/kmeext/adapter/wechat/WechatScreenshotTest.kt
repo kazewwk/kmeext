@@ -4,6 +4,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.os.Looper
 import android.os.SystemClock
@@ -146,6 +147,46 @@ class WechatScreenshotTest {
             WechatChatRenderCheck.title(scene, decor)
             tap(decor, scene.title.tree().first { it.contentDescription == "Back" })
             assertTrue(scene.backClicked)
+        }
+    }
+
+    @Test fun r3BubbleGeometry() {
+        val phase = phase()
+        assumeTrue(phase == "after-r3")
+        val directory = mikuDirectory()
+        val themes = listOf(-5, 0, 5).associateWith { margin ->
+            bundle(directory.fileName.toString(), "miku-bubble-$margin", directory,
+                lab = KmeerLab(fade = KmeerLab.Fade(chatTop = 0, chatBottom = 0),
+                    bubbleMargin = KmeerLab.BubbleMargin(margin, margin, margin, margin)))
+        }
+        for (dark in listOf(false, true)) scene("chat", dark, geometryChat = true) { scene, window, decor ->
+            val file = requireNotNull(scene.fileSize).parent as View
+            val nativeCard = file.background
+            val originalHeights = scene.messageLabels.take(2).map { (it.parent as View).height }
+            val coordinates = mutableListOf<List<Rect>>()
+            for ((margin, selected) in themes) {
+                window.publish(selected)
+                val tag = if (margin > 0) "plus-$margin" else if (margin < 0) "minus-${-margin}" else "zero"
+                snapshot(decor, "chat-miku-${mode(dark)}-bubble-$tag-$phase")
+                assertSame(nativeCard, file.background)
+                val labels = scene.messageLabels
+                assertEquals(listOf("好", "嗯"), labels.take(2).map { it.sampleText })
+                assertTrue(labels.any { (it.lines?.lineCount ?: 0) >= 4 })
+                labels.take(2).forEachIndexed { i, label ->
+                    val bubble = label.parent as View
+                    val expected = requireNotNull(label.lines).height + bubble.paddingTop + bubble.paddingBottom
+                    assertTrue(kotlin.math.abs(bubble.height - expected) <= scene.dp(1))
+                    assertTrue(kotlin.math.abs(bubble.height - originalHeights[i]) <= scene.dp(1))
+                    assertEquals(bubble.paddingLeft, bubble.paddingRight)
+                }
+                coordinates += labels.map { label ->
+                    val at = IntArray(2).also(label::getLocationInWindow)
+                    Rect(at[0] + label.paddingLeft, at[1] + label.paddingTop,
+                        at[0] + label.width - label.paddingRight, at[1] + label.height - label.paddingBottom)
+                }
+                assertEquals(setOf(false, true), WechatChatRenderCheck.bubbles(scene, decor, checkContrast = true))
+            }
+            assertEquals("Lab margins moved the message text", 1, coordinates.distinct().size)
         }
     }
 
@@ -495,7 +536,7 @@ class WechatScreenshotTest {
     }
 
     private fun scene(
-        page: String, dark: Boolean, tallChat: Boolean = false,
+        page: String, dark: Boolean, tallChat: Boolean = false, geometryChat: Boolean = false,
         block: (Wechat3220Scene, WechatWindowFixture, ViewGroup) -> Unit,
     ) {
         RuntimeEnvironment.setQualifiers("+${if (dark) "night" else "notnight"}")
@@ -503,7 +544,7 @@ class WechatScreenshotTest {
             val activity = controller.get()
             assertEquals(dark, activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
                 Configuration.UI_MODE_NIGHT_YES)
-            val scene = Wechat3220Scene(activity, page, dark, tallChat)
+            val scene = Wechat3220Scene(activity, page, dark, tallChat, geometryChat)
             val decor = activity.window.decorView as ViewGroup
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(34))
             frame(decor)

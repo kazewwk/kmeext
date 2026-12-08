@@ -84,7 +84,7 @@ class BubbleStyler internal constructor(
         val skin = (if (self) set.self else set.peer) ?: return false
         val budget = styles.budget ?: return false
         val spec = styles.mapper.bubble(skin, budget) ?: return false
-        val fill = solidFallback?.let { BubbleFill.Color(it) } ?: spec.fill
+        val fill = solidFallback?.let { BubbleFill.Color(it, coverPaintBounds = true) } ?: spec.fill
         val pressed = spec.pressed.takeIf { usePressed && solidFallback == null }
         val mapped = withDarkPatch(spec.copy(fill = fill, pressed = pressed, kmeerMargin = styles.mapper.insets(margins)))
         return styles.bubble(view, mapped, imageDim = skin.imageDim, preserveHostPadding = true)
@@ -105,28 +105,37 @@ class BubbleStyler internal constructor(
         return Rect(horizontal, original.top, horizontal, original.bottom)
     }
 
-    private val overflowOwners = java.util.WeakHashMap<ViewGroup, Int>()
+    private data class Overflow(var users: Int, val children: Boolean, val padding: Boolean)
+    private val overflowOwners = java.util.WeakHashMap<ViewGroup, Overflow>()
 
     fun allowKmeerOverflow(view: View, row: View) {
         val stop = row.parent as? ViewGroup
         val parents = generateSequence(view.parent as? ViewGroup) { group ->
             if (group === stop) null else group.parent as? ViewGroup
-        }.filter { it.clipChildren || it in overflowOwners }.toList()
+        }.filter { it.clipChildren || it !== stop && it.clipToPadding || it in overflowOwners }.toList()
         if (parents.isEmpty()) return
         for (parent in parents) {
-            overflowOwners[parent] = (overflowOwners[parent] ?: 0) + 1
+            val ownership = overflowOwners.getOrPut(parent) { Overflow(0, parent.clipChildren, parent.clipToPadding) }
+            ownership.users++
             parent.clipChildren = false
+            if (parent !== stop) parent.clipToPadding = false
         }
         styles.remember(view, "kmeerBubbleOverflow") {
             for (parent in parents) {
-                val count = checkNotNull(overflowOwners[parent])
-                if (count == 1) {
+                val ownership = checkNotNull(overflowOwners[parent])
+                if (--ownership.users == 0) {
                     overflowOwners.remove(parent)
-                    parent.clipChildren = true
-                } else overflowOwners[parent] = count - 1
+                    parent.clipChildren = ownership.children
+                    parent.clipToPadding = ownership.padding
+                }
             }
         }
     }
+
+    fun paintedBubbleColors(view: View, requested: StateValue<ThemeColor>, original: ColorStateList) =
+        styles.bubbleColors(view, requested, original)
+
+    fun bubbleBackdropStamp() = styles.bubbleBackdropStamp()
 
     fun restoreWechatBubbleGeometry(view: View, restore: (View) -> Unit) =
         styles.remember(view, "wechatBubbleGeometry", restore)

@@ -91,10 +91,10 @@ internal fun kmeerBubbleTier(screenWidth: Int): AssetTier = when (screenWidth) {
     else -> AssetTier.FHD
 }
 
-internal fun kmeerSolidBubble(density: Float, color: Int): NinePatchDrawable {
+internal fun kmeerSolidBubble(density: Float, color: Int, coverPaintBounds: Boolean = false): NinePatchDrawable {
     val edge = (30f * density).toInt().coerceAtLeast(1)
-    val border = (7f * density).toInt()
-    val radius = (10f * density).toInt().coerceAtMost(edge / 2).toFloat()
+    val border = if (coverPaintBounds) 0 else (7f * density).toInt()
+    val radius = ((if (coverPaintBounds) 3f else 10f) * density).toInt().coerceAtMost(edge / 2).toFloat()
     val size = edge + border * 2
     val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)

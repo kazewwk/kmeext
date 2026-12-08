@@ -14,6 +14,7 @@ import android.graphics.drawable.NinePatchDrawable
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import io.github.kazewwk.kmeext.engine.BubbleStyler
@@ -211,8 +212,11 @@ internal class WechatBubbles(
             styler.symmetricKmeerPadding(bubble, binding.self)
             styler.releaseSharedBubbleFill(shared)
         }
-        (drawable as? KmeerBubbleDrawable)?.let { skin ->
+        fun includeNativePadding(skin: KmeerBubbleDrawable) {
             if (shared != null) skin.includeHostPadding(padding)
+        }
+        (drawable as? KmeerBubbleDrawable)?.let { skin ->
+            includeNativePadding(skin)
             if (skin.paintsOutsideView) styler.allowKmeerOverflow(bubble, row)
         }
         val surface = theme.model.surface("chat").background?.forState(VisualState.NORMAL)
@@ -234,66 +238,88 @@ internal class WechatBubbles(
             else -> sample(drawable)
         }
         val background = sample?.let { ColorUtils.compositeColors(it, opaqueBase) } ?: opaqueBase
-        val patchBackdrop = background.takeIf { patch }
-        if (quote != null && shared != null) alignQuote(row, bubble, quote, binding.self, styler)
+        val align = quote?.let { alignQuote(row, bubble, it, binding.self, styler) }
         binding.installed = bubble.background
         if (bubble.background?.isStateful == true) bindPress(row, bubble, labels.firstOrNull(), binding, styler)
         val targets = bubbles.applyTo ?: setOf("text", "reply", "link")
-        labels.forEachIndexed { index, label ->
-            if ((if (index == 0 || label.id == 0x7f0a65da) "text" else "reply") in targets) {
-                recolor(label, background, spec.textColor, styler, patchBackdrop)
-            }
+        val guard = labels.mapIndexedNotNull { index, label ->
+            val target = if (index == 0 || label.id == 0x7f0a65da) "text" else "reply"
+            if (target in targets) recolor(label, background, spec.textColor, styler) else null
+        }
+        if (guard.isNotEmpty() || align != null) protectPaintedText(row, bubble, drawable, guard, align, styler) {
+            if (drawable is KmeerBubbleDrawable) {
+                val fallback = if (theme.dark) (theme.model.color("surface")?.argb ?: opaqueBase) else background
+                if (styler.applyKmeer(bubble, binding.self, margins, solidFallback = ColorUtils.setAlphaComponent(fallback, 255))) {
+                    (bubble.background as? KmeerBubbleDrawable)?.let(::includeNativePadding)
+                    binding.installed = bubble.background
+                    diagnose("message contrast uses the Kmeer solid skin fallback")
+                    bubble.background
+                } else null
+            } else null
         }
         if ("link" in targets) labels.firstOrNull()?.let { links(it, spec.linkColor, styler) }
     }
 
-    private fun alignQuote(row: View, bubble: View, quote: View, self: Boolean, styler: BubbleStyler) {
-        if (quote.parent !== bubble.parent) return
-        val params = quote.layoutParams as? ViewGroup.MarginLayoutParams ?: return
-        val left = params.leftMargin
-        val right = params.rightMargin
-        val start = params.marginStart
-        val end = params.marginEnd
-        val relative = params.isMarginRelative
-        val rtl = quote.layoutDirection == View.LAYOUT_DIRECTION_RTL
+    private fun alignQuote(row: View, bubble: View, quote: View, self: Boolean, styler: BubbleStyler): () -> Unit {
+        val original = quote.translationX
         val patchPosition = IntArray(2)
         val quotePosition = IntArray(2)
-        fun align() {
-            if (!bubble.isLaidOut || !quote.isLaidOut || quote.layoutParams !== params ||
-                !quote.isShownWithin(row)) return
-            val surface = bubble.background as? KmeerBubbleDrawable ?: return
-            if (surface.bounds.isEmpty) surface.setBounds(0, 0, bubble.width, bubble.height)
-            val edge = surface.paintedHorizontalEdges() ?: return
-            bubble.getLocationInWindow(patchPosition)
-            quote.getLocationInWindow(quotePosition)
-            val offset = if (self) quotePosition[0] + quote.width - patchPosition[0] - edge.last
-                else patchPosition[0] + edge.first - quotePosition[0]
-            if (offset == 0) return
-            if (!relative) {
-                if (self) params.rightMargin += offset else params.leftMargin += offset
-            } else {
-                if (self != rtl) params.marginEnd += offset else params.marginStart += offset
-            }
-            quote.requestLayout()
-        }
-        val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> align() }
-        row.addOnLayoutChangeListener(listener)
-        quote.addOnLayoutChangeListener(listener)
-        styler.restoreWechatBubbleGeometry(quote) {
-            row.removeOnLayoutChangeListener(listener)
-            quote.removeOnLayoutChangeListener(listener)
-            if (quote.layoutParams === params) {
-                if (relative) {
-                    params.marginStart = start
-                    params.marginEnd = end
-                } else {
-                    params.leftMargin = left
-                    params.rightMargin = right
+        styler.restoreWechatBubbleGeometry(quote) { it.translationX = original }
+        return {
+            if (bubble.isLaidOut && quote.isLaidOut && quote.isShownWithin(row)) {
+                (bubble.background as? KmeerBubbleDrawable)?.let { skin ->
+                    if (skin.bounds.width() != bubble.width || skin.bounds.height() != bubble.height) {
+                        skin.setBounds(0, 0, bubble.width, bubble.height)
+                    }
+                    skin.paintedHorizontalEdges()?.let { edge ->
+                        bubble.getLocationInWindow(patchPosition)
+                        quote.getLocationInWindow(quotePosition)
+                        val target = patchPosition[0] + if (self) edge.last else edge.first
+                        val present = quotePosition[0] + if (self) quote.width else 0
+                        if (target != present) quote.translationX += target - present
+                    }
                 }
-                quote.requestLayout()
             }
         }
-        align()
+    }
+
+    private fun protectPaintedText(
+        row: View, bubble: View, drawable: Drawable, apply: List<() -> Boolean>, align: (() -> Unit)?, styler: BubbleStyler,
+        fallback: () -> Drawable?,
+    ) {
+        val observer = row.viewTreeObserver
+        val location = IntArray(2)
+        var previous: Rect? = null
+        var previousState = 0
+        var previousBackdrop = styler.bubbleBackdropStamp()
+        var current = drawable
+        val listener = ViewTreeObserver.OnPreDrawListener {
+            if (bubble.background === current && bubble.isLaidOut && bubble.isShownWithin(row)) {
+                bubble.getLocationInWindow(location)
+                val bounds = Rect(location[0], location[1], location[0] + bubble.width, location[1] + bubble.height)
+                val state = current.state.contentHashCode()
+                val backdrop = styler.bubbleBackdropStamp()
+                if (bounds != previous || state != previousState || backdrop != previousBackdrop) {
+                    previous = bounds
+                    previousState = state
+                    previousBackdrop = backdrop
+                    val readable = apply.map { it() }.all { it }
+                    if (!readable && current === drawable) fallback()?.let { next ->
+                        current = next
+                        next.setBounds(0, 0, bubble.width, bubble.height)
+                        apply.forEach { it() }
+                        // Recheck after the new drawable has been drawn at its final bounds.
+                        previous = null
+                    }
+                }
+                align?.invoke()
+            }
+            true
+        }
+        observer.addOnPreDrawListener(listener)
+        styler.restoreWechatBubbleGeometry(bubble) {
+            (if (observer.isAlive) observer else row.viewTreeObserver).removeOnPreDrawListener(listener)
+        }
     }
 
     private fun bindPress(row: View, bubble: View, text: View?, binding: Binding, styler: BubbleStyler) {
@@ -346,46 +372,49 @@ internal class WechatBubbles(
     }
 
     private fun recolor(
-        view: View, background: Int, preferred: StateValue<ThemeColor>?, styler: BubbleStyler, protectedFill: Int?,
-    ) {
-        fun colors(current: Int, original: ColorStateList): ColorStateList? {
-            val normal = preferred?.normal?.argb?.takeUnless {
-                WechatBubbleContrast.replacement(it, background) != null
+        view: View, background: Int, preferred: StateValue<ThemeColor>?, styler: BubbleStyler,
+    ): (() -> Boolean)? {
+        val native = when (view) {
+            is TextView -> view.currentTextColor
+            else -> runCatching { view.javaClass.getMethod("getCurrentTextColor").invoke(view) as? Int }.getOrNull()
+        } ?: run { diagnose("native message text color unavailable"); return null }
+        val original = if (view is TextView) view.textColors else colorStateList(view, "getTextColors")
+        val before = original ?: ColorStateList.valueOf(native)
+        val requested = preferred ?: StateValue(ThemeColor(before.defaultColor))
+        val preferredNormal = requested.normal?.argb ?: before.defaultColor
+        val initial = WechatBubbleContrast.replacement(preferredNormal, background) ?: preferredNormal
+        val listSetter = if (view is TextView || original == null) null else runCatching {
+            view.javaClass.getMethod("setTextColor", ColorStateList::class.java)
+        }.getOrNull()
+        val intSetter = if (view is TextView || listSetter != null) null else runCatching {
+            view.javaClass.getMethod("setTextColor", Int::class.javaPrimitiveType)
+        }.getOrNull()
+        if (view !is TextView && listSetter == null && intSetter == null) {
+            diagnose("native message text setter unavailable")
+            return null
+        }
+        var applied = before
+        fun set(host: View, colors: ColorStateList) {
+            if (colors == applied) return
+            applied = colors
+            when {
+                host is TextView -> host.setTextColor(colors)
+                listSetter != null -> listSetter.invoke(host, colors)
+                intSetter != null -> if (colors === before || !colors.isStateful) {
+                    textStates.remove(host)
+                    intSetter.invoke(host, colors.defaultColor)
+                } else {
+                    textStates[host] = TextState(colors, intSetter, native)
+                    updateTextState(host)
+                }
             }
-            val contrast = WechatBubbleContrast.replacement(current, background, normal)
-            val theme = preferred?.copy(normal = (normal ?: contrast)?.let(::ThemeColor))
-            return theme?.colorList(original) ?: contrast?.let(ColorStateList::valueOf)
         }
-        if (view is TextView) {
-            val original = view.textColors
-            val next = colors(view.currentTextColor, original) ?: return
-            if (next == original) return
-            styler.hostText(view, preferred?.copy(normal = ThemeColor(next.defaultColor)) ?:
-                StateValue(ThemeColor(next.defaultColor)), protectedFill)
-            return
-        }
-        val type = view.javaClass
-        val current = runCatching { type.getMethod("getCurrentTextColor").invoke(view) as? Int }.getOrNull()
-            ?: return diagnose("native message text color unavailable")
-        val original = colorStateList(view, "getTextColors")
-        val before = original ?: ColorStateList.valueOf(current)
-        val next = colors(current, before) ?: return
-        val value = preferred?.copy(normal = ThemeColor(next.defaultColor)) ?: StateValue(ThemeColor(next.defaultColor))
-        val setList = runCatching { type.getMethod("setTextColor", ColorStateList::class.java) }.getOrNull()
-        if (original != null && setList != null) {
-            styler.hostText(view, value, before, protectedFill) { host, resolved -> setList.invoke(host, resolved) }
-            return
-        }
-        val setInt = runCatching { type.getMethod("setTextColor", Int::class.javaPrimitiveType) }.getOrNull()
-            ?: return diagnose("native message text setter unavailable")
-        styler.hostText(view, value, before, protectedFill) { host, resolved ->
-            if (resolved === before || !resolved.isStateful) {
-                textStates.remove(host)
-                setInt.invoke(host, resolved.defaultColor)
-            } else {
-                textStates[host] = TextState(resolved, setInt, current)
-                updateTextState(host)
-            }
+        styler.rememberTextColor(view) { host -> set(host, before) }
+        requested.copy(normal = ThemeColor(initial)).colorList(before)?.let { set(view, it) }
+        return {
+            val ink = runCatching { styler.paintedBubbleColors(view, requested, before) }.getOrNull()
+            ink?.let { set(view, it.colors) }
+            ink?.readable ?: true
         }
     }
 

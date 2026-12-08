@@ -50,6 +50,7 @@ internal class Wechat3220Scene(
     val page: String,
     val dark: Boolean,
     private val tallChat: Boolean = false,
+    private val geometryChat: Boolean = false,
 ) {
     val chrome = color(if (dark) 0x111111 else 0xededed)
     val panel = color(if (dark) 0x191919 else 0xffffff)
@@ -381,19 +382,28 @@ internal class Wechat3220Scene(
             log.addView(this, LinearLayout.LayoutParams(-1, dp(36)))
         }
         timestamp = time("Monday 9:40")
-        chatRow(log, false, "Did you see the new sketches?", 246)
-        chatRow(log, false, "Here is the revised version.", 226, continued = true)
-        chatRow(log, true, "Yes, the new colors work.", 224)
-        if (tallChat) chatRow(log, true, "OK", 82, continued = true)
-        time("9:43")
-        chatRow(log, false, "Let's use this one.", 174, reply = "Mira: Here is the revised version.")
-        chatRow(log, true, "Layout notes.pdf", 203, file = true)
-        chatRow(log, false, "Thanks! See you at the studio.", 255)
-        if (tallChat) {
-            chatRow(log, true, "Here's the final copy.", 220, reply = "Mira: The reference is ready.")
-            for ((index, text) in listOf("I added the references.", "See you at noon.", "The colors are ready.",
-                "I'll bring the printouts.", "Great, thanks!").withIndex()) {
-                chatRow(log, index % 2 == 0, text, 226)
+        if (geometryChat) {
+            chatRow(log, false, "好", -2)
+            chatRow(log, true, "嗯", -2)
+            chatRow(log, false, "The gallery opens on Friday. I moved the taller pieces next to the window so visitors can see the paper details in daylight.", 246)
+            chatRow(log, true, "I will bring the printouts.", 222, reply = "The gallery opens on Friday.")
+            chatRow(log, false, "Let's meet at the entrance.", 224, reply = "I will bring the printouts.")
+            chatRow(log, true, "Layout notes.pdf", 203, file = true)
+        } else {
+            chatRow(log, false, "Did you see the new sketches?", 246)
+            chatRow(log, false, "Here is the revised version.", 226, continued = true)
+            chatRow(log, true, "Yes, the new colors work.", 224)
+            if (tallChat) chatRow(log, true, "OK", 82, continued = true)
+            time("9:43")
+            chatRow(log, false, "Let's use this one.", 174, reply = "Mira: Here is the revised version.")
+            chatRow(log, true, "Layout notes.pdf", 203, file = true)
+            chatRow(log, false, "Thanks! See you at the studio.", 255)
+            if (tallChat) {
+                chatRow(log, true, "Here's the final copy.", 220, reply = "Mira: The reference is ready.")
+                for ((index, text) in listOf("I added the references.", "See you at noon.", "The colors are ready.",
+                    "I'll bring the printouts.", "Great, thanks!").withIndex()) {
+                    chatRow(log, index % 2 == 0, text, 226)
+                }
             }
         }
         val footer = ChatFooter(activity).apply {
@@ -447,9 +457,11 @@ internal class Wechat3220Scene(
                 background = fill(if (dark) color(0x343944) else color(0xe7ebf1), 6f)
                 setPadding(dp(8), 0, dp(8), 0)
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) })
-            setPadding(dp(12), dp(2), dp(12), dp(2))
+            if (geometryChat) {
+                setPadding(dp(if (self) 12 else 16), dp(8), dp(if (self) 16 else 12), dp(8))
+            } else setPadding(dp(12), dp(2), dp(12), dp(2))
         }
-        bubble.background = fill(bubbleColor, 5f)
+        bubble.background = fill(if (file && geometryChat) panel else bubbleColor, 5f)
         row.addView(bubble, sized(width, if (height > 0) height else -2, side,
             left = if (self) 0 else 62, right = if (self) 62 else 0))
         row.tag = BubbleHolder(bubble)

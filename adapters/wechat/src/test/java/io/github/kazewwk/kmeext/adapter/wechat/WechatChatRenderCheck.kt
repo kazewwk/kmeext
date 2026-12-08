@@ -17,7 +17,8 @@ import kotlin.math.ceil
 import kotlin.math.floor
 
 internal object WechatChatRenderCheck {
-    fun bubbles(scene: Wechat3220Scene, decor: View, checkContrast: Boolean) {
+    fun bubbles(scene: Wechat3220Scene, decor: View, checkContrast: Boolean): Set<Boolean> {
+        val aligned = mutableSetOf<Boolean>()
         for ((row, self) in scene.messages) {
             val labels = row.tree().filter { it is MMNeat7extView || it is TextView }.toList()
             val quote = labels.firstOrNull { it.id == 0x7f0a12c4 }
@@ -39,8 +40,10 @@ internal object WechatChatRenderCheck {
                 }
                 val expected = windowPosition(content)[0] + area.left + edge
                 val actual = windowPosition(quote)[0] + if (self) quote.width else 0
-                assertTrue("Quote edge differs from the visible patch: expected $expected, got $actual",
-                    kotlin.math.abs(expected - actual) <= scene.dp(1))
+                val difference = kotlin.math.abs(expected - actual)
+                println("${if (self) "Self" else "Peer"} quote edge error: ${difference}px")
+                assertTrue("Quote edge differs from the visible patch: expected $expected, got $actual", difference <= scene.dp(1))
+                aligned += self
             }
             for (label in labels) {
                 val bubble = generateSequence(label) { it.parent as? View }
@@ -77,6 +80,7 @@ internal object WechatChatRenderCheck {
                 label.getLocalVisibleRect(clip) && clip.contains(0, 0, label.width, label.height)
             })
         }
+        return aligned
     }
 
     fun title(scene: Wechat3220Scene, decor: View) {
