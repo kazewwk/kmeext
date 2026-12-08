@@ -35,6 +35,7 @@ import com.tencent.mobileqq.widget.QQSettingMeFloatingViewV3
 import com.tencent.mobileqq.widget.QQTabLayout
 import com.tencent.mobileqq.widget.search.QUISearchBar
 import com.tencent.qqnt.aio.shortcutbar.PanelIconLinearLayout
+import com.tencent.qqnt.aio.widget.AIOMsgTextView
 import com.tencent.qqnt.chats.view.ClipSkinnableRecycleView
 import com.tencent.qqnt.chats.view.QQChatListTwoLevelHeader
 import com.tencent.qqnt.widget.SwipeMenuLayout
@@ -158,9 +159,20 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean, val st
                 height = 24, start = 74, end = 48, top = 37)
             fill.put(text("09:${42 - index}", 11f, muted), 53, 22, gravity = Gravity.END, top = 12)
             if (index < 2) fill.put(text("置顶", 10f, accent), 32, 19, gravity = Gravity.END, top = 37, end = 12)
-            if (stress && index in 2..3) fill.put(text(if (index == 2) PressureContent.unread else PressureContent.muted, 11f, ink)
-                .apply { gravity = Gravity.END; contentDescription = if (index == 2) "unread" else "muted" }, 52, 20,
-                gravity = Gravity.END, top = 36, end = 12)
+            if (stress && index in setOf(2, 3, 5)) {
+                val mutedRow = index == 3
+                val status = when (index) {
+                    2 -> PressureContent.unread
+                    3 -> PressureContent.muted
+                    else -> "8"
+                }
+                val statusLabel = text(status, 11f, if (mutedRow) ink else Color.WHITE).apply {
+                    gravity = Gravity.CENTER
+                    contentDescription = if (mutedRow) "muted" else "unread"
+                    if (!mutedRow) background = rounded(0xffb9233b.toInt(), 9)
+                }
+                fill.put(statusLabel, if (mutedRow) 52 else 32, 20, gravity = Gravity.END, top = 36, end = 12)
+            }
             if (index == 4) fill.put(text("会员", 10f, tint("#855116", "#F8CA81")), 32, 19, gravity = Gravity.END, top = 37, end = 12)
             val divider = View(activity).apply { setBackgroundColor(tint("#ECEEF1", "#3F4149")) }
             fill.put(divider, height = 1, gravity = Gravity.BOTTOM, start = 74)
@@ -287,9 +299,10 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean, val st
             canvas.addView(text(PressureContent.system, 12f, muted).apply { gravity = Gravity.CENTER },
                 LinearLayout.LayoutParams(-1, dp(28)))
             message(canvas, PressureContent.emoji, 168, true, role = "emoji")
-            message(canvas, PressureContent.quote, 228, false, role = "quote")
+            message(canvas, "引用回复", 228, false, role = "quote", detail = PressureContent.quote)
             message(canvas, PressureContent.file, 235, true, role = "file")
             message(canvas, "图片", 170, false, role = "image")
+            message(canvas, "▮ ▰ ▮ ▰ ▯   8″", 154, false, voice = true)
             message(canvas, PressureContent.mention, 187, false, role = "mention")
             message(canvas, PressureContent.longMessage, 263, true, role = "long")
         }
@@ -346,7 +359,8 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean, val st
     }
 
     private fun message(parent: LinearLayout, body: String, width: Int, self: Boolean,
-                        voice: Boolean = false, member: Boolean = false, role: String = if (voice) "voice" else "text") {
+                        voice: Boolean = false, member: Boolean = false, role: String = if (voice) "voice" else "text",
+                        detail: String? = if (role == "file") "PDF · 128 KB" else null) {
         val row = FrameLayout(activity).apply { minimumHeight = dp(64) }
         parent.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(3) })
         row.put(avatar(if (self) 3 else 1), 36, 36, top = 8,
@@ -368,7 +382,16 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean, val st
             gravity = Gravity.CENTER_VERTICAL
             setTextColor(ink)
         }
-        bubble.put(label, height = -2, gravity = Gravity.CENTER_VERTICAL)
+        if (detail == null) {
+            bubble.put(label, height = -2, gravity = Gravity.CENTER_VERTICAL)
+        } else {
+            val card = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(label, LinearLayout.LayoutParams(-1, -2))
+                addView(text(detail, 12f, muted), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+            }
+            bubble.put(card, height = -2)
+        }
         if (voice) label.contentDescription = "语音 8 秒"
         if (role != "text") label.contentDescription = role
         if (role == "image") {
@@ -431,7 +454,6 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean, val st
     class FixtureAvatarImageView(activity: Activity) : ImageView(activity)
     class BubbleLayoutCompatPress(activity: Activity) : FrameLayout(activity)
     class VipBubbleSkinView(activity: Activity) : View(activity)
-    class AIOMsgTextView(activity: Activity) : TextView(activity)
     class AIONickTextView(activity: Activity) : TextView(activity)
 
     private class FixtureGlyph(private val index: Int, private val color: Int, private val avatar: Boolean) : Drawable() {

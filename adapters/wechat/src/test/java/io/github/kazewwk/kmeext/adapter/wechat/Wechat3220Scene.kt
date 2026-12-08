@@ -154,6 +154,11 @@ internal class Wechat3220Scene(private val activity: LauncherUI, val page: Strin
         }
     }
 
+    fun applyPressureFont(face: android.graphics.Typeface) {
+        root.tree().filterIsInstance<TextView>().forEach { it.setTypeface(face, it.typeface?.style ?: 0) }
+        messageLabels.forEach { it.setTypeface(face) }
+    }
+
     private fun launcher() {
         val names = listOf("WeChat", "Contacts", "Discover", "Me")
         val active = WechatRules.tabPages.indexOf(page)
@@ -230,9 +235,16 @@ internal class Wechat3220Scene(private val activity: LauncherUI, val page: Strin
                 sized(48, 20, Gravity.TOP or Gravity.END, top = 10, right = 14))
             row.addView(View(activity).apply { setBackgroundColor(if (dark) color(0x272727) else color(0xeeeeee)) },
                 sized(-1, 1, Gravity.BOTTOM, left = 76))
-            if (stress && index < 3) row.addView(label(listOf(PressureContent.pinned, PressureContent.unread, PressureContent.muted)[index],
-                10f, ink).apply { gravity = Gravity.END; contentDescription = listOf("pinned", "unread", "muted")[index] },
-                sized(52, 19, Gravity.END, top = 38, right = 14))
+            if (stress && index < 4) {
+                val status = listOf(PressureContent.pinned, PressureContent.unread, PressureContent.muted, "8")[index]
+                val role = listOf("pinned", "unread", "muted", "unread")[index]
+                val unread = role == "unread"
+                row.addView(label(status, 10f, if (unread) Color.WHITE else ink).apply {
+                    gravity = Gravity.CENTER
+                    contentDescription = role
+                    if (unread) background = fill(color(0xb9233b), 9f)
+                }, sized(if (unread) 32 else 52, 19, Gravity.END, top = 38, right = 14))
+            }
             list.addView(row, sized(height = 67, top = index * 67))
             conversationRows += row
         }
@@ -355,7 +367,7 @@ internal class Wechat3220Scene(private val activity: LauncherUI, val page: Strin
         val row = FrameLayout(activity)
         val side = if (self) Gravity.END else Gravity.START
         val height = when {
-            role == "long" -> 1150
+            role == "long" || stress && file -> -2
             role == "image" -> 100
             reply != null -> 87
             file -> 76
@@ -367,7 +379,10 @@ internal class Wechat3220Scene(private val activity: LauncherUI, val page: Strin
         val bubble = if (file) LinearLayout(activity).apply {
             id = 0x7f0a1677
             orientation = LinearLayout.VERTICAL
-            addView(label(text, 16f, ink).apply { id = 0x7f0a69bd }, LinearLayout.LayoutParams(-1, dp(31)))
+            addView(label(text, 16f, ink).apply {
+                id = 0x7f0a69bd
+                if (stress) isSingleLine = false
+            }, LinearLayout.LayoutParams(-1, if (stress) -2 else dp(31)))
             fileSize = label("128 KB", 12f, secondary).apply { id = 0x7f0a65da }
             addView(fileSize, LinearLayout.LayoutParams(-1, dp(24)))
             setPadding(dp(12), dp(8), dp(12), dp(8))
@@ -380,7 +395,7 @@ internal class Wechat3220Scene(private val activity: LauncherUI, val page: Strin
             }
             messageLabels += body
             if (role == "image") addView(avatar(4, 60), sized(60, 60, Gravity.CENTER))
-            else addView(body, sized(height = if (role == "long") height - 4 else 40))
+            else addView(body, sized(height = if (role == "long") -2 else 40))
             if (reply != null) addView(label(reply, 12f, secondary).apply {
                 id = 0x7f0a12c4
                 isSingleLine = false
@@ -395,7 +410,10 @@ internal class Wechat3220Scene(private val activity: LauncherUI, val page: Strin
         bubble.background = fill(bubbleColor, 5f)
         row.addView(bubble, sized(width, height, side, left = if (self) 0 else 62, right = if (self) 62 else 0))
         row.tag = BubbleHolder(bubble)
-        list.addView(row, LinearLayout.LayoutParams(-1, dp(height + if (continued) 5 else 13)))
+        val gap = dp(if (continued) 5 else 13)
+        list.addView(row, LinearLayout.LayoutParams(-1, if (height < 0) -2 else dp(height) + gap).apply {
+            if (height < 0) bottomMargin = gap
+        })
         messages += row to self
     }
 

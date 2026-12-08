@@ -64,8 +64,8 @@ internal fun QqRenderFixture.visualScene(finalRoot: View, page: String, night: B
     val text = visibleHost.tree().filterIsInstance<TextView>().toList()
     val bubbles = messages.map {
         val role = it.text.contentDescription?.toString() ?: "text"
-        Bubble(it.row, it.bubble, if (role == "image") it.bubble.tree().filterIsInstance<ImageView>().toList() else listOf(it.text),
-            it.self, role)
+        val content = it.bubble.tree().filter { if (role == "image") it is ImageView else it is TextView }.toList()
+        Bubble(it.row, it.bubble, content, it.self, role)
     }
     return VisualScene(finalRoot, visibleHost, controls, columns, bubbles, seams,
         ellipsisAllowed = (listOfNotNull(title) + rows.map { it.name }).toSet(),

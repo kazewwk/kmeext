@@ -73,6 +73,7 @@ internal fun WechatScreenshotTest.matrix(name: String, id: String, directory: Pa
             scene(hostPage, dark, stress = true, pull = pull) { scene, window, decor ->
                 val native = VisualLint.controlGeometry(scene.visualScene(decor))
                 window.publish(stress)
+                scene.applyPressureFont(window.pressureTypeface())
                 record("long", snapshot(decor, null, scene.visualScene(decor), native))
             }
         }

@@ -68,6 +68,11 @@ internal fun QqRenderBenchTest.Host.lintMatrix(
     publish(stress)
     val long = show(screen, dark, stress = true)
     awaitArtwork()
+    if (screen.startsWith("chat")) {
+        check(long.messages.first().text.typeface !== nativeLong.messages.first().text.typeface) {
+            "Pressure theme font was not applied to the QQ message fixture"
+        }
+    }
     record("long", capture(long))
     publish(theme)
 }
