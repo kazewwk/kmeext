@@ -10,8 +10,10 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.Shader
+import android.os.Build
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import io.github.kazewwk.kmeext.engine.Feature
 import io.github.kazewwk.kmeext.engine.HookCallbacks
 import io.github.kazewwk.kmeext.engine.withKmeerChatBackground
@@ -244,7 +246,17 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
         }
         val hideScrollBar = page == "secondary" && signals.isGroupAssistant
         if (kmeerChat) {
-            layouts.getOrPut(list) { QqViewGeometry(list) }.chatEdges(list, (20f * density).toInt(), (10f * density).toInt())
+            val decor = activity.window.decorView
+            val insets = list.rootWindowInsets
+            val height = qqChatContentTop(module,
+                (theme?.layoutFields("chat")?.get("chat_top_height") as? JsonPrimitive)?.intOrNull,
+                typed?.headerHeight, runtime.ctx.kmeerLab.topScale, density,
+                insets.qqStatusBarHeight(), insets.qqImeVisible())
+            val origin = IntArray(2).also(decor::getLocationInWindow)
+            val viewport = IntArray(2).also(list::getLocationInWindow)
+            val gap = if (height == 0) 0 else (height - (viewport[1] - origin[1])).coerceAtLeast(0)
+            layouts.getOrPut(list) { QqViewGeometry(list) }.chatEdges(list,
+                (20f * density).toInt() + gap, (10f * density).toInt())
         } else if (collapsedHeight != null || layouts[list] != null || hideScrollBar || spacer === list && preset != null) {
             val binding = layouts.getOrPut(list) { QqViewGeometry(list) }
             if (preset == null && !(page == "main" && typed != null)) binding.restorePadding(list)
@@ -330,6 +342,40 @@ private fun QqRuntime.homeArtReachesTop(view: View, fill: Background?): Boolean 
         is Background.Slideshow -> bg.items.any { it.normal?.let { frame -> image(view, frame) } != null }
         else -> false
     }
+
+/** ChatMarginTop's absolute window Y. The adapter reuses any top space already occupied by QQ. */
+internal fun qqChatContentTop(
+    module: String?, rawHeight: Int?, legacyHeaderHeight: Float?, scale: Int, density: Float,
+    statusBarPx: Int, imeVisible: Boolean,
+): Int {
+    if (imeVisible) return 0
+    val (offset, defaultHeight) = when (module) {
+        "hana" -> 70 to 160
+        "amai" -> 0 to 190
+        "breeze" -> 61 to 0
+        "rrine" -> 0 to 140
+        else -> return 0
+    }
+    // Older bundles put the combined height here, or wrote 56 when header art was absent.
+    val legacyHeight = legacyHeaderHeight?.takeUnless { it == 56f }?.toInt()?.minus(offset)
+    val base = rawHeight ?: legacyHeight ?: defaultHeight
+    val scaled = ((base / 100f) * scale).toInt()
+    return ((offset * density).toInt() + statusBarPx + (scaled * density).toInt()).coerceAtLeast(0)
+}
+
+@Suppress("DEPRECATION")
+private fun WindowInsets?.qqStatusBarHeight(): Int = when {
+    this == null -> 0
+    Build.VERSION.SDK_INT >= 30 -> getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
+    else -> stableInsetTop
+}
+
+@Suppress("DEPRECATION")
+internal fun WindowInsets?.qqImeVisible(): Boolean = when {
+    this == null -> false
+    Build.VERSION.SDK_INT >= 30 -> isVisible(WindowInsets.Type.ime())
+    else -> systemWindowInsetBottom > stableInsetBottom
+}
 
 internal fun qqTodoInsets(module: String?): List<Float> = when (module) {
     "hana" -> listOf(15f, 15f, 15f, 0f)

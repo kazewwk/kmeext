@@ -41,6 +41,20 @@ class QqKmeerAdaptationTest {
     private val activity by lazy { Robolectric.buildActivity(Activity::class.java).setup().get() }
     private val root by lazy { FrameLayout(activity).also(activity::setContentView) }
 
+    @Test fun chatTopScalesOnlyTheKmeerModuleHeightAndCollapsesForTheKeyboard() {
+        fun top(module: String, percent: Int, legacy: Float? = null, raw: Int? = null, ime: Boolean = false) =
+            qqChatContentTop(module, raw, legacy, percent, density = 2f, statusBarPx = 48, imeVisible = ime)
+        assertEquals(188, top("hana", 0))
+        assertEquals(508, top("hana", 100, legacy = 56f))
+        assertEquals(668, top("hana", 150, legacy = 230f))
+        assertEquals(428, top("hana", 150, legacy = 56f, raw = 80))
+        assertEquals(428, top("amai", 100))
+        assertEquals(170, top("breeze", 150))
+        assertEquals(248, top("breeze", 100, raw = 39))
+        assertEquals(468, top("rrine", 150))
+        assertEquals(0, top("hana", 150, ime = true))
+    }
+
     @Test fun readsExplicitMetricsAndKeepsPixelAndDpUnitsDistinct() {
         val view = theme("""{"layout":{"main":{"preset":1,"cut_size":5,"listTopFade":12,"fad_home_top":40,
                 "fad_home_bottom":120,"headerClipTop":24,"avatarVisible":false},"chat":{"fad_chat_top":160,"notificationInsets":[15,80,15,0]}}}""")

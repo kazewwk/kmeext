@@ -5,6 +5,7 @@ import android.app.Instrumentation
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Insets
 import android.graphics.Paint
 import android.os.Looper
 import android.os.ParcelFileDescriptor
@@ -14,6 +15,7 @@ import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowInsets
 import android.widget.Button
 import com.tencent.mobileqq.activity.SplashActivity
 import io.github.kazewwk.kmeext.engine.AdaptationCache
@@ -443,6 +445,7 @@ class QqRenderBenchTest {
                         assertTrue(layout.height <= text.height)
                         assertTrue((0 until layout.lineCount).all { layout.getLineRight(it) <= text.width })
                     }
+                    host.finishCameraFade()
                     assertEquals(View.INVISIBLE, camera.visibility)
                     assertEquals("写下想说的话", editor.hint.toString())
                     assertFalse(editor.hint.contains('\uFFFD'))
@@ -461,6 +464,97 @@ class QqRenderBenchTest {
                 assertEquals(2, originalCalls)
                 assertTrue(avatars.values.all { it.visibility == View.VISIBLE })
             }
+        }
+    }
+
+    @Test fun hanaChatTopScaleAndCameraRestoreInTheSameWindow() = withThemes { loaded ->
+        RuntimeEnvironment.setQualifiers("+notnight")
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.hana")
+        val output = System.getProperty("kmeext.qq.shotDirectory")?.let(::File)
+        Host(temp.root, theme).use { host ->
+            val fixture = host.show("chat-disabled", false, fidelity = true)
+            fixture.editor?.isCursorVisible = false
+            fixture.messages.drop(4).forEach { message ->
+                (message.row.parent as? android.view.ViewGroup)?.removeView(message.row)
+            }
+            val viewport = checkNotNull(fixture.chatViewport) as androidx.recyclerview.widget.RecyclerView
+            val bar = checkNotNull(fixture.title)
+            val camera = checkNotNull(fixture.shortcuts).tree().single { it.contentDescription == "拍摄" }.parent as View
+            fun insets(ime: Boolean) = WindowInsets.Builder()
+                .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, fixture.dp(24), 0, 0))
+                .setInsetsIgnoringVisibility(WindowInsets.Type.statusBars(), Insets.of(0, fixture.dp(24), 0, 0))
+                .setVisible(WindowInsets.Type.statusBars(), true)
+                .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, if (ime) fixture.dp(260) else 0))
+                .setVisible(WindowInsets.Type.ime(), ime).build()
+            viewport.testInsets = insets(false)
+            host.awaitArtwork()
+            val barY = IntArray(2).also(bar::getLocationInWindow)[1]
+            val baseBottom = viewport.paddingBottom
+            val cameraWidth = camera.width
+
+            fun expectScale(scale: Int) {
+                val viewportY = IntArray(2).also(viewport::getLocationInWindow)[1]
+                val decorY = IntArray(2).also(host.activity.window.decorView::getLocationInWindow)[1]
+                val target = fixture.dp(70) + fixture.dp(24) + fixture.dp(160 * scale / 100)
+                assertEquals(fixture.dp(20) + (target - (viewportY - decorY)).coerceAtLeast(0), viewport.paddingTop)
+                assertEquals(baseBottom, viewport.paddingBottom)
+                assertEquals(barY, IntArray(2).also(bar::getLocationInWindow)[1])
+                assertEquals(cameraWidth, camera.width)
+            }
+
+            fun capture(scale: Int, shown: Boolean) {
+                if (phase == "after" && output != null) {
+                    check(output.isDirectory || output.mkdirs())
+                    val content = host.activity.findViewById<View>(android.R.id.content)
+                    val cameraLabel = if (shown) "相机开" else "相机关"
+                    save(output.resolve("hana-top-$scale-camera-${if (shown) "on" else "off"}.png"),
+                        content, reference = null, caption = "$scale% · $cameraLabel")
+                }
+            }
+
+            for (scale in listOf(0, 100, 150)) {
+                host.publish(theme, KmeerLab(topScale = scale, display = KmeerLab.Display(cameraEntry = true)))
+                host.awaitArtwork()
+                assertEquals(View.VISIBLE, camera.visibility)
+                assertTrue(camera.isEnabled)
+                val originalAlpha = camera.alpha
+                expectScale(scale)
+                capture(scale, true)
+
+                host.publish(theme, KmeerLab(topScale = scale, display = KmeerLab.Display(cameraEntry = false)))
+                assertEquals(View.VISIBLE, camera.visibility)
+                assertFalse(camera.isEnabled)
+                host.finishCameraFade()
+                host.awaitArtwork()
+                assertEquals(View.INVISIBLE, camera.visibility)
+                assertEquals(0f, camera.alpha, 0f)
+                expectScale(scale)
+                capture(scale, false)
+
+                host.publish(theme, KmeerLab(topScale = scale))
+                host.awaitArtwork()
+                assertEquals(View.VISIBLE, camera.visibility)
+                assertTrue(camera.isEnabled)
+                assertEquals(originalAlpha, camera.alpha)
+                assertTrue(camera.performClick())
+                assertEquals("拍摄", fixture.lastClickedShortcut)
+                expectScale(scale)
+            }
+            viewport.testInsets = insets(true)
+            host.awaitArtwork()
+            assertEquals(fixture.dp(20), viewport.paddingTop)
+            viewport.testInsets = insets(false)
+            host.awaitArtwork()
+            expectScale(150)
+
+            host.publish(theme, KmeerLab(display = KmeerLab.Display(cameraEntry = false)))
+            assertFalse(camera.isEnabled)
+            host.publish(theme)
+            host.finishCameraFade()
+            host.awaitArtwork()
+            assertEquals(View.VISIBLE, camera.visibility)
+            assertTrue(camera.isEnabled)
+            expectScale(100)
         }
     }
 
@@ -495,6 +589,7 @@ class QqRenderBenchTest {
             assertEquals("第一条提示", editor.hint.toString())
             assertEquals(View.GONE, peer.visibility)
             assertEquals(View.VISIBLE, self.visibility)
+            host.finishCameraFade()
             assertEquals(View.INVISIBLE, camera.visibility)
             assertTrue(host.longPress(send))
             assertEquals(1, nativeLongClicks)
@@ -898,6 +993,12 @@ class QqRenderBenchTest {
             val call = HookCall(view, emptyArray())
             backend.hooks.getValue(method).before!!.invoke(call)
             return if (call.returnsEarly) call.earlyResult == true else view.performLongClick()
+        }
+
+        fun finishCameraFade() {
+            // Run individual frames so the animator records its start time before advancing 200ms.
+            repeat(20) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)) }
+            settle()
         }
 
         fun awaitArtwork(animationMillis: Long = 320) {

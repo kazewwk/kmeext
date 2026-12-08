@@ -149,6 +149,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         var anchor: List<View?> = emptyList()
         var icons: List<io.github.kazewwk.kmeext.engine.IconTarget> = emptyList()
         var sendIconMode = false
+        var imeVisible = false
         var pending = false
         var forced = false
     }
@@ -296,7 +297,18 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         val listener = ViewTreeObserver.OnGlobalLayoutListener { schedule(activity) }
         val preDraw = ViewTreeObserver.OnPreDrawListener {
             // Glass installation finishes asynchronously after its first capture.
-            watches[activity]?.signals?.let { ctx.hooks.run(Feature.ADAPTATION) { colorHooks.syncBlur(activity, it) } }
+            watches[activity]?.let { watch ->
+                watch.signals?.let { signals ->
+                    ctx.hooks.run(Feature.ADAPTATION) { colorHooks.syncBlur(activity, signals) }
+                    if (watch.layoutPage == "chat") {
+                        val imeVisible = signals.chatList?.rootWindowInsets.qqImeVisible()
+                        if (watch.imeVisible != imeVisible) {
+                            watch.imeVisible = imeVisible
+                            schedule(activity)
+                        }
+                    } else watch.imeVisible = false
+                }
+            }
             true
         }
         watches[activity] = Watch(decor, listener, preDraw)

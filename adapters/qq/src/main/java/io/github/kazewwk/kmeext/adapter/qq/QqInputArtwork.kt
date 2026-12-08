@@ -1,5 +1,8 @@
 package io.github.kazewwk.kmeext.adapter.qq
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ObjectAnimator
 import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -316,15 +319,34 @@ internal class QqChatLab(private val runtime: QqRuntime) {
                 }?.forEach { styler.hideChatPaint(it) }
             }
             if (lab.display?.cameraEntry == false) {
-                qqInputControl(signals.inputIcons, "input.camera")?.takeIf { it.visibility == View.VISIBLE }?.let { camera ->
-                    camera.visibility = View.INVISIBLE
-                    styler.onVisualRestore(camera, "qq:cameraEntry") {
-                        if (it.visibility == View.INVISIBLE) it.visibility = View.VISIBLE
-                    }
-                }
+                qqInputControl(signals.inputIcons, "input.camera")?.takeIf { it.visibility == View.VISIBLE }
+                    ?.let { styler.fadeOutCamera(it) }
             }
         }
     }
+}
+
+private fun WindowStylers.fadeOutCamera(camera: View) {
+    val alpha = camera.alpha
+    val enabled = camera.isEnabled
+    var restored = false
+    val fade = ObjectAnimator.ofFloat(camera, View.ALPHA, alpha, 0f).apply {
+        duration = 200L
+        addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                if (!restored && camera.visibility == View.VISIBLE) camera.visibility = View.INVISIBLE
+            }
+        })
+    }
+    onVisualRestore(camera, "qq:cameraEntry") {
+        restored = true
+        fade.cancel()
+        if (it.visibility == View.INVISIBLE) it.visibility = View.VISIBLE
+        it.alpha = alpha
+        it.isEnabled = enabled
+    }
+    camera.isEnabled = false
+    fade.start()
 }
 
 private fun WindowStylers.hideChatPaint(view: View) {
