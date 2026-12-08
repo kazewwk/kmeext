@@ -2210,6 +2210,124 @@ class QqRenderBenchTest {
         }
     }
 
+    @Test fun darkHomeRetainsWordmarksDecorationsAndRaisedCardsN11() = withThemes { loaded ->
+        val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
+        val output = n11Output()
+        val originals = n11References(output)
+        RuntimeEnvironment.setQualifiers("+night")
+        Host(temp.root, resolver.resolve("kmeer.compat.hana")).use { host ->
+            for (module in QQ_REPLACEMENT_DRAWERS) {
+                val theme = resolver.resolve("kmeer.compat.$module")
+                host.publish(theme, KmeerLab(fold = KmeerLab.Fold(initialFold = true)))
+                val fixture = host.show("home", true)
+                host.awaitArtwork(650)
+                val content = host.activity.findViewById<ViewGroup>(android.R.id.content)
+                val view = theme.view(HostTarget.QQ, true)
+                val panel = view.qqHomePanelColor()
+                val logo = content.homeHeader().findViewWithTag<ImageView>("qq-home-logo")
+                if (module in setOf("hana", "ocha", "scarlet", "amai")) {
+                    val original = checkNotNull(logo?.drawable as? BitmapDrawable).bitmap
+                    val color = qqMonochromeLogoColor(original)
+                    if (module == "amai") {
+                        assertNull(color)
+                        assertNull(logo.imageTintList)
+                    } else {
+                        assertNotNull("$module monochrome wordmark", color)
+                        if (module == "scarlet") {
+                            assertEquals(view.model.color("textPrimary")?.argb, logo.imageTintList?.defaultColor)
+                            assertTrue(ColorContrast.ratio(ThemeColor(checkNotNull(logo.imageTintList).defaultColor),
+                                ThemeColor(panel)) >= 3)
+                        }
+                    }
+                }
+                val bitmap = Bitmap.createBitmap(content.width, content.height, Bitmap.Config.ARGB_8888)
+                try {
+                    content.draw(Canvas(bitmap))
+                    if (module == "scarlet") {
+                        val start = fixture.dp(120)
+                        val end = checkNotNull(fixture.list).qqWindowY() - content.qqWindowY()
+                        var linePixels = 0
+                        for (y in start until end step 2) for (x in 0 until bitmap.width step 2) {
+                            if (bitmap.getPixel(x, y) == 0xffffe0e0.toInt()) linePixels++
+                        }
+                        assertTrue("Flan wave retains the authored pink line", linePixels > 100)
+                    }
+                    if (module == "rrine") {
+                        val panelL = drawerLab(panel)[0]
+                        fun lAt(x: Int, y: Int) = drawerLab(bitmap.getPixel(x, y))[0]
+                        for ((i, row) in fixture.rows.take(4).withIndex()) {
+                            val y = row.fill.qqWindowY() - content.qqWindowY() + row.fill.height / 4
+                            val delta = lAt(content.width * 2 / 3, y) - panelL
+                            assertTrue("Rrine conversation row $i ΔL* $delta", delta in 6.0..8.0)
+                        }
+                        for (role in listOf("profile", "message")) {
+                            val card = checkNotNull(content.findViewWithTag<View>("qq-home-rrine-$role-card"))
+                            val xy = IntArray(2).also(card::getLocationInWindow)
+                            val origin = IntArray(2).also(content::getLocationInWindow)
+                            val delta = lAt(xy[0] - origin[0] + card.width / 2,
+                                xy[1] - origin[1] + card.height / 7) - panelL
+                            assertTrue("Rrine $role header card ΔL* $delta", delta in 6.0..8.0)
+                        }
+                    }
+                    if (module in setOf("breeze", "ocha", "usagi")) {
+                        val row = fixture.rows.first().fill
+                        val y = row.qqWindowY() - content.qqWindowY() + row.height / 4
+                        val fill = drawerLab(bitmap.getPixel(content.width * 2 / 3, y))[0]
+                        val gutter = drawerLab(bitmap.getPixel(fixture.dp(8), y))[0]
+                        assertTrue("$module row remains visible against its wallpaper", kotlin.math.abs(fill - gutter) >= 6)
+                    }
+                } finally { bitmap.recycle() }
+                if (output != null && originals != null && module in setOf("scarlet", "rrine")) {
+                    val reference = host.newFixture("home", true)
+                    KmeerRenderReference(theme, view, reference, originals.source(module, null, qhd = true),
+                        mapOf("h_fold" to "true")).assemble("home")
+                    host.layout(reference.root, content.width, content.height)
+                    save(output.resolve("home-$module-dark.png"), content, reference.root)
+                }
+                host.assertNoHostErrors("$module dark home")
+            }
+        }
+    }
+
+    @Test fun n11KmeerReleaseSamplesUseTheirArtworkAndNativeControls() {
+        val prepared = System.getProperty("kmeext.qq.samplesConverted")?.let(::File)
+        assumeTrue("Set KMEEXT_KMEER_SAMPLES to check converted releases", prepared != null)
+        val variants = mapOf("hana" to "无漂浮", "scarlet" to "静态")
+        val samples = variants.keys.flatMap { module ->
+            checkNotNull(prepared).resolve(module).listFiles(File::isDirectory).orEmpty().map { LoadedTheme.load(it.toPath()) }
+        }
+        try {
+            withThemes { loaded ->
+                val resolver = ThemeResolver(InMemoryThemeRepository(loaded + samples))
+                RuntimeEnvironment.setQualifiers("+night")
+                Host(temp.root, resolver.resolve("kmeer.compat.hana")).use { host ->
+                    for ((module, marker) in variants) {
+                        val sample = samples.single { marker in it.manifest.name.get() }
+                        host.publish(resolver.resolve(sample), KmeerLab(display = KmeerLab.Display(pullDownMiniApps = true)))
+                        host.show("drawer", true)
+                        host.awaitArtwork()
+                        val drawer = checkNotNull(host.activity.findViewById<View>(android.R.id.content)
+                            .findViewWithTag<View>("kmeext-drawer"))
+                        verifyDrawerMoreIcon(module, drawer, builtIn = false)
+                        val assistant = host.show("assistant", true)
+                        val content = host.activity.findViewById<View>(android.R.id.content)
+                        val header = checkNotNull(content.findViewWithTag<View>("kmeext-qzs-header"))
+                        assertEquals("群助手", header.findViewWithTag<TextView>("kmeext-qzs-title")?.text?.toString())
+                        assertEquals(assistant.dp(110), checkNotNull(assistant.list).qqWindowY() - content.qqWindowY())
+                        val home = host.show("home-n8", true)
+                        pullMiniApps(home)
+                        host.awaitArtwork()
+                        val hint = checkNotNull(home.panel).tree().filterIsInstance<TextView>()
+                            .single { it.text.toString() == "下滑查看全部" }
+                        assertFalse(hint.background is QqCaptionSurface)
+                        assertTrue(hint.shadowRadius > 0f)
+                        host.assertNoHostErrors(sample.manifest.name.get())
+                    }
+                }
+            }
+        } finally { samples.forEach { it.source.close() } }
+    }
+
     @Test fun captureHomepageAcceptanceN9() {
         assumeTrue("Run only the N9 captures", phase == "after" && suffix == "qqnav-n9")
         val originals = KmeerReferenceAssets(File(checkNotNull(System.getProperty("kmeext.qq.referenceDir"))))
@@ -2298,7 +2416,9 @@ class QqRenderBenchTest {
                     if (module in setOf("hana", "scarlet", "ocha")) {
                         val logo = checkNotNull(header.findViewWithTag<ImageView>("qq-home-logo"))
                         val original = checkNotNull(reference.root.findViewWithTag<ImageView>("kmeer-head-logo"))
-                        assertAuthorColor(logo, (original.drawable as BitmapDrawable).bitmap)
+                        val bitmap = (original.drawable as BitmapDrawable).bitmap
+                        if (!dark || logo.imageTintList == null) assertAuthorColor(logo, bitmap)
+                        else assertNotNull(qqMonochromeLogoColor(bitmap))
                     }
                     if (referenceFold != null) {
                         val runtimeFold = checkNotNull(content.control("展开会话列表")) as ImageView

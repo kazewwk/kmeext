@@ -15,6 +15,7 @@ object NinePatchFactory {
 
     fun create(
         bitmap: Bitmap, uncompiled: Boolean = false, insets: Rect? = null, autoNinePatch: Boolean = false,
+        transform: ((Bitmap) -> Bitmap)? = null,
     ): NinePatchDrawable? {
         val compiled = bitmap.ninePatchChunk
         if (compiled != null && NinePatch.isNinePatchChunk(compiled)) {
@@ -22,10 +23,11 @@ object NinePatchFactory {
             if (guides != null && validDivs(guides.xDivs, bitmap.width) && validDivs(guides.yDivs, bitmap.height) &&
                 validPadding(guides.padding, bitmap.width, bitmap.height)) {
                 val count = segments(guides.xDivs, bitmap.width) * segments(guides.yDivs, bitmap.height)
-                if (compiled[3].toInt() == count) return make(bitmap, compiled, guides.padding)
+                if (transform == null && compiled[3].toInt() == count) return make(bitmap, compiled, guides.padding)
                 // Kmeer can include a redundant color cell at an edge touched by a stretch guide.
                 if (autoNinePatch && count in 1..127) {
-                    return make(bitmap, buildChunk(bitmap.width, bitmap.height, guides), guides.padding)
+                    val image = transform?.invoke(bitmap) ?: bitmap
+                    return make(image, buildChunk(bitmap.width, bitmap.height, guides), guides.padding)
                 }
             }
             if (!autoNinePatch) return null
@@ -48,7 +50,7 @@ object NinePatchFactory {
                 guides = NinePatchGuides(intArrayOf(fixed.left, image.width - fixed.right),
                     intArrayOf(fixed.top, image.height - fixed.bottom), Rect(fixed))
             }
-            make(image, buildChunk(image.width, image.height, guides), guides.padding)
+            make(transform?.invoke(image) ?: image, buildChunk(image.width, image.height, guides), guides.padding)
         } catch (e: IllegalArgumentException) {
             RenderLog.w("Invalid NinePatch guides", e)
             null

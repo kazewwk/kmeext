@@ -39,6 +39,7 @@ import io.github.kazewwk.kmeext.theme.model.SpecialBackgroundTrigger as ThemeSpe
 import io.github.kazewwk.kmeext.theme.model.SpecialDisplay
 import io.github.kazewwk.kmeext.theme.model.SpecialKeywordEdit
 import io.github.kazewwk.kmeext.theme.model.SurfaceStyle
+import io.github.kazewwk.kmeext.theme.model.ThemeColor
 
 class OverlayLayer(context: android.content.Context) : FrameLayout(context), EngineLayer {
     init {
@@ -185,8 +186,10 @@ class WindowStylers internal constructor(
     fun hint(view: android.widget.TextView, colors: io.github.kazewwk.kmeext.theme.model.StateValue<io.github.kazewwk.kmeext.theme.model.ThemeColor>,
              minimumRatio: Double? = null) = visuals.hint(view, colors, minimumRatio = minimumRatio)
 
-    fun readableIconTint(view: android.widget.ImageView, colors: io.github.kazewwk.kmeext.theme.model.StateValue<io.github.kazewwk.kmeext.theme.model.ThemeColor>) =
-        visuals.readableIconTint(view, colors)
+    fun readableIconTint(
+        view: android.widget.ImageView, colors: io.github.kazewwk.kmeext.theme.model.StateValue<ThemeColor>,
+        sourceColor: ThemeColor? = null, backdrop: Int? = null,
+    ) = visuals.readableIconTint(view, colors, sourceColor, backdrop)
 
     fun onVisualRestore(view: View, key: String, action: (View) -> Unit) =
         visuals.remember(view, key, action)

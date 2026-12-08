@@ -128,21 +128,26 @@ internal class VisualStyles(
         }
     }
 
-    fun readableIconTint(view: ImageView, color: StateValue<ThemeColor>) {
-        applyText(view, color, view.imageTintList, "iconTint", minimumRatio = 3.0) { host, next ->
+    fun readableIconTint(
+        view: ImageView, color: StateValue<ThemeColor>, sourceColor: ThemeColor? = null, backdrop: Int? = null,
+    ) {
+        val originalTint = view.imageTintList.takeIf { sourceColor == null }
+        applyText(view, color, originalTint, "iconTint", tintedBackground = backdrop,
+            minimumRatio = 3.0, sourceColor = sourceColor) { host, next ->
             (host as ImageView).imageTintList = next
         }
     }
 
     private fun applyText(
         view: View, color: StateValue<ThemeColor>?, original: ColorStateList?, key: String,
-        tintedBackground: Int? = null, minimumRatio: Double? = null, setter: (View, ColorStateList?) -> Unit,
+        tintedBackground: Int? = null, minimumRatio: Double? = null, sourceColor: ThemeColor? = null,
+        setter: (View, ColorStateList?) -> Unit,
     ) {
         color ?: return
         val changesForView = changes.getOrPut(view, ::linkedMapOf)
         changesForView.remove("$key.layout")?.invoke(view)
         val tint = tintedBackground?.let(::ColorDrawable)
-        fun resolve(host: View) = contrast.colors(host, color, original, key == "hintColor", minimumRatio) {
+        fun resolve(host: View) = contrast.colors(host, color, original, key == "hintColor", minimumRatio, sourceColor) {
             if (it === host && tint != null) tint else pendingGlass[it]
         } ?: original
         remember(view, key) { setter(it, original) }
