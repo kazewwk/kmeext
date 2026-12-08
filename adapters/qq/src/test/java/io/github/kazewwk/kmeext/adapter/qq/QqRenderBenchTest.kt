@@ -34,6 +34,7 @@ import io.github.kazewwk.kmeext.engine.HookCall
 import io.github.kazewwk.kmeext.engine.HookCallbacks
 import io.github.kazewwk.kmeext.engine.HostAdapter
 import io.github.kazewwk.kmeext.engine.PageAvatarSource
+import io.github.kazewwk.kmeext.render.ParticleLayerView
 import io.github.kazewwk.kmeext.render.RenderQuality
 import io.github.kazewwk.kmeext.render.RenderSettings
 import io.github.kazewwk.kmeext.render.RenderThreads
@@ -439,10 +440,12 @@ class QqRenderBenchTest {
 
     private fun assertSakuraGradient(view: View, fixture: QqRenderFixture) {
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        // Keep the native viewport in the draw while isolating the backdrop from moving petals.
+        val particles = view.tree().filterIsInstance<ParticleLayerView>().associateWith { it.visibility }
         try {
+            particles.keys.forEach { it.visibility = View.INVISIBLE }
             view.draw(Canvas(bitmap))
             fun band(centerDp: Int): Int {
-                // A petal may cross an individual pixel in this strip.
                 val sample = (3..9).flatMap { x ->
                     (centerDp - 4..centerDp + 4).map { y -> bitmap.getPixel(fixture.dp(x), fixture.dp(y)) }
                 }.sortedBy(Color::red)
@@ -457,6 +460,7 @@ class QqRenderBenchTest {
             }
             assertTrue("The lower gradient stop must be lighter", Color.red(lower) > Color.red(upper))
         } finally {
+            particles.forEach { (layer, visibility) -> layer.visibility = visibility }
             bitmap.recycle()
         }
     }
