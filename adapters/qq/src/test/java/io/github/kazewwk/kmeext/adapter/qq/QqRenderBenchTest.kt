@@ -1001,6 +1001,27 @@ class QqRenderBenchTest {
         }
     }
 
+    private fun sixthShotArtworkIsVisible(content: View, fixture: QqRenderFixture, sample: String): Boolean {
+        val base = wallpaperPixel(content, fixture.dp(6), fixture.dp(238))
+        return when {
+            sample == "miku" -> Color.blue(base) - Color.red(base) >= 20
+            fixture.dark -> Color.red(base) in 114..116
+            sample == "usagi" -> {
+                val rabbit = wallpaperPixel(content, fixture.dp(222), fixture.dp(870))
+                base == Color.WHITE && Color.red(rabbit) - Color.green(rabbit) >= 8
+            }
+            else -> base == Color.WHITE
+        }
+    }
+
+    private fun awaitSixthShotArtwork(host: Host, content: View, fixture: QqRenderFixture, sample: String) {
+        repeat(6) {
+            host.awaitArtwork(animationMillis = 500)
+            if (sixthShotArtworkIsVisible(content, fixture, sample)) return
+        }
+        error("Missing composited chat artwork for $sample (dark=${fixture.dark})")
+    }
+
     private fun assertFlowerTitleUsesEmbeddedArtwork(fixture: QqRenderFixture) {
         val header = checkNotNull(fixture.title).parent as ViewGroup
         for ((label, color) in listOf("返回" to 0xffffa3ac.toInt(), "聊天设置" to 0xffc7daff.toInt())) {
@@ -1086,7 +1107,8 @@ class QqRenderBenchTest {
                             val content = host.activity.findViewById<View>(android.R.id.content)
                             fun capture(name: String, lab: KmeerLab, input: String = "@沐雨", writeShot: Boolean = true) {
                                 if (requestedCases.isNotEmpty() && name !in requestedCases) return
-                                host.publish(theme, lab)
+                                if (sixth && name == "default") awaitSixthShotArtwork(host, content, fixture, sampleId)
+                                else host.publish(theme, lab)
                                 host.typeChat(editor, input)
                                 host.awaitArtwork()
                                 host.awaitArtwork(animationMillis = 1150)
@@ -1137,6 +1159,8 @@ class QqRenderBenchTest {
                                     save(File(destination, "../.$sampleId-$name-$mode-failed.png"), content, reference.root, name)
                                 }
                                 if (!fullMatrix) assertTrue("$sampleId-$name-$mode body contrast $ratio:1", ratio >= 4.5)
+                                if (sixth) assertTrue("Artwork must stay visible through capture",
+                                    sixthShotArtworkIsVisible(content, fixture, sampleId))
                                 if (writeShot) save(checkNotNull(destination).resolve("$sampleId-$name-$mode.png"), content, reference.root,
                                     if (fullMatrix) "$sampleId · $mode" else name)
                             }

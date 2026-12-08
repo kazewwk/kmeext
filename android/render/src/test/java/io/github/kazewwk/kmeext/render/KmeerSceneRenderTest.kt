@@ -118,10 +118,11 @@ class KmeerSceneRenderTest {
             val view = BackgroundLayerView(activity, RenderAssets(activity, DirectoryAssetSource(root)))
             val image = BackgroundSpec.Image(AssetRef("short.png"),
                 Placement(ScaleMode.SCROLL, anchor = ScrollAnchor.BOTTOM, shortImageAnchor = ScrollAnchor.BOTTOM))
-            view.setBackgroundLayer(BackgroundLayer(BackgroundSpec.Layers(listOf(
+            val scene = BackgroundLayer(BackgroundSpec.Layers(listOf(
                 BackgroundLayer(BackgroundSpec.Color(Color.rgb(128, 128, 128))),
                 BackgroundLayer(image, z = 1),
-            )), wallpaperDim = .40f, shortImageEdgeFadeDp = 24f))
+            )), wallpaperDim = .40f, shortImageEdgeFadeDp = 24f)
+            view.setBackgroundLayer(scene)
             val container = FrameLayout(activity).also { it.addView(view, FrameLayout.LayoutParams(80, 160)) }
             activity.setContentView(container)
             view.onVisible()
@@ -141,6 +142,20 @@ class KmeerSceneRenderTest {
                 assertEquals(153, photo)
             } finally {
                 rendered.recycle()
+            }
+
+            view.setBackgroundLayer(scene.copy(shortImageEdgeFadeDp = 0f))
+            size(container, 80, 160)
+            shadowOf(Looper.getMainLooper()).idle()
+            RenderThreads.io.submit {}.get(5, TimeUnit.SECONDS)
+            shadowOf(Looper.getMainLooper()).idle()
+            val unfaded = draw(view, 80, 160)
+            try {
+                assertEquals(77, Color.red(unfaded.getPixel(40, 79)))
+                assertEquals(153, Color.red(unfaded.getPixel(40, 80)))
+                assertEquals(153, Color.red(unfaded.getPixel(40, 120)))
+            } finally {
+                unfaded.recycle()
                 view.release()
             }
         }

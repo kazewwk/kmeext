@@ -747,7 +747,10 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
 
             // Fade the exposed edge into the underlay before the full-window dim is applied.
             val fadeSize = minOf(shortImageFade, dest.height() / 2f)
-            if (fadeSize <= 0f) return
+            if (fadeSize <= 0f) {
+                canvas.drawBitmap(bitmap, null, dest, paint)
+                return
+            }
             val saved = canvas.saveLayer(dest, null)
             canvas.drawBitmap(bitmap, null, dest, paint)
             if (top) {
