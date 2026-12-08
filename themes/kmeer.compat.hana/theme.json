@@ -205,7 +205,8 @@
             "src": {
               "hd": "assets/kmeer/chat_card_bg.hd.9.png",
               "fhd": "assets/kmeer/chat_card_bg.fhd.9.png",
-              "qhd": "assets/kmeer/chat_card_bg.qhd.9.png"
+              "qhd": "assets/kmeer/chat_card_bg.qhd.9.png",
+              "preferred": "qhd"
             },
             "anchor": "top",
             "scale": "stretch",

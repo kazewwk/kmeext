@@ -70,7 +70,8 @@ internal class QqKmeerHomeGeometry(
     ): Decoration? {
         val role = decoration.kmeerHomeCard ?: return null
         val start = when (role) {
-            KmeerHomeCard.TOP -> if (module == "scarlet" && !wideFlan) dp(110) + spacer else return null
+            KmeerHomeCard.TOP -> if (module == "scarlet") dp(if (wideFlan) 120 else 110) + spacer
+                else return null
             KmeerHomeCard.FOREGROUND -> if (module == "amai") statusBar + spacer + dp(80) else return null
             KmeerHomeCard.PAGE -> when (module) {
                 "hana" -> statusBar + dp(70) + spacer
@@ -84,10 +85,14 @@ internal class QqKmeerHomeGeometry(
         val bottom = if (module == "rrine" && listBottom != null) minOf(homeBottom, listBottom + dp(46))
             else homeBottom - inset
         val top = (start - parentY).coerceAtLeast(0)
-        val height = bottom - parentY - top
+        val available = bottom - parentY - top
+        val height = if (role == KmeerHomeCard.TOP && wideFlan) minOf(available, (width / 2.5f).toInt())
+            else available
         if (height <= 0) return null
+        // C1967's wide Flan backing belongs above NTHomeBG's lower sheet.
+        val order = if (module == "scarlet" && wideFlan && role == KmeerHomeCard.PAGE) -1 else 0
         return decoration.copy(height = height / density,
-            inset = Insets(inset / density, top / density, inset / density, 0f))
+            inset = Insets(inset / density, top / density, inset / density, 0f), paintOrder = order)
     }
 }
 
@@ -95,9 +100,12 @@ internal fun View.qqWindowY(): Int = IntArray(2).also(::getLocationInWindow)[1]
 
 @Suppress("DEPRECATION")
 internal fun View.qqStatusBarHeight(): Int {
-    val insets = rootWindowInsets ?: return 0
-    return if (Build.VERSION.SDK_INT >= 30) insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
-    else insets.stableInsetTop
+    val insets = rootWindowInsets
+    val current = if (Build.VERSION.SDK_INT >= 30) insets?.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars())?.top
+        else insets?.stableInsetTop
+    if (current != null && current > 0) return current
+    val height = resources.getIdentifier("status_bar_height", "dimen", "android")
+    return if (height == 0) 0 else resources.getDimensionPixelSize(height)
 }
 
 @Suppress("DEPRECATION")

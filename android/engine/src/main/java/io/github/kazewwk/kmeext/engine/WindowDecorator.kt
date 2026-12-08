@@ -590,8 +590,8 @@ class WindowDecorator internal constructor(
                     val layer = if (wechat && page.key == "chat" && placed.width == null && placed.height == null &&
                         placed.scale == io.github.kazewwk.kmeext.theme.model.ScaleMode.STRETCH
                     ) ParticleLayer.BACK else placed.layer
-                    layer to fitted
-                }.groupBy({ it.first }, { it.second })
+                    Triple(layer, fitted, placed.paintOrder)
+                }.sortedBy { it.third }.groupBy({ it.first }, { it.second })
                 .filterValues { it.isNotEmpty() }
         } else emptyMap()
         if (next == decorationSpecs) return

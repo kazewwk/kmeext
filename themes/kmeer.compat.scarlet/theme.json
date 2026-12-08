@@ -175,7 +175,8 @@
         "main": [
           {
             "src": {
-              "qhd": "assets/kmeer/home_top_bg_card.qhd.png"
+              "qhd": "assets/kmeer/home_top_bg_card.qhd.png",
+              "preferred": "qhd"
             },
             "anchor": "top",
             "scale": "stretch",
@@ -186,7 +187,8 @@
             "src": {
               "hd": "assets/kmeer/home_card_bg.hd.9.png",
               "fhd": "assets/kmeer/home_card_bg.fhd.9.png",
-              "qhd": "assets/kmeer/home_card_bg.qhd.9.png"
+              "qhd": "assets/kmeer/home_card_bg.qhd.9.png",
+              "preferred": "qhd"
             },
             "anchor": "top",
             "scale": "stretch",

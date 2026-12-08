@@ -26,19 +26,6 @@
                 "visible": true,
                 "enter": "fade",
                 "enterDuration": 222
-              },
-              {
-                "type": "image",
-                "src": {
-                  "hd": "assets/kmeer/chat_card_fg.hd.9.png",
-                  "fhd": "assets/kmeer/chat_card_fg.fhd.9.png",
-                  "qhd": "assets/kmeer/chat_card_fg.qhd.9.png",
-                  "preferred": "auto"
-                },
-                "scale": "stretch",
-                "foreground": true,
-                "z": 21,
-                "visible": true
               }
             ]
           },
@@ -237,7 +224,8 @@
             "src": {
               "hd": "assets/kmeer/chat_card_bg.hd.9.png",
               "fhd": "assets/kmeer/chat_card_bg.fhd.9.png",
-              "qhd": "assets/kmeer/chat_card_bg.qhd.9.png"
+              "qhd": "assets/kmeer/chat_card_bg.qhd.9.png",
+              "preferred": "qhd"
             },
             "anchor": "top",
             "scale": "stretch",
@@ -248,7 +236,8 @@
             "src": {
               "hd": "assets/kmeer/chat_card_fg.hd.9.png",
               "fhd": "assets/kmeer/chat_card_fg.fhd.9.png",
-              "qhd": "assets/kmeer/chat_card_fg.qhd.9.png"
+              "qhd": "assets/kmeer/chat_card_fg.qhd.9.png",
+              "preferred": "qhd"
             },
             "anchor": "top",
             "scale": "stretch",

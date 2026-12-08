@@ -572,6 +572,28 @@ class QqRenderBenchTest {
         }
     }
 
+    @Test fun homePageCardKeepsItsBoundsInDarkMode() = withThemes { loaded ->
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.hana")
+        Host(temp.newFolder(), theme).use { host ->
+            fun measure(dark: Boolean): Pair<Pair<Int, Int>, Float> {
+                RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
+                host.publish(theme)
+                val fixture = host.show("home", dark)
+                host.awaitArtwork(650)
+                val list = checkNotNull(fixture.list)
+                val content = host.activity.findViewById<View>(android.R.id.content)
+                val y = list.qqWindowY() - content.qqWindowY() + fixture.dp(80)
+                val pixels = captureTopStrip(content, y + 1)
+                return (list.qqWindowY() to list.height) to Color.luminance(pixels[y * content.width + fixture.dp(314)])
+            }
+            val light = measure(false)
+            val dark = measure(true)
+            assertEquals(light.first, dark.first)
+            assertTrue("The page card pigment remains light in day mode: $light", light.second > .55f)
+            assertTrue("The page card pigment follows the dark theme: $dark", dark.second < .35f)
+        }
+    }
+
     @Test fun captureN2HomeLayouts() {
         assumeTrue("Run the N2 QQ navigation captures", phase == "after" && suffix == "qqnav")
         val referenceDir = File(checkNotNull(System.getProperty("kmeext.qq.referenceDir")))
@@ -581,10 +603,10 @@ class QqRenderBenchTest {
         RuntimeEnvironment.setQualifiers("+notnight")
         withThemes { loaded ->
             val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
-            for (module in listOf("hana", "scarlet", "amai")) {
-                val theme = resolver.resolve("kmeer.compat.$module")
-                val source = originals.source(module, "Kmeer $module", qhd = true)
-                Host(temp.newFolder(), theme).use { host ->
+            Host(temp.newFolder(), resolver.resolve("kmeer.compat.hana")).use { host ->
+                for (module in listOf("hana", "scarlet", "amai")) {
+                    val theme = resolver.resolve("kmeer.compat.$module")
+                    val source = originals.source(module, "Kmeer $module", qhd = true)
                     val topPositions = mutableMapOf<Int, Int>()
                     fun sample(key: String, scale: Int = 100, scrolled: Boolean = false) {
                         host.publish(theme, KmeerLab(topScale = scale))
@@ -592,6 +614,19 @@ class QqRenderBenchTest {
                         host.awaitArtwork(650)
                         val list = checkNotNull(fixture.list)
                         val content = host.activity.findViewById<View>(android.R.id.content)
+                        val top = list.qqWindowY() - content.qqWindowY()
+                        val expectedTop = content.qqStatusBarHeight() + when (module) {
+                            "hana" -> fixture.dp(80 + 160 * scale / 100)
+                            "scarlet" -> fixture.dp(110) + (content.width / 2.5f).toInt()
+                            else -> fixture.dp(280)
+                        }
+                        val ancestors = list.parents().takeWhile { it !== content }.joinToString {
+                            val margins = it.layoutParams as? ViewGroup.MarginLayoutParams
+                            "${it.javaClass.simpleName}{top=${it.top}, height=${it.height}, y=${it.qqWindowY()}," +
+                                " margin=${margins?.topMargin}/${margins?.bottomMargin}}"
+                        }
+                        assertEquals("Viewport for $key, content Y=${content.qqWindowY()}, " +
+                            "layout=${host.homeLayout}, $ancestors", expectedTop, top)
                         if (scrolled) {
                             val first = fixture.rows.first().row.qqWindowY()
                             val stripBefore = captureTopStrip(content, fixture.dp(20))
@@ -777,6 +812,7 @@ class QqRenderBenchTest {
             Robolectric.buildActivity(SplashActivity::class.java)
         val activity: Activity get() = controller.get()
         val labOverrides: KmeerLab get() = ctx.kmeerLab.overrides
+        val homeLayout get() = ctx.theme(activity)?.model?.layout?.get("main")
 
         init {
             ShadowChoreographer.setPaused(true)

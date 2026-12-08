@@ -13,7 +13,6 @@ open class RecyclerView(context: Context) : FrameLayout(context) {
     fun moveFixtureContent(offset: Int) {
         fixtureOffset = offset
         getChildAt(0)?.translationY = -offset.toFloat()
-        viewTreeObserver.dispatchOnScrollChanged()
     }
 
     override fun computeVerticalScrollOffset(): Int = fixtureOffset

@@ -924,7 +924,9 @@ private class StyleConversion(
             .mapNotNull { (key, role) ->
                 val art = media(key, "decorations.main") ?: return@mapNotNull null
                 buildJsonObject {
-                    put("src", art.json)
+                    val tiers = art.json as? JsonObject
+                    put("src", if (tiers?.containsKey("qhd") == true)
+                        JsonObject(tiers + ("preferred" to JsonPrimitive("qhd"))) else art.json)
                     put("anchor", "top")
                     put("scale", "stretch")
                     put("layer", "back")

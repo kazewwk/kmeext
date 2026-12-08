@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.LightingColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
@@ -22,6 +23,7 @@ data class DecorationSpec(
     val fadeOnScroll: Boolean = false,
     val timing: LayerTiming = LayerTiming(),
     val ninePatch: Boolean = false,
+    val colorMultiplier: Int? = null,
 )
 
 /** The engine places this View behind or in front of its content according to the decoration slot. */
@@ -86,7 +88,10 @@ class DecorationLayerView(context: Context, private val assets: RenderAssets) : 
 
     private inner class Decoration(val spec: DecorationSpec) : VisualView(context) {
         val motion = LayerMotion(this)
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val filter = spec.colorMultiplier?.let { LightingColorFilter(it, 0) }
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            colorFilter = filter
+        }
         private val dest = RectF()
         private val region = RectF()
         private val inset = spec.insetDp.px(density)
@@ -114,16 +119,17 @@ class DecorationLayerView(context: Context, private val assets: RenderAssets) : 
                     val boxWidth = spec.widthDp?.let { it * density }
                         ?: spec.heightDp?.let { it * density * ratio } ?: availableWidth.toFloat()
                     val boxHeight = spec.heightDp?.let { it * density } ?: boxWidth / ratio
-                    val image = if (spec.ninePatch) assets.bitmap(AssetRef(path)) else
-                        assets.bitmap(path, boxWidth.roundToInt(), boxHeight.roundToInt(),
-                            decodeMode(spec.placement.scale), 0f)
-                    if (image == null) return@firstUsable null
+                    val patchBitmap = if (spec.ninePatch) assets.patch(path) else null
+                    val image = patchBitmap ?: assets.bitmap(path, boxWidth.roundToInt(), boxHeight.roundToInt(),
+                        decodeMode(spec.placement.scale), 0f) ?: return@firstUsable null
                     Picture(image, sourceWidth, sourceHeight, boxWidth, boxHeight)
                 } ?: return@submit
                 RenderThreads.main.post {
                     if (token != generation) return@post
                     bitmap = image
-                    patch = if (spec.ninePatch) NinePatchFactory.create(image, autoNinePatch = true) else null
+                    patch = if (spec.ninePatch) NinePatchFactory.create(image, autoNinePatch = true)?.apply {
+                        colorFilter = filter
+                    } else null
                     val x = inset.left + (availableWidth - boxWidth) * spec.anchor.x
                     val y = inset.top + (availableHeight - boxHeight) * spec.anchor.y
                     region.set(x, y, x + boxWidth, y + boxHeight)

@@ -125,6 +125,11 @@ class QqKmeerAdaptationTest {
         assertEquals(72 + 150 + (1233 / 2.5f).toInt(), zero.viewportTop)
         assertEquals((119 * 3 + 1233 / 8) / density, zero.card(card, 0, null, 2600)?.inset?.top)
         assertEquals(60, zero.firstItem)
+        val backing = card.copy(kmeerHomeCard = io.github.kazewwk.kmeext.theme.model.KmeerHomeCard.TOP)
+        val wideBacking = checkNotNull(zero.card(backing, 0, null, 2600))
+        assertEquals(120f, wideBacking.inset?.top)
+        assertEquals((1233 / 2.5f).toInt() / density, wideBacking.height)
+        assertTrue(checkNotNull(zero.card(card, 0, null, 2600)).paintOrder < wideBacking.paintOrder)
         val modeOne = QqKmeerHomeGeometry(flan.copy(preset = 1), width, density, status, 100, false)
         assertEquals(6, modeOne.firstItem)
         val ime = QqKmeerHomeGeometry(hana, width, density, status, 150, true)
@@ -141,10 +146,10 @@ class QqKmeerAdaptationTest {
     }
 
     @Test fun kmeerViewportMovesByMarginAndRestoresTheHost() {
-        root.layout(0, 0, 400, 700)
         val child = placed(RecyclerView(activity), root, 500)
-        child.layout(0, 60, 400, 560)
         child.setPadding(3, 4, 5, 6)
+        root.layout(0, 0, 400, 700)
+        child.layout(0, 60, 400, 560)
         val params = child.layoutParams as FrameLayout.LayoutParams
         child.clipToPadding = false
         val beforeTop = params.topMargin

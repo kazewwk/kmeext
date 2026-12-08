@@ -144,7 +144,7 @@ class SpecMapper(private val assetRef: (ThemeAsset) -> RenderAsset = AssetResolv
         DecorationSpec(assetRef(it), io.github.kazewwk.kmeext.render.Alignment.valueOf(value.anchor.name),
             value.width, value.height, value.inset?.let(::insets) ?: io.github.kazewwk.kmeext.render.Insets(),
             placement(value.scale), value.fadeOnScroll, timing(LayerMotion(enter = value.enter)),
-            ninePatch = value.kmeerHomeCard != null)
+            ninePatch = value.kmeerHomeCard != null, colorMultiplier = value.colorMultiplier?.argb)
     }
 
     fun wallpaper(value: LiveWallpaper) = WallpaperSpec(

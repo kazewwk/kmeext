@@ -106,8 +106,11 @@ internal fun QqRuntime.positionHomeDecoration(
     val root = signals.content ?: parent
     val geometry = QqKmeerHomeGeometry(spec, root.width, root.resources.displayMetrics.density,
         root.qqStatusBarHeight(), ctx.kmeerLab.overrides.topScale, root.qqImeVisible())
-    val listBottom = signals.homeList?.takeIf { it.height > 0 }?.let { it.qqWindowY() + it.height }
-    return geometry.card(decoration, parent.qqWindowY(), listBottom, parent.qqWindowY() + parent.height)
+    val origin = root.qqWindowY()
+    val listBottom = signals.homeList?.takeIf { it.height > 0 }?.let { it.qqWindowY() - origin + it.height }
+    val tone = if (theme.dark) theme.model.color("surface") ?: ThemeColor(0xff202126.toInt()) else null
+    val top = parent.qqWindowY() - origin
+    return geometry.card(decoration, top, listBottom, top + parent.height)?.copy(colorMultiplier = tone)
 }
 
 internal fun QqRuntime.homePageCard(view: View, theme: ThemeView): Background.Image? {
@@ -288,7 +291,7 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
                 root.qqStatusBarHeight(), lab.topScale, root.qqImeVisible())
             val binding = layouts.getOrPut(list) { QqViewGeometry(list) }
             if (signals.twoLevelOpen) binding.restoreViewport(list)
-            else if (binding.viewport(list, geometry.viewportTop,
+            else if (binding.viewport(list, root.qqWindowY() + geometry.viewportTop,
                     root.qqWindowY() + root.height - geometry.bottomReserve,
                     ((home.listInset ?: 0f) * density).roundToInt())) {
                 homeOffsets.apply(list, geometry.firstItem, geometry.lastItem)
@@ -456,8 +459,7 @@ internal class QqViewGeometry(view: View) {
     private val margins = (layoutParams as? ViewGroup.MarginLayoutParams)?.let {
         Rect(it.leftMargin, it.topMargin, it.rightMargin, it.bottomMargin)
     }
-    private val nativeTop = view.top - (margins?.top ?: 0)
-    private val nativeBottom = ((view.parent as? View)?.height ?: 0) - view.bottom - (margins?.bottom ?: 0)
+    private var viewportOffsets: Pair<Int, Int>? = null
     private val nativeTranslation = view.translationY
     private val nativeAlpha = view.alpha
     private var ownedMargins: Rect? = null
@@ -499,6 +501,12 @@ internal class QqViewGeometry(view: View) {
         val params = layoutParams as? ViewGroup.MarginLayoutParams ?: return false
         val original = margins ?: return false
         if (view.layoutParams !== params || view.width == 0 || parent.height == 0) return false
+        val (nativeTop, nativeBottom) = viewportOffsets ?: run {
+            // Measured and requested margins must belong to the same layout pass.
+            if (view.isLayoutRequested || parent.isLayoutRequested) return false
+            ((view.top - params.topMargin).coerceAtLeast(0) to
+                (parent.height - view.bottom - params.bottomMargin).coerceAtLeast(0)).also { viewportOffsets = it }
+        }
         val parentY = parent.qqWindowY()
         val target = Rect(original.left + side, (windowTop - parentY - nativeTop).coerceAtLeast(0),
             original.right + side, maxOf(original.bottom, parentY + parent.height - nativeBottom - windowBottom))
@@ -529,6 +537,7 @@ internal class QqViewGeometry(view: View) {
         }
         restorePadding(view)
         ownedMargins = null
+        viewportOffsets = null
     }
 
     fun shiftHeader(view: View, pixels: Int) {

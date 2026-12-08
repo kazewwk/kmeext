@@ -208,7 +208,8 @@ internal class QqRows(private val runtime: QqRuntime) {
         val lightShape = rowBackground(lightItem)?.forState(VisualState.NORMAL) as? Background.Image
         val inset = if (lightItem?.card != null) lightItem.card?.inset else item?.card?.inset
         val rowSurface = (pageCard ?: replacement?.takeUnless { it == Background.None })?.let {
-            runtime.qqTitleSurfaceColor(card, it, theme.dark).also { color -> rowSurfaces[row] = color }
+            val material = if (pageCard != null && theme.dark) model.color("surface")?.let { color -> Background.Color(color) } else it
+            runtime.qqTitleSurfaceColor(card, material, theme.dark).also { color -> rowSurfaces[row] = color }
         }
         if (rowSurface == null) rowSurfaces.remove(row)
         ctx.style(activity, Feature.COMPONENTS) { styler ->

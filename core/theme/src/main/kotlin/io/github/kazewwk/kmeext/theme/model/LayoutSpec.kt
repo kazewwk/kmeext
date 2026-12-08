@@ -76,6 +76,9 @@ data class Decoration(
     val yieldTo: DecorationYield? = null,
     internal val origin: Long = 0,
     val kmeerHomeCard: KmeerHomeCard? = null,
+    /** Host-provided multiplication for the artwork; it preserves the source mask. */
+    val colorMultiplier: ThemeColor? = null,
+    val paintOrder: Int = 0,
 ) {
     companion object {
         const val MAX_PER_PAGE = 8
