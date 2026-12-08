@@ -23,7 +23,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.kazewwk.kmeext.engine.WindowStylers
 import io.github.kazewwk.kmeext.engine.darkPanelColor
-import io.github.kazewwk.kmeext.render.NinePatchFactory
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Background
 import io.github.kazewwk.kmeext.theme.model.ColorContrast
@@ -95,7 +94,7 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
         styler.searchBar(search, SearchBarStyle(skin?.left, fill, skin?.right))
         if (center == null) {
             if (field !== search && field.background != null) styler.background(field, Background.None)
-            val wholeBar = skin?.let { searchBarPatch(search, it) }
+            val wholeBar = skin?.let { runtime.qqSearchBarPatch(search, it) }
             if (wholeBar != null) styler.backgroundDrawable(search, wholeBar)
             else styler.background(search, fill, radius = 12f, fitFixedRegions = true)
         }
@@ -113,35 +112,6 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
         val ink = qqReadableColor(theme.model.color("textSecondary")?.argb ?: qqDefaultForeground(theme.dark), base)
         search.tree().filterIsInstance<ImageView>().filter { it.drawable != null }
             .forEach { styler.tint(it, ColorStateList.valueOf(ink)) }
-    }
-
-    private fun searchBarPatch(search: View, skin: SearchBarStyle): Drawable? {
-        // Kmeer draws end caps around a repeatable center strip. QQ can expose just one background slot.
-        val pieces = listOf(skin.left, skin.center, skin.right).map { part ->
-            val image = part as? Background.Image ?: return null
-            val asset = image.src.normal ?: return null
-            runtime.image(search, asset)?.bitmap?.takeUnless { it.config == Bitmap.Config.HARDWARE } ?: return null
-        }
-        val (left, center, right) = pieces
-        val width = left.width + center.width + right.width
-        val height = center.height
-        if (left.height != height || right.height != height) return null
-        val patch = Bitmap.createBitmap(width + 2, height + 2, Bitmap.Config.ARGB_8888).apply {
-            density = center.density
-        }
-        val canvas = Canvas(patch)
-        var x = 1
-        for (piece in pieces) {
-            canvas.drawBitmap(piece, null, Rect(x, 1, x + piece.width, height + 1), null)
-            x += piece.width
-        }
-        for (column in 1..width) {
-            if (column in left.width + 1..left.width + center.width) patch.setPixel(column, 0, Color.BLACK)
-            patch.setPixel(column, height + 1, Color.BLACK)
-        }
-        patch.setPixel(0, height / 2 + 1, Color.BLACK)
-        for (row in 1..height) patch.setPixel(width + 1, row, Color.BLACK)
-        return NinePatchFactory.createFitted(patch, uncompiled = true)
     }
 
     fun refresh(styler: WindowStylers, signals: QqViewSignals, theme: ThemeView) {

@@ -339,7 +339,11 @@ internal class QqKmeerNavigationView(
                 val surface = railSurface.colorAt(width, height, x, height / 2, underlay)
                 if (ColorContrast.ratio(pigment, surface) < 3.0) {
                     val backing = qqReadableColor(surface.argb, pigment.argb, 3.4)
-                    control.background = android.graphics.drawable.InsetDrawable(rounded(backing, size), dp(6))
+                    val margin = dp(6)
+                    // Leave the selection dot below the artwork's supporting plate.
+                    val bottom = maxOf(margin, size - artwork.bottom - dp(3))
+                    control.background = android.graphics.drawable.InsetDrawable(rounded(backing, size),
+                        margin, margin, margin, bottom)
                     control.setPadding(0, 0, 0, 0)
                 }
             }
@@ -586,7 +590,8 @@ internal class QqKmeerNavigationView(
     }
 
     private fun railDotColor(pigment: ThemeColor, surface: ThemeColor): ThemeColor {
-        val minimum = 3.0
+        // A translucent rail blends with different wallpaper pixels across the dot.
+        val minimum = 3.2
         if (ColorContrast.ratio(pigment, surface) >= minimum) return pigment
         val preferred = if (dark) Color.WHITE else Color.BLACK
         val endpoint = if (ColorContrast.ratio(ThemeColor(preferred), surface) >= minimum) preferred

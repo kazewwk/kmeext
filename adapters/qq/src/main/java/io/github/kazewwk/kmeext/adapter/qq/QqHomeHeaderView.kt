@@ -139,9 +139,12 @@ internal class QqHomeHeaderView(
         val side = dp(35).coerceAtMost(((width - dp(68)) / 2).coerceAtLeast(dp(10)))
         val center = width - 2 * side
         return FrameLayout(context).apply {
+            val patch = style?.let { runtime.qqSearchBarPatch(this, it) }
             if (plates.all { it is android.graphics.drawable.ColorDrawable }) {
                 rawPlace(View(context).apply { background = rounded(plate, 24) },
                     0, dp(8), width, height - dp(16))
+            } else if (patch != null) {
+                background = patch
             } else if (plates.all { it != null }) {
                 rawPlace(View(context).apply { background = plates[0] }, 0, 0, side, height)
                 rawPlace(View(context).apply { background = plates[1] }, side, 0, center, height)
