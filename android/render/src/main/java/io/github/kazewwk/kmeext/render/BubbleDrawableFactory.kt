@@ -2,8 +2,8 @@ package io.github.kazewwk.kmeext.render
 
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.ColorFilter
 import android.graphics.LightingColorFilter
+import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
@@ -19,7 +19,7 @@ import kotlin.math.roundToInt
 sealed interface BubbleFill {
     data class Patch(
         val asset: AssetRef, val insetsPx: Rect? = null, val uncompiled: Boolean? = null,
-        val autoNinePatch: Boolean = false,
+        val autoNinePatch: Boolean = false, val darkBody: Int? = null,
     ) : BubbleFill
     data class Color(val color: Int) : BubbleFill
     data class Gradient(val spec: BackgroundSpec.Gradient) : BubbleFill
@@ -45,53 +45,62 @@ class BubbleDrawableFactory(private val assets: RenderAssets) {
     fun create(target: View, spec: BubbleSpec, wallpaper: BackgroundLayerView? = null, tier: GlassTier = GlassTier.L0): Result? {
         val metrics = target.resources.displayMetrics
         val density = metrics.density
-        val kmeer = spec.kmeerMargin
+        val margins = spec.kmeerMargin
         val glass = ArrayList<GlassDrawable>(2)
         fun create(fill: BubbleFill): Drawable? = when (fill) {
-            is BubbleFill.Patch -> if (kmeer == null) buildPatch(fill) else buildKmeerPatch(fill, metrics.widthPixels)
-            is BubbleFill.Color -> if (kmeer != null) kmeerSolidBubble(density, fill.color)
+            is BubbleFill.Patch -> buildPatch(fill, metrics.widthPixels.takeIf { margins != null })?.apply {
+                if (margins != null && spec.imageDim > 0f && fill.darkBody == null) {
+                    val channel = ((1f - spec.imageDim) * 255).roundToInt().coerceIn(0, 255)
+                    colorFilter = LightingColorFilter(Color.rgb(channel, channel, channel), 0)
+                }
+            }
+            is BubbleFill.Color -> if (margins != null) kmeerSolidBubble(density, fill.color)
                 else GradientDrawable().apply { setColor(fill.color); cornerRadius = spec.radiusDp * density }
             is BubbleFill.Gradient -> GradientBubble(fill.spec, spec.radiusDp * density)
             is BubbleFill.Glass -> GlassDrawable(target, wallpaper, fill.material, tier, CornerRadii(spec.radiusDp)).also { glass.add(it) }
         }
         val normal = create(spec.fill) ?: return null
-        if (kmeer != null) {
-            if (spec.fill is BubbleFill.Patch && spec.imageDim > 0f) {
-                val channel = ((1f - spec.imageDim) * 255).roundToInt().coerceIn(0, 255)
-                normal.colorFilter = LightingColorFilter(Color.rgb(channel, channel, channel), 0)
-            }
-            return Result(KmeerBubbleDrawable(normal, density, kmeer), Rect(), glass)
-        }
         val pressed = spec.pressed?.let { create(it) }
-        val padding = spec.paddingDp?.px(density) ?: Rect().also(normal::getPadding)
         val drawable = if (pressed == null) normal else StateDrawableFactory.drawables(VisualStates(normal, pressed = pressed))
+        if (margins != null) return Result(KmeerBubbleDrawable(drawable, density, margins), Rect(), glass)
+        val padding = spec.paddingDp?.px(density) ?: Rect().also(normal::getPadding)
         return Result(PaddingDrawable(drawable, padding), Rect(padding), glass)
     }
 
-    private fun buildPatch(fill: BubbleFill.Patch): Drawable? {
-        val ref = if (fill.autoNinePatch) fill.asset.copy(preferred = AssetTier.QHD) else fill.asset
+    private fun buildPatch(fill: BubbleFill.Patch, screenWidth: Int?): Drawable? {
+        val tier = screenWidth?.let(::kmeerBubbleTier)
+        val preferred = if (fill.autoNinePatch) AssetTier.QHD else tier
+        val ref = preferred?.let { fill.asset.copy(preferred = it) } ?: fill.asset
         return assets.firstUsable(ref) { path ->
             val bitmap = assets.patch(path) ?: return@firstUsable null
-            NinePatchFactory.create(
-                bitmap,
-                uncompiled = fill.uncompiled ?: path.endsWith(".9.png", ignoreCase = true),
-                insets = fill.insetsPx,
-                autoNinePatch = fill.autoNinePatch,
-            )
-        }
-    }
-
-    private fun buildKmeerPatch(fill: BubbleFill.Patch, screenWidth: Int): Drawable? {
-        val tier = kmeerBubbleTier(screenWidth)
-        val ref = fill.asset.copy(preferred = if (fill.autoNinePatch) AssetTier.QHD else tier)
-        return assets.firstUsable(ref) { path ->
-            val bitmap = assets.patch(path) ?: return@firstUsable null
-            val scale = if (fill.autoNinePatch && path == ref.qhd) when (tier) {
-                AssetTier.HD -> .5f
-                AssetTier.FHD -> .75f
-                AssetTier.QHD -> 1f
-            } else 1f
-            NinePatchFactory.createKmeer(bitmap, scale, fill.insetsPx)
+            val recolor: ((android.graphics.Bitmap, NinePatchGuides) -> android.graphics.Bitmap)? = fill.darkBody?.let { color ->
+                { image, guides -> assets.darkPatch(path, image, guides, color) }
+            }
+            if (tier == null) {
+                NinePatchFactory.create(bitmap, fill.uncompiled ?: path.endsWith(".9.png", ignoreCase = true),
+                    fill.insetsPx, fill.autoNinePatch, recolor)
+            } else {
+                val scale = if (fill.autoNinePatch && path == ref.qhd) when (tier) {
+                    AssetTier.HD -> .5f
+                    AssetTier.FHD -> .75f
+                    AssetTier.QHD -> 1f
+                } else 1f
+                var sticker: StickerPatch? = null
+                val drawable = NinePatchFactory.createKmeer(bitmap, scale, fill.insetsPx, recolor) { image, guides ->
+                    val authored = assets.bubbleArtwork(path, image, guides)
+                    authored.stickerMask?.let { mask ->
+                        val rendered = NinePatchFactory.stickerMask(mask, guides, scale, null)
+                        val densityScale = rendered.intrinsicWidth.toFloat() / image.width
+                        val padding = guides.padding
+                        sticker = StickerPatch(rendered, Rect((padding.left * densityScale).roundToInt(),
+                            (padding.top * densityScale).roundToInt(), (padding.right * densityScale).roundToInt(),
+                            (padding.bottom * densityScale).roundToInt()))
+                    }
+                    null
+                }
+                val decoration = sticker
+                if (drawable != null && decoration != null) AuthoredBubblePatch(drawable, decoration) else drawable
+            }
         }
     }
 

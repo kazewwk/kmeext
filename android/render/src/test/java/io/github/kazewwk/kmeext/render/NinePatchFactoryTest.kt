@@ -28,6 +28,49 @@ class NinePatchFactoryTest {
             if (contentY) for (y in 2..5) setPixel(11, y, Color.BLACK)
         }
 
+    @Test fun darkBodyRecolorsConnectedArtworkWithoutPaintingOverTheOrnament() {
+        val image = Bitmap.createBitmap(12, 12, Bitmap.Config.ARGB_8888)
+        image.eraseColor(0x99e6eff8.toInt())
+        for (y in 1..3) for (x in 8..10) image.setPixel(x, y, 0xff17ac9a.toInt())
+        image.setPixel(9, 2, 0xffe6eff8.toInt()) // A pale detail inside the coloured ornament.
+        image.setPixel(0, 0, 0)
+        val tone = 0xff252b42.toInt()
+        val patch = darkBubblePatch(image, NinePatchGuides(intArrayOf(5, 7), intArrayOf(5, 7),
+            Rect(2, 2, 2, 2)), tone)
+        try {
+            assertEquals(tone, patch.getPixel(6, 6))
+            assertEquals(255, Color.alpha(patch.getPixel(6, 6)))
+            assertEquals(image.getPixel(8, 1), patch.getPixel(8, 1))
+            assertEquals(image.getPixel(9, 2), patch.getPixel(9, 2))
+            assertEquals(0, patch.getPixel(0, 0))
+        } finally {
+            image.recycle()
+            patch.recycle()
+        }
+    }
+
+    @Test fun transparentGutterCarriesNoStickerPixels() {
+        val image = Bitmap.createBitmap(20, 20, Bitmap.Config.ARGB_8888)
+        for (y in 8..17) for (x in 2..17) image.setPixel(x, y, 0xade6eff8.toInt())
+        for (y in 4..9) for (x in 14..16) image.setPixel(x, y, Color.MAGENTA)
+        val guides = NinePatchGuides(intArrayOf(6, 13), intArrayOf(10, 14), Rect(4, 10, 4, 4))
+        val art = BubbleArtwork.analyze(image, guides)
+        val crop = Rect(2, 4, 18, 18)
+        assertEquals(crop, art.transparentCrop)
+        assertNotNull(art.stickerMask)
+        val drawable = NinePatchFactory.stickerMask(art.stickerMask!!, guides, 1f, crop)
+        val output = Bitmap.createBitmap(crop.width(), crop.height(), Bitmap.Config.ARGB_8888)
+        try {
+            drawable.setBounds(0, 0, output.width, output.height)
+            drawable.draw(Canvas(output))
+            assertEquals(255, Color.alpha(output.getPixel(14 - crop.left, 4 - crop.top)))
+            assertEquals(0, Color.alpha(output.getPixel(6 - crop.left, 12 - crop.top)))
+        } finally {
+            output.recycle()
+            image.recycle()
+        }
+    }
+
     @Test fun convertsBorderCoordinatesToExclusiveDivs() {
         val result = NinePatchFactory.readBorder(source())!!
         assertArrayEquals(intArrayOf(1, 4, 6, 9), result.xDivs)

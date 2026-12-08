@@ -4,26 +4,94 @@ package io.github.kazewwk.kmeext.render
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ColorFilter
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.DrawableWrapper
 import android.graphics.drawable.NinePatchDrawable
 import io.github.kazewwk.kmeext.render.asset.AssetTier
 
+internal data class StickerPatch(val mask: Drawable, val paddingLimit: Rect)
+internal class AuthoredBubblePatch(drawable: Drawable, val sticker: StickerPatch) : DrawableWrapper(drawable)
+
 /** C1917 draws the skin independently of the host's text layout. */
-class KmeerBubbleDrawable(private val artwork: Drawable, private val density: Float, private val margin: Insets) : Drawable() {
-    override fun onBoundsChange(bounds: Rect) {
-        fun dp(value: Float) = (value * density).toInt()
-        val x = dp(.5f)
-        val y = dp(1.6f)
-        artwork.setBounds(bounds.left + dp(margin.left) - x, bounds.top + dp(margin.top) + y,
-            bounds.right - dp(margin.right) + x, bounds.bottom - dp(margin.bottom) - y)
+class KmeerBubbleDrawable(artwork: Drawable, private val density: Float, private val margin: Insets) :
+    DrawableWrapper(artwork) {
+    private fun dp(value: Float) = (value * density).toInt()
+    private val inset = Rect(dp(margin.left) - dp(.5f), dp(margin.top) + dp(1.6f),
+        dp(margin.right) - dp(.5f), dp(margin.bottom) + dp(1.6f))
+    private val hostOutsets = Rect()
+    private var horizontalEdges: IntRange? = null
+    val paintBounds: Rect get() = drawable?.copyBounds() ?: Rect()
+    val paintsOutsideView: Boolean get() = inset.left < hostOutsets.left || inset.right < hostOutsets.right ||
+        inset.top < hostOutsets.top || inset.bottom < hostOutsets.bottom
+
+    /** A split message can draw into padding that still belongs to its native shared container. */
+    fun includeHostPadding(padding: Rect) {
+        if (hostOutsets == padding) return
+        hostOutsets.set(padding)
+        onBoundsChange(bounds)
+        invalidateSelf()
     }
 
+    override fun onBoundsChange(bounds: Rect) {
+        horizontalEdges = null
+        drawable?.setBounds(bounds.left + inset.left - hostOutsets.left, bounds.top + inset.top - hostOutsets.top,
+            bounds.right - inset.right + hostOutsets.right, bounds.bottom - inset.bottom + hostOutsets.bottom)
+    }
+
+    override fun onStateChange(state: IntArray): Boolean {
+        horizontalEdges = null
+        return super.onStateChange(state)
+    }
+
+    override fun getPadding(out: Rect): Boolean {
+        out.setEmpty()
+        return false
+    }
+
+    override fun getIntrinsicWidth() = -1
+    override fun getIntrinsicHeight() = -1
+    override fun getMinimumWidth() = 0
+    override fun getMinimumHeight() = 0
+
     override fun draw(canvas: Canvas) {
-        if (!artwork.bounds.isEmpty) artwork.draw(canvas)
+        drawable?.takeUnless { it.bounds.isEmpty }?.draw(canvas)
+    }
+
+    private fun sticker(): StickerPatch? = (drawable?.current as? AuthoredBubblePatch)?.sticker
+        ?: (drawable as? AuthoredBubblePatch)?.sticker
+
+    fun stickerPaddingLimit(): Rect? = sticker()?.paddingLimit?.let(::Rect)
+
+    /** Draw only the author ornament, with the same NinePatch geometry as the installed skin. */
+    fun drawStickerMask(canvas: Canvas, destination: Rect = paintBounds) {
+        val mask = sticker()?.mask ?: return
+        mask.bounds = destination
+        if (!mask.bounds.isEmpty) mask.draw(canvas)
+    }
+
+    /** Return the first painted pixel and the exclusive right edge of the visible body. */
+    fun paintedHorizontalEdges(): IntRange? {
+        horizontalEdges?.let { return it }
+        val patch = drawable ?: return null
+        val area = patch.bounds
+        if (area.isEmpty) return null
+        val strip = Bitmap.createBitmap(area.width(), 1, Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = Canvas(strip)
+            canvas.translate(-area.left.toFloat(), -area.centerY().toFloat())
+            patch.draw(canvas)
+            val first = (0 until strip.width).firstOrNull { Color.alpha(strip.getPixel(it, 0)) >= 128 }
+            val last = (strip.width - 1 downTo 0).firstOrNull { Color.alpha(strip.getPixel(it, 0)) >= 128 }
+            return if (first == null || last == null) null
+            else ((area.left + first)..(area.left + last + 1)).also { horizontalEdges = it }
+        } finally {
+            strip.recycle()
+        }
     }
 
     override fun setAlpha(alpha: Int) {}

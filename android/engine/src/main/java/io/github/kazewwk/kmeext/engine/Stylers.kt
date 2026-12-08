@@ -19,6 +19,8 @@ import android.widget.ImageView
 import android.widget.TextView
 import io.github.kazewwk.kmeext.render.AvatarStyler as RenderAvatarStyler
 import io.github.kazewwk.kmeext.render.BackgroundLayerView
+import io.github.kazewwk.kmeext.render.BubbleFill
+import io.github.kazewwk.kmeext.render.BubbleSpec
 import io.github.kazewwk.kmeext.render.CornerRadii
 import io.github.kazewwk.kmeext.render.GlassDrawable
 import io.github.kazewwk.kmeext.render.GlassTier
@@ -26,7 +28,20 @@ import io.github.kazewwk.kmeext.render.RenderBudget
 import io.github.kazewwk.kmeext.theme.model.*
 import kotlin.math.roundToInt
 
-class BubbleStyler internal constructor(private val styles: VisualStyles, private val theme: ThemeModel) {
+class BubbleStyler internal constructor(
+    private val styles: VisualStyles, private val theme: ThemeModel, private val dark: Boolean = false,
+) {
+    private val stickerLayout = KmeerStickerLayout(styles)
+
+    private fun withDarkPatch(spec: BubbleSpec): BubbleSpec {
+        if (!dark) return spec
+        val hue = theme.color("primary") ?: theme.color("surface") ?: theme.color("accent") ?: ThemeColor(0xff242934.toInt())
+        val tone = ColorContrast.withHsl(hue, .18, .16).argb or 0xff000000.toInt()
+        fun shade(fill: BubbleFill?) =
+            if (fill is BubbleFill.Patch) fill.copy(darkBody = tone) else fill
+        return spec.copy(fill = checkNotNull(shade(spec.fill)), pressed = shade(spec.pressed))
+    }
+
     fun apply(view: View, self: Boolean, text: TextView? = null, reply: TextView? = null, links: TextView? = text,
               preserveHostPadding: Boolean = false) {
         restore(view, text, reply, links)
@@ -53,9 +68,13 @@ class BubbleStyler internal constructor(private val styles: VisualStyles, privat
         val skin = (if (self) set.self else set.peer) ?: return false
         val budget = styles.budget ?: return false
         val spec = styles.mapper.bubble(skin, budget) ?: return false
-        return styles.bubble(view, spec.copy(kmeerMargin = styles.mapper.insets(margins), pressed = null),
-            imageDim = skin.imageDim, preserveHostPadding = true)
+        val mapped = withDarkPatch(spec.copy(kmeerMargin = styles.mapper.insets(margins), pressed = null))
+        return styles.bubble(view, mapped, imageDim = skin.imageDim, preserveHostPadding = true)
     }
+
+    /** Call after layout, before sampling the text backdrop. True requests another layout pass. */
+    fun avoidKmeerSticker(bubble: View, labels: List<View>, paddingOwner: View = bubble): Boolean =
+        stickerLayout.avoid(bubble, labels, paddingOwner)
 
     private val hostLayout by lazy {
         fun normalize(bubble: BubbleStyle?) = bubble?.copy(radius = bubble.radius ?: 16f, padding = null)
