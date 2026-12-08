@@ -245,7 +245,7 @@ internal class KmeerRenderReference(
         if (module !in setOf("hana", "scarlet", "amai")) {
             val background = if (row.pinned) rawDrawable("home_item_bg_top") ?: drawable(item?.pinnedBackground)
                 else rawDrawable("home_item_bg_untop") ?: drawable(item?.card?.background ?: item?.background)
-            val inset = if (module == "breeze") 0 else dp(18)
+            val inset = if (module == "breeze") dp(15) else dp(18)
             fill.place(View(page.activity).apply { this.background = background }, start = inset, end = inset)
         }
         fill.setPadding(0, 0, 0, 0)
@@ -306,12 +306,14 @@ internal class KmeerRenderReference(
                 setMargins(dp(2), dp(4), dp(2), dp(4))
             })
         }
-        unread?.let { badge ->
-            badge.apply {
-                val muted = contentDescription == "免打扰"
-                val slot = if (muted) "home_item_tipsbg_ql" else "home_item_tipsbg_sl"
+        unread?.let { nativeBadge ->
+            val muted = nativeBadge.contentDescription == "免打扰"
+            val slot = if (muted) "home_item_tipsbg_ql" else "home_item_tipsbg_sl"
+            val textSlot = if (muted) "home_item_tipstextcolor_ql" else "home_item_tipstextcolor_sl"
+            val badge = label(nativeBadge.text.toString(), 11f, ink(textSlot, Color.WHITE)).apply {
+                gravity = Gravity.CENTER
+                includeFontPadding = false
                 background = page.rounded(ink(slot, if (muted) 0xffadc9ff.toInt() else 0xfff69090.toInt()), 9)
-                setTextColor(ink(if (muted) "home_item_tipstextcolor_ql" else "home_item_tipstextcolor_sl", Color.WHITE))
             }
             subtitle.addView(badge, LinearLayout.LayoutParams(dp(33), dp(20)).apply { leftMargin = dp(2) })
         }

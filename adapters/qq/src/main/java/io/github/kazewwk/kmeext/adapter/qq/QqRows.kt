@@ -31,6 +31,7 @@ import io.github.kazewwk.kmeext.theme.model.Background
 import io.github.kazewwk.kmeext.theme.model.BadgeStyle
 import io.github.kazewwk.kmeext.theme.model.TagStyle
 import io.github.kazewwk.kmeext.theme.model.IconSpec
+import io.github.kazewwk.kmeext.theme.model.Insets
 import io.github.kazewwk.kmeext.theme.model.ThemeModel
 import io.github.kazewwk.kmeext.theme.model.StateValue
 import io.github.kazewwk.kmeext.theme.model.VisualState
@@ -228,7 +229,11 @@ internal class QqRows(private val runtime: QqRuntime) {
             runtime.assets()?.snapshot?.light?.model?.components?.listItem
         } else null
         val lightShape = rowBackground(lightItem)?.forState(VisualState.NORMAL) as? Background.Image
-        val inset = if (lightItem?.card != null) lightItem.card?.inset else item?.card?.inset
+        val authorInset = if (lightItem?.card != null) lightItem.card?.inset else item?.card?.inset
+        val inset = authorInset ?: if (kmeer && replacement != null && replacement != Background.None) {
+            val side = if (module == "breeze") 15f else 18f
+            Insets(side, 0f, side, 0f)
+        } else null
         val rowSurface = (pageCard ?: replacement?.takeUnless { it == Background.None })?.let {
             val material = if (pageCard != null && theme.dark) model.color("surface")?.let { color -> Background.Color(color) } else it
             runtime.qqTitleSurfaceColor(card, material, theme.dark).also { color -> rowSurfaces[row] = color }
@@ -263,7 +268,7 @@ internal class QqRows(private val runtime: QqRuntime) {
                     styler.backgroundDrawable(card, if (inset != null) io.github.kazewwk.kmeext.render.InsetCardDrawable(
                         artwork, Rect((inset.left * density).roundToInt(), (inset.top * density).roundToInt(),
                             (inset.right * density).roundToInt(), (inset.bottom * density).roundToInt())) else artwork)
-                } else styler.background(card, fill, model.tokens.radius["card"] ?: 0f, item?.card?.inset)
+                } else styler.background(card, fill, model.tokens.radius["card"] ?: 0f, inset)
                 val themedDarkDivider = theme.dark && item?.divider?.color != null && lightShape == null
                 if (pageCard != null || replacement != Background.None && item?.card?.background != null && !themedDarkDivider) {
                     for (divider in children.filter { it.isQqRowDivider(card) }) {
@@ -577,10 +582,10 @@ internal class QqRows(private val runtime: QqRuntime) {
     private fun badgeIsQuiet(view: View) = muted[view] ?: (view.label() in setOf("免打扰", "Muted"))
 
     private fun badgePigment(view: View, style: BadgeStyle?, quiet: Boolean, kmeer: Boolean): Pair<Int?, Int?> {
-        val main = style?.color
-        val bg = (if (quiet) style?.mutedColor ?: main else main)?.colorFor(view)
-            ?: (if (quiet) 0xffadc9ff.toInt() else 0xfff69090.toInt()).takeIf { kmeer }
-        val ink = (if (quiet) style?.mutedTextColor ?: style?.textColor else style?.textColor)?.colorFor(view)
+        val fill = if (quiet) style?.mutedColor ?: style?.color.takeUnless { kmeer } else style?.color
+        val bg = fill?.colorFor(view) ?: (if (quiet) 0xffadc9ff.toInt() else 0xfff69090.toInt()).takeIf { kmeer }
+        val text = if (quiet) style?.mutedTextColor ?: style?.textColor.takeUnless { kmeer } else style?.textColor
+        val ink = text?.colorFor(view)
         return bg to if (bg != null && kmeer) qqReadableColor(ink ?: Color.WHITE, bg) else ink
     }
 

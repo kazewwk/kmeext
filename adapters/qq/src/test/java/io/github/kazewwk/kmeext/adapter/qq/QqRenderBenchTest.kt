@@ -1140,6 +1140,7 @@ class QqRenderBenchTest {
             val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
             Host(temp.root, resolver.resolve("kmeer.compat.usagi")).use { host ->
                 val lightGeometry = mutableMapOf<String, List<Int>>()
+                val lightRows = mutableMapOf<String, List<Int>>()
                 for (dark in listOf(false, true)) {
                     RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
                     for (module in listOf("usagi", "ocha", "hana")) {
@@ -1155,8 +1156,18 @@ class QqRenderBenchTest {
                             val bounds = listOf(viewport.qqWindowY(), viewport.height, row.row.height,
                                 avatar[0], avatar[1], row.avatar.width, row.avatar.height)
                             val scene = "$module-$state"
-                            if (dark) assertEquals("$scene light and dark geometry", lightGeometry.getValue(scene), bounds)
-                            else lightGeometry[scene] = bounds
+                            val rowOutline = rowSilhouette(row.fill)
+                            if (dark) {
+                                assertEquals("$scene light and dark geometry", lightGeometry.getValue(scene), bounds)
+                                val lightOutline = lightRows.getValue(scene)
+                                assertEquals("$scene outline samples", lightOutline.size, rowOutline.size)
+                                for ((light, current) in lightOutline.zip(rowOutline)) {
+                                    assertTrue("$scene light and dark card edges", kotlin.math.abs(light - current) <= fixture.dp(1))
+                                }
+                            } else {
+                                lightGeometry[scene] = bounds
+                                lightRows[scene] = rowOutline
+                            }
                             val mode = if (dark) "dark" else "light"
                             val key = "home-$module-$state-$mode"
                             val reference = host.newFixture("home-n5", dark)
@@ -1193,6 +1204,27 @@ class QqRenderBenchTest {
                     }
                 }
             }
+        }
+    }
+
+    private fun rowSilhouette(view: View): List<Int> {
+        val drawable = view.background ?: return emptyList()
+        val width = view.width
+        val height = view.height
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val oldBounds = android.graphics.Rect(drawable.bounds)
+        try {
+            drawable.setBounds(0, 0, width, height)
+            drawable.draw(Canvas(bitmap))
+            return listOf(height / 4, height / 2, height * 3 / 4).flatMap { y ->
+                val pixels = 0 until width
+                val first = pixels.firstOrNull { Color.alpha(bitmap.getPixel(it, y)) >= 64 } ?: -1
+                val last = pixels.lastOrNull { Color.alpha(bitmap.getPixel(it, y)) >= 64 } ?: -1
+                listOf(first, last)
+            }
+        } finally {
+            drawable.bounds = oldBounds
+            bitmap.recycle()
         }
     }
 
