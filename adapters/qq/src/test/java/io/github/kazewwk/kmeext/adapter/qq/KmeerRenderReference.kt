@@ -34,6 +34,7 @@ import io.github.kazewwk.kmeext.theme.model.ScaleMode
 import io.github.kazewwk.kmeext.theme.model.ScrollAnchor
 import io.github.kazewwk.kmeext.theme.model.VisualState
 import android.text.TextUtils
+import kotlin.math.roundToInt
 
 /**
  * Independent, static assembly from NTHomeBG, HomeMarginTop, NTHomeView, NTHomeCutListView,
@@ -603,13 +604,11 @@ internal class KmeerRenderReference(
 
     private fun contacts() {
         val geometry = homeGeometry()
-        val native = page.root.tree().firstOrNull { it is com.tencent.mobileqq.activity.contacts.base.HeaderScrollView }
-            ?: return
-        val list = native.tree().filterIsInstance<androidx.recyclerview.widget.RecyclerView>().firstOrNull() ?: return
-        val labels = (0 until list.childCount).map(list::getChildAt).filterIsInstance<TextView>()
-        val avatars = (0 until list.childCount).map(list::getChildAt).filterIsInstance<ImageView>()
         page.nativeHome().visibility = View.GONE
         page.root.setBackgroundColor(Color.WHITE)
+        page.root.place(label("联系人", 22f, 0xff444444.toInt()), h = dp(50), start = dp(18))
+        page.root.place(label("+", 24f, 0xff444444.toInt()).apply { gravity = Gravity.CENTER },
+            w = dp(48), h = dp(48), end = dp(12), gravity = Gravity.TOP or Gravity.END)
         val start = geometry.statusBar + dp(50) + when (geometry.module) {
             "hana" -> dp(40)
             "amai" -> dp(55)
@@ -630,28 +629,58 @@ internal class KmeerRenderReference(
             })
             topCard.place(art("lxr_top_ico_$slot"), dp(40), dp(40), start = dp(20),
                 gravity = Gravity.CENTER_VERTICAL or Gravity.START)
-            topCard.place(label(caption, 16f, topInk), start = dp(60), end = dp(60))
+            topCard.place(label(caption, 16f, topInk), start = dp(60), end = dp(65))
             topCard.place(art("lxr_top_ico_right"), dp(40), dp(40), end = dp(20),
                 gravity = Gravity.CENTER_VERTICAL or Gravity.END)
         }
         stack.addView(View(page.activity), LinearLayout.LayoutParams(1, dp(15)))
+        val pane = FrameLayout(page.activity).apply { tag = "kmeer-contacts-viewport" }
+        stack.addView(pane, LinearLayout.LayoutParams(-1, -1).apply { bottomMargin = dp(50) })
+        val entries = LinearLayout(page.activity).apply { orientation = LinearLayout.VERTICAL }
+        // The 50dp wrapper provides space without an initialized fading mask.
+        pane.place(entries, h = -2)
+
         val rowSlot = when (geometry.module) {
             "rrine" -> "home_item_bg_top"
             "usagi", "ocha", "breeze" -> "home_item_bg_untop"
             else -> null
         }
-        labels.firstOrNull()?.let { filter ->
-            list.removeView(filter)
-            filter.setTextColor(ink("lxr_item_textcolor", 0xff444444.toInt()))
-            stack.addView(filter, LinearLayout.LayoutParams(-1, dp(56)).apply { leftMargin = dp(18) })
+        val rowInk = ink("lxr_item_textcolor", 0xff444444.toInt())
+        val rows = page.contactRows.filter { item ->
+            if (page.contactGroups) item.kind == QqContactRowKind.GROUP || item.kind == QqContactRowKind.INACTIVE ||
+                item.name.text.toString() == "我的群聊"
+            else item.kind == QqContactRowKind.FRIEND || item.name.text.toString() == "我的好友"
         }
-        labels.drop(1).zip(avatars).forEach { (name, avatar) ->
-            list.removeView(avatar)
+        for (item in rows) {
             val row = FrameLayout(page.activity).apply { tag = "kmeer-contact-row" }
-            stack.addView(row, LinearLayout.LayoutParams(-1, dp(80)))
-            if (rowSlot != null) row.place(card(rowSlot, "kmeer-contact-card"), start = dp(15))
-            row.place(avatar, dp(42), dp(42), start = dp(20), gravity = Gravity.START or Gravity.CENTER_VERTICAL)
-            row.place(label(name.text.toString(), 16f, ink("lxr_item_textcolor", 0xff444444.toInt())), start = dp(76))
+            val text = item.name.text.toString()
+            when (item.kind) {
+                QqContactRowKind.HEADING -> {
+                    row.tag = "kmeer-contact-group"
+                    entries.addView(row, LinearLayout.LayoutParams(-1, dp(54)))
+                    row.place(label(text, 16f, rowInk), start = dp(20 + 32), end = dp(20))
+                }
+                QqContactRowKind.INACTIVE -> {
+                    entries.addView(row, LinearLayout.LayoutParams(-1, dp(56)))
+                    row.place(label(text, 17f, 0xfff57882.toInt()).apply { gravity = Gravity.CENTER })
+                }
+                else -> {
+                    entries.addView(row, LinearLayout.LayoutParams(-1, dp(80)))
+                    if (rowSlot != null) row.place(card(rowSlot, "kmeer-contact-card"), start = dp(30), end = dp(30))
+                    item.avatar?.let { avatar ->
+                        (avatar.parent as? ViewGroup)?.removeView(avatar)
+                        if (item.kind == QqContactRowKind.FRIEND) {
+                            row.place(avatar, dp(40), dp(40), start = dp(15 + 36), top = (20.5f * density).roundToInt())
+                        } else {
+                            row.place(avatar, dp(40), dp(40), start = dp(15 + 32),
+                                gravity = Gravity.START or Gravity.CENTER_VERTICAL)
+                        }
+                    }
+                    if (item.kind == QqContactRowKind.FRIEND) {
+                        row.place(label(text, 16f, rowInk), h = dp(24), start = dp(15 + 88), end = dp(30), top = dp(27))
+                    } else row.place(label(text, 16f, rowInk), start = dp(15 + 32 + 40 + 12), end = dp(30))
+                }
+            }
         }
     }
 

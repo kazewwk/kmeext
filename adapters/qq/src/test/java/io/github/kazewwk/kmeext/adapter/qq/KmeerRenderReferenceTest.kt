@@ -241,7 +241,7 @@ class KmeerRenderReferenceTest {
             assertEquals(page.dp(70), top.height)
             val row = page.tagged("kmeer-contact-row")
             assertEquals(page.dp(80), row.height)
-            assertEquals(page.dp(15), page.tagged("kmeer-contact-card").left)
+            assertEquals(page.dp(30), page.tagged("kmeer-contact-card").left)
             assertEquals(0xff444444.toInt(), row.tree().filterIsInstance<TextView>().first().currentTextColor)
         }
         render("hana", "channel") { page ->

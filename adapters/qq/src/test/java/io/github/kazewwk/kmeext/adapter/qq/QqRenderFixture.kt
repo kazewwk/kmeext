@@ -249,21 +249,110 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
         }
     }
 
-    private fun contacts(page: FrameLayout) {
-        val header = HeaderScrollView(activity).apply { setBackgroundColor(paper) }
-        page.put(header)
-        header.put(text("联系人", 22f), height = 60, start = 18)
-        header.put(text("新朋友      群通知", 16f), height = 50, top = 60, start = 18)
-        val pager = ContactsViewPager(activity).apply { setBackgroundColor(paper) }
-        val recycler = RecyclerView(activity)
-        pager.put(recycler)
-        header.put(pager, top = 118)
-        recycler.put(text("好友      群聊      分组", 16f), height = 56, start = 18)
-        repeat(7) { index ->
-            recycler.put(avatar(index), 42, 42, top = 64 + 62 * index, start = 18)
-            recycler.put(text(listOf("春山", "松果", "柏舟", "雾岛", "白露", "银杏", "飞鸟")[index], 16f),
-                height = 62, top = 54 + 62 * index, start = 76)
+    data class ContactRow(val kind: QqContactRowKind, val view: ViewGroup, val name: TextView, val avatar: ImageView? = null)
+
+    val contactRows = mutableListOf<ContactRow>()
+    var contactGroups = false
+        private set
+    private var friendList: View? = null
+    private var groupList: View? = null
+    var contactTabs: ViewGroup? = null
+        private set
+
+    fun showContactGroups(groups: Boolean) {
+        contactGroups = groups
+        friendList?.visibility = if (groups) View.GONE else View.VISIBLE
+        groupList?.visibility = if (groups) View.VISIBLE else View.GONE
+        contactTabs?.let {
+            it.getChildAt(0).isSelected = !groups
+            it.getChildAt(1).isSelected = groups
         }
+    }
+
+    private fun contacts(page: FrameLayout) {
+        title = text("联系人", 22f)
+        page.put(checkNotNull(title), height = 50, start = 18)
+        val add = text("+", 24f).apply {
+            gravity = Gravity.CENTER
+            contentDescription = "添加好友"
+            setOnClickListener { lastClickedHostControl = "添加好友" }
+        }
+        page.put(add, 48, 48, end = 12, gravity = Gravity.TOP or Gravity.END)
+        val header = HeaderScrollView(activity).apply { setBackgroundColor(paper) }
+        page.put(header, top = 50)
+        val column = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        header.put(column)
+
+        val nativeHeader = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(nativeHeader, LinearLayout.LayoutParams(-1, -2))
+        for (label in listOf("新朋友", "群通知")) {
+            val action = FrameLayout(activity).apply { setOnClickListener { lastClickedHostControl = label } }
+            action.put(text(label, 16f), start = 16)
+            nativeHeader.addView(action, LinearLayout.LayoutParams(-1, dp(56)))
+        }
+        val tabContainer = FrameLayout(activity).apply { setBackgroundColor(secondary) }
+        column.addView(tabContainer, LinearLayout.LayoutParams(-1, -2))
+        val tabs = com.tencent.biz.qui.quipagetabbar.QUIPageTabBar(activity)
+        contactTabs = tabs
+        tabContainer.put(tabs, height = 56)
+        listOf("分组", "群聊").forEachIndexed { index, label ->
+            val tab = text(label, 16f).apply {
+                contentDescription = label
+                gravity = Gravity.CENTER
+                setOnClickListener {
+                    showContactGroups(index == 1)
+                    lastClickedHostControl = label
+                }
+            }
+            tabs.addView(tab, LinearLayout.LayoutParams(0, -1, 1f))
+        }
+
+        val pager = ContactsViewPager(activity).apply { setBackgroundColor(paper) }
+        column.addView(pager, LinearLayout.LayoutParams(-1, 0, 1f))
+        fun list(kind: QqContactRowKind, names: List<String>): View {
+            val viewport = RecyclerView(activity)
+            val stack = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+            viewport.put(stack)
+            val heading = FrameLayout(activity).apply { setBackgroundColor(secondary) }
+            val headingLabel = text(if (kind == QqContactRowKind.FRIEND) "我的好友" else "我的群聊", 16f)
+            heading.put(headingLabel, start = 32)
+            stack.addView(heading, LinearLayout.LayoutParams(-1, dp(54)))
+            contactRows += ContactRow(QqContactRowKind.HEADING, heading, headingLabel)
+            names.forEachIndexed { index, name ->
+                val row = FrameLayout(activity).apply {
+                    setBackgroundColor(paper)
+                    setOnClickListener { lastClickedHostControl = name }
+                }
+                val head = avatar(index)
+                val label = text(name, 16f)
+                if (kind == QqContactRowKind.FRIEND) {
+                    row.put(head, 40, 40, start = 16)
+                    (head.layoutParams as FrameLayout.LayoutParams).topMargin = (10.5f * activity.resources.displayMetrics.density).roundToInt()
+                    row.put(label, height = 24, start = 68, top = 17)
+                } else {
+                    row.put(head, 40, 40, start = 16, gravity = Gravity.START or Gravity.CENTER_VERTICAL)
+                    row.put(label, height = 26, start = 84, gravity = Gravity.START or Gravity.CENTER_VERTICAL)
+                }
+                stack.addView(row, LinearLayout.LayoutParams(-1, dp(60)))
+                contactRows += ContactRow(kind, row, label, head)
+            }
+            if (kind == QqContactRowKind.GROUP) {
+                val footer = FrameLayout(activity).apply {
+                    setBackgroundColor(secondary)
+                    setOnClickListener { lastClickedHostControl = "展示最近不活跃的群" }
+                }
+                val caption = text("展示最近不活跃的群", 17f)
+                footer.put(caption, width = -2, height = 56, start = 32)
+                stack.addView(footer, LinearLayout.LayoutParams(-1, dp(56)))
+                contactRows += ContactRow(QqContactRowKind.INACTIVE, footer, caption)
+            }
+            pager.put(viewport)
+            return viewport
+        }
+
+        friendList = list(QqContactRowKind.FRIEND, listOf("春山", "松果", "柏舟", "雾岛"))
+        groupList = list(QqContactRowKind.GROUP, listOf("城市漫步", "天文社", "读书会"))
+        showContactGroups(false)
     }
 
     private fun channel(page: FrameLayout) {

@@ -35,7 +35,9 @@ internal class QqChrome(private val runtime: QqRuntime) {
     private val surfaces = QqChromeSurfaces(runtime)
     private val homeMisc = QqHomeMisc()
     private val contactImages = QqDrawableOverrides()
+    private val contactsChrome = QqContactsChrome(runtime)
     private val contactColors = QqRowColors()
+    private val contactRows = WeakHashMap<View, QqContactRowKind>()
     private val overlays = QqSlotOverlays()
     private val themedRefresh = WeakHashMap<View, Boolean>()
     private val paintingRefresh = ThreadLocal<Boolean>()
@@ -130,7 +132,12 @@ internal class QqChrome(private val runtime: QqRuntime) {
                 },
                 after = { call, value ->
                     val row = value as? View ?: call.args.getOrNull(convert) as? View
-                    if (row != null) contactRow(row, key.endsWith("Header") || key.endsWith("Group"))
+                    if (row != null) contactRow(row, when {
+                        row.qqInactiveGroupRow() -> QqContactRowKind.INACTIVE
+                        key == "friendChild" -> QqContactRowKind.FRIEND
+                        key == "troopChild" -> QqContactRowKind.GROUP
+                        else -> QqContactRowKind.HEADING
+                    })
                     value
                 },
             ))
@@ -446,6 +453,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
     fun restoreContacts(activity: Activity) {
         contactImages.restore(activity)
         contactColors.restore(activity)
+        contactsChrome.restore(activity)
     }
 
     private fun drawable(view: View, style: StateValue<AssetRef>): Drawable? {
@@ -492,6 +500,16 @@ internal class QqChrome(private val runtime: QqRuntime) {
         if (revealWallpaper) signals.contactBackdrops.forEach {
             contactImages.override(it, ColorDrawable(Color.TRANSPARENT), image = true)
         }
+        if (theme.model.layout["main"]?.kmeerModule != null) {
+            if (runtime.allowsWallpaper(activity)) {
+                ctx.style(activity, Feature.COMPONENTS) { styler -> contactsChrome.apply(activity, signals, theme, styler) }
+                val pager = signals.contactsPager
+                contactRows.entries.map { it.key to it.value }.forEach { (row, kind) ->
+                    if (row.isAttachedToWindow && row.parents().any { it === pager }) contactRow(row, kind)
+                }
+            } else contactsChrome.restore(activity)
+            return
+        }
         val card = signals.contactTopCard ?: return
         style(card) { stylers ->
             stylers.components.contactTopCard(card)
@@ -503,18 +521,32 @@ internal class QqChrome(private val runtime: QqRuntime) {
         }
     }
 
-    private fun contactRow(row: View, header: Boolean) {
+    private fun contactRow(row: View, kind: QqContactRowKind) {
         val activity = row.context.activity() ?: return
-        val model = runtime.theme(activity)?.model ?: return
+        val theme = runtime.theme(activity) ?: return
+        val model = theme.model
+        if (model.layout["main"]?.kmeerModule != null) {
+            contactRows[row] = kind
+            if (ctx.pages.page(activity).key == "contacts" && runtime.allowsWallpaper(activity)) {
+                style(row) { styler ->
+                    row.tree().forEach { child ->
+                        contactColors.restore(child)
+                        styler.components.restore(child)
+                    }
+                    runtime.styleKmeerContactRow(row, kind, theme, contactColors, styler)
+                }
+            }
+            return
+        }
+        val header = kind == QqContactRowKind.HEADING
         val spec = model.components.contacts ?: return
         val layout = model.layout["contacts"]
-        val module = model.layout["main"]?.kmeerModule
-        val rowHeight = layout?.contactRowHeight ?: 80f.takeIf { module != null }
-        val cardInset = layout?.contactCardInset ?: 15f.takeIf { module in setOf("usagi", "ocha", "breeze", "rrine") }
+        val rowHeight = layout?.contactRowHeight
+        val cardInset = layout?.contactCardInset
         style(row) { styler ->
             if (header) {
                 styler.components.restore(row)
-                val inset = layout?.contactGroupInset ?: 20f.takeIf { module != null }
+                val inset = layout?.contactGroupInset
                 if (inset != null && ctx.features.allows(Feature.LAYOUT)) qqContactGroupInset(row, inset, styler)
             } else {
                 styler.components.card(row)

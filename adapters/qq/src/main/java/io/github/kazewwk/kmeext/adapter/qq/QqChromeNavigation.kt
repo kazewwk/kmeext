@@ -49,10 +49,17 @@ internal fun Activity.qqDrawerRoute(role: String): QqNavigationAction? = when (r
     else -> null
 }
 
-private fun Activity.qqCreateGroup(): QqNavigationAction? = runCatching {
-    val fragment = classLoader.loadClass("${QqFinders.MOBILE}.troop.createNewTroop.NewTroopCreateFragmentV2")
+internal fun Activity.qqContactsRoute(group: Boolean): QqNavigationAction? =
+    if (group) qqPublicFragment("troop.troopnotification.fragment.TroopNotificationListFragment")
+    else route(Intent().setClassName(packageName, "${QqFinders.MOBILE}.newfriend.ui.activity.NewFriendActivity"))
+
+private fun Activity.qqCreateGroup(): QqNavigationAction? =
+    qqPublicFragment("troop.createNewTroop.NewTroopCreateFragmentV2")
+
+private fun Activity.qqPublicFragment(name: String): QqNavigationAction? = runCatching {
+    val fragment = classLoader.loadClass("${QqFinders.MOBILE}.$name")
     val host = classLoader.loadClass("${QqFinders.MOBILE}.activity.QPublicFragmentActivity")
-    val method = host.getMethod("start", android.content.Context::class.java, Intent::class.java, Class::class.java)
+    val method = host.getMethod("start", Context::class.java, Intent::class.java, Class::class.java)
     if (!Modifier.isStatic(method.modifiers)) return null
     QqNavigationAction.HostMethod(method) { activity ->
         runCatching { method.invoke(null, activity, Intent(), fragment) }.getOrNull()

@@ -73,6 +73,7 @@ import java.lang.reflect.Executable
 import java.lang.reflect.Method
 import java.time.Duration
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = QqLiveChatTest.QqApplication::class, qualifiers = "w411dp-h891dp-xxhdpi",
@@ -1423,6 +1424,127 @@ class QqRenderBenchTest {
         }
     }
 
+    @Test fun contactsKeepNativeSwitchingAndMatchRowGeometryN6() = withThemes { loaded ->
+        val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
+        Host(temp.root, resolver.resolve("kmeer.compat.ocha")).use { host ->
+            for (module in bases) {
+                val theme = resolver.resolve("kmeer.compat.$module")
+                host.publish(theme)
+                val fixture = host.show("contacts", false)
+                host.awaitArtwork()
+                val content = host.activity.findViewById<View>(android.R.id.content)
+                val signals = QqViewSignals(host.activity)
+                val pager = checkNotNull(signals.contactsPager)
+                assertEquals(fixture.dp(50), pager.paddingBottom)
+                val tabs = checkNotNull(fixture.contactTabs)
+                assertEquals(fixture.dp(48), tabs.height)
+                val barFill = tabs.background
+                assertTrue(barFill == null || barFill is android.graphics.drawable.ColorDrawable && Color.alpha(barFill.color) == 0)
+                tap(content, checkNotNull(content.control("添加好友")))
+                assertEquals("添加好友", fixture.lastClickedHostControl)
+                val friend = fixture.contactRows.first { it.kind == QqContactRowKind.FRIEND }
+                val group = fixture.contactRows.first { it.kind == QqContactRowKind.GROUP }
+                val heading = fixture.contactRows.first { it.kind == QqContactRowKind.HEADING }
+                val inactive = fixture.contactRows.first { it.kind == QqContactRowKind.INACTIVE }
+                assertEquals(fixture.dp(20), heading.view.paddingStart)
+                assertEquals(fixture.dp(20), heading.view.paddingEnd)
+                assertEquals(fixture.dp(80), friend.view.height)
+                assertEquals(fixture.dp(15), friend.view.paddingStart)
+                assertEquals(fixture.dp(30), friend.view.paddingEnd)
+                val avatar = checkNotNull(friend.avatar)
+                val friendOffsets = avatar.layoutParams as android.view.ViewGroup.MarginLayoutParams
+                assertEquals(fixture.dp(36), friendOffsets.leftMargin)
+                assertEquals((20.5f * avatar.resources.displayMetrics.density).roundToInt(), friendOffsets.topMargin)
+                assertEquals(fixture.dp(88), (friend.name.layoutParams as android.view.ViewGroup.MarginLayoutParams).leftMargin)
+                val needsCard = module in setOf("ocha", "usagi", "rrine", "breeze")
+                assertEquals("$module row artwork", needsCard, rowSilhouette(friend.view).any { it >= 0 })
+                val card = checkNotNull(content.findViewWithTag<View>("kmeext-contact-entry-friends"))
+                assertEquals(fixture.dp(70), card.height)
+                assertEquals(fixture.dp(15), card.left)
+                val headerSpace = qqContactHeaderSpace(module, 0, content.width,
+                    content.resources.displayMetrics.density).toInt()
+                assertEquals("$module header spacer", headerSpace + content.qqStatusBarHeight() +
+                    if (module == "ocha") fixture.dp(15) else 0, card.qqWindowY() - content.qqWindowY())
+                assertEquals(fixture.dp(40), (card as ViewGroup).getChildAt(0).width)
+                tap(content, card)
+                assertEquals("新朋友", fixture.lastClickedHostControl)
+                val notifications = checkNotNull(content.findViewWithTag<View>("kmeext-contact-entry-groups"))
+                tap(content, notifications)
+                assertEquals("群通知", fixture.lastClickedHostControl)
+                tap(content, tabs.getChildAt(1))
+                host.awaitArtwork()
+                assertTrue(fixture.contactGroups && group.view.isShown)
+                assertEquals("群聊", fixture.lastClickedHostControl)
+                assertEquals(fixture.dp(80), group.view.height)
+                assertEquals(fixture.dp(32), (group.avatar?.layoutParams as android.view.ViewGroup.MarginLayoutParams).leftMargin)
+                assertEquals(android.view.Gravity.CENTER, inactive.name.gravity)
+                tap(content, group.view)
+                assertEquals(group.name.text.toString(), fixture.lastClickedHostControl)
+                tap(content, tabs.getChildAt(0))
+                host.awaitArtwork()
+                assertTrue(!fixture.contactGroups && friend.view.isShown)
+                assertEquals("分组", fixture.lastClickedHostControl)
+                host.assertNoHostErrors("$module contacts")
+            }
+        }
+    }
+
+    @Test fun captureContactsN6() {
+        assumeTrue("Run the N6 QQ contacts captures", phase == "after" && suffix == "qqnav")
+        val originals = KmeerReferenceAssets(File(checkNotNull(System.getProperty("kmeext.qq.referenceDir"))))
+        val output = File(checkNotNull(System.getProperty("kmeext.qq.shotDirectory"))).apply { mkdirs() }
+        withThemes { loaded ->
+            val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
+            Host(temp.root, resolver.resolve("kmeer.compat.ocha")).use { host ->
+                val cases = listOf("ocha" to false, "hana" to false, "rrine" to false, "ocha" to true)
+                var lightTeaGeometry: List<Int>? = null
+                for ((module, dark) in cases) {
+                    RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
+                    val theme = resolver.resolve("kmeer.compat.$module")
+                    host.publish(theme)
+                    val fixture = host.show("contacts", dark)
+                    host.awaitArtwork(650)
+                    val content = host.activity.findViewById<View>(android.R.id.content)
+                    val groups = module == "ocha"
+                    if (groups) {
+                        tap(content, checkNotNull(fixture.contactTabs).getChildAt(1))
+                        host.awaitArtwork()
+                        assertTrue(fixture.contactGroups)
+                        val row = fixture.contactRows.first { it.kind == QqContactRowKind.GROUP }
+                        val avatar = checkNotNull(row.avatar)
+                        val shape = listOf(row.view.width, row.view.height, avatar.left, avatar.top,
+                            avatar.width, avatar.height) + rowSilhouette(row.view)
+                        if (dark) {
+                            val light = checkNotNull(lightTeaGeometry)
+                            assertEquals(light.size, shape.size)
+                            for (i in light.indices) {
+                                assertTrue("Tea contacts item bounds", kotlin.math.abs(light[i] - shape[i]) <= fixture.dp(1))
+                            }
+                        } else lightTeaGeometry = shape
+                    }
+                    val reference = host.newFixture("contacts", dark)
+                    reference.showContactGroups(groups)
+                    val source = originals.source(module, "Kmeer $module", qhd = true)
+                    KmeerRenderReference(theme, theme.view(HostTarget.QQ, dark), reference, source).assemble("contacts")
+                    host.layout(reference.root, content.width, content.height)
+                    val mode = if (dark) "dark" else "light"
+                    val key = "contacts-$module-$mode"
+                    save(output.resolve("$key.png"), content, reference.root)
+                    val rows = fixture.contactRows.asSequence().filter { it.view.visibleOnScreen() }.map { it.name }
+                    val controls = sequenceOf(
+                        content.findViewWithTag<View>("kmeext-contact-entry-friends"),
+                        content.findViewWithTag<View>("kmeext-contact-entry-groups"),
+                        fixture.title,
+                        fixture.contactTabs,
+                    ).filterNotNull().flatMap { it.tree() }
+                    val audit = output.resolve("audit").apply { mkdirs() }
+                    auditQqText(audit.resolve("$key.tsv"), content, 540, (rows + controls).asIterable())
+                    host.assertNoHostErrors(key)
+                }
+            }
+        }
+    }
+
     @Test fun captureBottomNavigationN4() {
         val n4b = suffix == "qqnav-n4b"
         val n4c = suffix == "qqnav-n4c"
@@ -1647,6 +1769,9 @@ class QqRenderBenchTest {
                         "qq.list.pinned" to Conversation::class.java.getMethod("isPinned"),
                         "qq.list.draw" to androidx.recyclerview.widget.RecyclerView::class.java.getMethod("draw", Canvas::class.java),
                         "qq.contacts.listDraw" to androidx.viewpager.widget.ViewPager::class.java.getMethod("draw", Canvas::class.java),
+                        "qq.contacts.friendChild" to CONTACT_FRIEND,
+                        "qq.contacts.troopChild" to CONTACT_GROUP,
+                        "qq.contacts.friendGroup" to CONTACT_HEADING,
                     )
                     val identity = AdaptationIdentity(packageName, 17090, 0, 0, "", finderSetVersion, Engine.KMEEXT_VERSION)
                     val matches = FinderMatches(methods.mapValues { (_, method) -> method.descriptor() }, emptyMap())
@@ -1725,6 +1850,7 @@ class QqRenderBenchTest {
             activity.setContentView(fixture.root)
             settle()
             fixture.rows.forEach(::bindConversation)
+            fixture.contactRows.forEach(::bindContact)
             fixture.messages.forEach { message ->
                 val hook = backend.hooks.getValue(BIND)
                 hook.after!!.invoke(HookCall(Binder(message.row, message.self), emptyArray()), null)
@@ -1735,6 +1861,25 @@ class QqRenderBenchTest {
 
         fun bindConversation(row: QqRenderFixture.HomeRow) {
             backend.hooks.getValue(ROW_FILL).after!!.invoke(HookCall(null, arrayOf(Conversation(row.pinned), row.fill)), null)
+        }
+
+        fun bindContact(item: QqRenderFixture.ContactRow) {
+            val (method, position) = when (item.kind) {
+                QqContactRowKind.FRIEND -> CONTACT_FRIEND to 2
+                QqContactRowKind.GROUP, QqContactRowKind.INACTIVE -> CONTACT_GROUP to 3
+                QqContactRowKind.HEADING -> CONTACT_HEADING to 2
+            }
+            val args = Array<Any?>(method.parameterCount) { index ->
+                if (index == position) item.view else when (method.parameterTypes[index]) {
+                    Int::class.javaPrimitiveType -> 0
+                    Boolean::class.javaPrimitiveType -> false
+                    else -> null
+                }
+            }
+            val callbacks = backend.hooks.getValue(method)
+            val call = HookCall(ContactBinder(), args)
+            callbacks.before!!.invoke(call)
+            callbacks.after!!.invoke(call, item.view)
         }
 
         fun assertNoHostErrors(scene: String) {
@@ -1803,6 +1948,12 @@ class QqRenderBenchTest {
         }
     }
 
+    class ContactBinder {
+        fun friend(group: Int, child: Int, row: View, parent: ViewGroup, listener: View.OnClickListener): View = row
+        fun group(group: Int, child: Int, last: Boolean, row: View, parent: ViewGroup): View = row
+        fun heading(group: Int, expanded: Boolean, row: View, parent: ViewGroup): View = row
+    }
+
     class Binder(private val root: View, private val self: Boolean) {
         fun getHostView() = root
         fun handleUIState() {}
@@ -1818,6 +1969,14 @@ class QqRenderBenchTest {
     }
 
     companion object {
+        private val CONTACT_FRIEND = ContactBinder::class.java.getMethod("friend",
+            Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, View::class.java,
+            ViewGroup::class.java, View.OnClickListener::class.java)
+        private val CONTACT_GROUP = ContactBinder::class.java.getMethod("group",
+            Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType,
+            View::class.java, ViewGroup::class.java)
+        private val CONTACT_HEADING = ContactBinder::class.java.getMethod("heading",
+            Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, View::class.java, ViewGroup::class.java)
         private val ROW_FILL = RecentBackground::class.java.getMethod("bind", Conversation::class.java, View::class.java)
         private val BIND = Binder::class.java.getMethod("handleUIState")
 

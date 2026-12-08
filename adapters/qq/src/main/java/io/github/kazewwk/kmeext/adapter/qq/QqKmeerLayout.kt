@@ -4,12 +4,15 @@ package io.github.kazewwk.kmeext.adapter.qq
 import android.app.Activity
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.ColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.Shader
+import android.graphics.drawable.Drawable
 import android.view.View
 import android.view.ViewGroup
 import io.github.kazewwk.kmeext.engine.Feature
@@ -126,13 +129,16 @@ internal fun QqRuntime.homePageCard(view: View, theme: ThemeView): Background.Im
 
 internal fun ThemeView.qqContactsSurface(): SurfaceStyle {
     val contacts = model.surface("contacts")
-    if (qqLayoutPreset("contacts") == null) return contacts
     val configured = model.surfaces["contacts"]?.background
     val paletteDefault = configured is Background.Color && configured.color == model.color("background")
-    if (configured != null && !paletteDefault) return contacts
     val home = model.surface("main")
-    return if (home.background == null || home.background == Background.None) contacts
-    else contacts.copy(background = home.background, dim = home.dim ?: contacts.dim)
+    val selected = if (qqLayoutPreset("contacts") != null && (configured == null || paletteDefault) &&
+        home.background != null && home.background != Background.None) {
+        contacts.copy(background = home.background, dim = home.dim ?: contacts.dim)
+    } else contacts
+    return if (dark && model.layout["main"]?.kmeerModule != null && selected.background != null &&
+        selected.background != Background.None) selected.copy(dim = maxOf(selected.dim ?: 0f, .68f))
+    else selected
 }
 
 internal fun ThemeView.qqChannelSurface(): SurfaceStyle {
@@ -238,6 +244,7 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
     private val homeOffsets = QqHomeItemOffsets(runtime)
     private data class FadeBinding(val effect: QqListFade, val originalWillNotDraw: Boolean)
     private val fades = WeakHashMap<View, FadeBinding>()
+    private val contactWashes = WeakHashMap<View, ContactWallpaperWash>()
 
     fun hasHomeFold(activity: Activity) = controls.hasHomeFold(activity)
 
@@ -274,6 +281,8 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
         val preset = theme?.qqLayoutPreset(page).takeIf { enabled }
         val spacer = if (preset != null && page == "contacts") signals.contactsHeader ?: list else list
         val home = typed?.takeIf { enabled && page == "main" && it.kmeerModule != null && list != null }
+        val kmeerContacts = enabled && page == "contacts" && theme?.model?.layout?.get("main")?.kmeerModule != null &&
+            runtime.allowsWallpaper(activity)
         val header = signals.homeTitle.takeIf { home != null }
         val kept = listOfNotNull(list, spacer, notification, header).toSet()
         homeOffsets.keep(activity, list.takeIf { home != null && !signals.twoLevelOpen })
@@ -345,8 +354,11 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
                 spacer.getLocationInWindow(target)
                 target[1] - origin[1]
             } else 0
+            val statusInset = if (kmeerContacts && root != null) {
+                root.qqStatusBarHeight()
+            } else 0
             layouts.getOrPut(spacer) { QqViewGeometry(spacer) }.listPadding(
-                spacer, top.roundToInt() - topInRoot, ((spec?.listInset ?: 0f) * density).roundToInt(),
+                spacer, top.roundToInt() + statusInset - topInRoot, ((spec?.listInset ?: 0f) * density).roundToInt(),
             )
         }
         val collapsedHeight = if (home != null) kmeerHeight else if (enabled && (page == "main" || secondary)) {
@@ -366,10 +378,19 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
         val hideScrollBar = secondary
         if (collapsedHeight != null || layouts[list] != null || hideScrollBar || spacer === list && preset != null) {
             val binding = layouts.getOrPut(list) { QqViewGeometry(list) }
-            if (preset == null && !(page == "main" && typed != null)) binding.restorePadding(list)
+            if (!kmeerContacts && preset == null && !(page == "main" && typed != null)) binding.restorePadding(list)
             binding.collapse(list, collapsedHeight.takeUnless { page == "main" && signals.twoLevelOpen })
             binding.scrollBar(list, hide = hideScrollBar)
         } else restore(list)
+        if (kmeerContacts) layouts.getOrPut(list) { QqViewGeometry(list) }.contactBottomReserve(list, (50 * density).roundToInt())
+        val module = theme?.model?.layout?.get("main")?.kmeerModule
+        if (kmeerContacts && theme?.dark == false && module in setOf("hana", "amai", "scarlet", "ocha") &&
+            theme.qqContactsSurface().background?.let { it != Background.None } == true) {
+            val wash = contactWashes.getOrPut(list) { ContactWallpaperWash(list.dp(14), list.dp(50)) }
+            if (list.background !== wash) runtime.ctx.style(activity, Feature.BACKGROUND) {
+                it.backgroundDrawable(list, wash)
+            }
+        }
         val fade = lab.fade
         val secondaryLayout = if (secondary) QqKmeerLayoutSpec.from(theme?.layoutFields("main"), "main", density) else layout
         val resolvedHome = home?.let {
@@ -381,12 +402,14 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
         val top = when {
             home != null -> resolvedHome?.homeTop?.toFloat() ?: 0f
             page == "chat" -> fade?.chatTop?.toFloat() ?: layout.topFade ?: 0f
+            kmeerContacts -> layout.topFade ?: 0f
             page == "contacts" || secondary -> fade?.homeTop?.toFloat() ?: secondaryLayout.topFade ?: 0f
             else -> layout.topFade ?: 0f
         }
         val bottom = when {
             home != null -> resolvedHome?.homeBottom?.toFloat() ?: 0f
             page == "chat" -> fade?.chatBottom?.toFloat() ?: layout.bottomFade ?: 0f
+            kmeerContacts -> layout.bottomFade ?: 0f
             page == "contacts" || secondary -> fade?.homeBottom?.toFloat() ?: secondaryLayout.bottomFade ?: 0f
             else -> layout.bottomFade ?: 0f
         }
@@ -404,6 +427,7 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
         if (releaseControls) controls.removeFold(activity)
         homeOffsets.keep(activity, null)
         layouts.keys.toList().filter { it.context.activity() === activity }.forEach(::restore)
+        contactWashes.keys.toList().filter { it.context.activity() === activity }.forEach(contactWashes::remove)
         fades.keys.toList().filter { it.context.activity() === activity }.forEach(::restoreFade)
     }
 
@@ -421,6 +445,28 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
 // Number of standard-height rows plus the folded container's tail.
 internal fun kmeerCollapsedHeight(rows: Int, density: Float): Int = (5f * density).roundToInt() +
     rows * (80f * density).roundToInt() + (2f * density).roundToInt()
+
+/** Continues the illustrated backdrop under the contact text without creating row cards. */
+private class ContactWallpaperWash(private val ramp: Int, private val bottomSpace: Int) : Drawable() {
+    private val paint = Paint()
+
+    override fun onBoundsChange(bounds: Rect) {
+        super.onBoundsChange(bounds)
+        val height = bounds.height().coerceAtLeast(1)
+        val top = (ramp.toFloat() / height).coerceIn(0.01f, .45f)
+        val bottom = (1f - bottomSpace.toFloat() / height).coerceIn(.55f, .99f)
+        val light = 0xc9ffffff.toInt()
+        paint.shader = LinearGradient(0f, bounds.top.toFloat(), 0f, (bounds.top + height).toFloat(),
+            intArrayOf(Color.TRANSPARENT, light, light, Color.TRANSPARENT),
+            floatArrayOf(0f, top, bottom, 1f), Shader.TileMode.CLAMP)
+    }
+
+    override fun draw(canvas: Canvas) = canvas.drawRect(bounds, paint)
+    override fun setAlpha(alpha: Int) { paint.alpha = alpha; invalidateSelf() }
+    override fun setColorFilter(colorFilter: ColorFilter?) { paint.colorFilter = colorFilter }
+    @Deprecated("Translucent wallpaper wash")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+}
 
 /** Flan's two arrangements use either a screen-width offset or a fixed spacer. */
 internal fun kmeerHeaderSpace(preset: Int, page: String, width: Int, density: Float): Float =
@@ -492,6 +538,11 @@ internal class QqViewGeometry(view: View) {
         padding(view, Rect(originalPadding.left + side, maxOf(originalPadding.top, top),
             originalPadding.right + side, originalPadding.bottom))
         (view as? ViewGroup)?.clipToPadding = false
+    }
+
+    fun contactBottomReserve(view: View, bottom: Int) {
+        padding(view, Rect(view.paddingLeft, view.paddingTop, view.paddingRight, originalPadding.bottom + bottom))
+        if (view is ViewGroup) view.clipToPadding = true
     }
 
     fun restorePadding(view: View) {
