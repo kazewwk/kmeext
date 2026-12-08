@@ -37,7 +37,13 @@ internal class QqConversationRowGeometry {
 
     private val originals = WeakHashMap<View, Layout>()
 
-    fun apply(row: View, card: View, module: String, avatar: ImageView?, title: TextView?, content: TextView?, time: TextView?) {
+    fun apply(
+        row: View, card: View, module: String, avatar: ImageView?, title: TextView?, content: TextView?, time: TextView?,
+        rowInset: Int = 0,
+    ) {
+        if (rowInset != 0) remember(row)?.let { state ->
+            updatePadding(row, state, rowInset, state.padding[1], rowInset, state.padding[3])
+        }
         val rowHeight = row.dp(80)
         change(row) { params ->
             val changed = params.height != rowHeight
@@ -50,7 +56,7 @@ internal class QqConversationRowGeometry {
             // content lane in both passes so the swipe root never receives a second inset.
             val contentLane = (card as? ViewGroup)?.takeIf { it !== row && slot.parents().any { parent -> parent === it } }
                 ?: slot.parent as? ViewGroup
-            if (contentLane != null && contentLane !== row) {
+            if (rowInset == 0 && contentLane != null && contentLane !== row) {
                 val inset = row.dp(if (module == "breeze") 15 else 18)
                 val state = remember(contentLane)
                 if (state != null && (contentLane.paddingStart != inset || contentLane.paddingEnd != inset)) {

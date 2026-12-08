@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.PorterDuff
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.Drawable
 import android.os.SystemClock
 import android.view.View
@@ -200,6 +201,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
         }))
     }
 
+    private val qzsRows = QqConversationRowGeometry()
     private val backplates = QqAvatarBackplates(runtime)
     private val kmeerDrawer = QqKmeerDrawer(runtime)
     private val header = QqHomeHeader(runtime)
@@ -382,6 +384,10 @@ internal class QqChrome(private val runtime: QqRuntime) {
                 }
                 val backdrop = theme?.takeIf { page == "secondary" }?.qqSecondarySurface()?.background
                 val itemBackground = theme?.model?.components?.secondary?.itemBackground
+                val kmeer = theme?.model?.layout?.get("main")?.kmeerModule != null
+                val qzsModule = theme?.model?.layout?.get("main")?.kmeerModule.takeIf {
+                    page == "secondary" && signals.isGroupAssistant && runtime.allowsWallpaper(activity)
+                }
                 val darkFill = (itemBackground?.forState(VisualState.NORMAL) as? Background.Color)?.takeIf {
                     page == "secondary" && theme?.dark == true && theme.model.layout["main"]?.kmeerModule != null
                 }
@@ -391,7 +397,9 @@ internal class QqChrome(private val runtime: QqRuntime) {
                     style(nav) { styler ->
                         val base = runtime.qqTitleSurfaceColor(nav, backdrop, theme.dark)
                         nav.tree().filterIsInstance<TextView>().forEach {
-                            styler.qqReadableText(it, theme.model.tokens.colors["textPrimary"], base)
+                            val ink = theme.model.tokens.colors["textPrimary"]
+                            if (kmeer && activity.javaClass.name == QqPages.FORWARD_HISTORY) styler.qqWallpaperCaption(it, ink, theme)
+                            else styler.qqReadableText(it, ink, base)
                         }
                     }
                 }
@@ -404,8 +412,22 @@ internal class QqChrome(private val runtime: QqRuntime) {
                             val shape = if (lightShape != null && darkFill != null) {
                                 it.qqTintedShape(row, lightShape, darkFill.color.argb)
                             } else null
-                            if (shape == null) it.components.secondaryItem(row)
+                            val qzsInset = if (qzsModule == null) 0 else row.dp(if (qzsModule == "breeze") 15 else 18)
+                            val qzsShape = shape ?: itemBackground?.let { background -> it.drawable(row, background) }
+                            if (qzsModule != null && qzsShape != null) {
+                                it.backgroundDrawable(row, InsetDrawable(qzsShape, qzsInset, 0, qzsInset, 0))
+                            } else if (shape == null) it.components.secondaryItem(row)
                             else it.backgroundDrawable(row, shape)
+                            if (qzsModule != null && ctx.features.allows(Feature.LAYOUT)) {
+                                val rowLabels = row.tree().filterIsInstance<TextView>().filter { it.text.isNotBlank() }.take(2).toList()
+                                val avatar = row.tree().filterIsInstance<ImageView>().firstOrNull { it.isQqAvatarImage() }
+                                val views = listOfNotNull(row, avatar) + rowLabels
+                                views.forEach { view -> it.onVisualRestore(view, "qq:qzs-row") { child -> qzsRows.restore(child) } }
+                                qzsRows.apply(row, row, qzsModule, avatar, rowLabels.getOrNull(0), rowLabels.getOrNull(1), null,
+                                    rowInset = qzsInset)
+                                // The authored Qzs row binds the group's name; QQ's stock acknowledgment duplicates the page title.
+                                rowLabels.getOrNull(1)?.takeIf { it.text.toString() == "已收进群助手" }?.let(qzsRows::hide)
+                            }
                             if (theme != null) {
                                 val base = runtime.qqTitleSurfaceColor(row, itemBackground ?: backdrop, theme.dark)
                                 row.tree().filterIsInstance<TextView>().forEach { label ->

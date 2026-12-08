@@ -134,11 +134,7 @@ internal class KmeerRenderReference(
                     }
                 }
             }
-            "other" -> if (screen == "assistant") groupAssistant() else {
-                page.root.tree().filterIsInstance<ViewGroup>().filter { it !== page.root }.forEach {
-                    it.background = null
-                }
-            }
+            "other" -> if (screen == "assistant") groupAssistant() else forwardHistory()
             "drawer" -> drawer()
             "settings" -> settings()
             "contacts" -> contacts()
@@ -736,6 +732,19 @@ internal class KmeerRenderReference(
         }
     }
 
+    // C1943 hides the native secondary title and offsets the scrolling history by -50dp.
+    private fun forwardHistory() {
+        page.root.tree().filterIsInstance<ViewGroup>().filter { it !== page.root }.forEach { it.background = null }
+        page.root.tree().firstOrNull { it.isType(QqPages.SECONDARY_NAV) }?.visibility = View.GONE
+        page.list?.let { list ->
+            val params = list.layoutParams as FrameLayout.LayoutParams
+            params.topMargin -= dp(50)
+            list.layoutParams = params
+            list.setPadding(dp(15), 0, 0, 0)
+            list.isVerticalScrollBarEnabled = false
+        }
+    }
+
     private fun groupAssistant() {
         val list = page.list ?: return
         page.root.getChildAt(0).visibility = View.GONE
@@ -754,9 +763,23 @@ internal class KmeerRenderReference(
         val geometry = homeGeometry()
         val originalStack = list.getChildAt(0) as LinearLayout
         val rows = (0 until originalStack.childCount).map(originalStack::getChildAt)
+        val inset = dp(if (geometry.module == "breeze") 15 else 18)
         rows.forEach { row ->
-            row.background = rawDrawable("qzs_item_bg")
+            val fill = rawDrawable("qzs_item_bg") ?: drawable(model.components.secondary?.itemBackground)
+            row.background = fill?.let { InsetDrawable(it, inset, 0, inset, 0) }
+            row.setPadding(inset, 0, inset, 0)
             row.layoutParams = row.layoutParams.apply { height = dp(80) }
+            val avatar = (row as ViewGroup).tree().filterIsInstance<ImageView>().firstOrNull()
+            if (avatar != null) avatar.layoutParams = FrameLayout.LayoutParams(dp(52), dp(52),
+                Gravity.START or Gravity.CENTER_VERTICAL).apply { marginStart = dp(20) }
+            row.tree().filterIsInstance<TextView>().take(2).forEachIndexed { index, text ->
+                text.layoutParams = FrameLayout.LayoutParams(-1, dp(28)).apply {
+                    marginStart = dp(82)
+                    topMargin = dp(if (index == 0) 12 else 40)
+                }
+                text.textSize = if (index == 0) if (geometry.module == "rrine") 17.5f else 17f else 15f
+                if (index == 1 && text.text.toString() == "已收进群助手") text.visibility = View.GONE
+            }
         }
         page.root.removeView(list)
         val fade = FadeViewport(page, geometry.fadeTop, geometry.fadeBottom)

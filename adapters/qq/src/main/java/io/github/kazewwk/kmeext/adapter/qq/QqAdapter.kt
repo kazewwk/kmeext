@@ -65,7 +65,10 @@ class QqAdapter : HostAdapter, PageAvatarSource {
         return theme.qqDefaultTransparency(page, when (page) {
             "contacts" -> theme.qqContactsSurface()
             "drawer" -> theme.qqKmeerDrawerSurface()
-            "secondary" -> theme.qqSecondarySurface()
+            "secondary" -> theme.qqSecondarySurface().let { surface ->
+                if (qzsPage && theme.model.layout["main"]?.kmeerModule != null)
+                    theme.qqQzsStatusBar(surface) else surface
+            }
             "login" -> {
                 val login = theme.qqLoginSurface()
                 val signals = runtime?.signals(activity) ?: QqViewSignals(activity)

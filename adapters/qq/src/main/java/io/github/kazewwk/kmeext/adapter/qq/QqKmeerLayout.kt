@@ -20,6 +20,8 @@ import io.github.kazewwk.kmeext.engine.HookCallbacks
 import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Background
+import io.github.kazewwk.kmeext.theme.model.BarStyle
+import io.github.kazewwk.kmeext.theme.model.StateValue
 import io.github.kazewwk.kmeext.theme.model.Decoration
 import io.github.kazewwk.kmeext.theme.model.KmeerHomeCard
 import io.github.kazewwk.kmeext.theme.model.LayerEnter
@@ -179,6 +181,21 @@ internal fun ThemeView.qqSecondarySurface(): SurfaceStyle {
     else base.copy(statusBar = statusBar)
 }
 
+internal fun ThemeView.qqQzsStatusBar(surface: SurfaceStyle): SurfaceStyle {
+    val current = surface.statusBar
+    val icons = current?.icons ?: if (dark) BarStyle.LIGHT
+        else BarStyle.DARK
+    val useWhiteInk = icons == BarStyle.LIGHT ||
+        icons == BarStyle.AUTO && dark
+    val ink = if (useWhiteInk) Color.WHITE else Color.BLACK
+    val fallback = if (useWhiteInk) 0xff191c1e.toInt() else Color.WHITE
+    val color = current?.color?.normal?.argb
+    val fill = color?.takeIf { Color.alpha(it) == 255 && qqReadableColor(ink, it) == ink } ?: fallback
+    return surface.copy(statusBar = SurfaceStatusBar(
+        StateValue(ThemeColor(fill)), icons,
+    ))
+}
+
 internal fun SurfaceStyle.qqLabBlur(
     page: String, lab: KmeerLab.Blur?, qzsPage: Boolean = false, kmeer: Boolean = false,
 ): SurfaceStyle {
@@ -251,6 +268,7 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
     private val layouts = WeakHashMap<View, QqViewGeometry>()
     private val controls = QqHomeControls(runtime)
     private val homeOffsets = QqHomeItemOffsets(runtime)
+    private val secondaryHeader = QqSecondaryHeader(runtime)
     private data class FadeBinding(val effect: QqListFade, val originalWillNotDraw: Boolean)
     private val fades = WeakHashMap<View, FadeBinding>()
     private val contactWashes = WeakHashMap<View, ContactWallpaperWash>()
@@ -278,6 +296,8 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
         val layout = QqKmeerLayoutSpec.from(theme?.layoutFields(page), page, density)
         val lab = runtime.ctx.kmeerLab.overrides
         val secondary = page == "secondary" && signals.isGroupAssistant
+        val forward = page == "secondary" && activity.javaClass.name == QqPages.FORWARD_HISTORY &&
+            theme?.model?.layout?.get("main")?.kmeerModule != null && runtime.allowsWallpaper(activity)
         val typed = theme?.model?.layout?.get(page)
         val enabled = theme != null && runtime.ctx.features.allows(Feature.LAYOUT)
         val list = if (enabled) when (page) {
@@ -306,6 +326,7 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
         }
         if (list == null) {
             controls.removeFold(activity)
+            secondaryHeader.restore(activity)
             return
         }
         var kmeerHeight: Int? = null
@@ -372,7 +393,21 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
                 spacer, top.roundToInt() + statusInset - topInRoot, ((spec?.listInset ?: 0f) * density).roundToInt(),
             )
         }
-        val collapsedHeight = if (home != null) kmeerHeight else if (enabled && (page == "main" || secondary)) {
+        val qzsFolded = if (secondary && enabled && theme != null && runtime.allowsWallpaper(activity) &&
+            theme.model.layout["main"]?.kmeerModule != null) {
+            secondaryHeader.bind(activity, signals, theme, lab.fold?.secondaryFold)
+        } else null
+        if (qzsFolded == null) secondaryHeader.restore(activity)
+        val qzsViewport = qzsFolded != null
+        if (qzsViewport) signals.content?.let { parent ->
+            layouts.getOrPut(list) { QqViewGeometry(list) }.viewport(list,
+                parent.qqWindowY() + parent.dp(110), parent.qqWindowY() + parent.height, 0)
+        } else if (secondary) layouts[list]?.restoreViewport(list)
+        if (forward) layouts.getOrPut(list) { QqViewGeometry(list) }.padding(list, Rect(list.dp(15), 0, 0, 0))
+        val collapsedHeight = if (qzsViewport) {
+            controls.removeFold(activity)
+            if (qzsFolded == true) list.dp(80) * (lab.fold?.cutSize ?: 5) else null
+        } else if (home != null) kmeerHeight else if (enabled && (page == "main" || secondary)) {
             val themeHeight = typed?.let(::foldedHeightDp)?.let { (it * density).roundToInt() } ?: layout.collapsedHeightPx
             val height = if (secondary) {
                 (80f * density * (lab.fold?.cutSize ?: KmeerLab.DEFAULTS.fold?.cutSize ?: 5)).roundToInt()
@@ -386,10 +421,10 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
             controls.removeFold(activity)
             null
         }
-        val hideScrollBar = secondary
+        val hideScrollBar = secondary || forward
         if (collapsedHeight != null || layouts[list] != null || hideScrollBar || spacer === list && preset != null) {
             val binding = layouts.getOrPut(list) { QqViewGeometry(list) }
-            if (!kmeerContacts && preset == null && !(page == "main" && typed != null)) binding.restorePadding(list)
+            if (!kmeerContacts && !qzsViewport && !forward && preset == null && !(page == "main" && typed != null)) binding.restorePadding(list)
             binding.collapse(list, collapsedHeight.takeUnless { page == "main" && signals.twoLevelOpen })
             binding.scrollBar(list, hide = hideScrollBar)
         } else restore(list)
@@ -435,7 +470,10 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
     }
 
     fun restore(activity: Activity, releaseControls: Boolean = false) {
-        if (releaseControls) controls.removeFold(activity)
+        if (releaseControls) {
+            controls.removeFold(activity)
+            secondaryHeader.restore(activity)
+        }
         homeOffsets.keep(activity, null)
         layouts.keys.toList().filter { it.context.activity() === activity }.forEach(::restore)
         contactWashes.keys.toList().filter { it.context.activity() === activity }.forEach(contactWashes::remove)
