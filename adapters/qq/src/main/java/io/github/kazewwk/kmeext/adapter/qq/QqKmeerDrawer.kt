@@ -20,7 +20,7 @@ import io.github.kazewwk.kmeext.theme.model.SurfaceStyle
 import io.github.kazewwk.kmeext.theme.model.ThemeColor
 import java.util.WeakHashMap
 
-internal val QQ_REPLACEMENT_DRAWERS = setOf("hana", "scarlet", "usagi")
+internal val QQ_REPLACEMENT_DRAWERS = setOf("hana", "scarlet", "usagi", "rrine")
 
 internal fun ThemeView.qqDrawerModule() = model.layout["drawer"]?.kmeerModule ?: model.layout["main"]?.kmeerModule
 
@@ -30,7 +30,9 @@ internal fun ThemeView.qqKmeerDrawerSurface(): SurfaceStyle {
     val wallpaper = surface.background?.takeUnless { it == Background.None } ?: return surface
     val underlay = Background.Color(ThemeColor(if (dark) qqChromeTint(this) else Color.WHITE))
     return surface.copy(background = if (wallpaper is Background.Layers) {
-        wallpaper.copy(layers = listOf(underlay) + wallpaper.layers)
+        val visible = if (qqDrawerModule() == "rrine") wallpaper.layers.filterNot { it is Background.Image && it.foreground }
+            else wallpaper.layers
+        wallpaper.copy(layers = listOf(underlay) + visible)
     } else Background.Layers(listOf(underlay, wallpaper)))
 }
 
@@ -188,6 +190,10 @@ internal data class QqDrawerTargets(
 
     fun has(role: String) = role in native || role in routes
 
+    fun isChecked(): Boolean = checked?.isShown == true || native["checkIn"]?.tree()?.any { view ->
+        view.label().let { "已打卡" in it || "已签到" in it }
+    } == true
+
     companion object {
         private val names = mapOf(
             "profile" to setOf("个人资料", "查看个人资料", "我的资料"),
@@ -203,13 +209,14 @@ internal data class QqDrawerTargets(
             "close" to setOf("关闭侧栏", "收起侧栏", "返回", "关闭"),
             "refresh" to setOf("刷新", "刷新侧栏"),
         )
-        private val required = setOf("profile", "checkIn", "scan", "groups", "wallet", "files", "favorites", "settings", "close")
+        private val required = setOf("profile", "checkIn", "scan", "groups", "wallet", "files", "favorites", "settings", "close", "account")
 
         fun read(activity: Activity, root: ViewGroup, host: ViewGroup): QqDrawerTargets? {
             val scope = host.takeIf { it.isNativeDrawerContainer(root) } ?: root
             val views = scope.tree().filter(View::isShown).toList()
             val status = views.firstOrNull { it.isType(QqPages.DRAWER_STATUS) }
             val header = status?.parent as? View
+            val headerRoot = header?.parent as? ViewGroup
             val portrait = (header?.tree()?.filterIsInstance<ImageView>()?.firstOrNull(View::isQqAvatarImage)
                 ?: views.filterIsInstance<ImageView>().firstOrNull(View::isQqAvatarImage)) ?: return null
             val nickname = views.filterIsInstance<TextView>().firstOrNull {
@@ -227,10 +234,11 @@ internal data class QqDrawerTargets(
                     "profile" -> portrait.drawerClick(scope)
                     "account" -> views.firstOrNull { it.idName() in setOf("switch_account", "account_switch") }
                         ?.drawerClick(scope)
-                    "checkIn" -> status?.parents()?.drop(1)?.firstOrNull()?.let { statusParent ->
-                        // NTSideBar obtains the native clock from the second header branch.
-                        val branch = (statusParent as? ViewGroup)?.getChildAt(1) as? ViewGroup
-                        branch?.getChildAt(1)?.drawerClick(branch)
+                    // NTSideBar mappings in QQSettingMe V3 use the online status as their anchor.
+                    "close" -> (headerRoot?.getChildAt(4) as? ViewGroup)?.getChildAt(1)?.drawerClick(scope)
+                    "checkIn" -> {
+                        val branch = headerRoot?.getChildAt(1) as? ViewGroup
+                        (branch?.getChildAt(0) as? ViewGroup)?.getChildAt(1)?.drawerClick(scope)
                     }
                     else -> null
                 }

@@ -72,6 +72,7 @@ internal class QqKmeerDrawerView(
             "hana" -> flower()
             "scarlet" -> flan()
             "usagi" -> rabbit()
+            "rrine" -> ling()
             else -> error("unsupported layout $module")
         }
         updateProfile()
@@ -88,7 +89,7 @@ internal class QqKmeerDrawerView(
             portrait = current
             faces.forEach { it.setImageDrawable(current?.let { drawable -> drawable.constantState?.newDrawable(resources) ?: QqDrawerPortrait(drawable) }) }
         }
-        val checked = targets.checked?.isShown == true
+        val checked = targets.isChecked()
         if (clockChecked != checked) {
             clockChecked = checked
             clock?.setImageDrawable(artwork(if (checked) "checkedIn" else "checkIn",
@@ -231,6 +232,67 @@ internal class QqKmeerDrawerView(
         action(item)
     }
 
+    private fun ling() {
+        val upper = FrameLayout(context).apply {
+            tag = "kmeext-drawer-illustration"
+            fill(topCard(), "top_bg_card")
+        }
+        val lower = image(material(theme.model.surface("drawer").background.drawerLowerArt(), "main_bg_2"))
+            .apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        controls.place(lower, topPx = statusBar + dp(390))
+        controls.addView(upper, LayoutParams(-1, statusBar + dp(315)))
+
+        val profile = profile(90, 70, 20, 130, 75, "avatarFrame", "top_ico_headbg",
+            showSignature = false, frameOverlay = "head_fg")
+        heading.textSize = 26f
+        controls.place(profile, height = 90, topPx = statusBar + dp(10))
+        topButton(CHECK_IN, 50, statusBar + dp(12.5f), 20)
+        topButton(CLOSE, 32, statusBar + dp(64), 23)
+
+        val cards = LinearLayout(context)
+        controls.place(cards, height = 165, start = 15, end = 15, topPx = statusBar + dp(105))
+        listOf(MOD.copy(caption = "模块管理", slot = "top_ico_mod"), SETTINGS.copy(caption = "功能设置", slot = "top_ico_set"))
+            .forEachIndexed { index, item ->
+                val card = FrameLayout(context).apply {
+                    fill(skin.menuBackgrounds.getOrNull(index), "card_bg_${index + 1}")
+                    place(label(item.caption, 22f), width = -2, height = -2, start = 37, top = 32)
+                    if (index == 1) place(label("调整与帮助", 14f), width = -2, height = -2, start = 38, top = 66)
+                    place(icon(item), 90, 90, end = 15, bottom = 15, gravity = Gravity.END or Gravity.BOTTOM)
+                    action(item)
+                }
+                cards.addView(card, LinearLayout.LayoutParams(0, -1, 1f))
+            }
+        val tray = LinearLayout(context).apply {
+            tag = "kmeext-drawer-group-2"
+            gravity = Gravity.CENTER_VERTICAL
+            fill(skin.menuBackgrounds.getOrNull(2), "card_bg_3")
+            addView(weight(11f))
+            listOf(WALLET, FILES, FAVORITES).forEachIndexed { index, item ->
+                if (index > 0) addView(image(material(skin.menuDivider, "more_card_line")), LinearLayout.LayoutParams(0, -1, 10f))
+                addView(icon(item).apply { action(item) }, LinearLayout.LayoutParams(0, dp(90), 26f))
+            }
+            addView(weight(11f))
+            visibility = GONE
+        }
+        controls.place(tray, height = 110, start = 15, end = 15, topPx = statusBar + dp(270))
+        val extra = compact(MORE)
+        controls.place(extra, width = -2, height = 44, end = 18, topPx = statusBar + dp(268), gravity = Gravity.TOP or Gravity.END)
+        val expand = icon(EXPAND).apply {
+            tag = "kmeext-drawer:expand"
+            contentDescription = "展开"
+            isFocusable = true
+            setOnClickListener {
+                val open = tray.visibility != VISIBLE
+                tray.visibility = if (open) VISIBLE else GONE
+                upper.layoutParams = upper.layoutParams.apply { height = statusBar + dp(if (open) 425 else 315) }
+                lower.layoutParams = (lower.layoutParams as LayoutParams).apply { topMargin = statusBar + dp(if (open) 390 else 280) }
+                extra.layoutParams = (extra.layoutParams as LayoutParams).apply { topMargin = statusBar + dp(if (open) 378 else 268) }
+                contentDescription = if (open) "收起" else "展开"
+            }
+        }
+        upper.place(expand, width = 180, height = 45, bottom = 5, gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+    }
+
     private fun flanCard(item: Item) = LinearLayout(context).apply {
         gravity = Gravity.CENTER_VERTICAL
         fill(skin.menuCardBackground, "center_bg_menu", fallbackColor = 0xfff2e9eb.toInt(), radius = 24)
@@ -328,20 +390,31 @@ internal class QqKmeerDrawerView(
 
     private fun topButton(item: Item, size: Int, top: Int, end: Int, container: FrameLayout = controls) {
         val button = icon(item)
-        if (item == CHECK_IN) {
-            clock = button
-            if (targets.status?.hasOnClickListeners() == true) button.setOnLongClickListener {
-                if (targets.status.openDrawerTarget()) true else { onFailure("status"); true }
-            }
-        }
+        if (item == CHECK_IN) bindClock(button)
         button.action(item)
         container.place(button, size, size, end = end, topPx = top, gravity = Gravity.TOP or Gravity.END)
     }
 
+    private fun bindClock(button: ImageView) {
+        clock = button
+        val status = targets.status?.takeIf(View::hasOnClickListeners) ?: return
+        button.setOnLongClickListener {
+            if (!runCatching { status.openDrawerTarget() }.getOrDefault(false)) onFailure("status")
+            true
+        }
+    }
+
+    private fun Background?.drawerLowerArt(): Background? =
+        (this as? Background.Layers)?.layers?.filterIsInstance<Background.Image>()?.firstOrNull { it.foreground }
+
     private data class Overflow(val caption: String, val open: () -> Boolean)
 
     private fun overflowEntries(): List<Overflow> {
-        val unplaced = if (module == "usagi") listOf(CREATE, HELP) else emptyList()
+        val unplaced = when (module) {
+            "usagi" -> listOf(CREATE, HELP)
+            "rrine" -> listOf(CREATE, SCAN, HELP)
+            else -> emptyList()
+        }
         val shortcuts = unplaced.map { item -> Overflow(item.caption) { targets.open(item.role) } }
         return shortcuts + targets.extras.map { entry -> Overflow(entry.name, entry.target::openDrawerTarget) }
     }
@@ -472,7 +545,9 @@ internal class QqKmeerDrawerView(
         setPadding(0, 0, 0, 0)
     }
 
-    private fun material(value: Background?, slot: String?, fallbackColor: Int?, radius: Int): Drawable? {
+    private fun material(
+        value: Background?, slot: String? = null, fallbackColor: Int? = null, radius: Int = 0,
+    ): Drawable? {
         val fill = value?.forState(VisualState.NORMAL)
         if (fill is Background.Color) return rounded(shade(fill.color.argb), radius)
         return (styler.drawable(this, value) ?: slot?.let(::raw))?.mutate()?.apply {
@@ -510,7 +585,8 @@ internal class QqKmeerDrawerView(
         addView(child, LayoutParams(-1, -2))
     }
 
-    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+    private fun dp(value: Int) = dp(value.toFloat())
+    private fun dp(value: Float) = (value * resources.displayMetrics.density).toInt()
 
     private fun FrameLayout.place(
         view: View, width: Int = -1, height: Int = -1, start: Int = 0, top: Int = 0, end: Int = 0, bottom: Int = 0,
@@ -537,6 +613,7 @@ internal class QqKmeerDrawerView(
         val CHECK_IN = Item("checkIn", "打卡", "top_ico_clockun")
         val CLOSE = Item("close", "返回", "top_ico_back")
         val LAB = Item("lab", "实验室", "top_ico_lab")
+        val EXPAND = Item("expand", "展开", "slide_control_ico")
         val PROFILE = Item("profile", "个人资料")
         val SIGNATURE = Item("signature", "编辑签名")
         val MORE = Item("more", "更多", title = "More")

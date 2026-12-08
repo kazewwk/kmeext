@@ -737,6 +737,10 @@ internal class KmeerRenderReference(
             rabbitDrawer(panel, representativeAvatar)
             return
         }
+        if (module == "rrine") {
+            lingDrawer(panel, representativeAvatar)
+            return
+        }
         val flower = module == "hana"
         val flan = module == "scarlet"
         val drawerMode = setting("side_layout_mode")?.toIntOrNull() ?: model.layout["drawer"]?.preset ?: 0
@@ -894,6 +898,39 @@ internal class KmeerRenderReference(
             }
             footer.addView(tile, LinearLayout.LayoutParams(0, -1, 1f))
         }
+    }
+
+    private fun lingDrawer(panel: FrameLayout, avatar: Drawable?) {
+        val lowerImage = art("side_main_bg_2").apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        panel.place(lowerImage, top = statusBar + dp(390))
+        val upper = card("side_top_bg_card", "kmeer-drawer-illustration")
+        panel.place(upper, h = statusBar + dp(315))
+        upper.place(art("side_slide_control_ico").apply { tag = "kmeer-drawer:expand" },
+            dp(180), dp(45), bottom = dp(5), gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+        val profile = FrameLayout(page.activity).apply { tag = "kmeer-drawer-profile" }
+        panel.place(profile, h = dp(90), top = statusBar + dp(10))
+        val head = FrameLayout(page.activity)
+        head.place(art("side_top_ico_headbg"))
+        head.place(ImageView(page.activity).apply { setImageDrawable(avatar) }, dp(70), dp(70), gravity = Gravity.CENTER)
+        head.place(art("side_head_fg"))
+        profile.place(head, dp(90), dp(90), start = dp(20), gravity = Gravity.START or Gravity.CENTER_VERTICAL)
+        profile.place(label("南星", 26f, ink("side_name_text_color", 0xff666666.toInt())), h = dp(44), start = dp(130),
+            end = dp(75), gravity = Gravity.CENTER_VERTICAL)
+        panel.place(art("side_top_ico_clockun").apply { tag = "kmeer-drawer:checkIn" }, dp(50), dp(50),
+            top = statusBar + (12.5f * density).toInt(), end = dp(20), gravity = Gravity.TOP or Gravity.END)
+        val row = LinearLayout(page.activity)
+        panel.place(row, h = dp(165), start = dp(15), end = dp(15), top = statusBar + dp(105))
+        listOf(Triple("mod", "模块管理", ""), Triple("set", "功能设置", "调整与帮助"))
+            .forEachIndexed { index, (slot, title, caption) ->
+                val tile = card("side_card_bg_${index + 1}", "kmeer-drawer:${drawerRole(slot)}")
+                tile.place(label(title, 22f, ink("side_menu_text_color", 0xff444444.toInt())), w = -2, h = -2,
+                    start = dp(37), top = dp(32))
+                if (caption.isNotEmpty()) tile.place(label(caption, 14f, ink("side_menu_text_color", 0xff444444.toInt())),
+                    w = -2, h = -2, start = dp(38), top = dp(66))
+                tile.place(art("side_top_ico_$slot"), dp(90), dp(90), end = dp(15), bottom = dp(15),
+                    gravity = Gravity.END or Gravity.BOTTOM)
+                row.addView(tile, LinearLayout.LayoutParams(0, -1, 1f))
+            }
     }
 
     private fun settings() {

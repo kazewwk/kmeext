@@ -920,6 +920,27 @@ class QqRenderBenchTest {
         }
     }
 
+    @Test fun rrineDrawerExpandsAndOpensItsQqShortcuts() = withThemes { loaded ->
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.rrine")
+        Host(temp.root, theme).use { host ->
+            host.show("drawer", false)
+            val content = host.activity.findViewById<View>(android.R.id.content)
+            val expand = checkNotNull(content.findViewWithTag<View>("kmeext-drawer:expand"))
+            val tray = checkNotNull(content.findViewWithTag<View>("kmeext-drawer-group-2"))
+            assertEquals(View.GONE, tray.visibility)
+            tap(content, expand)
+            host.awaitNavigation()
+            assertEquals(View.VISIBLE, tray.visibility)
+            for ((role, caption) in listOf("wallet" to "QQ钱包", "files" to "文件", "favorites" to "收藏")) {
+                tap(content, checkNotNull(tray.findViewWithTag<View>("kmeext-drawer:$role")))
+                assertEquals("qq.fixture.drawer.$caption", shadowOf(host.activity).nextStartedActivity.action)
+            }
+            tap(content, expand)
+            assertEquals(View.GONE, tray.visibility)
+            host.assertNoHostErrors("Rrine drawer")
+        }
+    }
+
     @Test fun captureDrawerN7b() {
         assumeTrue("Run the N7b drawer captures", phase == "after" && suffix == "qqnav-n7b")
         val originals = KmeerReferenceAssets(File(checkNotNull(System.getProperty("kmeext.qq.referenceDir"))))
@@ -931,7 +952,7 @@ class QqRenderBenchTest {
                 registerFlanActivities(host.activity)
                 val content = host.activity.findViewById<View>(android.R.id.content)
                 val geometry = linkedMapOf<String, Map<String, List<Int>>>()
-                for (module in listOf("hana", "scarlet", "usagi").filter { selected.isEmpty() || it in selected }) {
+                for (module in listOf("hana", "scarlet", "usagi", "rrine").filter { selected.isEmpty() || it in selected }) {
                     val theme = resolver.resolve("kmeer.compat.$module")
                     host.publish(theme)
                     for (dark in if (module in setOf("hana", "scarlet", "rrine")) listOf(false, true) else listOf(false)) {
