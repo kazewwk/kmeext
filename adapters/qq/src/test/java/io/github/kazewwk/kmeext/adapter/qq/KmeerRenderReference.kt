@@ -264,14 +264,48 @@ internal class KmeerRenderReference(
             it === page.chatRoot || it.javaClass.name == "androidx.recyclerview.widget.RecyclerView"
         }?.forEach { it.background = null }
         val module = model.layout["chat"]?.kmeerModule ?: model.layout["main"]?.kmeerModule
-        (page.title?.parent as? View)?.background = rawDrawable("chat_titlebar_bg")
+        val titleGroup = page.title?.parent as? ViewGroup
+        titleGroup?.background = when (module) {
+            "usagi", "scarlet", "rrine" -> rawDrawable("chat_titlebar_bg")
+            "breeze" -> rawDrawable("chat_title0_bg")
+            else -> null
+        }
+        titleGroup?.tree()?.filterIsInstance<ImageView>()?.forEach { control ->
+            val key = when (control.contentDescription) {
+                "返回" -> "chat_titlebar_ico_back"
+                "聊天设置" -> "chat_titlebar_ico_menu"
+                else -> return@forEach
+            }
+            rawDrawable(key)?.let { control.setImageDrawable(it) }
+        }
         page.title?.setTextColor(original?.setting("chat_title_text_color")?.let(::parseColor) ?: 0xff666666.toInt())
+        page.todo?.let { todo ->
+            val edges = when (module) {
+                "hana" -> listOf(15, 15)
+                "amai" -> listOf(15, 80)
+                "ocha" -> listOf(20, 10)
+                "scarlet" -> listOf(15, 18)
+                "breeze" -> listOf(20, 15)
+                "rrine" -> listOf(10, 85)
+                else -> listOf(15, 12)
+            }
+            todo.setPadding(page.dp(edges[0]), page.dp(edges[1]), page.dp(edges[0]), 0)
+        }
         val input = model.components.inputBar
         page.composer?.background = drawable(input?.background)
         val editor = page.editor
         if (editor != null) {
-            val field = rawDrawable("chat_edit_bg") ?: drawable(model.components.inputField?.background ?: input?.fieldBackground)
-            if (field != null && model.layout["main"]?.kmeerModule == "hana") {
+            val default = when (module) {
+                "scarlet", "rrine" -> 0
+                "breeze" -> 0xfff4f4f4.toInt()
+                "ocha" -> 0xefffffff.toInt()
+                else -> 0xeffff1ed.toInt()
+            }
+            val field = original?.setting("chat_edit_bg")?.let(::parseColor)
+                ?.let { drawable(Background.Color(io.github.kazewwk.kmeext.theme.model.ThemeColor(it)), 20f) }
+                ?: rawDrawable("chat_edit_bg") ?: drawable(model.components.inputField?.background ?: input?.fieldBackground)
+                ?: drawable(Background.Color(io.github.kazewwk.kmeext.theme.model.ThemeColor(default)), 20f)
+            if (field != null && module in setOf("hana", "amai")) {
                 page.composer?.apply {
                     background = InsetDrawable(field, page.dp(16), page.dp(7), page.dp(16), page.dp(6))
                     setPadding(0, 0, 0, 0)
@@ -483,7 +517,8 @@ internal class KmeerRenderReference(
 
     private fun chatCards() {
         val module = model.layout["chat"]?.kmeerModule ?: model.layout["main"]?.kmeerModule
-        for ((index, name) in listOf("chat_card_bg", "chat_card_fg").withIndex()) {
+        val keys = if (module == "ocha") listOf("chat_card_bg", "chat_main_fg_1") else listOf("chat_card_bg", "chat_card_fg")
+        for ((index, name) in keys.withIndex()) {
             val art = rawDrawable(name) ?: continue
             val top = if (index == 1 && module in setOf("amai", "rrine")) 66 else 0
             val horizontal = when (module) { "amai" -> 5; "ocha" -> 17; "breeze" -> 7; else -> 0 }
@@ -491,7 +526,11 @@ internal class KmeerRenderReference(
             val config = FrameLayout.LayoutParams(-1, -1).apply {
                 setMargins(page.dp(horizontal), page.dp(top), page.dp(horizontal), page.dp(bottom))
             }
-            page.root.addView(View(page.activity).apply { background = art }, minOf(index + 1, page.root.childCount), config)
+            val view = if (name == "chat_main_fg_1") ImageView(page.activity).apply {
+                setImageDrawable(art)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+            } else View(page.activity).apply { background = art }
+            page.root.addView(view, minOf(index + 1, page.root.childCount), config)
         }
     }
 

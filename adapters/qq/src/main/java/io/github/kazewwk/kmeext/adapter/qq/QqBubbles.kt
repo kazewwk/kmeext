@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ClickableSpan
@@ -20,6 +21,7 @@ import io.github.kazewwk.kmeext.engine.HookCallbacks
 import io.github.kazewwk.kmeext.engine.WindowStylers
 import io.github.kazewwk.kmeext.render.KmeerBubbleDrawable
 import io.github.kazewwk.kmeext.theme.model.BubbleSetStyle
+import io.github.kazewwk.kmeext.theme.model.ColorContrast
 import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.model.IconSpec
 import io.github.kazewwk.kmeext.theme.model.Insets
@@ -39,6 +41,7 @@ internal class QqBubbles(private val runtime: QqRuntime) {
     private val hostInfo = WeakHashMap<Any, HostBubble>()
     private val nativeSkinItems = WeakHashMap<Any, Boolean>()
     private val nativeSkinRows = WeakHashMap<View, Boolean>()
+    private val attachmentRows = WeakHashMap<View, Boolean>()
     private val memberRows = WeakHashMap<View, Boolean>()
     private val memberVoice = WeakHashMap<View, Boolean>()
     private val formatted = WeakHashMap<View, Rendered>()
@@ -81,6 +84,7 @@ internal class QqBubbles(private val runtime: QqRuntime) {
                 (QqReflect.call(call.receiver, "getHostView") as? View)?.let {
                     boundSides.remove(it)
                     nativeSkinRows.remove(it)
+                    attachmentRows.remove(it)
                     memberRows.remove(it)
                     restore(it)
                 }
@@ -190,6 +194,7 @@ internal class QqBubbles(private val runtime: QqRuntime) {
         boundSides[root] = self
         memberRows[root] = qqHasMemberBubble(item)
         nativeSkinRows[root] = synchronized(hostInfo) { nativeSkinItems[item] == true }
+        attachmentRows[root] = qqHasAttachment(item)
         applyMessage(activity, root, self, notify = true)
     }
 
@@ -226,7 +231,11 @@ internal class QqBubbles(private val runtime: QqRuntime) {
         val reply = views.filterIsInstance<TextView>().firstOrNull {
             it.idName()?.contains("reply") == true || it.javaClass.simpleName.contains("ReplyTextView")
         }
-        if (bubble != null) applyBubble(activity, root, bubble, self, message, reply)
+        if (bubble != null) {
+            if (attachmentRows[root] == true && nativeSkinRows[root] != true && memberRows[root] != true) {
+                styleAttachment(activity, bubble)
+            } else applyBubble(activity, root, bubble, self, message, reply)
+        }
         val nickname = views.filterIsInstance<TextView>().firstOrNull { it.javaClass.simpleName == "AIONickTextView" }
         val extra = views.filterIsInstance<TextView>().firstOrNull { it.idName()?.let { id -> "level" in id || "honor" in id } == true }
         if (nickname != null || extra != null) ctx.style(activity, Feature.COMPONENTS) { styler ->
@@ -257,6 +266,32 @@ internal class QqBubbles(private val runtime: QqRuntime) {
             }
         }
         if (notify && message != null) rendered(message, self)
+    }
+
+    private fun styleAttachment(activity: Activity, bubble: View) {
+        val theme = ctx.theme(activity) ?: return
+        val model = theme.model
+        if ((model.layout["chat"]?.kmeerModule ?: model.layout["main"]?.kmeerModule) == null) return
+        ctx.style(activity, Feature.COMPONENTS) { styler ->
+            val labels = bubble.tree().filterIsInstance<TextView>().toList()
+            styler.components.restore(bubble, *labels.toTypedArray())
+            val original = bubble.background ?: return@style
+            val cloned = original.constantState?.newDrawable(bubble.resources)?.mutate() ?: return@style
+            val accent = model.color("primary") ?: model.color("accent") ?: model.components.chatTitle?.linkColor?.normal
+                ?: ThemeColor(0xfff57882.toInt())
+            val fill = (if (theme.dark) model.color("surface") ?: ColorContrast.withHsl(accent, .18, .16)
+                else ColorContrast.withHsl(accent, .25, .95)).argb or 0xff000000.toInt()
+            when (cloned) {
+                is ColorDrawable -> cloned.color = fill
+                is GradientDrawable -> cloned.setColor(fill)
+                else -> return@style
+            }
+            // Keep the native attachment shape and thumbnail. Theme only the frame and caption.
+            cloned.state = original.state
+            styler.backgroundDrawable(bubble, cloned)
+            val text = model.color("textPrimary") ?: ThemeColor(0xff444444.toInt())
+            labels.forEach { styler.kmeerText(it, StateValue(text)) }
+        }
     }
 
     private fun applyBubble(activity: Activity, row: View, bubble: View, self: Boolean, text: TextView?,
@@ -483,6 +518,11 @@ private fun Float?.validMargin(): Int? = this?.takeIf { it in -5f..5f }?.toInt()
 
 private fun qqBubbleSentinel(view: View): Int? =
     (view.background as? ColorDrawable)?.color?.takeIf { it in setOf(66666, 88888, 23333, 33333) }
+
+private fun qqHasAttachment(item: Any?): Boolean {
+    val elements = QqReflect.call(QqReflect.call(item, "getMsgRecord"), "getElements") as? List<*> ?: return false
+    return elements.any { QqReflect.call(it, "getFileElement") != null || QqReflect.call(it, "getPicElement") != null }
+}
 
 private fun qqHasTextElements(item: Any): Boolean {
     val elements = QqReflect.call(QqReflect.call(item, "getMsgRecord"), "getElements") as? List<*> ?: return false

@@ -88,7 +88,9 @@ class BubbleDrawableFactory(private val assets: RenderAssets) {
                 var sticker: StickerPatch? = null
                 val drawable = NinePatchFactory.createKmeer(bitmap, scale, fill.insetsPx, recolor) { image, guides ->
                     val authored = assets.bubbleArtwork(path, image, guides)
-                    val crop = authored.transparentCrop
+                    // With no authored clearance, keep the original envelope. This
+                    // preserves the built-in asymmetric Flan bubble and its native anchor.
+                    val crop = authored.transparentCrop.takeIf { guides.padding != Rect() }
                     authored.stickerMask?.let { mask ->
                         val rendered = NinePatchFactory.stickerMask(mask, guides, scale, crop)
                         val densityScale = rendered.intrinsicWidth.toFloat() / (crop?.width() ?: image.width)

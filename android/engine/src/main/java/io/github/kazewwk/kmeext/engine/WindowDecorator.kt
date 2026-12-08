@@ -590,21 +590,29 @@ class WindowDecorator internal constructor(
             ?.coerceIn(LayoutSpec.HEADER_HEIGHT)?.let { value ->
                 if (wechat) layout.nativeHeaderHeight(signals.headerContainer, value) else value
             }
+        val qqChatModule = (model.layout["chat"]?.kmeerModule ?: model.layout["main"]?.kmeerModule)
+            .takeIf { !wechat && page.key == "chat" }
         val next = if (gate.allows(Feature.DECORATIONS)) {
             model.decorationsFor(page.key)
                 .filter { signals.showDecoration?.invoke(it) != false }
                 .groupBy({ decoration ->
-                    if (wechat && page.key == "chat" && decoration.width == null && decoration.height == null &&
-                        decoration.scale == io.github.kazewwk.kmeext.theme.model.ScaleMode.STRETCH
-                    ) ParticleLayer.BACK else decoration.layer
+                    val fillsChat = page.key == "chat" && decoration.width == null && decoration.height == null
+                    // ChatFG places both the card and its illustration behind the message viewport.
+                    if (fillsChat && (qqChatModule != null ||
+                            wechat && decoration.scale == io.github.kazewwk.kmeext.theme.model.ScaleMode.STRETCH)) {
+                        ParticleLayer.BACK
+                    } else decoration.layer
                 }, { mapper.decoration(it) })
                 .mapValues { (layer, specs) ->
-                    val chatBack = !wechat && page.key == "chat" && layer == ParticleLayer.BACK &&
-                        (model.layout["chat"]?.kmeerModule ?: model.layout["main"]?.kmeerModule) != null
+                    val chatBack = qqChatModule != null && layer == ParticleLayer.BACK
                     specs.filterNotNull().mapNotNull {
                         if (chatBack && it.widthDp == null && it.heightDp == null) {
                             val dim = if (theme?.dark == true) maxOf(.40f, model.surface("chat").dim ?: 0f) else 0f
-                            it.copy(fillBounds = true, imageDim = dim)
+                            // ChatFG:95. Older Breeze bundles omitted the parent margins.
+                            val inset = if (qqChatModule == "breeze" && it.insetDp == io.github.kazewwk.kmeext.render.Insets()) {
+                                io.github.kazewwk.kmeext.render.Insets(7f, 0f, 7f, 70f)
+                            } else it.insetDp
+                            it.copy(fillBounds = true, imageDim = dim, insetDp = inset)
                         }
                         else layout.headerDecoration(parent, header, it)
                     }

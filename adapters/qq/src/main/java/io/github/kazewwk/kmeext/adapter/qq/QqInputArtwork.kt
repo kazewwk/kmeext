@@ -378,6 +378,10 @@ internal class QqChatLab(private val runtime: QqRuntime) {
                 signals.notificationContainer?.tree()?.filter {
                     it.javaClass.simpleName == "AIONotificationBlurView"
                 }?.forEach { styler.hideChatPaint(it) }
+                signals.notificationList?.tree()?.filterIsInstance<TextView>()?.forEach { label ->
+                    val color = theme.model.components.chatTitle?.nickname ?: StateValue(ThemeColor(0xe6666666.toInt()))
+                    styler.kmeerText(label, color)
+                }
             }
             if (lab.display?.cameraEntry == false) {
                 qqInputControl(signals.inputIcons, "input.camera")?.takeIf { it.visibility == View.VISIBLE }

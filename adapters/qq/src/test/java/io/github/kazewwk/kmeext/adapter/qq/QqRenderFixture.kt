@@ -18,6 +18,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
+import com.tencent.mobileqq.aio.notification.newlist.AIONotificationScrollLayout
 import com.tencent.aio.part.fitwindow.vb.FitSystemWindowVB
 import com.tencent.aio.widget.bounce.AIORefreshLayout
 import com.tencent.mobileqq.activity.contacts.base.HeaderScrollView
@@ -71,9 +72,11 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
     data class HomeRow(val row: ViewGroup, val fill: View, val avatar: ImageView, val name: TextView,
                        val pinned: Boolean, val divider: View)
     data class MessageRow(val row: ViewGroup, val bubble: ViewGroup, val text: TextView, val self: Boolean,
-        val member: Boolean, val nativeSkin: Boolean = true, val avatarSlot: View? = null)
+        val member: Boolean, val nativeSkin: Boolean = true, val avatarSlot: View? = null, val photo: Boolean = false)
     var chatViewport: ViewGroup? = null
     var systemTip: TextView? = null
+    var todo: AIONotificationScrollLayout? = null
+    var todoOpened = false
 
     fun home(screen: String) {
         val drag = DragFrameLayout(activity)
@@ -252,7 +255,7 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
         }
     }
 
-    fun chat(enabled: Boolean, fidelity: Boolean = false, stickerMatrix: Boolean = false) {
+    fun chat(enabled: Boolean, fidelity: Boolean = false, stickerMatrix: Boolean = false, fullMatrix: Boolean = false) {
         val inner = FitSystemWindowVB(activity).apply { setBackgroundColor(secondary) }
         root.put(inner)
         chatRoot = inner
@@ -285,7 +288,7 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
             fidelityMessage(canvas, "周六早上九点在展馆入口见。带上车票和身份证，我们从东门一起进去。", 238, true)
             fidelityMessage(canvas, "收到，我先排队。", 178, false, quote = "今天的计划")
             fidelityMessage(canvas, "文件 · 行程计划.pdf", 199, true, skin = false)
-            fidelityMessage(canvas, "图片 · 展馆地图", 187, false, skin = false, image = true)
+            fidelityMessage(canvas, "图片 · 展馆地图", 187, false, skin = false, image = true, showMap = fullMatrix)
             fidelityMessage(canvas, "8″ 语音", 110, true, voice = true)
         } else {
             tip.text = "今天 09:36"
@@ -295,6 +298,15 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
             message(canvas, "▮ ▰ ▮ ▰ ▯   8″", 154, false, voice = true)
             message(canvas, "到啦！入口在左边。", 208, false, member = true)
             message(canvas, "看到了，马上来。", 176, true)
+        }
+        if (fullMatrix) {
+            todo = AIONotificationScrollLayout(activity).also { group ->
+                group.put(text("群待办 · 展馆签到", 12f, ink).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    setOnClickListener { todoOpened = true }
+                }, height = 23)
+                inner.put(group, top = 60, height = -2)
+            }
         }
         val header = AIOTitleRelativeLayout(activity).apply { setBackgroundColor(paper) }
         inner.put(header, height = 60)
@@ -345,7 +357,7 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
     }
 
     private fun fidelityMessage(parent: LinearLayout, body: String, width: Int, self: Boolean,
-        quote: String? = null, skin: Boolean = true, image: Boolean = false, voice: Boolean = false) {
+        quote: String? = null, skin: Boolean = true, image: Boolean = false, voice: Boolean = false, showMap: Boolean = false) {
         val row = FrameLayout(activity)
         parent.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
         val line = LinearLayout(activity).apply {
@@ -386,7 +398,8 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
             textSize = 12f
             setTextColor(ink)
         }, LinearLayout.LayoutParams(-2, dp(21)))
-        if (image) inside.addView(glyph("展馆地图预览", 6, accent), LinearLayout.LayoutParams(dp(width - 32), dp(49)))
+        if (image) inside.addView(if (showMap) mapPreview() else glyph("展馆地图预览", 6, accent),
+            LinearLayout.LayoutParams(dp(width - 32), dp(49)))
         val label = AIOMsgTextView(activity).apply {
             text = body
             textSize = 15f
@@ -395,7 +408,29 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
             if (voice) contentDescription = "语音 8 秒"
         }
         inside.addView(label, LinearLayout.LayoutParams(-2, -2))
-        messages += MessageRow(row, bubble, label, self, member = false, nativeSkin = skin, avatarSlot = frame)
+        messages += MessageRow(row, bubble, label, self, member = false, nativeSkin = skin, avatarSlot = frame, photo = image)
+    }
+
+    private fun mapPreview() = object : View(activity) {
+        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        init { contentDescription = "展馆地图预览" }
+
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            val x = width.toFloat()
+            val y = height.toFloat()
+            canvas.drawColor(0xffedf0e6.toInt())
+            paint.color = 0xffd0dfd3.toInt()
+            canvas.drawRect(x * .05f, y * .1f, x * .34f, y * .88f, paint)
+            paint.color = 0xffe1d2af.toInt()
+            canvas.drawRect(x * .49f, y * .08f, x * .89f, y * .47f, paint)
+            canvas.drawRect(x * .58f, y * .63f, x * .95f, y * .94f, paint)
+            paint.color = 0xff90705f.toInt()
+            paint.strokeWidth = dp(2).toFloat()
+            canvas.drawLine(x * .14f, y * .76f, x * .42f, y * .76f, paint)
+            canvas.drawLine(x * .42f, y * .76f, x * .42f, y * .28f, paint)
+            canvas.drawLine(x * .42f, y * .28f, x * .68f, y * .28f, paint)
+            canvas.drawCircle(x * .68f, y * .28f, dp(3).toFloat(), paint)
+        }
     }
 
     private fun message(parent: LinearLayout, body: String, width: Int, self: Boolean,

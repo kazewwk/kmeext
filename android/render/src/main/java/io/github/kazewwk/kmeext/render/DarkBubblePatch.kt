@@ -9,6 +9,7 @@ import kotlin.math.roundToInt
 /** The connected body and the independent ink authored in the fixed NinePatch corners. */
 internal class BubbleArtwork private constructor(
     val body: BooleanArray, val bodyColor: Int, val stickerMask: Bitmap?, val transparentCrop: Rect? = null,
+    val continuousFrame: Boolean = false,
 ) {
     companion object {
         fun analyze(image: Bitmap, guides: NinePatchGuides): BubbleArtwork {
@@ -80,7 +81,11 @@ internal class BubbleArtwork private constructor(
                 }
                 Rect(left, top, right, bottom).takeUnless { it == Rect(0, 0, w, h) }
             } else null
-            return BubbleArtwork(body, fill, mask, crop)
+            // Closed frames can have zero npTc insets (Marisa). Their bright lines
+            // continue along the middle of all four edges; an isolated sticker does not.
+            val edgeMidpoints = intArrayOf(w / 2, (h / 2) * w, (h / 2) * w + w - 1, (h - 1) * w + w / 2)
+            val continuousFrame = padding == Rect() && edgeMidpoints.all { !body[it] && Color.alpha(pixels[it]) >= 128 }
+            return BubbleArtwork(body, fill, mask, crop, continuousFrame)
         }
     }
 }
@@ -97,8 +102,17 @@ internal fun darkBubblePatch(
     image.getPixels(pixels, 0, w, 0, 0, w, h)
     val color = artwork.bodyColor
     for (i in pixels.indices) {
-        if (!artwork.body[i]) continue
         val p = pixels[i]
+        if (!artwork.body[i]) {
+            if (artwork.continuousFrame) {
+                // Scale the authored RGB together so cyan trim stays cyan. The cap
+                // leaves readable light text even where a glyph crosses the frame.
+                val peak = maxOf(Color.red(p), Color.green(p), Color.blue(p))
+                if (peak > 104) pixels[i] = Color.argb(Color.alpha(p), Color.red(p) * 104 / peak,
+                    Color.green(p) * 104 / peak, Color.blue(p) * 104 / peak)
+            }
+            continue
+        }
         val alpha = Color.alpha(p)
         // Normalize the author's fill opacity to coverage. Interior pixels become opaque,
         // and the edge retains its original antialiased silhouette.

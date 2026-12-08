@@ -49,6 +49,24 @@ class NinePatchFactoryTest {
         }
     }
 
+    @Test fun zeroInsetClosedFrameKeepsItsHueWithReadableDarkTrim() {
+        val image = Bitmap.createBitmap(20, 20, Bitmap.Config.ARGB_8888)
+        val border = Color.rgb(50, 200, 250)
+        image.eraseColor(border)
+        for (y in 4..15) for (x in 4..15) image.setPixel(x, y, 0xd97a91e0.toInt())
+        val guides = NinePatchGuides(intArrayOf(7, 13), intArrayOf(7, 13), Rect())
+        val tone = Color.rgb(32, 35, 43)
+        val dark = darkBubblePatch(image, guides, tone)
+        try {
+            assertEquals(border, image.getPixel(0, 10))
+            assertEquals(Color.rgb(20, 83, 104), dark.getPixel(0, 10))
+            assertEquals(tone, dark.getPixel(10, 10))
+        } finally {
+            dark.recycle()
+            image.recycle()
+        }
+    }
+
     @Test fun transparentGutterCarriesNoStickerPixels() {
         val image = Bitmap.createBitmap(20, 20, Bitmap.Config.ARGB_8888)
         for (y in 8..17) for (x in 2..17) image.setPixel(x, y, 0xade6eff8.toInt())

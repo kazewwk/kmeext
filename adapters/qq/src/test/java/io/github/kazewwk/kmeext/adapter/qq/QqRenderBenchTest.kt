@@ -239,7 +239,7 @@ class QqRenderBenchTest {
                         val reference = host.newFixture("chat-enabled", false, fidelity = true)
                         val source = references.source(module, name, qhd = false, tier = "fhd")
                         val trimmedSides = actual.messages.filter {
-                            (it.bubble.background as? KmeerBubbleDrawable)?.stickerPaddingLimit() != null
+                            (it.bubble.background as? KmeerBubbleDrawable)?.stickerPaddingLimit()?.let { cap -> cap != Rect() } == true
                         }.map { it.self }.toSet()
                         KmeerRenderReference(theme, theme.view(HostTarget.QQ), reference, source,
                             trimmedBubbleSides = trimmedSides).assemble("chat-enabled")
@@ -842,6 +842,7 @@ class QqRenderBenchTest {
                 val requestedCases = System.getProperty("kmeext.qq.shotCases").orEmpty().split(',').filter(String::isNotBlank)
                 val references = KmeerReferenceAssets(checkNotNull(sourceDir))
                 val heightDp = if (stickerMatrix) 1160 else 1040
+                val failures = ArrayList<String>()
                 RuntimeEnvironment.setQualifiers("w411dp-h${heightDp}dp-notnight-xxhdpi")
                 Host(temp.root, resolver.resolve(active.first().second), heightDp = heightDp).use { host ->
                     for ((sampleId, item) in active) {
@@ -883,7 +884,9 @@ class QqRenderBenchTest {
                                     host.layout(it.root, content.width, content.height)
                                 }
                                 if (fullMatrix) {
-                                    reportChatGeometry("$sampleId-$mode", fixture, reference)
+                                    failures += chatGeometryFailures("$sampleId-$mode", fixture, reference)
+                                    if (ratio < 4.5) failures += "$sampleId-$mode core glyph contrast = $ratio"
+                                    assertChatControls(fixture)
                                 } else if (sampleId == "miku") {
                                     assertAuthoredStickerClearance("$sampleId-$name-$mode", fixture, reference)
                                     if (stickerMatrix && name == "default") {
@@ -949,6 +952,7 @@ class QqRenderBenchTest {
                         }
                     }
                 }
+                assertTrue(failures.joinToString("\n"), failures.isEmpty())
             } finally { samples.forEach { it.source.close() } }
         }
     }
@@ -1046,32 +1050,75 @@ class QqRenderBenchTest {
         }
     }
 
-    private fun reportChatGeometry(scene: String, actual: QqRenderFixture, reference: QqRenderFixture) {
+    private fun chatGeometryFailures(scene: String, actual: QqRenderFixture, reference: QqRenderFixture): List<String> {
         val density = actual.activity.resources.displayMetrics.density
+        val failures = ArrayList<String>()
         fun rect(root: ViewGroup, view: View) = Rect(0, 0, view.width, view.height).also {
             root.offsetDescendantRectToMyCoords(view, it)
         }
-        fun delta(actual: Rect, reference: Rect) = listOf(actual.left - reference.left, actual.top - reference.top,
-            actual.right - reference.right, actual.bottom - reference.bottom).joinToString(",") { (it / density).toString() }
+        fun compare(id: String, left: Rect, right: Rect, allowStickerClearance: Boolean = false) {
+            val deltas = listOf(left.left - right.left, left.top - right.top, left.right - right.right, left.bottom - right.bottom)
+                .map { it / density }
+            val value = deltas.joinToString(",")
+            println("CHAT_GEOMETRY|$scene|$id|$value")
+            if (!allowStickerClearance && deltas.any { kotlin.math.abs(it) > 4f }) failures += "$scene $id $value dp"
+        }
         val parts = listOf(
             "header" to (actual.title?.parent as View to reference.title?.parent as View),
             "composer" to (requireNotNull(actual.composer) to requireNotNull(reference.composer)),
             "editor" to (requireNotNull(actual.editor) to requireNotNull(reference.editor)),
             "send" to (requireNotNull(actual.send) to requireNotNull(reference.send)),
             "shortcuts" to (requireNotNull(actual.shortcuts) to requireNotNull(reference.shortcuts)),
+            "todo" to (requireNotNull(actual.todo) to requireNotNull(reference.todo)),
         )
         for ((id, part) in parts) {
-            println("CHAT_GEOMETRY|$scene|$id|${delta(rect(actual.root, part.first), rect(reference.root, part.second))}")
+            compare(id, rect(actual.root, part.first), rect(reference.root, part.second))
         }
+        val todo = requireNotNull(actual.todo)
+        val rawTodo = requireNotNull(reference.todo)
+        assertEquals(rawTodo.paddingTop, todo.paddingTop)
+        assertEquals(rawTodo.paddingLeft, todo.paddingLeft)
+        assertEquals(rawTodo.paddingRight, todo.paddingRight)
+        assertEquals(rawTodo.paddingBottom, todo.paddingBottom)
+
+        val miku = scene.startsWith("miku-")
+        if (miku) assertAuthoredStickerClearance(scene, actual, reference)
         actual.messages.zip(reference.messages).forEachIndexed { index, (row, expected) ->
             val visible = bubbleInkBounds(row.bubble)
             val raw = bubbleInkBounds(expected.bubble)
             val a = rect(actual.root, row.bubble)
             val b = rect(reference.root, expected.bubble)
-            visible.offset(a.left, a.top)
+            // A previous Miku row can grow vertically to clear its own sticker.
+            // For native attachment cards compare within the row to exclude that scroll offset.
+            val yAdjustment = if (miku && !row.nativeSkin) {
+                rect(actual.root, row.row).top - rect(reference.root, expected.row).top
+            } else 0
+            visible.offset(a.left, a.top - yAdjustment)
             raw.offset(b.left, b.top)
-            println("CHAT_GEOMETRY|$scene|bubble-${index + 1}|${delta(visible, raw)}")
+            compare("bubble-${index + 1}", visible, raw, allowStickerClearance = miku && row.nativeSkin)
         }
+        return failures
+    }
+
+    private fun assertChatControls(fixture: QqRenderFixture) {
+        for (action in listOf("返回", "聊天设置")) {
+            val view = fixture.root.tree().single { it.contentDescription == action }
+            assertTrue(action, view.visibleOnScreen() && view.performClick())
+            assertEquals(action, fixture.lastClickedChatAction)
+        }
+        for (action in listOf("拍摄", "红包")) {
+            val icon = fixture.root.tree().single { it.contentDescription == action } as android.widget.ImageView
+            assertTrue("$action must display theme artwork", icon.drawable is QqGlyphDrawable)
+            assertTrue(action, icon.visibleOnScreen() && (icon.parent as View).performClick())
+            assertEquals(action, fixture.lastClickedShortcut)
+        }
+        val editor = checkNotNull(fixture.editor)
+        assertTrue(editor.isFocusable && editor.visibleOnScreen())
+        assertTrue(editor.hint.isNotBlank())
+        assertTrue(checkNotNull(fixture.send).background is QqGlyphDrawable)
+        val todo = checkNotNull(fixture.todo).tree().filterIsInstance<TextView>().single()
+        assertTrue(todo.visibleOnScreen() && todo.performClick())
+        assertTrue(fixture.todoOpened)
     }
 
     private fun compareBubbleEdges(scene: String, actual: QqRenderFixture, reference: QqRenderFixture) {
@@ -1366,7 +1413,9 @@ class QqRenderBenchTest {
         }
 
         fun newFixture(screen: String, dark: Boolean, fidelity: Boolean = false) = QqRenderFixture(activity, dark).apply {
-            if (screen.startsWith("chat")) chat(screen == "chat-enabled", fidelity, stickerMatrix = fidelity && System.getProperty("kmeext.qq.shotSuffix") in setOf("fidelity3", "qqchat-all")) else home(screen)
+            val suffix = System.getProperty("kmeext.qq.shotSuffix").orEmpty()
+            if (screen.startsWith("chat")) chat(screen == "chat-enabled", fidelity, stickerMatrix = fidelity && suffix in setOf("fidelity3", "qqchat-all"),
+                fullMatrix = fidelity && suffix == "qqchat-all") else home(screen)
         }
 
         fun show(screen: String, dark: Boolean, fidelity: Boolean = false): QqRenderFixture {
@@ -1389,7 +1438,7 @@ class QqRenderBenchTest {
             }
             fixture.messages.forEach { message ->
                 val hook = backend.hooks.getValue(BIND)
-                val binder = Binder(message.row, message.self, message.nativeSkin)
+                val binder = Binder(message.row, message.self, message.nativeSkin, message.photo)
                 val item = binder.item()
                 backend.hooks.getValue(SKIN_INFO).after!!.invoke(HookCall(null, arrayOf(activity, item)), Any())
                 hook.after!!.invoke(HookCall(binder, emptyArray()), null)
@@ -1491,21 +1540,24 @@ class QqRenderBenchTest {
         }
     }
 
-    class Binder(private val root: View, self: Boolean, nativeSkin: Boolean) {
-        private val message = Message(self, nativeSkin)
+    class Binder(private val root: View, self: Boolean, nativeSkin: Boolean, photo: Boolean = false) {
+        private val message = Message(self, nativeSkin, photo)
         fun getHostView() = root
         fun handleUIState() {}
         fun item() = message
     }
 
-    class Message(private val self: Boolean, private val nativeSkin: Boolean) {
+    class Message(private val self: Boolean, private val nativeSkin: Boolean, private val photo: Boolean = false) {
         fun isSelf() = self
-        fun getMsgRecord() = Record(nativeSkin)
+        fun getMsgRecord() = Record(nativeSkin, photo)
     }
 
-    class Record(private val nativeSkin: Boolean) {
-        fun getElements() = listOf(if (nativeSkin) TextElement() else Any())
+    class Record(private val nativeSkin: Boolean, private val photo: Boolean) {
+        fun getElements() = listOf(when { nativeSkin -> TextElement(); photo -> PicElement(); else -> FileElement() })
     }
+
+    class FileElement { fun getFileElement() = this }
+    class PicElement { fun getPicElement() = this }
 
     class TextElement {
         fun getTextElement() = this
