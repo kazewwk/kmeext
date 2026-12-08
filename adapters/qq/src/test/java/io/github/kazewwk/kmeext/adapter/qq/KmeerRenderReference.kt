@@ -33,32 +33,83 @@ import io.github.kazewwk.kmeext.theme.model.IconSpec
 import io.github.kazewwk.kmeext.theme.model.ScaleMode
 import io.github.kazewwk.kmeext.theme.model.ScrollAnchor
 import io.github.kazewwk.kmeext.theme.model.VisualState
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.floatOrNull
+import android.text.TextUtils
 
 /**
  * Independent, static assembly from NTHomeBG, HomeMarginTop, NTHomeView, NTHomeCutListView,
- * FadingEdgeLayout, ChatBG, MessageListItem and NTDiyBubble. Asset names are read through the
- * resolved Kmeer mapping, with the corresponding limitations when a slot was lost on conversion.
+ * FadingEdgeLayout, ChatBG, MessageListItem and NTDiyBubble. The original resource inventory
+ * supplies Kmeer art when configured. Converted slots remain available for fallback artwork.
  */
 internal class KmeerRenderReference(
     private val theme: ResolvedTheme,
     private val view: ThemeView,
     private val page: QqRenderFixture,
     private val original: KmeerReferenceAssets.Source?,
+    private val preferences: Map<String, String> = emptyMap(),
 ) {
     private val model = view.model
     private val density = page.activity.resources.displayMetrics.density
-    private val width = page.dp(411)
+    private val width = dp(411)
+    private val statusBar = page.activity.resources.run {
+        val statusBarHeight = getIdentifier("status_bar_height", "dimen", "android")
+        if (statusBarHeight == 0) 0 else getDimensionPixelSize(statusBarHeight)
+    }
+
+    private fun dp(value: Int) = (value * density).toInt()
+
+    private fun setting(key: String) = preferences[key] ?: original?.setting(key)
+
+    private fun homeGeometry() = KmeerHomeReferenceGeometry(
+        model.layout["main"]?.kmeerModule.orEmpty(),
+        setting("home_layout_mode")?.toIntOrNull() ?: model.layout["main"]?.preset ?: 0,
+        width, statusBar, density, ::setting,
+    )
+
+    private fun QqRenderFixture.nativeHome() = tab.parent as View
+
+    private fun ink(key: String, default: Int) = setting(key)?.let(::parseColor) ?: default
+
+    private fun label(text: String, sp: Float, ink: Int) = TextView(page.activity).apply {
+        this.text = text
+        textSize = sp
+        setTextColor(ink)
+        gravity = Gravity.CENTER_VERTICAL
+        setSingleLine()
+        ellipsize = TextUtils.TruncateAt.END
+    }
+
+    private fun card(slot: String, name: String? = null) = FrameLayout(page.activity).apply {
+        tag = name
+        background = rawDrawable(slot)
+        // Background nine-patches can report intrinsic padding. The reference positions
+        // descendants using Kmeer's explicit margins.
+        setPadding(0, 0, 0, 0)
+    }
+
+    private fun art(slot: String, fallback: String? = null, label: String? = null, stretch: Boolean = false) =
+        ImageView(page.activity).apply {
+            setImageDrawable(original?.image(slot)?.let { BitmapDrawable(resources, it) }
+                ?: fallback?.let { icon(it, VisualState.NORMAL) })
+            scaleType = if (stretch) ImageView.ScaleType.FIT_XY else ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = !stretch
+            contentDescription = label
+        }
+
+    private fun FrameLayout.place(
+        view: View, w: Int = -1, h: Int = -1, start: Int = 0, top: Int = 0, end: Int = 0, bottom: Int = 0,
+        gravity: Int = Gravity.TOP or Gravity.START,
+    ) = addView(view, FrameLayout.LayoutParams(w, h, gravity).apply {
+        setMargins(start, top, end, bottom)
+    })
 
     fun assemble(screen: String) {
+        // Kmeer detaches its own layers when QQ selects the channel tab.
+        if (screen == "channel") return
         val key = when {
             screen.startsWith("home") -> "main"
             screen.startsWith("chat") || screen == "group-todo" -> "chat"
             screen in setOf("assistant", "forward") -> "other"
             screen == "login" -> "splash"
-            screen == "channel" -> "discover"
             else -> screen
         }
         when (key) {
@@ -82,50 +133,16 @@ internal class KmeerRenderReference(
                     }
                 }
             }
-            "other" -> page.root.tree().filterIsInstance<ViewGroup>().filter { it !== page.root }.forEach {
-                it.background = null
-                if (screen == "assistant" && it is androidx.recyclerview.widget.RecyclerView) {
-                    val params = it.layoutParams
-                    params.height = page.dp(400)
-                    it.layoutParams = params
-                    it.isVerticalScrollBarEnabled = false
+            "other" -> if (screen == "assistant") groupAssistant() else {
+                page.root.tree().filterIsInstance<ViewGroup>().filter { it !== page.root }.forEach {
+                    it.background = null
                 }
             }
-            "drawer" -> {
-                page.root.tree().filterIsInstance<ViewGroup>().filter {
-                    it !== page.root && it !== page.tab
-                }.forEach { it.background = null }
-                val drawer = page.root.tree().firstOrNull { it.isType(QqPages.DRAWER) }
-                val assets = mapOf("扫一扫" to "scan", "打卡" to "clockun", "群聊" to "qun",
-                    "QQ钱包" to "qb", "文件" to "wj", "收藏" to "sc")
-                for (label in drawer?.tree()?.filterIsInstance<TextView>() ?: emptySequence()) {
-                    val slot = assets[label.text.toString()]
-                    val branch = label.parent as? ViewGroup
-                    val glyph = branch?.tree()?.filterIsInstance<ImageView>()?.firstOrNull()
-                    val image = when (slot) {
-                        "clockun" -> rawDrawable("side_top_ico_clockun")
-                        "scan" -> rawDrawable("side_top_ico_scan") ?: rawDrawable("side_bottom_ico_scan")
-                        null -> null
-                        else -> rawDrawable("side_bottom_ico_$slot")
-                    }
-                    if (image != null) glyph?.setImageDrawable(image)
-                    val fallback = if (page.dark) 0xff27262e.toInt() else 0xfffaf6f8.toInt()
-                    val themed = model.color("surface")?.argb ?: fallback
-                    if (slot != null) branch?.background = rawDrawable("side_bottom_bg_$slot") ?: page.rounded(themed, 14)
-                    val ink = model.components.drawerPanel?.menuTextColor?.normal?.argb ?: label.currentTextColor
-                    label.setTextColor(qqReadableColor(ink, themed))
-                }
-            }
+            "drawer" -> drawer()
+            "contacts" -> contacts()
             else -> page.root.tree().filterIsInstance<ViewGroup>().forEach { group ->
                 if (group !== page.root && group !== page.tab) group.background = null
             }
-        }
-        if (screen == "channel") {
-            // The 17090 channel list is a host pane. Give its neutral fixture labels the
-            // same readable base ink as the reference's light surface.
-            page.root.tree().filterIsInstance<TextView>()
-                .filter { label -> label.parents().none { it === page.tab } }
-                .forEach { it.setTextColor(0xff202124.toInt()) }
         }
         if (screen != "drawer" && page.tab.parent != null) homeBottom(screen == "home-menu")
         if (screen == "group-todo") {
@@ -136,7 +153,7 @@ internal class KmeerRenderReference(
         val backdrop = model.surface(key).background
             ?: model.surface("main").background.takeIf { key in setOf("contacts", "discover") }
         val keyPrefix = when (key) {
-            "main" -> "home"
+            "main", "contacts" -> "home"
             "chat" -> "chat"
             "drawer" -> "side"
             "other" -> "other"
@@ -152,182 +169,632 @@ internal class KmeerRenderReference(
             (raw ?: bitmap(image?.src?.normal))?.let { scroll(it, true) }
         } else null
         val media = if (slot != null && !hasVideo(backdrop)) rawWall(slot, backdrop) else null
-        val child = login ?: media ?: wall(backdrop) ?: return
-        page.root.addView(child, 0, FrameLayout.LayoutParams(-1, -1))
+        val child = login ?: media ?: wall(backdrop)
+        if (child != null) page.root.addView(child, 0, FrameLayout.LayoutParams(-1, -1))
+        if (key in setOf("main", "contacts") && model.layout["main"]?.kmeerModule == "ocha") {
+            original?.image("home_main_bg_2")?.let { second ->
+                page.root.addView(scroll(second, bottom = false), if (child == null) 0 else 1,
+                    FrameLayout.LayoutParams(-1, -1))
+            }
+        }
     }
 
     private fun home() {
-        val list = page.list ?: return
-        list.background = null
-        val refresh = list.parent as? com.tencent.mobileqq.springhb.widget.HongBaoSmartRefreshLayout
-        refresh?.background = null
-        refresh?.tree()?.filterIsInstance<com.tencent.qqnt.chats.view.ConversationPullRefreshHeaderView>()
-            ?.forEach { it.background = null }
-        (page.title?.parent as? View)?.background = null
-        page.panel?.tree()?.filterIsInstance<ViewGroup>()?.forEach { it.background = null }
-        page.title?.setTextColor(model.components.titleBar?.textColor?.normal?.argb ?: page.ink)
-        val module = model.layout["main"]?.kmeerModule
-        if (module == "rrine") {
-            val titleAction = (page.title?.parent as? View)?.tree()?.filterIsInstance<ImageView>()
-                ?.firstOrNull { it.contentDescription == "添加" }
-            rawDrawable("home_msgbox_ico")?.let { titleAction?.setImageDrawable(it) }
+        val geometry = homeGeometry()
+        val module = geometry.module
+        page.nativeHome().visibility = View.GONE
+        page.root.setBackgroundColor(Color.WHITE)
+
+        // The row backgrounds sit above a separate page card (NTHomeBG).
+        geometry.topCardTop?.let { top ->
+            page.root.place(card("home_top_bg_card", "kmeer-top-card"), top = top)
         }
-        val search = list.tree().firstOrNull { it.isType(QqFinders.SEARCH_BAR) }
-        val query = search?.tree()?.filterIsInstance<TextView>()?.firstOrNull()
-        if (query != null) {
-            val back = rawDrawable("home_search_bg_center") ?: drawable(model.components.searchBar?.center)
-            val color = qqChromeTint(view)
-            query.background = back ?: page.rounded(color, 12)
-            query.setTextColor(qqReadableColor(query.currentTextColor, qqSurfaceColor(Background.Color(
-                io.github.kazewwk.kmeext.theme.model.ThemeColor(color)), view.dark)))
+        geometry.pageCardTop?.let { top ->
+            val height = if (module == "rrine") {
+                if (geometry.folded) geometry.viewportTop + geometry.foldedHeight - dp(2) + dp(46) else -1
+            } else -1
+            val card = card("home_card_bg", "kmeer-page-card")
+            page.root.place(card, h = height, top = top,
+                start = geometry.pageCardInset, end = geometry.pageCardInset,
+                bottom = if (module == "rrine" && height < 0) geometry.viewportBottom - dp(46) else geometry.pageCardInset)
+            if (module == "rrine") card.place(art("home_bottom_ico_listopen", label = "折叠"),
+                dp(100), dp(30), bottom = dp(16), gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
         }
+        geometry.pageForegroundTop?.let { top ->
+            page.root.place(card("home_card_fg", "kmeer-page-foreground"), top = top,
+                start = geometry.pageCardInset, end = geometry.pageCardInset, bottom = geometry.pageCardInset)
+        }
+
+        val viewport = FadeViewport(page, geometry.fadeTop, geometry.fadeBottom).apply {
+            tag = "kmeer-list-viewport"
+        }
+        val stack = LinearLayout(page.activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, geometry.firstItemTop, 0, geometry.lastItemBottom)
+        }
+        page.rows.forEach { row ->
+            (row.row.parent as ViewGroup).removeView(row.row)
+            styleHomeRow(row, module)
+            stack.addView(row.row, LinearLayout.LayoutParams(-1, dp(80)))
+        }
+        viewport.place(stack, h = -2)
+        val fold = if (geometry.folded) geometry.foldedHeight - geometry.controlStrip else -1
+        page.root.place(viewport, h = fold, start = geometry.viewportInset, end = geometry.viewportInset,
+            top = geometry.viewportTop + geometry.controlStrip, bottom = if (fold < 0) geometry.viewportBottom else 0)
+        if (module == "ocha") page.root.place(
+            art(if (geometry.folded) "home_top_ico_listopen" else "home_top_ico_listclose", label = "折叠"),
+            w = -2, h = dp(40), top = geometry.viewportTop, end = geometry.viewportInset + dp(15),
+            gravity = Gravity.TOP or Gravity.END,
+        )
+        homeHeader(geometry)
+    }
+
+    private fun styleHomeRow(row: QqRenderFixture.HomeRow, module: String) {
+        val fill = row.fill as FrameLayout
+        val labels = fill.tree().filterIsInstance<TextView>().toList()
+        val summary = labels[1].text.toString()
+        val time = labels[2].text.toString()
         val item = model.components.listItem
-        for (row in page.rows) {
-            val name = if (row.pinned) "home_item_bg_top" else "home_item_bg_untop"
-            row.fill.background = rawDrawable(name) ?: drawable(if (row.pinned) item?.pinnedBackground ?: item?.card?.background
-                else item?.card?.background ?: item?.background)
-            row.fill.setPadding(0, 0, 0, 0)
-            row.divider.visibility = View.INVISIBLE
-            item?.titleColor?.normal?.argb?.let(row.name::setTextColor)
-            if (row.pinned) {
-                val tag = row.fill.tree().filterIsInstance<TextView>().firstOrNull { it.text == "置顶" }
-                if (tag != null) {
-                    original?.setting("home_item_topico_text")?.takeIf(String::isNotBlank)?.let { tag.text = it }
-                    original?.setting("home_item_topico_textcolor")?.let(::parseColor)?.let(tag::setTextColor)
-                    val color = original?.setting("home_item_topico_bg")?.let(::parseColor)
-                    if (color != null) tag.background = page.rounded(color, 5)
+        fill.removeAllViews()
+        fill.background = null
+        if (module !in setOf("hana", "scarlet", "amai")) {
+            val background = if (row.pinned) rawDrawable("home_item_bg_top") ?: drawable(item?.pinnedBackground)
+                else rawDrawable("home_item_bg_untop") ?: drawable(item?.card?.background ?: item?.background)
+            val inset = if (module == "breeze") 0 else dp(18)
+            fill.place(View(page.activity).apply { this.background = background }, start = inset, end = inset)
+        }
+        fill.setPadding(0, 0, 0, 0)
+        val outer = if (module == "breeze") 0 else dp(18)
+        val avatarStart = outer + dp(20)
+        val textStart = avatarStart + dp(52) + dp(10)
+        row.avatar.foreground = null
+        fill.place(row.avatar, dp(52), dp(52), start = avatarStart, gravity = Gravity.CENTER_VERTICAL or Gravity.START)
+        val titleInk = ink("home_item_title_textcolor", 0xff444444.toInt())
+        val summaryInk = ink("home_item_content_textcolor", 0xff888888.toInt())
+        val timeInk = ink("home_item_time_textcolor", if (module == "scarlet") 0xff444444.toInt() else 0xff888888.toInt())
+        row.name.apply {
+            textSize = if (module == "rrine") 17.5f else 17f
+            setTextColor(titleInk)
+            setSingleLine()
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        val headline = LinearLayout(page.activity).apply { gravity = Gravity.CENTER_VERTICAL }
+        fill.place(headline, h = dp(28), start = textStart, top = dp(12), end = outer)
+        headline.addView(row.name, LinearLayout.LayoutParams(0, -1, 1f))
+        val flan = module == "scarlet"
+        if (flan && row.pinned && original?.image("home_item_ico_top") != null) {
+            headline.addView(art("home_item_ico_top"), LinearLayout.LayoutParams(dp(20), dp(20)))
+        }
+        val clock = label(time, if (flan) 11f else if (module == "breeze") 15f else 13f, timeInk).apply {
+            if (flan) {
+                background = setting("home_item_time_bg")?.let(::parseColor)?.let { page.rounded(it, 12) }
+                    ?: rawDrawable("home_item_time_bg") ?: page.rounded(0xfff0f0f0.toInt(), 12)
+                gravity = Gravity.CENTER
+                setPadding(dp(12), dp(2), dp(12), dp(2))
+            } else {
+                gravity = if (module == "usagi") Gravity.CENTER_VERTICAL else Gravity.BOTTOM
+                setPadding(dp(5), 0, dp(5), dp(4))
+            }
+        }
+        headline.addView(clock, LinearLayout.LayoutParams(-2, -1).apply {
+            if (flan) leftMargin = dp(4)
+            rightMargin = dp(if (flan) 14 else 15)
+        })
+
+        val subtitle = LinearLayout(page.activity).apply { gravity = Gravity.CENTER_VERTICAL }
+        subtitle.addView(label(summary, 15f, summaryInk), LinearLayout.LayoutParams(0, -1, 1f).apply {
+            rightMargin = dp(5)
+        })
+        if (module in setOf("hana", "usagi") && row.pinned) {
+            val explicit = setting("home_item_topico_bg")?.let(::parseColor)
+            val pinned = label(setting("home_item_topico_text")?.takeIf(String::isNotBlank) ?: "TOP", 10f,
+                ink("home_item_topico_textcolor", Color.WHITE)).apply {
+                gravity = Gravity.CENTER
+                background = explicit?.let { page.rounded(it, 16) }
+                    ?: rawDrawable("home_item_topico_bg") ?: page.rounded(0xffffc3b2.toInt(), 9)
+                setPadding(dp(9), dp(2), dp(9), dp(2))
+            }
+            subtitle.addView(pinned, LinearLayout.LayoutParams(-2, -1).apply {
+                setMargins(dp(2), dp(4), dp(2), dp(4))
+            })
+        }
+        fill.place(subtitle, h = dp(28), start = textStart, top = dp(40), end = outer + dp(15))
+        if (module == "rrine") {
+            val mark = rawDrawable(if (row.pinned) "home_item_ico_top" else "home_item_ico_untop")
+            mark?.setBounds(0, 0, dp(14), dp(14))
+            row.name.setCompoundDrawablesRelative(mark, null, null, null)
+            row.name.compoundDrawablePadding = dp(2)
+        }
+        row.row.tag = "kmeer-conversation-row"
+    }
+
+    private fun homeHeader(geometry: KmeerHomeReferenceGeometry) {
+        val module = geometry.module
+        val header = FrameLayout(page.activity).apply { tag = "kmeer-home-header" }
+        val avatar = (page.title?.parent as? View)?.tree()?.filterIsInstance<ImageView>()
+            ?.firstOrNull { it.contentDescription == "头像" }
+        when (module) {
+            "scarlet" -> {
+                val actions = LinearLayout(page.activity).apply {
+                    gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                    setPadding(dp(25), 0, dp(28), 0)
+                }
+                page.root.place(actions, h = dp(120), top = geometry.statusBar)
+                for (action in listOf(art("home_top_ico_search", label = "搜索"), messageBox())) {
+                    actions.addView(action, LinearLayout.LayoutParams(dp(50), dp(50)).apply {
+                        setMargins(dp(3), dp(3), dp(3), dp(3))
+                    })
+                }
+                val large = geometry.preset != 1
+                page.root.place(header, h = if (large) (width / 2.5f).toInt() else dp(60),
+                    top = geometry.flanHeaderTop)
+                if (large) {
+                    header.place(art("home_top_bg_card", stretch = true))
+                    header.place(art("home_top_ico_logo"), w = -2, h = width / 10, start = width / 8,
+                        top = (width / 7.2f).toInt())
+                    val size = (width / 4.9655f).toInt()
+                    header.place(avatarFrame(avatar, (width / 6.5454f).toInt()), size, size,
+                        start = (width / 1.5157f).toInt(), top = (width / 19.2f).toInt())
+                } else {
+                    header.place(art("home_top_ico_logo"), w = -2, h = dp(44), start = dp(45),
+                        gravity = Gravity.START or Gravity.CENTER_VERTICAL)
+                    header.place(avatarFrame(avatar, dp(42)), dp(44), dp(44), end = dp(48),
+                        gravity = Gravity.END or Gravity.CENTER_VERTICAL)
                 }
             }
-            if (module == "rrine") {
-                val mark = rawDrawable(if (row.pinned) "home_item_ico_top" else "home_item_ico_untop")
-                val size = page.dp(14)
-                mark?.setBounds(0, 0, size, size)
-                row.name.setCompoundDrawablesRelative(mark, null, null, null)
-                row.name.compoundDrawablePadding = page.dp(2)
+            "usagi" -> {
+                page.root.place(header, h = dp(80), start = dp(15), end = dp(15), top = geometry.statusBar)
+                val line = LinearLayout(page.activity).apply { gravity = Gravity.CENTER_VERTICAL }
+                header.place(line)
+                line.addView(avatarFrame(avatar, dp(40)), LinearLayout.LayoutParams(dp(60), dp(60)))
+                val search = LinearLayout(page.activity).apply { tag = "kmeer-rabbit-search" }
+                line.addView(search, LinearLayout.LayoutParams(0, dp(60), 1f))
+                search.addView(art("home_search_bg_left", stretch = true), LinearLayout.LayoutParams(dp(35), -1))
+                val center = FrameLayout(page.activity)
+                search.addView(center, LinearLayout.LayoutParams(0, -1, 1f))
+                center.place(art("home_search_bg_center", stretch = true))
+                center.place(label(setting("home_search_text")?.takeIf(String::isNotBlank) ?: "搜索一下",
+                    16f, ink("home_search_textcolor", 0xff666666.toInt())).apply { gravity = Gravity.CENTER })
+                search.addView(art("home_search_bg_right", stretch = true), LinearLayout.LayoutParams(dp(35), -1))
+                line.addView(art("home_menubtn_ico", label = "折叠").apply { tag = "kmeer-rabbit-fold" },
+                    LinearLayout.LayoutParams(dp(60), dp(60)))
+                line.addView(messageBox(), LinearLayout.LayoutParams(dp(60), dp(60)))
             }
-            val frame = bitmap(model.components.avatar?.frame?.normal)
-            if (frame != null && frame.getPixel(frame.width / 2, frame.height / 2) ushr 24 < 32) {
-                row.avatar.foreground = BitmapDrawable(page.activity.resources, frame)
+            "rrine" -> {
+                page.root.place(header, h = dp(120), start = dp(15), end = dp(15), top = geometry.statusBar)
+                val line = LinearLayout(page.activity).apply { gravity = Gravity.CENTER_VERTICAL }
+                header.place(line)
+                val profile = card("home_top_card_bg")
+                line.addView(profile, LinearLayout.LayoutParams(0, dp(110), 1f))
+                profile.place(avatarFrame(avatar, dp(60), foreground = "home_head_fg"), dp(80), dp(80),
+                    start = dp(10), gravity = Gravity.CENTER_VERTICAL or Gravity.START)
+                profile.place(label("晚上好", 18f, ink("home_time_greet_text_color", 0xff888888.toInt())), h = dp(28), start = dp(90), top = dp(26))
+                profile.place(label("南星", 21f, ink("home_name_text_color", 0xff444444.toInt())), h = dp(32), start = dp(90), top = dp(54))
+                line.addView(messageBox().apply { background = rawDrawable("home_msgbox_bg") },
+                    LinearLayout.LayoutParams(dp(110), dp(110)))
             }
-        }
-        val layout = model.layout["main"]
-        val homeHeight = original?.setting("home_top_height")?.toFloatOrNull() ?: layout?.headerHeight
-        val extra = when (layout?.kmeerModule) {
-            "hana" -> 80f + (homeHeight ?: 160f)
-            "amai" -> 90f + (homeHeight ?: 190f)
-            "breeze" -> 65f + (homeHeight ?: 10f)
-            "scarlet" -> {
-                // NTHomeBG also positions the lower card at 119dp + width/8 (mode 0);
-                // C1967 has a separate list offset.
-                val offset = if (layout.preset == 1) 185f else 60f + width / density / 2.5f
-                offset + (homeHeight?.takeUnless { it == 119f || it == 110f } ?: 60f)
+            "ocha" -> {
+                page.root.place(header, h = dp(80), start = dp(20), end = dp(25), top = geometry.statusBar)
+                val line = LinearLayout(page.activity).apply { gravity = Gravity.CENTER_VERTICAL }
+                header.place(line)
+                line.addView(art("home_top_ico_logo"), LinearLayout.LayoutParams(-2, dp(50)))
+                line.addView(View(page.activity), LinearLayout.LayoutParams(0, 1, 1f))
+                line.addView(messageBox(), LinearLayout.LayoutParams(dp(50), dp(50)))
+                line.addView(art("home_top_ico_search", label = "搜索"), LinearLayout.LayoutParams(dp(50), dp(50)))
+                line.addView(View(page.activity), LinearLayout.LayoutParams(dp(5), 1))
+                line.addView(avatarFrame(avatar, dp(50)), LinearLayout.LayoutParams(dp(60), dp(60)))
             }
-            else -> homeHeight ?: 0f
-        }.takeIf { model.surface("main").background?.let { it != Background.None } == true } ?: 0f
-        if (extra > 0f) {
-            val flanOffset = if (module == "scarlet") original?.setting("flan_home_list_h_fix")?.toFloatOrNull() else null
-            val offset = flanOffset ?: layout?.listOffset ?: 0f
-            val margin = original?.setting("home_lr_margin")?.toFloatOrNull() ?: layout?.listInset ?: 0f
-            val side = (margin * density).toInt()
-            list.setPadding(side, ((extra + offset) * density - page.dp(60)).toInt().coerceAtLeast(0), side, 0)
-            list.clipToPadding = false
-        }
-        // NT home initialization folds rabbit, tea and ling unless h_fold is false.
-        // Tea has a 40dp control strip in addition to its five rows and the tail.
-        if (module in setOf("usagi", "ocha", "rrine")) {
-            val strip = if (module == "ocha") 40 else 0
-            list.layoutParams = list.layoutParams.apply { height = page.dp(strip + 5 + 5 * 80) }
-        }
-        val fields = (view.json["layout"] as? JsonObject)?.get("main") as? JsonObject
-        val scale = if ((fields?.get("fadeUnit") as? JsonPrimitive)?.content == "px") 1f else density
-        val top = (layout?.listTopFade ?: 0f) * scale
-        val bottom = (layout?.listBottomFade ?: 0f) * scale
-        if (top > 0f || bottom > 0f) {
-            val parent = list.parent as FrameLayout
-            val index = parent.indexOfChild(list)
-            val params = list.layoutParams
-            parent.removeView(list)
-            val fade = FadeViewport(page, top, bottom).apply {
-                translationY = list.translationY
-                list.translationY = 0f
-                addView(list, FrameLayout.LayoutParams(-1, -1))
+            "breeze" -> {
+                page.root.place(header, h = dp(82), top = geometry.statusBar, start = dp(15), end = dp(15))
+                val buttons = card("home_topmenu_bg_ccon")
+                setting("home_topmenu_bg_ccon")?.let(::parseColor)?.let { buttons.background = page.rounded(it, 40) }
+                header.place(buttons, w = dp(168), h = dp(82))
+                buttons.place(art("home_top_ico_search", label = "搜索"), dp(50), dp(50), start = dp(32),
+                    gravity = Gravity.CENTER_VERTICAL or Gravity.START)
+                buttons.place(messageBox(), dp(50), dp(50), end = dp(32), gravity = Gravity.CENTER_VERTICAL or Gravity.END)
+                header.place(avatarFrame(avatar, dp(60)), dp(80), dp(80), gravity = Gravity.CENTER_VERTICAL or Gravity.END)
+                if (geometry.spacer >= dp(100)) {
+                    val banner = LinearLayout(page.activity).apply {
+                        gravity = Gravity.CENTER_VERTICAL
+                        background = setting("ccon_home_top_textbg")?.let(::parseColor)?.let { page.rounded(it, 33) }
+                            ?: rawDrawable("ccon_home_top_textbg") ?: page.rounded(0xccff6666.toInt(), 33)
+                        setPadding(dp(30), 0, dp(30), 0)
+                    }
+                    page.root.place(banner, w = -2, h = dp(66), end = dp(10),
+                        top = geometry.statusBar + geometry.spacer + dp(4), gravity = Gravity.TOP or Gravity.END)
+                    banner.addView(label(setting("ccon_home_top_text").orEmpty(), 16f,
+                        ink("ccon_home_top_textcolor", Color.WHITE)), LinearLayout.LayoutParams(-2, -1))
+                    if (original?.image("ccon_home_top_textico") != null) {
+                        banner.addView(art("ccon_home_top_textico"), LinearLayout.LayoutParams(dp(30), dp(30)).apply {
+                            leftMargin = dp(8)
+                        })
+                    }
+                }
             }
-            parent.addView(fade, index, params)
+            else -> {
+                val hana = module == "hana"
+                val line = LinearLayout(page.activity).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(25), 0, dp(28), 0)
+                }
+                val side = if (hana) 0 else dp(15)
+                val top = geometry.statusBar + if (hana) 0 else geometry.spacer + dp(12)
+                page.root.place(header, h = dp(if (hana) 120 else 80), top = top, start = side, end = side)
+                header.place(line)
+                line.addView(art("home_top_ico_logo"), LinearLayout.LayoutParams(-2, dp(50)).apply {
+                    setMargins(dp(5), dp(5), dp(5), dp(5))
+                })
+                line.addView(View(page.activity), LinearLayout.LayoutParams(0, 1, 1f))
+                val search = art("home_top_ico_search", label = "搜索")
+                val actions = if (hana) listOf(search, art("home_top_ico_user", label = "个人资料"), messageBox())
+                    else listOf(search, messageBox())
+                actions.forEach { action ->
+                    line.addView(action, LinearLayout.LayoutParams(dp(50), dp(50)).apply {
+                        setMargins(dp(3), dp(3), dp(3), dp(3))
+                    })
+                }
+            }
         }
     }
 
-    // ej4 gives QQTabLayout 0×0 here. Assemble the visible HomeBottomView artwork.
+    private fun messageBox(): View = art("home_msgbox_ico", label = "消息盒子")
+
+    private fun avatarFrame(avatar: ImageView?, size: Int, foreground: String? = null): FrameLayout =
+        FrameLayout(page.activity).apply {
+            place(art("home_head_ico_frame"))
+            place(ImageView(page.activity).apply {
+                setImageDrawable(avatar?.drawable?.constantState?.newDrawable() ?: avatar?.drawable)
+            }, size, size, gravity = Gravity.CENTER)
+            foreground?.let { place(art(it)) }
+        }
+
+    // QQTabLayout is 0×0; the settled Kmeer menu is drawn independently of the host's bar.
     private fun homeBottom(expanded: Boolean) {
         val module = model.layout["main"]?.kmeerModule ?: return
-        val panel = page.tab.parent as? FrameLayout ?: return
-        val popup = when (module) {
-            "hana", "ocha" -> 76
-            "rrine", "scarlet" -> 80
-            else -> 0
-        }
-        page.tab.visibility = View.INVISIBLE
-        if (popup > 0) {
-            val opener = rawDrawable(if (module == "scarlet") "home_popmenu_ico_open" else "home_tab_ico_open")
-                ?: icon("tab.expand", VisualState.NORMAL)
-            val side = when (module) { "ocha" -> 25; "scarlet" -> 0; else -> 40 }
-            val bottom = if (module == "scarlet") 30 else 40
-            val gravity = Gravity.BOTTOM or if (module == "scarlet") Gravity.CENTER_HORIZONTAL else Gravity.END
-            if (expanded) {
-                panel.addView(View(page.activity).apply { setBackgroundColor(0x24000000) }, FrameLayout.LayoutParams(-1, -1))
-                val buttons = listOf("xx" to "message", "lxr" to "contacts", "kj" to "discover")
-                for ((index, pair) in buttons.withIndex()) {
-                    val (slot, key) = pair
-                    val art = rawDrawable("home_tab_ico_$slot") ?: icon("tab.$key", VisualState.NORMAL) ?: continue
-                    val entry = ImageView(page.activity).apply { setImageDrawable(art); scaleType = ImageView.ScaleType.FIT_CENTER }
-                    panel.addView(entry, FrameLayout.LayoutParams(page.dp(popup), page.dp(popup), gravity).apply {
-                        rightMargin = page.dp(if (module == "rrine" && index != 1) side + popup else side)
-                        bottomMargin = page.dp(when (module) {
-                            "rrine" -> if (index == 2) bottom else bottom + popup
-                            "scarlet" -> bottom + popup
-                            else -> bottom + popup * (index + 1)
-                        })
-                    })
-                    if (module == "scarlet") entry.translationX = page.dp((index - 1) * popup).toFloat()
+        page.tab.visibility = View.GONE
+        (page.tab.parent as? FrameLayout)?.let { host ->
+            for (index in 0 until host.childCount) {
+                val child = host.getChildAt(index)
+                if (child !== page.tab) {
+                    if (child is com.tencent.qui.quiblurview.QQBlurViewWrapper) child.visibility = View.GONE
+                    else (child.layoutParams as? FrameLayout.LayoutParams)?.let {
+                        it.bottomMargin = 0
+                        child.layoutParams = it
+                    }
                 }
             }
-            val control = ImageView(page.activity).apply {
-                setImageDrawable(opener)
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                contentDescription = "展开底栏"
-            }
-            panel.addView(control, FrameLayout.LayoutParams(page.dp(popup), page.dp(popup), gravity).apply {
-                rightMargin = page.dp(side)
-                bottomMargin = page.dp(bottom)
-            })
-            return
         }
-        val row = LinearLayout(page.activity).apply {
-            gravity = Gravity.CENTER
-            background = rawDrawable(when (module) {
-                "amai" -> "home_tab_bg_sweet"
-                "breeze" -> "home_tab_bg_ccon"
-                else -> "home_tab_bg"
-            }) ?: drawable(model.components.tabBar?.background)
-        }
-        val height = when (module) { "amai" -> 60; "breeze" -> 82; else -> 80 }
-        val side = when (module) { "amai" -> 35; "breeze" -> 25; else -> 15 }
-        val bottom = when (module) { "amai" -> 35; "breeze" -> 25; else -> 20 }
-        panel.addView(row, FrameLayout.LayoutParams(if (module == "breeze") page.dp(180) else -1, page.dp(height),
-            Gravity.BOTTOM or Gravity.END).apply {
-            setMargins(page.dp(side), 0, page.dp(side), page.dp(bottom))
-        })
-        val buttons = listOf("xx" to "message", "lxr" to "contacts", "kj" to "discover")
-        for ((slot, key) in if (module == "breeze") buttons.filter { it.first != "lxr" } else buttons) {
-            val target = FrameLayout(page.activity)
-            val button = ImageView(page.activity).apply {
-                setImageDrawable(rawDrawable("home_tab_ico_$slot") ?: icon("tab.$key", VisualState.NORMAL))
-                scaleType = ImageView.ScaleType.FIT_CENTER
+        val navigation = FrameLayout(page.activity).apply { tag = "kmeer-bottom-nav" }
+        page.root.place(navigation)
+        val entries = listOf("xx" to "消息", "lxr" to "联系人", "kj" to "空间")
+        val endBottom = Gravity.END or Gravity.BOTTOM
+        when (module) {
+            "scarlet" -> {
+                if (expanded) flanMenu(navigation, entries)
+                navigation.place(art("home_popmenu_ico_open", "tab.expand", "展开底栏"),
+                    dp(80), dp(80), bottom = dp(30), gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
             }
-            val size = page.dp(if (module == "breeze") 60 else 50)
-            target.addView(button, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
-            row.addView(target, LinearLayout.LayoutParams(0, -1, 1f))
+            "hana", "ocha", "rrine" -> {
+                val ling = module == "rrine"
+                val size = dp(if (ling) 80 else 76)
+                val end = dp(if (module == "ocha") 25 else 40)
+                if (expanded) {
+                    val settled = if (ling) listOf(entries[0], "search" to "搜索", entries[2]) else entries
+                    settled.forEachIndexed { index, (slot, label) ->
+                        val side = if (ling && index != 1) size else 0
+                        val lift = if (ling) (if (index == 2) 0 else size) else dp(236 - index * 76)
+                        val action = tabArt(slot, label).apply { setPadding(dp(4), dp(4), dp(4), dp(4)) }
+                        navigation.place(action, size, size, end = end + side, bottom = dp(40) + lift,
+                            gravity = endBottom)
+                    }
+                }
+                navigation.place(art("home_tab_ico_open", "tab.expand", "展开底栏"), size, size, end = end,
+                    bottom = dp(40), gravity = endBottom)
+            }
+            else -> {
+                val breeze = module == "breeze"
+                val sweet = module == "amai"
+                val row = LinearLayout(page.activity).apply {
+                    gravity = Gravity.CENTER
+                    background = when {
+                        sweet -> setting("home_tab_bg_sweet")?.let(::parseColor)?.let { page.rounded(it, 30) }
+                            ?: rawDrawable("home_tab_bg_sweet") ?: page.rounded(0xeffff5f6.toInt(), 30)
+                        breeze -> rawDrawable("home_tab_bg_ccon")
+                        else -> rawDrawable("home_tab_bg")
+                    } ?: drawable(model.components.tabBar?.background)
+                    val padding = dp(if (breeze) 30 else 25)
+                    setPadding(padding, 0, padding, 0)
+                }
+                val side = dp(if (sweet) 35 else if (breeze) 25 else 15)
+                navigation.place(row, w = if (breeze) dp(180) else -1,
+                    h = dp(if (sweet) 60 else if (breeze) 82 else 80), start = side, end = side,
+                    bottom = dp(if (sweet) 35 else if (breeze) 25 else 20), gravity = endBottom)
+                val buttons = if (breeze) {
+                    val onContacts = page.tab.currentTabTag == "contacts"
+                    listOf(entries[if (onContacts) 0 else 1], entries[2])
+                } else entries
+                for ((slot, label) in buttons) {
+                    val cell = FrameLayout(page.activity)
+                    row.addView(cell, if (breeze) LinearLayout.LayoutParams(dp(60), -1)
+                        else LinearLayout.LayoutParams(0, -1, 1f))
+                    val size = dp(if (breeze) 60 else 50)
+                    cell.place(tabArt(slot, label), size, size, gravity = Gravity.CENTER)
+                }
+            }
         }
     }
+
+    private fun tabArt(slot: String, caption: String): View {
+        val key = when (slot) { "xx" -> "message"; "lxr" -> "contacts"; "kj" -> "discover"; else -> "search" }
+        return art("home_tab_ico_$slot", "tab.$key", caption)
+    }
+
+    private fun flanMenu(navigation: FrameLayout, entries: List<Pair<String, String>>) {
+        navigation.place(card("home_pop_menu_bg", "kmeer-flan-menu").apply {
+            if (setting("home_pop_menu_bg")?.let(::parseColor) != null || background == null) {
+                setBackgroundColor(ink("home_pop_menu_bg", 0xeeffffff.toInt()))
+            }
+        })
+        val rows = LinearLayout(page.activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+        }
+        navigation.place(rows)
+        rows.addView(View(page.activity), LinearLayout.LayoutParams(1, 0, 1f))
+        fun menuRow(height: Int, cellWidth: Int, cellHeight: Int, items: List<Pair<String, String>>) {
+            val row = LinearLayout(page.activity).apply { gravity = Gravity.CENTER_VERTICAL }
+            rows.addView(row, LinearLayout.LayoutParams(-1, dp(height)))
+            for ((slot, caption) in items) {
+                row.addView(View(page.activity), LinearLayout.LayoutParams(0, 1, 1f))
+                val cell = LinearLayout(page.activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    contentDescription = caption
+                }
+                row.addView(cell, LinearLayout.LayoutParams(dp(cellWidth), dp(cellHeight)))
+                cell.addView(art("home_popmenu_ico_$slot"), LinearLayout.LayoutParams(dp(50), dp(50)))
+                cell.addView(label(caption, 12f, ink("home_pop_menu_textcolor", 0xff666666.toInt())).apply {
+                    gravity = Gravity.CENTER
+                }, LinearLayout.LayoutParams(dp(50), dp(30)))
+            }
+            row.addView(View(page.activity), LinearLayout.LayoutParams(0, 1, 1f))
+        }
+        menuRow(120, 60, 90, listOf("scan" to "扫码", "mod" to "模块", "set" to "设置"))
+        menuRow(280, 50, 80, entries)
+    }
+
+    private fun contacts() {
+        val geometry = homeGeometry()
+        val native = page.root.tree().firstOrNull { it is com.tencent.mobileqq.activity.contacts.base.HeaderScrollView }
+            ?: return
+        val list = native.tree().filterIsInstance<androidx.recyclerview.widget.RecyclerView>().firstOrNull() ?: return
+        val labels = (0 until list.childCount).map(list::getChildAt).filterIsInstance<TextView>()
+        val avatars = (0 until list.childCount).map(list::getChildAt).filterIsInstance<ImageView>()
+        page.nativeHome().visibility = View.GONE
+        page.root.setBackgroundColor(Color.WHITE)
+        val start = geometry.statusBar + dp(50) + when (geometry.module) {
+            "hana" -> dp(40)
+            "amai" -> dp(55)
+            "rrine" -> dp(70)
+            "scarlet" -> if (geometry.preset == 1) dp(118) else dp(30) + (width / 2.5f).toInt()
+            else -> dp(30)
+        }
+        val stack = LinearLayout(page.activity).apply {
+            tag = "kmeer-contacts-list"
+            orientation = LinearLayout.VERTICAL
+        }
+        page.root.place(stack, top = start + if (geometry.module == "ocha") dp(15) else 0)
+        val topInk = ink("lxr_top_item_textcolor", 0xff666666.toInt())
+        for ((slot, caption) in listOf("newfriend" to "好友请求", "hidelxr" to "群通知")) {
+            val topCard = card("lxr_top_bg_item").apply { tag = "kmeer-contacts-top-card" }
+            stack.addView(topCard, LinearLayout.LayoutParams(-1, dp(70)).apply {
+                setMargins(dp(15), 0, dp(15), 0)
+            })
+            topCard.place(art("lxr_top_ico_$slot"), dp(40), dp(40), start = dp(20),
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START)
+            topCard.place(label(caption, 16f, topInk), start = dp(60), end = dp(60))
+            topCard.place(art("lxr_top_ico_right"), dp(40), dp(40), end = dp(20),
+                gravity = Gravity.CENTER_VERTICAL or Gravity.END)
+        }
+        stack.addView(View(page.activity), LinearLayout.LayoutParams(1, dp(15)))
+        val rowSlot = when (geometry.module) {
+            "rrine" -> "home_item_bg_top"
+            "usagi", "ocha", "breeze" -> "home_item_bg_untop"
+            else -> null
+        }
+        labels.firstOrNull()?.let { filter ->
+            list.removeView(filter)
+            filter.setTextColor(ink("lxr_item_textcolor", 0xff444444.toInt()))
+            stack.addView(filter, LinearLayout.LayoutParams(-1, dp(56)).apply { leftMargin = dp(18) })
+        }
+        labels.drop(1).zip(avatars).forEach { (name, avatar) ->
+            list.removeView(avatar)
+            val row = FrameLayout(page.activity).apply { tag = "kmeer-contact-row" }
+            stack.addView(row, LinearLayout.LayoutParams(-1, dp(80)))
+            if (rowSlot != null) row.place(card(rowSlot, "kmeer-contact-card"), start = dp(15))
+            row.place(avatar, dp(42), dp(42), start = dp(20), gravity = Gravity.START or Gravity.CENTER_VERTICAL)
+            row.place(label(name.text.toString(), 16f, ink("lxr_item_textcolor", 0xff444444.toInt())), start = dp(76))
+        }
+    }
+
+    private fun groupAssistant() {
+        val list = page.list ?: return
+        page.root.getChildAt(0).visibility = View.GONE
+        page.root.setBackgroundColor(Color.WHITE)
+        val header = FrameLayout(page.activity).apply { tag = "kmeer-assistant-header" }
+        page.root.place(header, h = dp(110))
+        val actions = FrameLayout(page.activity)
+        header.place(actions, h = dp(100) + statusBar, top = statusBar, start = dp(15), end = dp(15))
+        actions.place(art("qzs_top_ico_left", label = "返回"), dp(60), dp(60),
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START)
+        actions.place(label("群助手", 22f, 0xff666666.toInt()), start = dp(60), end = dp(60))
+        actions.place(art("qzs_top_ico_right", label = "折叠"), dp(60), dp(60),
+            gravity = Gravity.CENTER_VERTICAL or Gravity.END)
+        list.background = null
+        list.isVerticalScrollBarEnabled = false
+        val geometry = homeGeometry()
+        val originalStack = list.getChildAt(0) as LinearLayout
+        val rows = (0 until originalStack.childCount).map(originalStack::getChildAt)
+        rows.forEach { row ->
+            row.background = rawDrawable("qzs_item_bg")
+            row.layoutParams = row.layoutParams.apply { height = dp(80) }
+        }
+        page.root.removeView(list)
+        val fade = FadeViewport(page, geometry.fadeTop, geometry.fadeBottom)
+        page.root.place(fade, h = if (setting("q_fold") in setOf("false", "0")) -1 else geometry.cutSize * dp(80),
+            top = dp(110))
+        fade.place(list)
+    }
+
+    private fun drawer() {
+        val geometry = homeGeometry()
+        val module = geometry.module
+        val native = page.root.tree().firstOrNull { it.isType(QqPages.DRAWER) } ?: return
+        val representativeAvatar = native.tree().filterIsInstance<ImageView>()
+            .firstOrNull { it.contentDescription == "头像" }?.drawable
+        page.nativeHome().visibility = View.GONE
+        native.visibility = View.GONE
+        page.root.setBackgroundColor(Color.WHITE)
+        val panel = FrameLayout(page.activity).apply { tag = "kmeer-drawer" }
+        page.root.place(panel)
+
+        val flower = module == "hana"
+        val flan = module == "scarlet"
+        val drawerMode = setting("side_layout_mode")?.toIntOrNull() ?: model.layout["drawer"]?.preset ?: 0
+        val insetProfile = flower && drawerMode == 0
+        val profile = card(if (insetProfile) "side_menu_bg_top" else "side_top_bg_card")
+        if (insetProfile && (setting("side_menu_bg_top")?.let(::parseColor) != null || profile.background == null)) {
+            profile.background = page.rounded(ink("side_menu_bg_top", 0xccfff1eb.toInt()), 30)
+        }
+        val inset = if (insetProfile) dp(30) else 0
+        val profileHeight = dp(if (flan) 80 else if (flower && !insetProfile) 120 else 100)
+        val profileGap = if (insetProfile) dp(15) else 0
+        val profileTop = statusBar + dp(10)
+        val profilePanel = if (flower) card("side_bottom_bg_up").also {
+            panel.place(it, h = dp(6) + profileHeight + profileGap + dp(228) + dp(30), gravity = Gravity.BOTTOM)
+        } else panel
+        val panelTop = if (flower) dp(6) else profileTop
+        profilePanel.place(profile, h = profileHeight, start = inset, end = inset, top = panelTop)
+        val frameSize = dp(if (flower) 68 else if (flan) 62 else 42)
+        val avatarSize = dp(if (flower) 62 else 42)
+        val frame = FrameLayout(page.activity).apply {
+            place(art(if (flower) "side_bottom_ico_headbg" else "side_top_ico_headbg"))
+            place(ImageView(page.activity).apply { setImageDrawable(representativeAvatar) },
+                avatarSize, avatarSize, gravity = Gravity.CENTER)
+        }
+        profile.place(frame, frameSize, frameSize, start = dp(if (flower) 30 else 25),
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START)
+        val nameStart = dp(if (flower) 108 else 97)
+        profile.place(label("南星", 20f, ink("side_name_text_color", 0xff444444.toInt())),
+            h = dp(36), start = nameStart, top = dp(16), end = dp(38))
+        profile.place(label("在线 · 周末在路上", 16f, ink("side_sign_text_color", 0x99444444.toInt())),
+            h = dp(32), start = nameStart, top = dp(52), end = dp(16))
+        val actionsTop = statusBar + if (flower) dp(25) else 0
+        panel.place(art("side_top_ico_clockun", label = "打卡"), dp(46), dp(46), top = actionsTop, end = dp(92),
+            gravity = Gravity.TOP or Gravity.END)
+        panel.place(art("side_top_ico_back", label = "返回"), dp(46), dp(46), top = actionsTop, end = dp(36),
+            gravity = Gravity.TOP or Gravity.END)
+        if (insetProfile) panel.place(art("side_top_ico_lab", label = "实验室"), dp(46), dp(46), top = actionsTop,
+            end = dp(148), gravity = Gravity.TOP or Gravity.END)
+
+        val shortcuts = listOf("qun" to "发起群聊", "qb" to "我的钱包", "wj" to "文件管理", "sc" to "消息收藏")
+        val actions = LinearLayout(page.activity).apply { orientation = LinearLayout.VERTICAL }
+        profilePanel.place(actions, top = panelTop + profileHeight + if (flower) profileGap else dp(15))
+        when {
+            flower -> {
+                val strip = LinearLayout(page.activity).apply { setPadding(dp(30), 0, dp(30), 0) }
+                actions.addView(strip, LinearLayout.LayoutParams(-1, dp(228)))
+                val left = LinearLayout(page.activity).apply { orientation = LinearLayout.VERTICAL }
+                strip.addView(left, LinearLayout.LayoutParams(0, -1, 1f).apply { rightMargin = dp(15) })
+                val groups = listOf(listOf("mod" to "模块", "scan" to "扫码"),
+                    listOf("set" to "设置", "help" to "帮助"), shortcuts)
+                val palette = listOf(0xccfff1eb.toInt(), 0xccedf2fa.toInt(), 0xccffebf1.toInt())
+                groups.forEachIndexed { index, entries ->
+                    val slot = "side_menu_bg_$index"
+                    val target = if (index == 2) strip else left
+                    val group = LinearLayout(page.activity).apply {
+                        tag = slot
+                        orientation = LinearLayout.VERTICAL
+                        gravity = Gravity.CENTER
+                        setPadding(0, dp(18), 0, dp(18))
+                        background = setting(slot)?.let(::parseColor)?.let { page.rounded(it, 30) }
+                            ?: rawDrawable(slot) ?: page.rounded(palette[index], 30)
+                    }
+                    target.addView(group, if (index == 2) LinearLayout.LayoutParams(0, -1, 1f)
+                        else LinearLayout.LayoutParams(-1, 0, 1f).apply {
+                            if (index == 0) bottomMargin = dp(15)
+                        })
+                    entries.forEach { (slot, caption) ->
+                        group.addView(drawerAction(slot, caption, compact = true), LinearLayout.LayoutParams(-2, 0, 1f))
+                    }
+                }
+            }
+            flan -> flanDrawerCards(actions, drawerMode)
+            else -> (listOf("scan" to "扫码") + shortcuts).forEach { (slot, caption) ->
+                actions.addView(drawerAction(slot, caption, compact = false),
+                    LinearLayout.LayoutParams(-1, dp(72)))
+            }
+        }
+    }
+
+    private fun flanDrawerCards(actions: LinearLayout, drawerMode: Int) {
+        val items = listOf(
+            Triple("qb", "Wallet", "我的钱包"), Triple("wj", "Files", "文件管理"),
+            Triple("qun", "Create", "发起群聊"), Triple("sc", "Collect", "消息收藏"),
+            Triple("mod", "Mod", "模块管理"), Triple("scan", "Scan", "扫二维码"),
+        )
+        val color = ink("side_menu_text_color", 0xff444444.toInt())
+        items.chunked(2).forEachIndexed { index, entries ->
+            if (drawerMode == 0 && index != 1) {
+                actions.addView(label(if (index == 0) "Account" else "Auxfun", 24f, color),
+                    LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(30), dp(20), 0, dp(10)) })
+            }
+            val row = LinearLayout(page.activity)
+            actions.addView(row, LinearLayout.LayoutParams(-1, dp(104)).apply { setMargins(dp(20), 0, dp(20), 0) })
+            entries.forEach { (slot, title, caption) ->
+                val card = LinearLayout(page.activity).apply {
+                    tag = "kmeer-flan-drawer-card"
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = rawDrawable("side_center_bg_menu")
+                    setPadding(0, 0, 0, 0)
+                }
+                row.addView(card, LinearLayout.LayoutParams(0, -1, 1f))
+                card.addView(View(page.activity), LinearLayout.LayoutParams(0, 1, 6f))
+                card.addView(art("side_bottom_ico_$slot"), LinearLayout.LayoutParams(dp(44), dp(44)))
+                card.addView(View(page.activity), LinearLayout.LayoutParams(0, 1, 3f))
+                val text = LinearLayout(page.activity).apply { orientation = LinearLayout.VERTICAL }
+                card.addView(text, LinearLayout.LayoutParams(-2, -2))
+                text.addView(label(title, 16f, color), LinearLayout.LayoutParams(-2, -2))
+                text.addView(View(page.activity), LinearLayout.LayoutParams(1, dp(2)))
+                text.addView(label(caption, 15f, color).apply {
+                    setPadding(0, dp(2), 0, dp(3))
+                    alpha = 0.7f
+                },
+                    LinearLayout.LayoutParams(-2, -2))
+                card.addView(View(page.activity), LinearLayout.LayoutParams(0, 1, 7f))
+            }
+        }
+    }
+
+    private fun drawerAction(slot: String, caption: String, compact: Boolean): FrameLayout =
+        FrameLayout(page.activity).apply {
+            val textColor = ink("side_menu_text_color", 0xff444444.toInt())
+            if (compact) {
+                val line = LinearLayout(page.activity).apply { gravity = Gravity.CENTER_VERTICAL }
+                place(line)
+                line.addView(art("side_bottom_ico_$slot"),
+                    LinearLayout.LayoutParams(dp(24), dp(24)).apply { setMargins(dp(5), 0, dp(11), 0) })
+                line.addView(label(caption, 16f, textColor).apply { setPadding(dp(3), 0, dp(5), 0) },
+                    LinearLayout.LayoutParams(-2, -1))
+            } else {
+                background = rawDrawable("side_bottom_bg_$slot")
+                place(art("side_bottom_ico_$slot"), dp(46), dp(46), start = dp(38),
+                    gravity = Gravity.CENTER_VERTICAL or Gravity.START)
+                place(label(caption, 20f, textColor), start = dp(99), end = dp(76))
+                place(art("side_bottom_ico_${slot}r"), dp(48), dp(48), end = dp(28),
+                    gravity = Gravity.CENTER_VERTICAL or Gravity.END)
+            }
+        }
 
     private fun parseColor(value: String) = runCatching { android.graphics.Color.parseColor(value) }.getOrNull()
 
@@ -402,17 +869,31 @@ internal class KmeerRenderReference(
         background is Background.Video || background is Background.Layers && background.layers.any(::hasVideo)
 
     private fun rawWall(key: String, backup: Background?): View? {
-        val source = original ?: return null
-        val bitmap = source.image(key) ?: return null
         val layer = ((backup as? Background.Layers)?.layers?.firstOrNull() ?: backup) as? Background.Image
-        val mode = source.setting("$key.mode")?.toIntOrNull()
-        return when (mode) {
+        val home = key == "home_main_bg_1"
+        val bitmap = original?.image(key) ?: layer?.src?.normal?.takeIf { home }?.let(::bitmap) ?: return null
+        val module = model.layout["main"]?.kmeerModule
+        val side = key == "side_main_bg_1"
+        val defaultMode = when {
+            home -> if (module in setOf("usagi", "ocha", "rrine")) 0 else 1
+            side -> if (module in setOf("hana", "usagi", "ocha", "amai")) 1 else 0
+            else -> null
+        }
+        val mode = setting("$key.mode")?.toIntOrNull() ?: defaultMode
+        val artwork = when (mode) {
             0 -> scroll(bitmap, true)
-            1, 4 -> scroll(bitmap, false)
+            4 -> scroll(bitmap, home || side)
+            1 -> scroll(bitmap, false)
             3 -> image(bitmap, ScaleMode.STRETCH, Alignment.CENTER)
             null -> if (layer?.scale == ScaleMode.SCROLL) scroll(bitmap, layer.anchor == ScrollAnchor.BOTTOM)
                 else image(bitmap, layer?.scale ?: ScaleMode.CROP, layer?.align ?: Alignment.CENTER)
             else -> image(bitmap, ScaleMode.CROP, Alignment.CENTER)
+        }
+        return artwork.apply {
+            if (home) {
+                tag = "kmeer-home-wallpaper"
+                setBackgroundColor(Color.WHITE)
+            }
         }
     }
 
@@ -478,13 +959,15 @@ internal class KmeerRenderReference(
         setImageBitmap(bitmap)
     }
 
-    private class FadeViewport(fixture: QqRenderFixture, private val top: Float, private val bottom: Float)
+    private class FadeViewport(fixture: QqRenderFixture, private val fadeTopPx: Float, private val fadeBottomPx: Float)
         : FrameLayout(fixture.activity) {
         private val mask = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
 
         override fun dispatchDraw(canvas: Canvas) {
             val save = canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
             super.dispatchDraw(canvas)
+            val top = fadeTopPx.coerceAtMost(height.toFloat())
+            val bottom = fadeBottomPx.coerceAtMost(height.toFloat())
             if (top > 0f) erase(canvas, 0f, top, -1, 0)
             if (bottom > 0f) erase(canvas, height - bottom, height.toFloat(), 0, -1)
             canvas.restoreToCount(save)
