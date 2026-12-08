@@ -48,7 +48,8 @@ internal class KmeerStickerLayout(private val styles: VisualStyles) {
         pad.measured = area
         val text = textBounds(bubble, labels)
         val density = bubble.resources.displayMetrics.density
-        val room = visibleBodyInsets(skin, text, ceil(10 * density).toInt(), ceil(7 * density).toInt())
+        // A reflow can place antialiased ink one pixel inward or outward after padding changes.
+        val room = visibleBodyInsets(skin, text, ceil(10 * density).toInt() + 1, ceil(7 * density).toInt() + 1)
         val last = pad.remaining
         pad.remaining = room
         val previous = pad.lastArea

@@ -514,7 +514,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
         }
         signals.loginFields.forEach { view ->
             style(view) { styler ->
-                val surface = qqChromeTint(theme)
+                val surface = if (theme.dark) theme.darkPanelColor(ctx.themes.current?.light) else qqChromeTint(theme)
                 val fill = Background.Color(ThemeColor(surface))
                 styler.background(view, fill, radius = 40f)
                 val readable = qqSurfaceColor(fill, theme.dark)

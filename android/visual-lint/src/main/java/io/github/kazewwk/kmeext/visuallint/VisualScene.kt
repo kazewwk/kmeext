@@ -35,7 +35,7 @@ data class HostText(val view: View, val layout: Layout, val left: Int, val top: 
 data class IconGroup(val name: String, val entries: List<android.widget.ImageView>)
 
 /** Exposed wallpaper area in root coordinates, when the resolved theme calls for image artwork. */
-data class WallpaperArea(val box: Rect, val expected: Boolean = true)
+data class WallpaperArea(val box: Rect, val expected: Boolean = true, val backdrop: View? = null)
 
 data class VisualScene(
     val root: View,

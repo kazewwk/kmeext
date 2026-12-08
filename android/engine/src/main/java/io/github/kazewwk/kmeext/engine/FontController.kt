@@ -11,7 +11,10 @@ import java.lang.reflect.Field
 import java.util.WeakHashMap
 
 class FontController(private val context: Context) {
-    private data class Saved(val face: Typeface?, val size: Float, val target: String, val styledFace: Typeface?, val styledSize: Float)
+    private data class Saved(
+        val face: Typeface?, val size: Float, val target: String, val styledFace: Typeface?, val styledSize: Float,
+        val fallbackLineSpacing: Boolean?,
+    )
     private val applied = WeakHashMap<TextView, Saved>()
     private val sourceDefault = Typeface.DEFAULT
     private val sourceSans = Typeface.SANS_SERIF
@@ -49,16 +52,26 @@ class FontController(private val context: Context) {
         val originalSize = if (previous != null && previous.styledSize == view.textSize) previous.size else view.textSize
         val next = load(if (target == "title") "title" else "default") ?: load("default")
         if (next == null && current.scale == 1f) return
-        if (next != null) view.typeface = Typeface.create(next, originalFace?.style ?: Typeface.NORMAL)
+        var fallbackLineSpacing = previous?.fallbackLineSpacing
+        if (next != null) {
+            view.typeface = Typeface.create(next, originalFace?.style ?: Typeface.NORMAL)
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                if (fallbackLineSpacing == null) fallbackLineSpacing = view.isFallbackLineSpacing
+                view.setFallbackLineSpacing(true)
+            }
+        }
         val nextSize = originalSize * current.scale
         if (view.textSize != nextSize) view.setTextSize(TypedValue.COMPLEX_UNIT_PX, nextSize)
-        applied[view] = Saved(originalFace, originalSize, target, view.typeface, view.textSize)
+        applied[view] = Saved(originalFace, originalSize, target, view.typeface, view.textSize, fallbackLineSpacing)
     }
 
     fun restore(view: TextView) {
         val original = applied.remove(view) ?: return
         if (view.typeface === original.styledFace) view.typeface = original.face
         if (view.textSize == original.styledSize) view.setTextSize(TypedValue.COMPLEX_UNIT_PX, original.size)
+        if (android.os.Build.VERSION.SDK_INT >= 28 && view.isFallbackLineSpacing) {
+            original.fallbackLineSpacing?.let(view::setFallbackLineSpacing)
+        }
     }
 
     fun restoreAll() {

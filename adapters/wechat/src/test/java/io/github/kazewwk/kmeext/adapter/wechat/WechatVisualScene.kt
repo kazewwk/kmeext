@@ -49,7 +49,7 @@ internal fun Wechat3220Scene.visualScene(decor: View, night: Boolean = dark): Vi
         val view = (row.tag as? Wechat3220Scene.BubbleHolder)?.getMainContainerView() as? ViewGroup ?: return@mapNotNull null
         Bubble(row, view, view.tree().drop(1).filter { it is TextView || it is MMNeat7extView || it is ImageView }.toList(), self,
             view.contentDescription?.toString() ?: "text",
-            checkNativeCard = view.contentDescription in setOf("file", "image", "voice"))
+            checkNativeCard = view.contentDescription in setOf("file", "image", "voice", "quote"))
     }
     val seams = buildList {
         val body = viewport

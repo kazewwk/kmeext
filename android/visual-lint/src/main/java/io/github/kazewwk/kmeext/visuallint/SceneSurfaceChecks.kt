@@ -77,7 +77,11 @@ object SceneSurfaceChecks {
             }
         }
         if (scene.dark) {
-            violations += darkViolations(scene.root, views, runs).map {
+            val paintedText = runs.filter { run ->
+                val widget = run.view as? TextView
+                widget == null || Color.alpha(if (widget.text.isNullOrEmpty()) widget.currentHintTextColor else widget.currentTextColor) > 0
+            }
+            violations += darkViolations(scene.root, views, paintedText).map {
                 Finding(Rule.V16, scene.host.path(), geometry.visible(scene.host), it)
             }
         }

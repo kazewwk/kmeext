@@ -225,7 +225,10 @@ internal class QqRows(private val runtime: QqRuntime) {
         val tag = tags.firstOrNull() ?: pinnedLabels[row]?.get()?.takeIf { it in texts &&
             it.parents().any { parent -> parent === card } }
         if (tag != null) pinnedLabels[row] = WeakReference(tag) else pinnedLabels.remove(row)
-        val badgeView = children.firstOrNull { it.javaClass.simpleName.contains("Badge") }
+        val badgeView = children.firstOrNull {
+            it is TextView && (it.javaClass.simpleName.contains("Badge") ||
+                it.contentDescription?.toString().equals("unread", ignoreCase = true))
+        }
         val badge = badgeView as? TextView
         val avatars = children.filterIsInstance<ImageView>().filter {
             it.isQqAvatarImage() || it.javaClass.simpleName.contains("Avatar") ||
@@ -347,6 +350,11 @@ internal class QqRows(private val runtime: QqRuntime) {
                 content?.let { styler.qqReadableText(it, item?.contentColor ?: secondary, readableSurface) }
                 highlight?.let { styler.qqReadableText(it, item?.extraColor ?: secondary, readableSurface) }
                 time?.takeUnless { themedTimeBackground }?.let { styler.qqReadableText(it, timeInk ?: secondary, readableSurface) }
+            }
+            if (kmeer) {
+                badge?.takeIf { it.text.isNotBlank() && it.background != null }?.let { label ->
+                    styler.kmeerText(label, StateValue(ThemeColor(label.currentTextColor)), minimumRatio = 4.7)
+                }
             }
             if (ling && rowTitle != null) {
                 val key = if (isPinned) "list.pinned" else "list.unpinned"

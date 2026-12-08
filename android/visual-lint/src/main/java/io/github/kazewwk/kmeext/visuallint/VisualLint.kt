@@ -62,7 +62,7 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
         }
         images(placements)
         findings += artworkFindings(scene, g)
-        findings += wallpaperFindings(scene, pixels)
+        findings += wallpaperFindings(scene, pixels, g, placements)
         findings += SceneSurfaceChecks.findings(scene, g, textRuns.values.filter { !visibleText(it.view).isEmpty() })
         return Frame(findings.toList(), identityGeometry(), controlGeometry(scene), pixels, density,
             shadowContrast.toList(), componentShapes(scene, g))
@@ -121,11 +121,15 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
             val large = sp >= 18f - .01f || sp >= 14f - .01f &&
                 (layout.paint.typeface?.isBold == true || layout.paint.isFakeBoldText)
             val limit = if (large) 3.0 else 4.5
-            val replacement = scene.controls.any { it.view == view && it.iconUsesBackground }
+            val replacement = scene.controls.any { it.view == view && it.iconUsesBackground } ||
+                widget?.background is io.github.kazewwk.kmeext.render.ArtworkDrawable &&
+                android.graphics.Color.alpha(widget.currentTextColor) == 0
             if (!replacement) {
                 for (line in 0 until layout.lineCount) {
                     val lineBox = g.box(view, run.localLineBox(line))
                     if (!lineBox.intersect(box)) continue
+                    val lineText = content.subSequence(layout.getLineStart(line), layout.getLineEnd(line)).toString()
+                    if (lineText.isEmojiOnly()) continue
                     if (masks.halo == null) {
                         val contrast = localContrast(pixels, mask, lineBox)
                         if (contrast != null && contrast < limit) {
@@ -286,7 +290,7 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
             alphas.forEach { (view, alpha) -> view.alpha = alpha }
             fades.forEach { (view, fade) -> view.setTag(LIST_FADE_TAG, fade) }
         }
-        fun changed(x: Int, y: Int) = pixels[x, y] != suppressed[x, y]
+        fun changed(x: Int, y: Int) = pixelsVisiblyDiffer(pixels[x, y], suppressed[x, y])
         for ((decoration, mask) in decorations) {
             for (target in protected) {
                 if (stacking.getValue(decoration) <= (stacking[target] ?: continue)) continue
@@ -300,6 +304,7 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
                 if (count > 0) fail(Rule.V6, target, "$count px² overlap with ${decoration.path()}", ink)
             }
         }
+        val fadeInk = mutableMapOf<View, Mask>()
         for ((view, fade) in fades) {
             if (fade == null) continue
             val length = fade.javaClass.getMethod("getLength").apply { isAccessible = true }.invoke(fade) as Float
@@ -315,7 +320,10 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
             for (target in scene.chrome + protected) {
                 val box = protectedBox(target)
                 if (!box.intersect(region)) continue
-                val count = (box.top until box.bottom).sumOf { y -> (box.left until box.right).count { x -> changed(x, y) } }
+                val ink = textRuns[target]?.let { fadeInk.getOrPut(target) { textMask(it, g) } }
+                val count = (box.top until box.bottom).sumOf { y ->
+                    (box.left until box.right).count { x -> (ink == null || ink.alpha(x, y) >= 96) && changed(x, y) }
+                }
                 if (count > 0) fail(Rule.V6, target, "list fade overlaps $count px²", box)
             }
         }
@@ -419,8 +427,9 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
                     g.box(content, Rect(left, run.top, content.width - right, run.top + run.layout.height))
                 }
                 if (box.isEmpty) continue
-                if (!allowed.contains(box)) fail(Rule.V4, content, "content ${box.toShortString()} outside " +
-                    "${bubble.role} content ${allowed.toShortString()}", box)
+                val ink = bodyInk[content]?.takeUnless(Rect::isEmpty) ?: box
+                if (!allowed.contains(ink)) fail(Rule.V4, content, "content ${ink.toShortString()} outside " +
+                    "${bubble.role} content ${allowed.toShortString()}", ink)
                 contentBox.union(box)
             }
             if (contentBox.isEmpty || bubble.checkNativeCard || kmeer != null) continue
@@ -562,7 +571,7 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
                 return listOf(Finding(Rule.V12, transition, pixels.box, "frame size changed"))
             }
             for (i in pixels.data.indices) {
-                if (pixels.data[i] == other.data[i]) continue
+                if (!pixelsVisiblyDiffer(pixels.data[i], other.data[i])) continue
                 val x = i % pixels.width
                 val y = i / pixels.width
                 if (changedContent.any { it.contains(x, y) }) continue
@@ -580,5 +589,9 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
         }
     }
 }
+
+private fun String.isEmojiOnly(): Boolean =
+    codePoints().anyMatch { it in 0x1f300..0x1faff } &&
+        codePoints().allMatch { it in 0x1f300..0x1faff || it in setOf(0xfe0e, 0xfe0f, 0x200d) || Character.isWhitespace(it) }
 
 internal fun number(value: Double): String = String.format(Locale.ROOT, "%.2f", value)

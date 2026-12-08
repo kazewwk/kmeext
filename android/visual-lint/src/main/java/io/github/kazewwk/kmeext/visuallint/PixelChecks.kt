@@ -17,6 +17,13 @@ private val linear = DoubleArray(256) {
     if (channel <= 0.04045) channel / 12.92 else ((channel + 0.055) / 1.055).pow(2.4)
 }
 
+// Native software composition can round the same channel differently after a layer is restored.
+internal fun pixelsVisiblyDiffer(first: Int, second: Int): Boolean =
+    first != second && (abs(Color.red(first) - Color.red(second)) > 1 ||
+        abs(Color.green(first) - Color.green(second)) > 1 ||
+        abs(Color.blue(first) - Color.blue(second)) > 1 ||
+        abs(Color.alpha(first) - Color.alpha(second)) > 1)
+
 internal fun luminance(color: Int): Double =
     .2126 * linear[Color.red(color)] + .7152 * linear[Color.green(color)] + .0722 * linear[Color.blue(color)]
 
@@ -222,7 +229,8 @@ internal fun fullWidthStep(pixels: Pixels, y: Int): Double {
 }
 
 internal fun lightRegions(pixels: Pixels, images: BooleanArray): List<Pair<Rect, Double>> {
-    val marks = BooleanArray(pixels.data.size) { !images[it] && lightness(pixels.data[it]) > 85 }
+    val threshold = (101.0 / 116).pow(3)
+    val marks = BooleanArray(pixels.data.size) { !images[it] && luminance(pixels.data[it]) > threshold }
     val work = IntArray(marks.size)
     val minimum = pixels.data.size * .02
     return buildList {

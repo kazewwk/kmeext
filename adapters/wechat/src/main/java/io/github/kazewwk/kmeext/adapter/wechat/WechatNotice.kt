@@ -10,5 +10,5 @@ import io.github.kazewwk.kmeext.theme.model.ThemeColor
 internal fun WindowStylers.styleWechatNotice(label: TextView, theme: ThemeView) {
     background(label, Background.None)
     val preferred = theme.model.tokens.colors["textSecondary"] ?: StateValue(ThemeColor(label.currentTextColor))
-    kmeerText(label, preferred)
+    kmeerText(label, preferred, minimumRatio = 4.7)
 }

@@ -91,6 +91,7 @@
           "fhd": "assets/bg/light-fhd.png",
           "qhd": "assets/bg/light-qhd.png"
         },
+        "blur": 8,
         "scale": "crop",
         "align": "center",
         "parallax": 0.025,
@@ -126,6 +127,7 @@
               "fhd": "assets/bg/light-fhd.png",
               "qhd": "assets/bg/light-qhd.png"
             },
+            "blur": 8,
             "scale": "scroll",
             "align": "center",
             "anchor": "top",
@@ -183,6 +185,7 @@
           "fhd": "assets/bg/light-fhd.png",
           "qhd": "assets/bg/light-qhd.png"
         },
+        "blur": 8,
         "scale": "inside",
         "align": "top",
         "enter": "fade",
@@ -249,6 +252,7 @@
           "fhd": "assets/bg/light-fhd.png",
           "qhd": "assets/bg/light-qhd.png"
         },
+        "blur": 8,
         "scale": "crop",
         "align": "center",
         "dim": 0.14,
@@ -327,6 +331,7 @@
           "fhd": "assets/bg/light-fhd.png",
           "qhd": "assets/bg/light-qhd.png"
         },
+        "blur": 8,
         "scale": "crop",
         "align": "center",
         "enter": "fade",

@@ -47,7 +47,7 @@ private fun WechatScreenshotTest.stillMatrix(name: String, id: String, directory
                 val nativeBack = back?.let { receivesBackTap(decor, scene, it) } == true
                 window.publish(normal)
                 fun capture() = snapshot(decor, null, scene.visualScene(decor, dark).copy(
-                    wallpaper = scene.exposedWallpaper(decor, window.selected().model.surface(hostPage).background),
+                    wallpaper = scene.exposedWallpaper(decor, window.selected().model.surface(hostPage).background, window.wallpaper()),
                 ), native)
                 val first = capture()
                 val lostTap = if (back != null && nativeBack && !receivesBackTap(decor, scene, back)) listOf(
@@ -85,7 +85,7 @@ private fun WechatScreenshotTest.stillMatrix(name: String, id: String, directory
                 window.publish(stress)
                 scene.applyPressureFont(window.pressureTypeface())
                 record("long", snapshot(decor, null, scene.visualScene(decor).copy(
-                    wallpaper = scene.exposedWallpaper(decor, window.selected().model.surface(hostPage).background),
+                    wallpaper = scene.exposedWallpaper(decor, window.selected().model.surface(hostPage).background, window.wallpaper()),
                 ), native))
             }
         }
@@ -93,7 +93,7 @@ private fun WechatScreenshotTest.stillMatrix(name: String, id: String, directory
 }
 
 
-private fun Wechat3220Scene.exposedWallpaper(decor: View, background: Background?): WallpaperArea? {
+private fun Wechat3220Scene.exposedWallpaper(decor: View, background: Background?, backdrop: View?): WallpaperArea? {
     fun hasImage(value: Background?): Boolean = when (val current = value?.forState(VisualState.NORMAL)) {
         is Background.Image -> !current.aboveWallpaperMask
         is Background.Animated, is Background.Video, is Background.Slideshow -> true
@@ -111,5 +111,5 @@ private fun Wechat3220Scene.exposedWallpaper(decor: View, background: Background
     if (bounds.bottom - top < dp(48)) return null
     return WallpaperArea(Rect(bounds.left, top, bounds.right, bounds.bottom - dp(4)).apply {
         offset(-origin[0], -origin[1])
-    })
+    }, backdrop = backdrop)
 }

@@ -14,10 +14,37 @@ import io.github.kazewwk.kmeext.render.KmeerBubbleDrawable
 import kotlin.math.abs
 import kotlin.math.sqrt
 
-internal fun wallpaperFindings(scene: VisualScene, pixels: Pixels): List<Finding> {
+internal fun wallpaperFindings(
+    scene: VisualScene, pixels: Pixels, geometry: ViewGeometry, placements: List<Placement>,
+): List<Finding> {
     val wallpaper = scene.wallpaper?.takeIf { it.expected } ?: return emptyList()
     val area = Rect(wallpaper.box)
     if (!area.intersect(pixels.box) || area.width() < 16 || area.height() < 16) return emptyList()
+    val uniform = uniformWallTiles(pixels, area)
+    if (uniform < .90) return emptyList()
+    val backdrop = wallpaper.backdrop
+    if (backdrop != null && placements.any { it.view.isInside(backdrop) }) {
+        val bounds = geometry.visible(backdrop)
+        if (!bounds.isEmpty) {
+            val bitmap = Bitmap.createBitmap(pixels.width, pixels.height, Bitmap.Config.ARGB_8888)
+            try {
+                backdrop.draw(Canvas(bitmap).apply { concat(geometry.matrix(backdrop)) })
+                val authoredLayer = Pixels(bitmap)
+                // An illustrated wallpaper can have an intentional blank margin. Verify
+                // that the exposed area itself is blank in the otherwise detailed artwork.
+                if (uniformWallTiles(authoredLayer, bounds) < .90 && uniformWallTiles(authoredLayer, area) >= .90) {
+                    return emptyList()
+                }
+            } finally {
+                bitmap.recycle()
+            }
+        }
+    }
+    return listOf(Finding(Rule.V14, scene.host.path(), area,
+        "${number(uniform * 100)}% of exposed wallpaper tiles have RGB σ < 1.5 despite image artwork"))
+}
+
+private fun uniformWallTiles(pixels: Pixels, area: Rect): Double {
     // Inspect tiles within the exposed area. A row of text or a status glyph must not
     // make an otherwise uniform replacement pass the check.
     val step = maxOf(2, minOf(area.width(), area.height()) / 48)
@@ -40,16 +67,13 @@ internal fun wallpaperFindings(scene: VisualScene, pixels: Pixels): List<Finding
             squares[it] / count - (sums[it] / count) * (sums[it] / count)
         }.coerceAtLeast(0.0) / 3)
     }
-    if (deviations.isEmpty()) return emptyList()
-    val uniform = deviations.count { it < 1.5 }.toDouble() / deviations.size
-    return if (uniform >= .90) listOf(Finding(Rule.V14, scene.host.path(), area,
-        "${number(uniform * 100)}% of exposed wallpaper tiles have RGB σ < 1.5 despite image artwork")) else emptyList()
+    return if (deviations.isEmpty()) 0.0 else deviations.count { it < 1.5 }.toDouble() / deviations.size
 }
 
 private fun Drawable.chain(): Sequence<Drawable> = generateSequence(this) {
     when {
-        it.current !== it -> it.current
         it is DrawableWrapper -> it.drawable
+        it.current !== it -> it.current
         else -> null
     }
 }
@@ -85,7 +109,6 @@ private fun iconColorDifference(view: ImageView, source: BitmapDrawable): Pair<B
     val actual = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
     val expected = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
     val original = BitmapDrawable(view.resources, source.bitmap).apply {
-        bounds = source.copyBounds()
         setFilterBitmap(source.paint.isFilterBitmap)
     }
     fun paint(target: Bitmap, drawable: Drawable) {
@@ -95,8 +118,9 @@ private fun iconColorDifference(view: ImageView, source: BitmapDrawable): Pair<B
         drawable.draw(canvas)
     }
     return try {
-        paint(expected, original)
         paint(actual, view.drawable)
+        original.bounds = source.copyBounds()
+        paint(expected, original)
         val reference = Pixels(expected)
         val current = Pixels(actual)
         val a = FloatArray(3)
