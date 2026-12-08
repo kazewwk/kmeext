@@ -223,12 +223,14 @@ internal class QqChrome(private val runtime: QqRuntime) {
     fun syncHomeHeader(activity: Activity) = header.syncUnread(activity)
 
     fun restoreNavigation(activity: Activity) {
+        kmeerDrawer.remove(activity)
         header.remove(activity)
         shortcuts.remove(activity)
         homeMisc.apply(activity, null, null, false)
     }
 
     fun apply(activity: Activity, page: String, signals: QqViewSignals) {
+        if (page != "drawer" || signals.drawer == null || ctx.pages.page(activity).excluded) kmeerDrawer.remove(activity)
         if (page == "login") {
             restoreSplash(activity)
             applyLogin(activity, signals)
@@ -582,15 +584,17 @@ internal class QqChrome(private val runtime: QqRuntime) {
         val skin = theme.model.components.drawerPanel
         val layout = theme.model.layout["drawer"]
         val module = layout?.kmeerModule ?: theme.model.layout["main"]?.kmeerModule
+        if (module in QQ_REPLACEMENT_DRAWERS) {
+            val activity = root.context.activity() ?: return
+            style(root, Feature.LAYOUT) { styler ->
+                kmeerDrawer.bind(activity, root, theme, styler, checkNotNull(module), layout?.preset ?: 0)
+            }
+            return
+        }
+        kmeerDrawer.remove(root.context.activity() ?: return)
         style(root, Feature.AVATAR) { backplates.drawer(it, root, theme) }
         style(root) { styler ->
-            if (module != null) {
-                if (module !in setOf("hana", "scarlet")) parts.profile?.let { styler.components.drawerProfile(it, parts.nickname) }
-                if (skin != null) styler.drawerDetails(root, parts, skin, overlays)
-                surfaces.drawerActions(styler, root, menu, theme)
-                kmeerDrawer.style(styler, root, content, menu, parts, theme, module, layout?.preset ?: 0)
-                return@style
-            }
+            if (module != null) surfaces.drawerActions(styler, root, menu, theme)
             parts.profile?.let { styler.components.drawerProfile(it, parts.nickname) }
             parts.groups.forEachIndexed { index, group ->
                 styler.components.drawerMenu(group, index)

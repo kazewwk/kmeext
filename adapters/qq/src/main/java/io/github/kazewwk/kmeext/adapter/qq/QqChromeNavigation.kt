@@ -56,7 +56,7 @@ internal fun Activity.qqContactsRoute(group: Boolean): QqNavigationAction? =
 private fun Activity.qqCreateGroup(): QqNavigationAction? =
     qqPublicFragment("troop.createNewTroop.NewTroopCreateFragmentV2")
 
-private fun Activity.qqPublicFragment(name: String): QqNavigationAction? = runCatching {
+internal fun Activity.qqPublicFragment(name: String): QqNavigationAction? = runCatching {
     val fragment = classLoader.loadClass("${QqFinders.MOBILE}.$name")
     val host = classLoader.loadClass("${QqFinders.MOBILE}.activity.QPublicFragmentActivity")
     val method = host.getMethod("start", Context::class.java, Intent::class.java, Class::class.java)

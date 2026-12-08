@@ -51,6 +51,13 @@ val qqInputFallbacks = tasks.register<PackQqInputFallbacks>("packQqInputFallback
             into("kmeext-qq-input/$module")
         }
     }
+    // Some source slots predate the theme schema or were unused in earlier installed bundles.
+    for (module in listOf("hana", "scarlet")) {
+        from(rootProject.layout.projectDirectory.dir("themes/kmeer.compat.$module/assets/kmeer")) {
+            include("side_top_*.qhd.*", "side_bottom_*.qhd.*", "side_center_*.qhd.*")
+            into("kmeext-qq-drawer/$module")
+        }
+    }
     from(rootProject.layout.projectDirectory.dir("themes/kmeer.compat.scarlet/assets/kmeer")) {
         include("home_popmenu_ico_open.qhd.png", "home_popmenu_ico_scan.qhd.png",
             "home_popmenu_ico_mod.qhd.png", "home_popmenu_ico_set.qhd.png",

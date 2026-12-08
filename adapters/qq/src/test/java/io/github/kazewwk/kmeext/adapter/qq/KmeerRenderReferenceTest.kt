@@ -221,7 +221,7 @@ class KmeerRenderReferenceTest {
             assertEquals(page.root.width, page.tagged("kmeer-drawer").width)
             val palette = listOf(0xccfff1eb.toInt(), 0xccedf2fa.toInt(), 0xccffebf1.toInt())
             palette.forEachIndexed { index, color ->
-                val group = page.tagged("side_menu_bg_" + index)
+                val group = page.tagged("kmeer-drawer-group-" + index)
                 val background = group.background as android.graphics.drawable.GradientDrawable
                 assertEquals(color, background.color?.defaultColor)
                 assertEquals(page.dp(30).toFloat(), background.cornerRadius, 0f)

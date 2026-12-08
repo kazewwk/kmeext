@@ -258,10 +258,14 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         // The Kmeer preset defines an absolute spacer. Keep the engine from also adding headerHeight.
         val list = binding.listContainer.takeUnless { page == "main" || theme?.qqLayoutPreset(page) != null }
         val kmeerHome = page == "main" && theme?.model?.layout?.get("main")?.kmeerModule != null
+        val drawerMount = if (page == "drawer" && theme?.qqDrawerModule() in QQ_REPLACEMENT_DRAWERS &&
+            ctx.features.allows(Feature.LAYOUT) && allowsWallpaper(activity)) signal.drawer?.qqDrawerMount()?.findViewWithTag<QqKmeerDrawerView>("kmeext-drawer")?.wallpaperHost else null
         return binding.copy(
-            listContainer = list,
-            headerContainer = binding.headerContainer.takeUnless { kmeerHome },
-            transparentViews = surfaces,
+            listContainer = list.takeIf { drawerMount == null },
+            headerContainer = binding.headerContainer.takeUnless { kmeerHome || drawerMount != null },
+            backgroundContainer = drawerMount ?: binding.backgroundContainer,
+            transparentViews = if (drawerMount != null) emptyList() else surfaces,
+            showDecoration = if (drawerMount != null) ({ false }) else binding.showDecoration,
             positionDecoration = if (kmeerHome && theme != null) {
                 { parent, decoration -> positionHomeDecoration(activity, theme, parent, decoration) }
             } else null,

@@ -737,18 +737,19 @@ internal class KmeerRenderReference(
         val flan = module == "scarlet"
         val drawerMode = setting("side_layout_mode")?.toIntOrNull() ?: model.layout["drawer"]?.preset ?: 0
         val insetProfile = flower && drawerMode == 1
-        val profile = card(if (insetProfile) "side_menu_bg_top" else "side_top_bg_card")
+        val profile = card(if (insetProfile) "side_menu_bg_top" else if (flower) "" else "side_top_bg_card",
+            "kmeer-drawer-profile")
         if (insetProfile && (setting("side_menu_bg_top")?.let(::parseColor) != null || profile.background == null)) {
             profile.background = page.rounded(ink("side_menu_bg_top", 0xccfff1eb.toInt()), 30)
         }
         val inset = if (insetProfile) dp(30) else 0
-        val profileHeight = dp(if (flan) 80 else if (flower && !insetProfile) 120 else 100)
+        val profileHeight = if (flan) statusBar + dp(80) else dp(if (flower && drawerMode == 0) 120 else 100)
         val profileGap = if (insetProfile) dp(15) else 0
         val profileTop = statusBar + dp(10)
         val profilePanel = if (flower) card("side_bottom_bg_up").also {
             panel.place(it, h = dp(6) + profileHeight + profileGap + dp(228) + dp(30), gravity = Gravity.BOTTOM)
         } else panel
-        val panelTop = if (flower) dp(6) else profileTop
+        val panelTop = if (flower) dp(6) else if (flan) 0 else profileTop
         profilePanel.place(profile, h = profileHeight, start = inset, end = inset, top = panelTop)
         val frameSize = dp(if (flower) 68 else if (flan) 62 else 80)
         val avatarSize = dp(if (flower) 62 else if (flan) 42 else 60)
@@ -758,30 +759,38 @@ internal class KmeerRenderReference(
                 avatarSize, avatarSize, gravity = Gravity.CENTER)
         }
         profile.place(frame, frameSize, frameSize, start = dp(if (flower) 30 else 25),
-            gravity = Gravity.CENTER_VERTICAL or Gravity.START)
-        val nameStart = dp(if (flower) 108 else 97)
-        profile.place(label("南星", 20f, ink("side_name_text_color", 0xff444444.toInt())),
-            h = dp(36), start = nameStart, top = dp(16), end = dp(38))
-        profile.place(label("在线 · 周末在路上", 16f, ink("side_sign_text_color", 0x99444444.toInt())),
-            h = dp(32), start = nameStart, top = dp(52), end = dp(16))
+            top = if (flan) statusBar / 2 else 0, gravity = Gravity.CENTER_VERTICAL or Gravity.START)
+        val nickname = label("南星", 20f, ink("side_name_text_color", 0xff444444.toInt()))
+        if (flan) profile.place(nickname, h = dp(44), start = dp(97), end = dp(100),
+            top = statusBar / 2, gravity = Gravity.CENTER_VERTICAL or Gravity.START)
+        else {
+            val copy = LinearLayout(page.activity).apply { orientation = LinearLayout.VERTICAL }
+            copy.addView(nickname, LinearLayout.LayoutParams(-1, -2))
+            copy.addView(label("在线 · 周末在路上", 16f, ink("side_sign_text_color", 0x99444444.toInt())),
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+            profile.place(copy, h = -2, start = dp(if (flower) 121 else 97), end = dp(40),
+                gravity = Gravity.CENTER_VERTICAL)
+        }
         val actionsTop = statusBar + if (flower) dp(25) else 0
-        val clockSize = dp(if (!flan) 46 else if (drawerMode == 1) 40 else 30)
-        panel.place(art("side_top_ico_clockun", label = "打卡"), clockSize, clockSize, top = actionsTop, end = dp(92),
-            gravity = Gravity.TOP or Gravity.END)
-        panel.place(art("side_top_ico_back", label = "返回"), dp(46), dp(46), top = actionsTop, end = dp(36),
-            gravity = Gravity.TOP or Gravity.END)
-        if (flower && drawerMode == 0) panel.place(art("side_top_ico_lab", label = "实验室"), dp(46), dp(46), top = actionsTop,
-            end = dp(148), gravity = Gravity.TOP or Gravity.END)
+        val clockDp = if (!flan) 46 else if (drawerMode == 1) 40 else 30
+        val clock = art("side_top_ico_clockun", label = "打卡").apply { tag = "kmeer-drawer:checkIn" }
+        panel.place(clock, dp(clockDp), dp(clockDp), top = if (flan) statusBar + dp((70 - clockDp) / 2) else actionsTop,
+            end = dp(if (flan) 35 else 92), gravity = Gravity.TOP or Gravity.END)
+        if (!flan) panel.place(art("side_top_ico_back", label = "返回").apply { tag = "kmeer-drawer:close" },
+            dp(46), dp(46), top = actionsTop, end = dp(36), gravity = Gravity.TOP or Gravity.END)
+        if (flower && drawerMode != 1) panel.place(art("side_top_ico_lab", label = "实验室").apply {
+            tag = "kmeer-drawer:lab"
+        }, dp(46), dp(46), top = actionsTop, end = dp(148), gravity = Gravity.TOP or Gravity.END)
 
         val shortcuts = listOf("qun" to "发起群聊", "qb" to "我的钱包", "wj" to "文件管理", "sc" to "消息收藏")
         val actions = LinearLayout(page.activity).apply { orientation = LinearLayout.VERTICAL }
-        profilePanel.place(actions, top = panelTop + profileHeight + if (flower) profileGap else dp(15))
+        profilePanel.place(actions, top = panelTop + profileHeight + if (flower) profileGap else if (flan) 0 else dp(15))
         when {
             flower -> {
                 val strip = LinearLayout(page.activity).apply { setPadding(dp(30), 0, dp(30), 0) }
                 actions.addView(strip, LinearLayout.LayoutParams(-1, dp(228)))
                 val left = LinearLayout(page.activity).apply { orientation = LinearLayout.VERTICAL }
-                strip.addView(left, LinearLayout.LayoutParams(0, -1, 1f).apply { rightMargin = dp(15) })
+                strip.addView(left, LinearLayout.LayoutParams(0, -1, 8f).apply { rightMargin = dp(15) })
                 val groups = listOf(listOf("mod" to "模块", "scan" to "扫码"),
                     listOf("set" to "设置", "help" to "帮助"), shortcuts)
                 val palette = listOf(0xccfff1eb.toInt(), 0xccedf2fa.toInt(), 0xccffebf1.toInt())
@@ -789,23 +798,42 @@ internal class KmeerRenderReference(
                     val slot = "side_menu_bg_$index"
                     val target = if (index == 2) strip else left
                     val group = LinearLayout(page.activity).apply {
-                        tag = slot
+                        tag = "kmeer-drawer-group-$index"
                         orientation = LinearLayout.VERTICAL
                         gravity = Gravity.CENTER
                         setPadding(0, dp(18), 0, dp(18))
                         background = setting(slot)?.let(::parseColor)?.let { page.rounded(it, 30) }
                             ?: rawDrawable(slot) ?: page.rounded(palette[index], 30)
                     }
-                    target.addView(group, if (index == 2) LinearLayout.LayoutParams(0, -1, 1f)
+                    target.addView(group, if (index == 2) LinearLayout.LayoutParams(0, -1, 11f)
                         else LinearLayout.LayoutParams(-1, 0, 1f).apply {
                             if (index == 0) bottomMargin = dp(15)
                         })
                     entries.forEach { (slot, caption) ->
-                        group.addView(drawerAction(slot, caption, compact = true), LinearLayout.LayoutParams(-2, 0, 1f))
+                        group.addView(drawerAction(slot, caption, compact = true).apply {
+                            tag = "kmeer-drawer:${drawerRole(slot)}"
+                        }, LinearLayout.LayoutParams(-2, 0, 1f))
                     }
                 }
             }
-            flan -> flanDrawerCards(actions, drawerMode)
+            flan -> {
+                flanDrawerCards(actions, drawerMode)
+                val footer = LinearLayout(page.activity).apply { tag = "kmeer-drawer-footer" }
+                panel.place(footer, h = dp(66), start = dp(20), end = dp(20), bottom = dp(25), gravity = Gravity.BOTTOM)
+                listOf("set" to "设置", "help" to "帮助").forEach { (slot, title) ->
+                    val item = LinearLayout(page.activity).apply {
+                        tag = "kmeer-drawer:${drawerRole(slot)}"
+                        gravity = Gravity.CENTER_VERTICAL
+                        background = rawDrawable("side_bottom_bg_menu")
+                        setPadding(dp(28), 0, dp(28), 0)
+                        addView(art("side_bottom_ico_$slot"), LinearLayout.LayoutParams(dp(28), dp(28)).apply {
+                            rightMargin = dp(10)
+                        })
+                        addView(label(title, 18f, ink("side_menu_text_color", 0xff444444.toInt())))
+                    }
+                    footer.addView(item, LinearLayout.LayoutParams(-2, -1))
+                }
+            }
             else -> (listOf("scan" to "扫码") + shortcuts).forEach { (slot, caption) ->
                 actions.addView(drawerAction(slot, caption, compact = false),
                     LinearLayout.LayoutParams(-1, dp(72)))
@@ -867,8 +895,18 @@ internal class KmeerRenderReference(
                 },
                     LinearLayout.LayoutParams(-2, -2))
                 card.addView(View(page.activity), LinearLayout.LayoutParams(0, 1, 7f))
+                card.contentDescription = "kmeer-drawer:${drawerRole(slot)}"
             }
         }
+    }
+
+    private fun drawerRole(slot: String) = when (slot) {
+        "qun" -> "groups"
+        "qb" -> "wallet"
+        "wj" -> "files"
+        "sc" -> "favorites"
+        "set" -> "settings"
+        else -> slot
     }
 
     private fun drawerAction(slot: String, caption: String, compact: Boolean): FrameLayout =

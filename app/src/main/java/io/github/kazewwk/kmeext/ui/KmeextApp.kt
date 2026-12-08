@@ -71,6 +71,7 @@ import io.github.kazewwk.kmeext.ui.library.LibraryScreen
 import io.github.kazewwk.kmeext.ui.library.ThemeDetailScreen
 import io.github.kazewwk.kmeext.ui.settings.KmeerLabDisplayScreen
 import io.github.kazewwk.kmeext.ui.settings.LogsScreen
+import io.github.kazewwk.kmeext.ui.settings.DrawerHelpScreen
 import io.github.kazewwk.kmeext.ui.settings.SettingsScreen
 import io.github.kazewwk.kmeext.ui.studio.StudioScreen
 import io.github.kazewwk.kmeext.ui.theme.AuroraBackground
@@ -98,6 +99,7 @@ object Routes {
     const val THEME_DETAIL = "theme/{id}"
     const val LOGS = "logs"
     const val LAB = "lab"
+    const val DRAWER_HELP = "drawer-help"
     const val OPEN_KMEER_IMPORT = "openKmeerImport"
     fun themeDetail(id: String) = "theme/$id"
 }
@@ -151,7 +153,14 @@ fun KmeextApp(
                         onOpenLab = { navController.navigate(Routes.LAB) },
                     )
                 }
-                composable(Routes.LAB) { KmeerLabDisplayScreen { navController.popBackStack() } }
+                composable(Routes.LAB) {
+                    val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+                    KmeerLabDisplayScreen {
+                        if (navController.previousBackStackEntry != null) navController.popBackStack()
+                        else activity?.finish()
+                    }
+                }
+                composable(Routes.DRAWER_HELP) { DrawerHelpScreen() }
                 composable(Routes.THEME_DETAIL) { entry ->
                     ThemeDetailScreen(
                         themeId = entry.arguments?.getString("id").orEmpty(),
