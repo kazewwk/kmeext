@@ -250,22 +250,33 @@ class VisualLintTest {
         inspect(scene.copy(controls = listOf(control.copy(role = "return", operationIcon = true)))).expect(Rule.V2, true)
     }
 
-    @Test fun v2MeasuresChromaticEdgesOfAuthorArtwork() {
-        val ink = 0xffcf0000.toInt()
-        val backdrop = 0xff007700.toInt()
-        val root = root(backdrop)
-        val bits = Bitmap.createBitmap(46, 46, Bitmap.Config.ARGB_8888)
-        for (y in 8..37) for (x in 19..26) bits.setPixel(x, y, ink)
-        val art = android.graphics.drawable.BitmapDrawable(root.resources, bits)
-        val icon = android.widget.ImageView(context).apply { setImageDrawable(art) }
+    @Test fun lowContrastNativeChromeFailsWhileAuthorArtworkKeepsItsPalette() {
+        val root = root(Color.WHITE)
+        val icon = android.widget.ImageView(context).apply { isClickable = true }
         root.place(icon, 50, 40, 46, 46)
-        val scene = VisualScene(root, controls = listOf(Control(icon, "return", icon, operationIcon = true)))
-        assertTrue(ratio(ink, backdrop) < 3.0)
+        val scene = VisualScene(root,
+            controls = listOf(Control(icon, "return", icon, operationIcon = true)),
+            iconGroups = listOf(IconGroup("chrome", listOf(icon))))
+        val native = Bitmap.createBitmap(46, 46, Bitmap.Config.ARGB_8888)
+        for (y in 8..37) for (x in 19..26) native.setPixel(x, y, 0xffdddddd.toInt())
+        icon.setImageDrawable(android.graphics.drawable.BitmapDrawable(root.resources, native))
         inspect(scene).expect(Rule.V2, true)
+
+        val bits = Bitmap.createBitmap(46, 46, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(0xffd9efd9.toInt())
+            for (y in 8..37) for (x in 15..26) setPixel(x, y, Color.WHITE)
+        }
+        val art = android.graphics.drawable.BitmapDrawable(root.resources, bits)
         icon.setImageDrawable(io.github.kazewwk.kmeext.render.ArtworkDrawable(art))
-        inspect(scene).expect(Rule.V2, false)
-        root.setBackgroundColor(ink)
-        inspect(scene).expect(Rule.V2, true)
+        val original = inspect(scene)
+        original.expect(Rule.V2, false)
+        original.expect(Rule.V18, false)
+        assertFalse(original.measurements.any { it.rule == Rule.V2 })
+        art.setTint(0xff254b32.toInt())
+        inspect(scene).apply {
+            expect(Rule.V2, false)
+            expect(Rule.V18, true)
+        }
     }
 
     @Test fun v2MeasuresTheMarkInsideAFilledIcon() {

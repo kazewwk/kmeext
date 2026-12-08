@@ -11,6 +11,7 @@ import android.graphics.drawable.DrawableWrapper
 import android.view.View
 import android.widget.ImageView
 import io.github.kazewwk.kmeext.render.ArtworkDrawable
+import io.github.kazewwk.kmeext.render.dominantArtworkColor
 import io.github.kazewwk.kmeext.render.KmeerBubbleDrawable
 import kotlin.math.abs
 import kotlin.math.sqrt
@@ -126,10 +127,16 @@ internal fun artworkFindings(scene: VisualScene, g: ViewGeometry): List<Finding>
         val paintedAuthor = visible.filter { entry ->
             checked.getOrPut(entry) {
                 val source = entry.authoredBitmap() ?: return@getOrPut false
-                val (chromatic, difference) = iconColorDifference(entry, source)
-                if (chromatic && difference > 3f) add(Finding(Rule.V18, entry.path(), g.visible(entry),
-                    "author icon hue Δ ${number(difference.toDouble())}° or lost saturation"))
-                chromatic
+                val bitmap = source.bitmap
+                val palette = IntArray(bitmap.width * bitmap.height)
+                bitmap.getPixels(palette, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+                val multicolor = dominantArtworkColor(palette) == null
+                if (multicolor) {
+                    val difference = iconColorDifference(entry, source)
+                    if (difference > 3f) add(Finding(Rule.V18, entry.path(), g.visible(entry),
+                        "author icon hue Δ ${number(difference.toDouble())}° or changed paint"))
+                }
+                multicolor
             }
         }
         val native = visible.filter { it.authoredBitmap() == null && it.drawable?.chain()?.none { part -> part is ArtworkDrawable } == true }
@@ -140,7 +147,7 @@ internal fun artworkFindings(scene: VisualScene, g: ViewGeometry): List<Finding>
     }
 }
 
-private fun iconColorDifference(view: ImageView, source: BitmapDrawable): Pair<Boolean, Float> {
+private fun iconColorDifference(view: ImageView, source: BitmapDrawable): Float {
     val actual = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
     val expected = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
     val original = BitmapDrawable(view.resources, source.bitmap).apply {
@@ -160,24 +167,22 @@ private fun iconColorDifference(view: ImageView, source: BitmapDrawable): Pair<B
         val current = Pixels(actual)
         val a = FloatArray(3)
         val b = FloatArray(3)
-        var sampled = 0
-        var chromaticCount = 0
         var largestDifference = 0f
         for (index in reference.data.indices) {
             val target = reference.data[index]
             if (Color.alpha(target) < 224) continue
-            sampled++
-            Color.colorToHSV(target, a)
-            if (a[1] < .18f || a[2] < .12f) continue
             val observed = current.data[index]
+            Color.colorToHSV(target, a)
             Color.colorToHSV(observed, b)
             val delta = abs(a[0] - b[0])
-            chromaticCount++
-            val difference = if (Color.alpha(observed) < 200 || b[1] < a[1] - .08f) 180f else minOf(delta, 360 - delta)
+            val difference = when {
+                Color.alpha(observed) < 200 || abs(a[1] - b[1]) > .08f || abs(a[2] - b[2]) > .08f -> 180f
+                a[1] >= .18f && a[2] >= .12f -> minOf(delta, 360 - delta)
+                else -> 0f
+            }
             largestDifference = maxOf(largestDifference, difference)
         }
-        val chromatic = chromaticCount >= maxOf(3, sampled / 20)
-        chromatic to if (chromatic) largestDifference else 0f
+        largestDifference
     } finally {
         actual.recycle()
         expected.recycle()

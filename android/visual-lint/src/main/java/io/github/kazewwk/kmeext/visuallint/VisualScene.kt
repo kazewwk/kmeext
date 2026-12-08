@@ -20,7 +20,7 @@ data class Finding(val rule: Rule, val element: String, val box: Rect, val measu
 data class Control(
     val view: View, val role: String, val icon: View? = null, val iconUsesBackground: Boolean = false,
     val iconTextLength: Int = 0, val authorArtwork: Boolean = false,
-    /** V2 applies to designated chrome actions and bottom navigation icons. */
+    /** V2 applies to the host’s tintable chrome actions and bottom navigation icons. */
     val operationIcon: Boolean = false,
 )
 data class Column(val list: String, val role: String, val view: View, val right: Boolean = false)

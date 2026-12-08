@@ -13,6 +13,7 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.TextView
+import io.github.kazewwk.kmeext.render.ArtworkDrawable
 import java.util.Locale
 import io.github.kazewwk.kmeext.render.KmeerBubbleDrawable
 import io.github.kazewwk.kmeext.render.KmeerBubbleEdges
@@ -279,6 +280,8 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
     private fun icons() {
         for (control in scene.controls.filter { it.operationIcon }) {
             val icon = control.icon ?: continue
+            val drawable = if (control.iconUsesBackground) icon.background else (icon as? ImageView)?.drawable
+            if (control.authorArtwork || drawable?.chain()?.any { it is ArtworkDrawable } == true) continue
             val box = Rect(g.visible(icon))
             if (box.isEmpty) continue
             val layout = if (!control.iconUsesBackground && icon is TextView) icon.displayLayout() else null
@@ -296,21 +299,16 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
                 icon is ImageView -> drawnImageMask(icon, g)
                 else -> null
             }
-            val drawable = if (control.iconUsesBackground) icon.background else (icon as? ImageView)?.drawable
-            val author = control.authorArtwork || drawable?.chain()?.any { it is io.github.kazewwk.kmeext.render.ArtworkDrawable } == true
             val inset = mask?.strokesOnPlate()
             val stroke = inset ?: mask
             val plate: ((Int, Int) -> Boolean)? = if (mask == null || inset == null) null else { x, y -> mask.alpha(x, y) >= 224 }
             val contrast = stroke?.let { localContrast(pixels, it, box, 12, eligible = plate) }
-            val chromatic = author && stroke?.hasChromaticStrokes() == true
-            val chroma = if (chromatic) localContrast(pixels, stroke, box, 12, ::chromaDistance, eligible = plate) else null
             val measured = buildString {
                 append(if (contrast == null) "no measurable icon strokes" else "${number(contrast)}:1 (minimum 3:1)")
-                if (chroma != null) append(", Δab ${number(chroma)} (minimum 30)")
                 if (inset != null) append(" against the icon plate")
             }
             measurements += Finding(Rule.V2, icon.path(), box, measured)
-            if ((contrast == null || contrast < 3.0) && (chroma == null || chroma < 30.0)) {
+            if (contrast == null || contrast < 3.0) {
                 fail(Rule.V2, icon, measured)
             }
         }

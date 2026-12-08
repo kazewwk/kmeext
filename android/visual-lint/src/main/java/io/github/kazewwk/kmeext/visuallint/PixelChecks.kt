@@ -42,21 +42,6 @@ internal fun lightness(color: Int): Double = luminance(color).let {
     if (it <= 216.0 / 24389) it * (24389.0 / 27) else 116 * Math.cbrt(it) - 16
 }
 
-internal fun chromaDistance(first: Int, second: Int): Double {
-    fun ab(color: Int): Pair<Double, Double> {
-        val r = linear[Color.red(color)]
-        val g = linear[Color.green(color)]
-        val b = linear[Color.blue(color)]
-        fun lab(value: Double) = if (value > 216.0 / 24389) Math.cbrt(value) else (24389.0 / 27 * value + 16) / 116
-        val y = lab(.2126729 * r + .7151522 * g + .0721750 * b)
-        return 500 * (lab((.4124564 * r + .3575761 * g + .1804375 * b) / .95047) - y) to
-            200 * (y - lab((.0193339 * r + .1191920 * g + .9503041 * b) / 1.08883))
-    }
-    val (a1, b1) = ab(first)
-    val (a2, b2) = ab(second)
-    return kotlin.math.hypot(a1 - a2, b1 - b2)
-}
-
 internal class Mask(val bounds: Rect, private val pixels: IntArray) {
     fun alpha(x: Int, y: Int): Int = Color.alpha(color(x, y))
 
@@ -101,19 +86,6 @@ internal class Mask(val bounds: Rect, private val pixels: IntArray) {
             }
         }
         return filtered?.let { Mask(bounds, it) } ?: this
-    }
-
-    fun hasChromaticStrokes(): Boolean {
-        val hsv = FloatArray(3)
-        var opaque = 0
-        var chromatic = 0
-        for (color in pixels) {
-            if (Color.alpha(color) < 224) continue
-            opaque++
-            Color.colorToHSV(color, hsv)
-            if (hsv[1] >= .18f && hsv[2] >= .12f) chromatic++
-        }
-        return chromatic >= maxOf(3, opaque / 20)
     }
 
     fun strokesOnPlate(): Mask? {
