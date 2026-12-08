@@ -1187,6 +1187,32 @@ class QqRenderBenchTest {
         assertTrue(fixture.todoOpened)
     }
 
+    @Test fun roomyKmeerBubbleKeepsReferenceGeometry() = withThemes { loaded ->
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.usagi")
+        val lab = KmeerLab(bubbleMargin = KmeerLab.BubbleMargin(-5, -5, -5, -5))
+        Host(temp.root, theme, heightDp = 1040).use { host ->
+            host.publish(theme, lab)
+            val actual = host.show("chat-enabled", false, fidelity = true)
+            host.awaitArtwork()
+            val reference = host.newFixture("chat-enabled", false, fidelity = true)
+            KmeerRenderReference(theme, theme.view(HostTarget.QQ), reference, original = null, lab = lab)
+                .assemble("chat-enabled")
+            host.layout(reference.root, actual.root.width, actual.root.height)
+            val (native, themed) = reference.messages.first() to actual.messages.first()
+            assertEquals(bubbleBoundsWithinRow(native), bubbleBoundsWithinRow(themed))
+            assertEquals(bubbleInkBounds(native.bubble), bubbleInkBounds(themed.bubble))
+            fun padding(row: QqRenderFixture.MessageRow) = row.bubble.run {
+                Rect(paddingLeft, paddingTop, paddingRight, paddingBottom)
+            }
+            assertEquals(padding(native), padding(themed))
+        }
+    }
+
+    private fun bubbleBoundsWithinRow(row: QqRenderFixture.MessageRow): Rect =
+        Rect(0, 0, row.bubble.width, row.bubble.height).also {
+            row.row.offsetDescendantRectToMyCoords(row.bubble, it)
+        }
+
     @Test fun captureChatBubbleClearance() {
         assumeTrue("Use -PqqShotSuffix=fidelity9 for the bubble audit", suffix == "fidelity9")
         captureKmeerChatFidelity(null)
@@ -1260,10 +1286,7 @@ class QqRenderBenchTest {
                 assertEquals("$scene $role remeasured width", raw.bubble.width + padding.left + padding.right, bubble.width)
                 assertEquals("$scene $role remeasured height", raw.bubble.height + padding.top + padding.bottom, bubble.height)
                 if (padding == Rect()) {
-                    fun withinRow(row: QqRenderFixture.MessageRow) = Rect(0, 0, row.bubble.width, row.bubble.height).also {
-                        row.row.offsetDescendantRectToMyCoords(row.bubble, it)
-                    }
-                    assertEquals("$scene $role unchanged geometry", withinRow(raw), withinRow(row))
+                    assertEquals("$scene $role unchanged geometry", bubbleBoundsWithinRow(raw), bubbleBoundsWithinRow(row))
                 }
                 fun report(rect: Rect) = listOf(rect.left, rect.top, rect.right, rect.bottom)
                     .joinToString(",") { "%.2f".format(java.util.Locale.ROOT, it / density) }
