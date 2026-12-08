@@ -78,7 +78,8 @@ class WechatAdapter : HostAdapter, PageAvatarSource {
     override fun stylePage(activity: Activity, page: String, stylers: WindowStylers, features: FeatureGate) {
         val root = activity.window.decorView
         if (features.allows(Feature.BAR)) {
-            views.title(root, page)?.let { title ->
+            val nativeTitle = views.title(root, page)
+            nativeTitle?.let { title ->
                 val backing = stylers.wechatTitleBacking(title)
                 if (backing != null) views.titleContainers(title).forEach { stylers.background(it, Background.None) }
                 val chatTheme = host?.theme(activity).takeIf { page == "chat" }
@@ -93,6 +94,15 @@ class WechatAdapter : HostAdapter, PageAvatarSource {
                     stylers.bars.titleInNativeLayout(title, backing)
                     val labels = title.tree().filterIsInstance<TextView>().filter { it.isShownWithin(title) }.toList()
                     stylers.bars.titleItems(labels, title.tree().filterIsInstance<ImageView>().toList())
+                }
+            }
+            if (page == "profile" && nativeTitle == null) {
+                host?.theme(activity)?.let { profileTheme ->
+                    stylers.wechatTitleBacking(root, statusOnly = true)?.let { status ->
+                        val tint = WechatPullDownPalette.from(profileTheme).surface
+                        val opaque = androidx.core.graphics.ColorUtils.setAlphaComponent(tint, if (profileTheme.dark) 220 else 199)
+                        stylers.background(status, Background.Color(ThemeColor(opaque)))
+                    }
                 }
             }
             if (page == "chat") views.footer(root)?.let { footer ->

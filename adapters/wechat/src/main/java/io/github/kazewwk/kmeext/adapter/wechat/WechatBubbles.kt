@@ -302,6 +302,9 @@ internal class WechatBubbles(
         var previous: Rect? = null
         var previousState = 0
         var previousBackdrop = styler.bubbleBackdropStamp()
+        var inkLayoutChanged = true
+        val inkLayout = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> inkLayoutChanged = true }
+        labels.forEach { it.addOnLayoutChangeListener(inkLayout) }
         val listener = ViewTreeObserver.OnPreDrawListener {
             if (bubble.background === drawable && bubble.isLaidOut && bubble.isShownWithin(row)) {
                 if (styler.avoidKmeerSticker(bubble, labels, keepInkOverArtwork = keepInkOverArtwork)) {
@@ -311,7 +314,8 @@ internal class WechatBubbles(
                 val bounds = Rect(location[0], location[1], location[0] + bubble.width, location[1] + bubble.height)
                 val state = drawable.state.contentHashCode()
                 val backdrop = styler.bubbleBackdropStamp()
-                if (bounds != previous || state != previousState || backdrop != previousBackdrop) {
+                if (inkLayoutChanged || bounds != previous || state != previousState || backdrop != previousBackdrop) {
+                    inkLayoutChanged = false
                     previous = bounds
                     previousState = state
                     previousBackdrop = backdrop
@@ -324,6 +328,7 @@ internal class WechatBubbles(
         observer.addOnPreDrawListener(listener)
         styler.restoreWechatBubbleGeometry(bubble) {
             (if (observer.isAlive) observer else row.viewTreeObserver).removeOnPreDrawListener(listener)
+            labels.forEach { it.removeOnLayoutChangeListener(inkLayout) }
         }
     }
 

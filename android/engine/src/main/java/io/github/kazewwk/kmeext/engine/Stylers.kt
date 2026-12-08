@@ -534,7 +534,10 @@ class ComponentStyler internal constructor(private val styles: VisualStyles, pri
 
     fun readableColor(view: View, color: Int, original: Int): Int = styles.readableColor(view, color, original)
 
-    fun conversation(views: ConversationViews, muted: Boolean, pinned: Boolean, nativeSurface: (() -> Unit)? = null) {
+    fun conversation(
+        views: ConversationViews, muted: Boolean, pinned: Boolean, nativeSurface: (() -> Unit)? = null,
+        protectPinnedInk: Boolean = false,
+    ) {
         restore(*views.all().toTypedArray())
         nativeSurface?.invoke()
         val spec = theme.components.listItem ?: return
@@ -559,7 +562,8 @@ class ComponentStyler internal constructor(private val styles: VisualStyles, pri
                     styles.remember(pinnedTag, "text") { (it as TextView).text = original }
                     pinnedTag.text = label
                 }
-                visual(pinnedTag, VisualStyle(tag.background, tag.textColor))
+                styles.background(pinnedTag, tag.background)
+                if (!protectPinnedInk) styles.text(pinnedTag, tag.textColor)
             }
             BarStyler(styles, theme).divider(divider, spec.divider)
             visual(delete, spec.swipe?.delete)

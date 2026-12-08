@@ -124,7 +124,7 @@ class WindowStylers internal constructor(
         }
     }
 
-    fun wechatTitleBacking(title: View): View? {
+    fun wechatTitleBacking(title: View, statusOnly: Boolean = false): View? {
         val host = wechatBackdrop?.takeIf { hasScene } ?: return null
         val surface = WechatTopSurface(title.context)
         val root = title.rootView
@@ -135,8 +135,18 @@ class WindowStylers internal constructor(
         val listener = ViewTreeObserver.OnGlobalLayoutListener {
             host.getLocationInWindow(origin)
             title.getLocationInWindow(target)
-            val fade = (14 * title.resources.displayMetrics.density).roundToInt()
-            val height = (target[1] - origin[1] + title.height + fade).coerceIn(0, host.height)
+            val density = title.resources.displayMetrics.density
+            val fade = (14 * density).roundToInt()
+            val bottom = if (statusOnly) {
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    title.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.statusBars())?.top
+                        ?.takeIf { it > 0 } ?: (24 * density).roundToInt()
+                } else {
+                    @Suppress("DEPRECATION")
+                    title.rootWindowInsets?.stableInsetTop?.takeIf { it > 0 } ?: (24 * density).roundToInt()
+                }
+            } else target[1] + title.height
+            val height = (bottom - origin[1] + fade).coerceIn(0, host.height)
             if (params.height != height) {
                 params.height = height
                 surface.layoutParams = params

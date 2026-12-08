@@ -69,6 +69,7 @@ internal fun WechatScreenshotTest.w5Matrix(name: String, id: String, directory: 
                     val face = window.pressureTypeface()
                     scene.root.tree().filterIsInstance<TextView>().forEach { it.setTypeface(face, it.typeface?.style ?: 0) }
                     scene.messageLabels.forEach { it.setPressureTypeface(face) }
+                    if (page == "chat") window.refresh()
                     settle()
                     fun inspect(state: String? = null): Frame {
                         val bitmap = screenshot(decor)

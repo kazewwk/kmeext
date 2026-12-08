@@ -560,7 +560,7 @@ internal class WechatHooks(
                 }
                 stylers.components.conversation(items.copy(time = null), muted = icons.any { it.key == "list.muted" && it.view.isShownWithin(row) },
                     pinned = items.pinnedTag != null || icons.any { it.key == "list.pinned" && it.view.isShownWithin(row) },
-                    nativeSurface = surface)
+                    nativeSurface = surface, protectPinnedInk = surface != null)
                 items.time?.let { time ->
                     val color = theme?.model?.components?.listItem?.timeColor ?: theme?.model?.tokens?.colors?.get("textSecondary")
                     color?.let { stylers.text(time, it) }
@@ -570,10 +570,11 @@ internal class WechatHooks(
                 }
                 paintedSurface?.let { tint ->
                     items.pinnedTag?.let { tag ->
-                        val color = (theme?.model?.components?.listItem?.tag?.background?.forState(VisualState.NORMAL)
-                            as? Background.Color)?.color?.argb
+                        val style = theme?.model?.components?.listItem?.tag
+                        val color = (style?.background?.forState(VisualState.NORMAL) as? Background.Color)?.color?.argb
                         val backing = if (color == null) tint else ColorUtils.compositeColors(color, tint)
-                        stylers.chromeForeground(tag, inkOnTranslucentSurface(backing, tag.currentTextColor, 6.0))
+                        val requested = style?.textColor?.normal?.argb ?: tag.currentTextColor
+                        stylers.chromeForeground(tag, inkOnTranslucentSurface(backing, requested, 6.0))
                     }
                 }
                 if (surface != null) {
