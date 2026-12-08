@@ -105,6 +105,17 @@ class KmeerBubbleDrawable(artwork: Drawable, private val density: Float, private
         authoredPatch()?.drawSticker(canvas, destination)
     }
 
+    fun drawArtworkAt(canvas: Canvas, destination: Rect) {
+        val patch = drawable ?: return
+        val previous = patch.copyBounds()
+        try {
+            patch.bounds = destination
+            draw(canvas)
+        } finally {
+            patch.bounds = previous
+        }
+    }
+
     /** Return the first painted pixel and the exclusive right edge of the visible body. */
     fun paintedHorizontalEdges(): IntRange? {
         horizontalEdges?.let { return it }

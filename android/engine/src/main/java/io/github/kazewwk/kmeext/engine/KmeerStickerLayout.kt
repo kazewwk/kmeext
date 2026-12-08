@@ -16,11 +16,12 @@ internal class KmeerStickerLayout(private val styles: VisualStyles) {
     private val padding = WeakHashMap<View, Padding>()
     private val ornament = PixelBuffer()
     private val glyph = PixelBuffer()
+    private val artwork = PixelBuffer()
     private val backdrop = PixelBuffer()
     private val origin = IntArray(2)
     private val position = IntArray(2)
 
-    fun avoid(bubble: View, labels: List<View>, owner: View): Boolean {
+    fun avoid(bubble: View, labels: List<View>, owner: View, keepInkOverArtwork: Boolean): Boolean {
         val skin = bubble.background as? KmeerBubbleDrawable ?: return false
         val limit = skin.stickerPaddingLimit() ?: return false
         if (bubble.width <= 0 || bubble.height <= 0 || bubble.isLayoutRequested) return false
@@ -52,6 +53,7 @@ internal class KmeerStickerLayout(private val styles: VisualStyles) {
         val canGrow = (bubble.layoutParams?.height ?: -2) < 0
         var top = 0
         var bottom = 0
+        var needsBodyClearance = false
         val initial = ornament.read(area.width(), area.height()) { canvas ->
             canvas.translate(-area.left.toFloat(), -area.top.toFloat())
             skin.drawStickerMask(canvas, area)
@@ -67,15 +69,23 @@ internal class KmeerStickerLayout(private val styles: VisualStyles) {
                 skin.drawStickerMask(canvas, grown)
             }
             val extra = clearance(text, grown, art, top)
-            val nextTop = minOf(maxTop, top + extra.first)
-            val nextBottom = minOf(maxBottom, bottom + extra.second)
+            val cover = if (keepInkOverArtwork) {
+                val pixels = artwork.read(grown.width(), grown.height()) { canvas ->
+                    canvas.translate(-grown.left.toFloat(), -grown.top.toFloat())
+                    skin.drawArtworkAt(canvas, grown)
+                }
+                bodyClearance(text, grown, pixels, top)
+            } else 0 to 0
+            if (cover.first > 0 || cover.second > 0) needsBodyClearance = true
+            val nextTop = minOf(maxTop, top + maxOf(extra.first, cover.first))
+            val nextBottom = minOf(maxBottom, bottom + maxOf(extra.second, cover.second))
             if (nextTop == top && nextBottom == bottom) break
             top = nextTop
             bottom = nextBottom
         }
         val horizontalCost = horizontal.first + horizontal.second
         val fitsHorizontally = horizontalCost > 0 && horizontal.first <= maxLeft && horizontal.second <= maxRight
-        if (fitsHorizontally && (top + bottom == 0 || horizontalCost < top + bottom)) {
+        if (fitsHorizontally && !needsBodyClearance && (top + bottom == 0 || horizontalCost < top + bottom)) {
             pad.added.left += horizontal.first
             pad.added.right += horizontal.second
         } else {
@@ -111,6 +121,32 @@ internal class KmeerStickerLayout(private val styles: VisualStyles) {
             if ((start until end).any { hasInk(it, upper = false) }) {
                 val edge = (0 until end).first { hasInk(it, upper = false) }
                 bottom = maxOf(bottom, y2 - edge)
+            }
+        }
+        return top to bottom
+    }
+
+    private fun bodyClearance(text: List<Rect>, area: Rect, pixels: IntArray, shift: Int): Pair<Int, Int> {
+        val width = area.width()
+        val height = area.height()
+        var top = 0
+        var bottom = 0
+        for (line in text) {
+            val from = (line.left - area.left).coerceAtLeast(0)
+            val to = (line.right - area.left).coerceAtMost(width)
+            val first = line.top + shift - area.top
+            val last = line.bottom + shift - area.top - 1
+            for (x in from until to) {
+                val center = height / 2
+                if (Color.alpha(pixels[center * width + x]) == 0) continue
+                if (first < center && (first < 0 || Color.alpha(pixels[first * width + x]) == 0)) {
+                    val edge = (maxOf(first, 0)..center).first { Color.alpha(pixels[it * width + x]) > 0 }
+                    top = maxOf(top, edge - first)
+                }
+                if (last > center && (last >= height || Color.alpha(pixels[last * width + x]) == 0)) {
+                    val edge = (minOf(last, height - 1) downTo center).first { Color.alpha(pixels[it * width + x]) > 0 }
+                    bottom = maxOf(bottom, last - edge)
+                }
             }
         }
         return top to bottom

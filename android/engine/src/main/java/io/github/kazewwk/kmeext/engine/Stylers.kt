@@ -134,8 +134,9 @@ class BubbleStyler internal constructor(
     }
 
     /** Call after layout, before sampling the text backdrop. True requests another layout pass. */
-    fun avoidKmeerSticker(bubble: View, labels: List<View>, paddingOwner: View = bubble): Boolean =
-        stickerLayout.avoid(bubble, labels, paddingOwner)
+    fun avoidKmeerSticker(
+        bubble: View, labels: List<View>, paddingOwner: View = bubble, keepInkOverArtwork: Boolean = false,
+    ): Boolean = stickerLayout.avoid(bubble, labels, paddingOwner, keepInkOverArtwork)
 
     fun paintedBubbleColors(view: View, requested: StateValue<ThemeColor>, original: ColorStateList) =
         styles.bubbleColors(view, requested, original)
