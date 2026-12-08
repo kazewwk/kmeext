@@ -63,7 +63,7 @@ class DefaultKmeerExporter(context: Context, private val manager: KmeextManager)
                 KmeerExportCheck("必要素材", if (hasContent) PASSED else WARNING,
                     if (hasContent) "${mapping.checklist.resourceIds.size} 项素材，${mapping.checklist.settingIds.size} 项设置" else "方案只有封面和主题信息"),
                 KmeerExportCheck("资源大小", if (bytes < 256L * 1024 * 1024) PASSED else FAILED),
-                KmeerExportCheck("宿主模块", PASSED, mapping.theme.info.hostModule),
+                hostModuleCheck(mapping),
                 KmeerExportCheck("混搭资格", if (scheme.layers.size > 1) WARNING else PASSED,
                     "多层方案将按 QQ 浅色预览合并".takeIf { scheme.layers.size > 1 }),
                 KmeerExportCheck("无法导出的 Kmeext 效果", if (omissions.isEmpty()) PASSED else WARNING,
@@ -155,7 +155,8 @@ class DefaultKmeerExporter(context: Context, private val manager: KmeextManager)
         val preview = theme.preview ?: cover
         val omissions = if (theme.cover == null && theme.preview == null) mapping.checklist.omissions +
             KmeerExportOmission("preview", "原主题未附封面，已生成纯色 PNG") else mapping.checklist.omissions
-        return KmeerExportMapping(theme.copy(cover = cover, preview = preview), mapping.checklist.copy(omissions = omissions))
+        return mapping.copy(theme = theme.copy(cover = cover, preview = preview),
+            checklist = mapping.checklist.copy(omissions = omissions))
     }
 
     private fun writeCmo(theme: KmeerTheme, directory: Path, output: OutputStream) {
@@ -187,6 +188,18 @@ class DefaultKmeerExporter(context: Context, private val manager: KmeextManager)
     } finally {
         recycle()
     }
+}
+
+internal fun hostModuleCheck(mapping: KmeerExportMapping): KmeerExportCheck {
+    val info = mapping.theme.info
+    val used = buildList {
+        add("全局 ${info.hostModule}")
+        for ((key, label) in listOf("main" to "主页", "chat" to "聊天", "drawer" to "侧栏")) {
+            info.hostOverrides[key]?.let { add("$label $it") }
+        }
+    }.joinToString(" · ")
+    return KmeerExportCheck("宿主模块", if (mapping.hostRepairs.isEmpty()) PASSED else WARNING,
+        (listOf(used) + mapping.hostRepairs).joinToString("\n"))
 }
 
 internal inline fun <T> interopResult(block: () -> T): Result<T> = try {

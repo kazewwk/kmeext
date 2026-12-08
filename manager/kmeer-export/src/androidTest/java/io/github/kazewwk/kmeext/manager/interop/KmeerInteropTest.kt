@@ -9,6 +9,7 @@ import io.github.kazewwk.kmeext.kmeer.CmoContainer
 import io.github.kazewwk.kmeext.kmeer.KmeerDensity
 import io.github.kazewwk.kmeext.kmeer.KmeerDiyProject
 import io.github.kazewwk.kmeext.kmeer.KmeerExportMapping
+import io.github.kazewwk.kmeext.kmeer.KmeerExportChecklist
 import io.github.kazewwk.kmeext.kmeer.KmeerResource
 import io.github.kazewwk.kmeext.kmeer.KmeerStringCodec
 import io.github.kazewwk.kmeext.kmeer.KmeerTheme
@@ -18,6 +19,7 @@ import io.github.kazewwk.kmeext.manager.api.HostApp
 import io.github.kazewwk.kmeext.manager.api.ImportResult
 import io.github.kazewwk.kmeext.manager.api.ImageRef
 import io.github.kazewwk.kmeext.manager.api.KmeextManagerProvider
+import io.github.kazewwk.kmeext.manager.api.KmeerExportCheck
 import io.github.kazewwk.kmeext.theme.LoadedTheme
 import io.realm.DynamicRealm
 import io.realm.RealmFieldType
@@ -70,6 +72,19 @@ class KmeerInteropTest {
         assertArrayEquals(original, compatibleCmoPreview(original))
         checkRepair(marker)
         checkRepair(ByteArray(12 * 1024 * 1024))
+    }
+
+    @Test
+    fun preflightReportsNormalizedHostValuesAndRepairs() {
+        val theme = KmeerTheme(4, KmeerThemeInfo("测试", hostModule = "flan",
+            hostOverrides = mapOf("main" to "flower")), emptyMap(), emptyMap())
+        val mapping = KmeerExportMapping(theme, KmeerExportChecklist(emptySet(), emptySet(), emptyList()))
+        val valid = hostModuleCheck(mapping)
+        assertEquals(KmeerExportCheck.Status.PASSED, valid.status)
+        assertTrue(valid.detail.orEmpty().contains("全局 flan · 主页 flower"))
+        val repaired = hostModuleCheck(mapping.copy(hostRepairs = listOf("未知宿主模块已修复")))
+        assertEquals(KmeerExportCheck.Status.WARNING, repaired.status)
+        assertTrue(repaired.detail.orEmpty().contains("未知宿主模块已修复"))
     }
 
     @Test

@@ -10,6 +10,42 @@ data class KmeerThemeInfo(
     val hostOverrides: Map<String, String> = emptyMap(),
     val description: String? = null,
 ) {
+    internal fun exportHosts(
+        fallback: String? = null,
+        sections: Map<String, String> = emptyMap(),
+        changes: MutableList<String> = mutableListOf(),
+    ): KmeerThemeInfo {
+        val host = KmeerSlots.nativeHost(hostModule) ?: KmeerSlots.nativeHost(fallback) ?: "rabbit"
+        if (hostModule != host) changes += when {
+            hostModule.isNullOrBlank() -> "宿主模块缺失，已补为 $host"
+            KmeerSlots.nativeHost(hostModule) == null -> "未知宿主模块 $hostModule，已改为 $host"
+            else -> "宿主模块 $hostModule 已规范为 $host"
+        }
+        val overrides = buildMap {
+            for ((section, label) in hostSections) {
+                val original = hostOverrides[section]
+                if (original == null && section !in sections) continue
+                val native = KmeerSlots.nativeHost(original) ?: KmeerSlots.nativeHost(sections[section])
+                if (native != null) put(section, native)
+                if (original != native || native == null) {
+                    changes += if (native == null) "${label}无法识别，已继承全局宿主 $host"
+                    else "${label}已规范为 $native"
+                }
+            }
+        }
+        return copy(hostModule = host, hostOverrides = overrides)
+    }
+
+    internal fun hasExactHostFields(text: String): Boolean {
+        val keys = hostSections.values.toSet() + "宿主模块"
+        val raw = text.lineSequence().filter { it.substringBefore('=').trim() in keys }.toList()
+        val expected = buildSet {
+            hostModule?.let { add("宿主模块=$it") }
+            for ((section, label) in hostSections) hostOverrides[section]?.let { add("$label=$it") }
+        }
+        return raw.size == expected.size && raw.toSet() == expected
+    }
+
     internal fun encode(): ByteArray = buildString {
         fun field(key: String, value: String?) {
             if (value != null) appendLine("$key=${value.replace("\r\n", "\n").replace('\r', '\n').replace("\n", "<换行>")}")
@@ -24,6 +60,8 @@ data class KmeerThemeInfo(
     }.toByteArray(Charsets.UTF_8)
 
     companion object {
+        private val hostSections = mapOf("main" to "主页宿主", "chat" to "聊天宿主", "drawer" to "侧栏宿主")
+
         fun parse(text: String): KmeerThemeInfo {
             val fields = text.removePrefix("\uFEFF").replace("\uFFFD", "").lineSequence().mapNotNull { line ->
                 val delimiter = line.indexOf('=')
@@ -35,7 +73,7 @@ data class KmeerThemeInfo(
                 author = fields["作者"],
                 hostModule = fields["宿主模块"],
                 hostOverrides = buildMap {
-                    mapOf("主页宿主" to "main", "聊天宿主" to "chat", "侧栏宿主" to "drawer").forEach { (key, section) ->
+                    hostSections.forEach { (section, key) ->
                         fields[key]?.let { put(section, it) }
                     }
                 },
@@ -76,8 +114,14 @@ data class KmeerTheme(
     val infoIni: ByteArray? = null,
     val notices: List<String> = emptyList(),
 ) {
-    fun exportInfoIni(): ByteArray =
-        infoIni?.kmeerText()?.text?.replace("\uFFFD", "")?.toByteArray(Charsets.UTF_8) ?: info.encode()
+    fun exportInfoIni(): ByteArray {
+        val canonical = info.exportHosts()
+        val original = infoIni?.kmeerText()
+        return if (original != null && !original.damaged && KmeerThemeInfo.parse(original.text) == canonical &&
+            canonical.hasExactHostFields(original.text)) {
+            original.text.toByteArray(Charsets.UTF_8)
+        } else canonical.encode()
+    }
 
     companion object {
         fun read(path: Path): KmeerTheme {

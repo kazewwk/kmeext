@@ -3,6 +3,7 @@ package io.github.kazewwk.kmeext.kmeer
 import io.github.kazewwk.kmeext.theme.HostTarget
 import io.github.kazewwk.kmeext.theme.JsonMerge
 import io.github.kazewwk.kmeext.theme.LoadedTheme
+import io.github.kazewwk.kmeext.theme.ThemeResolver
 import io.github.kazewwk.kmeext.theme.model.ThemeColor
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -21,7 +22,11 @@ data class KmeerExportChecklist(
     val omissions: List<KmeerExportOmission>,
 )
 
-data class KmeerExportMapping(val theme: KmeerTheme, val checklist: KmeerExportChecklist) {
+data class KmeerExportMapping(
+    val theme: KmeerTheme,
+    val checklist: KmeerExportChecklist,
+    val hostRepairs: List<String> = emptyList(),
+) {
     companion object {
         fun from(theme: LoadedTheme): KmeerExportMapping = ThemeMapping(theme).build()
     }
@@ -40,15 +45,25 @@ private class ThemeMapping(private val input: LoadedTheme) {
         val provenance = readJson(KMEER_SOURCE)
         val infoIni = if (source.exists(KMEER_SOURCE_INFO)) source.read(KMEER_SOURCE_INFO) else null
         val report = readJson("conversion-report.json")
-        val info = if (infoIni != null) KmeerThemeInfo.parse(infoIni.kmeerText().text) else KmeerThemeInfo(
+        val original = infoIni?.kmeerText()
+        val reportHost = report?.get("hostModule").text()
+        val reportSections = report?.get("hostOverrides").obj().orEmpty().mapNotNull { (key, value) ->
+            value.text()?.let { key to it }
+        }.toMap()
+        val sectionParents = ThemeResolver.sectionParents(input).mapValues { it.value.removePrefix("kmeer.compat.") }
+        val knownBase = hostFor(manifest.extends?.id ?: manifest.id)
+        val hostRepairs = mutableListOf<String>()
+        if (original?.damaged == true) hostRepairs += "原始主题信息含损坏编码，将重新生成"
+        val info = (original?.text?.let(KmeerThemeInfo::parse) ?: KmeerThemeInfo(
             name = manifest.name(),
             author = manifest.author?.name,
-            hostModule = report?.get("hostModule").text() ?: hostFor(manifest.extends?.id ?: manifest.id),
-            hostOverrides = report?.get("hostOverrides").obj().orEmpty().mapNotNull { (key, value) ->
-                value.text()?.let { key to it }
-            }.toMap(),
+            hostModule = reportHost ?: knownBase,
+            hostOverrides = reportSections,
             description = manifest.description(),
-        )
+        )).exportHosts(knownBase ?: reportHost, reportSections + sectionParents, hostRepairs)
+        if (original != null && hostRepairs.isEmpty() && !info.hasExactHostFields(original.text)) {
+            hostRepairs += "原始宿主字段格式已规范，导出将重新生成"
+        }
         if (provenance != null) {
             for ((id, refs) in provenance["resources"].obj().orEmpty()) {
                 media(id, id, refs, kind = null)
@@ -71,12 +86,13 @@ private class ThemeMapping(private val input: LoadedTheme) {
             KmeerTheme(4, info, resources, settings, cover, preview = preview, infoIni = infoIni),
             KmeerExportChecklist(resources.keys.toSet(), settings.keys.toSet(),
                 omissions.map { (path, reason) -> KmeerExportOmission(path, reason) }),
+            hostRepairs,
         )
     }
 
-    private fun hostFor(id: String): String = KmeerSlots.modules.entries.firstOrNull {
+    private fun hostFor(id: String): String? = KmeerSlots.modules.entries.firstOrNull {
         id == "kmeer.compat.${it.value}"
-    }?.key ?: "rabbit"
+    }?.key
 
     private fun readJson(path: String): JsonObject? =
         if (source.exists(path)) Json.parseToJsonElement(source.read(path).utf8()).obj() else null
