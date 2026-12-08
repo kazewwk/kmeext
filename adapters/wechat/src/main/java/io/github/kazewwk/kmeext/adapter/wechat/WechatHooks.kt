@@ -15,6 +15,7 @@ import android.widget.ListView
 import android.widget.PopupWindow
 import android.widget.TextView
 import io.github.kazewwk.kmeext.adapter.wechat.WechatIconContrast.applyIcon
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.doOnPreDraw
 import io.github.kazewwk.kmeext.engine.BarStyler
 import io.github.kazewwk.kmeext.engine.EngineContext
@@ -571,7 +572,7 @@ internal class WechatHooks(
                     items.pinnedTag?.let { tag ->
                         val color = (theme?.model?.components?.listItem?.tag?.background?.forState(VisualState.NORMAL)
                             as? Background.Color)?.color?.argb
-                        val backing = if (color == null) tint else androidx.core.graphics.ColorUtils.compositeColors(color, tint)
+                        val backing = if (color == null) tint else ColorUtils.compositeColors(color, tint)
                         stylers.chromeForeground(tag, inkOnTranslucentSurface(backing, tag.currentTextColor, 4.9))
                     }
                 }
@@ -689,7 +690,14 @@ internal class WechatHooks(
             val kmeer = model.usesKmeerWechatLayout()
             val selectedInk = model.color("primary")
                 ?: (model.components.listItem?.tag?.background?.forState(VisualState.NORMAL) as? Background.Color)?.color
-                ?: (model.color("surface") ?: palette?.text?.defaultColor?.let(::ThemeColor))
+                ?: ctx.themes.current?.dark?.model?.color("surface")?.takeIf { kmeer }?.let { surface ->
+                    val hsl = FloatArray(3)
+                    ColorUtils.colorToHSL(surface.argb, hsl)
+                    hsl[1] = maxOf(.42f, hsl[1])
+                    hsl[2] = if (theme.dark) .70f else .33f
+                    ThemeColor(ColorUtils.HSLToColor(hsl))
+                }
+                ?: palette?.text?.defaultColor?.let(::ThemeColor)
             for (item in items.takeIf { complete }.orEmpty()) {
                 val selected = item.page == page
                 val appearance = draw?.let {
@@ -782,7 +790,7 @@ internal class WechatHooks(
                     } ?: outer
                 val token = theme.model.color("background") ?: theme.model.color("surface")
                 val fallback = if (theme.dark) 0xff22212a.toInt() else 0xfff3efed.toInt()
-                val tint = androidx.core.graphics.ColorUtils.setAlphaComponent(token?.argb ?: fallback, if (theme.dark) 180 else 135)
+                val tint = ColorUtils.setAlphaComponent(token?.argb ?: fallback, if (theme.dark) 180 else 135)
                 stylers.background(parent, wechatSecondaryListUnderlay(parent, tint))
             }
             if (list != null) for (index in 0 until list.childCount) styleRow(list.getChildAt(index), page, stylers)

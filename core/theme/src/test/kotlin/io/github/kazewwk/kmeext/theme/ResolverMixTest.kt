@@ -90,7 +90,7 @@ class ResolverMixTest {
         for (dark in listOf(false, true)) {
             val wx = resolved.view(HostTarget.WECHAT, dark).model.icons
             assertEquals(qq["titleBar.search"], wx["titleBar.search"])
-            assertEquals("kmeer.compat.test:assets/emoji-wx.png", assertIs<IconSpec.Image>(wx["input.emoji"]).src.path)
+            assertEquals("kmeer.compat.test:assets/emoji-wx.png", assertIs<IconSpec.Image>(wx["input.emoji"]).src.select(1440))
             assertFalse("input.voice" in wx)
             assertFalse("drawer.wallet" in wx)
         }
