@@ -224,15 +224,30 @@ class ThemeResolver(private val repository: ThemeRepository) {
             "drawer.favorites", "drawer.settings",
         )
         val directIcons = wechat["icons"]
-        if (directIcons != null && directIcons !is JsonObject) return this
-        if (directIcons?.asObject?.get(JsonMerge.REPLACE)?.asBoolean == true) return this
-        val tabIcons = wechat["components"]?.asObject?.get("tabBar")?.asObject?.get("icons")?.asObject.orEmpty()
-        val authored = qq["icons"]?.asObject.orEmpty().filterKeys { key ->
-            key in slots && (key !in tabIcons && key.removePrefix("tab.") !in tabIcons)
+        val configuredComponents = wechat["components"]
+        val wxComponents = configuredComponents?.asObject.orEmpty()
+        val tabIcons = wxComponents["tabBar"]?.asObject?.get("icons")?.asObject.orEmpty()
+        val chrome = wechat.toMutableMap()
+        if ((directIcons == null || directIcons is JsonObject) &&
+            directIcons?.asObject?.get(JsonMerge.REPLACE)?.asBoolean != true
+        ) {
+            val authored = qq["icons"]?.asObject.orEmpty().filterKeys { key ->
+                key in slots && (key !in tabIcons && key.removePrefix("tab.") !in tabIcons)
+            }
+            if (authored.isNotEmpty()) chrome["icons"] = JsonObject(authored + directIcons?.asObject.orEmpty())
         }
-        if (authored.isEmpty()) return this
-        val chrome = JsonObject(wechat + ("icons" to JsonObject(authored + directIcons?.asObject.orEmpty())))
-        return JsonObject(this + (JsonMerge.APPS to JsonObject(apps + (HostTarget.WECHAT.key to chrome))))
+        val field = qq["components"]?.asObject?.get("inputField")?.asObject.orEmpty()
+            .filterKeys { it in setOf("background", "textColor", "hintColor", "hintText") }
+        val localField = wxComponents["inputField"]
+        // Share the author's field paint and hint. The native editor owns sizing and padding.
+        if (field.isNotEmpty() && (configuredComponents == null || configuredComponents is JsonObject) &&
+            wxComponents[JsonMerge.REPLACE]?.asBoolean != true && (localField == null || localField is JsonObject) &&
+            localField?.asObject?.get(JsonMerge.REPLACE)?.asBoolean != true
+        ) {
+            val input = JsonObject(field + localField?.asObject.orEmpty())
+            chrome["components"] = JsonObject(wxComponents + ("inputField" to input))
+        }
+        return JsonObject(this + (JsonMerge.APPS to JsonObject(apps + (HostTarget.WECHAT.key to JsonObject(chrome)))))
     }
 
     private fun inheritKmeerLayers(base: JsonObject, patch: JsonObject): JsonObject {

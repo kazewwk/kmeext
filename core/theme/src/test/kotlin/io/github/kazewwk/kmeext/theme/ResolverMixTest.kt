@@ -80,15 +80,23 @@ class ResolverMixTest {
         val loaded = theme("kmeer.compat.test", style = """
             {"apps":{
               "qq":{"icons":{"titleBar.search":"assets/search.png","input.emoji":"assets/emoji-qq.png",
-                              "input.voice":"assets/voice.png","drawer.wallet":"assets/settings.png"}},
-              "wechat":{"icons":{"input.emoji":"assets/emoji-wx.png","input.voice":null}}
+                              "input.voice":"assets/voice.png","drawer.wallet":"assets/settings.png"},
+                    "components":{"inputField":{"hintText":"主题输入","background":"#FFB4C5D6","padding":[30,30,30,30]}}},
+              "wechat":{"icons":{"input.emoji":"assets/emoji-wx.png","input.voice":null},
+                        "components":{"inputField":{"textColor":"#FF000000"}}}
             }}
         """, assets = listOf("search", "emoji-qq", "voice", "settings", "emoji-wx")
             .associate { "assets/$it.png" to byteArrayOf(1) })
         val resolved = ThemeResolver(InMemoryThemeRepository()).resolve(loaded)
         val qq = resolved.view(HostTarget.QQ).model.icons
         for (dark in listOf(false, true)) {
-            val wx = resolved.view(HostTarget.WECHAT, dark).model.icons
+            val wechat = resolved.view(HostTarget.WECHAT, dark)
+            val wx = wechat.model.icons
+            val field = assertNotNull(wechat.model.components.inputField)
+            assertEquals("主题输入", field.hintText?.get())
+            assertEquals(Background.Color(ThemeColor(0xffb4c5d6.toInt())), field.background)
+            assertEquals(ThemeColor.BLACK, field.textColor?.normal)
+            assertNull(wechat.json["components"]?.jsonObject?.get("inputField")?.jsonObject?.get("padding"))
             assertEquals(qq["titleBar.search"], wx["titleBar.search"])
             assertEquals("kmeer.compat.test:assets/emoji-wx.png", assertIs<IconSpec.Image>(wx["input.emoji"]).src.select(1440))
             assertFalse("input.voice" in wx)

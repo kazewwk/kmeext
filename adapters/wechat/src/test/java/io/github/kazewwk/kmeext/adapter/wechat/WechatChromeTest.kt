@@ -103,7 +103,8 @@ class WechatChromeTest {
         val canvas = Canvas(Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888))
         val normal = IconSpec.Image(AssetRef("normal.png"))
         val selected = IconSpec.Image(AssetRef("selected.png"))
-        val appearance = WechatTabIcon(IconSpec.States(StateValue(normal = normal, selected = selected)), null) { spec ->
+        val appearance = WechatTabIcon(IconSpec.States(StateValue(normal = normal, selected = selected)), null,
+            fallback = ColorDrawable(Color.MAGENTA)) { spec ->
             if (spec === selected) ColorDrawable(Color.BLUE) else null
         }
         var native = 0

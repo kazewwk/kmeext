@@ -56,7 +56,9 @@ internal class WechatTabIcon(
             else -> VisualState.NORMAL
         }
         val contrast = readableTint.takeIf { barEnabled }
-        val image = (images[state] ?: fallback.takeUnless { iconSpec(state) == IconSpec.None })?.takeIf { iconsEnabled }
+        val requested = iconSpec(state)
+        val defaultArt = fallback.takeIf { requested == null || requested is IconSpec.Tint }
+        val image = (images[state] ?: defaultArt)?.takeIf { iconsEnabled }
         val width = icon.width - icon.paddingLeft - icon.paddingRight
         val height = icon.height - icon.paddingTop - icon.paddingBottom
         if (image != null && width > 0 && height > 0) {
