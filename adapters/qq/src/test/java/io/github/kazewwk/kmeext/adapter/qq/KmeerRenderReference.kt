@@ -548,7 +548,7 @@ internal class KmeerRenderReference(
         navigation.place(rows)
         rows.addView(View(page.activity), LinearLayout.LayoutParams(1, 0, 1f))
         fun menuRow(height: Int, cellWidth: Int, cellHeight: Int, items: List<Pair<String, String>>) {
-            val row = LinearLayout(page.activity).apply { gravity = Gravity.CENTER_VERTICAL }
+            val row = LinearLayout(page.activity).apply { gravity = Gravity.TOP }
             rows.addView(row, LinearLayout.LayoutParams(-1, dp(height)))
             for ((slot, caption) in items) {
                 row.addView(View(page.activity), LinearLayout.LayoutParams(0, 1, 1f))
@@ -556,6 +556,7 @@ internal class KmeerRenderReference(
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER_HORIZONTAL
                     contentDescription = caption
+                    translationY = dp(45).toFloat()
                 }
                 row.addView(cell, LinearLayout.LayoutParams(dp(cellWidth), dp(cellHeight)))
                 cell.addView(art("home_popmenu_ico_$slot"), LinearLayout.LayoutParams(dp(50), dp(50)))

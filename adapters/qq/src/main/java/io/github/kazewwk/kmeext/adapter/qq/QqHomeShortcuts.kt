@@ -4,7 +4,6 @@ package io.github.kazewwk.kmeext.adapter.qq
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.graphics.Color
-import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
@@ -21,7 +20,7 @@ import io.github.kazewwk.kmeext.theme.model.VisualState
 import java.util.WeakHashMap
 import kotlin.math.roundToInt
 
-internal class QqHomeShortcuts(private val runtime: QqRuntime) {
+internal class QqCustomHomeShortcuts(private val runtime: QqRuntime) {
     private data class Entry(val key: String, val label: String, val action: QqNavigationAction)
     private data class Binding(
         val activity: Activity, val host: FrameLayout, val bar: View, val page: String, val theme: ThemeView,
@@ -40,11 +39,6 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime) {
             }
 
     private val menus = WeakHashMap<Activity, Menu>()
-    private val flanLauncher by lazy {
-        javaClass.getResourceAsStream("/kmeext-qq-home/home_popmenu_ico_open.qhd.png")
-            ?.use(android.graphics.BitmapFactory::decodeStream)
-    }
-
     fun bind(activity: Activity, page: String, signals: QqViewSignals, theme: ThemeView?) {
         val binding = binding(activity, page, signals, theme)
         if (binding == null) {
@@ -54,8 +48,6 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime) {
         if (menus[activity]?.binding?.sameMenu(binding) == true) return
         remove(activity)
         val icon = asset(binding.host, binding.theme, "tab.expand")
-            ?: flanLauncher.takeIf { binding.theme.model.layout["main"]?.kmeerModule == "scarlet" }
-                ?.let { BitmapDrawable(binding.host.resources, it) }
             ?: return
         menus[activity] = Menu(binding, icon).also { it.mount() }
     }
@@ -69,21 +61,12 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime) {
             page !in setOf("main", "contacts", "discover", "channel")) return null
         val bar = signals.tab?.takeIf(View::visibleOnScreen) ?: return null
         val mount = bar.parent as? FrameLayout ?: signals.content as? FrameLayout ?: return null
-        val layout = theme.model.layout["main"]
-        val module = layout?.kmeerModule
-        val spec = layout?.floatingTabButton ?: when (module) {
-            "hana" -> FloatingTabButtonSpec(76f, 40f, 40f)
-            "ocha" -> FloatingTabButtonSpec(76f, 40f, 25f)
-            "rrine" -> FloatingTabButtonSpec(80f, 40f, 40f)
-            "scarlet" -> FloatingTabButtonSpec(80f, 30f)
-            else -> return null
-        }
+        val spec = theme.model.layout["main"]?.floatingTabButton ?: return null
         val entries = listOf(
             Triple("tab.message", "消息", "main"),
             Triple("tab.contacts", "联系人", "contacts"),
             Triple("tab.discover", "动态", "discover"),
         ).mapNotNull { (key, label, tab) ->
-            if (module == "rrine" && page == tab && tab in setOf("main", "contacts")) return@mapNotNull null
             val target = bar.qqNativeAction {
                 QqPages.tab(it.label()) == tab || QqPages.tab(it.tag as? String) == tab ||
                     (it is TextView && QqPages.tab(it.text.toString().trim()) == tab)
@@ -92,7 +75,7 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime) {
                 ?: if (tab == "discover") activity.qqRoute("mqqapi://qzone/to_friend_feeds") else null
             action?.let { Entry(key, label, it) }
         }.toMutableList()
-        if (module in setOf("rrine", "scarlet") || module == null && theme.model.icons.containsKey("titleBar.search")) {
+        if (theme.model.icons.containsKey("titleBar.search")) {
             val search = signals.homeSearch?.takeIf(View::visibleOnScreen)
                 ?.qqNativeAction { it === signals.homeSearch || it.label() in setOf("搜索", "Search") }
             val action = search?.let { QqNavigationAction.Native(it) } ?: activity.qqSearchRoute()
@@ -130,7 +113,6 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime) {
             scaleType = ImageView.ScaleType.FIT_CENTER
             setOnClickListener { animate(!expanded) }
         }
-        private val radial = binding.theme.model.layout["main"]?.kmeerModule == "rrine"
         private val entrySize = dp(host, if (binding.spec.end == null) 56f else binding.spec.size)
         private val actions = binding.entries.map { entry ->
             val graphic = asset(host, binding.theme, entry.key)
@@ -169,7 +151,7 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime) {
                 val position = if (binding.spec.end == null) index - (actions.size - 1) / 2f else 0f
                 layer.addView(action, FrameLayout.LayoutParams(entrySize, entrySize, gravity).apply {
                     bottomMargin = binding.bottom + verticalOffset(index)
-                    marginEnd = side + horizontalOffset(index)
+                    marginEnd = side
                 })
                 action.translationX = position * (entrySize + dp(host, 4f))
             }
@@ -180,12 +162,9 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime) {
         }
 
         private fun verticalOffset(index: Int) = when {
-            radial && index == 2 -> 0
-            radial || binding.spec.end == null -> size
+            binding.spec.end == null -> size
             else -> size + index * entrySize
         }
-
-        private fun horizontalOffset(index: Int) = if (radial && index != 1) size else 0
 
         private fun animate(open: Boolean) {
             expanded = open
@@ -198,12 +177,10 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime) {
             }
             for ((index, action) in actions.withIndex()) {
                 val distance = verticalOffset(index).toFloat()
-                val shift = if (layer.layoutDirection == View.LAYOUT_DIRECTION_RTL) -1 else 1
-                val horizontal = (horizontalOffset(index) * shift).toFloat()
                 val restingX = if (binding.spec.end == null) (index - (actions.size - 1) / 2f) * (entrySize + dp(host, 4f)) else 0f
                 action.animate().cancel()
                 if (open && action.visibility != View.VISIBLE) {
-                    action.translationX = restingX + horizontal
+                    action.translationX = restingX
                     action.translationY = distance
                     action.alpha = 0f
                     action.visibility = View.VISIBLE
@@ -219,11 +196,10 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime) {
                 }
                 val duration = when {
                     open -> 500L - 50L * index
-                    radial -> 300L - 40L * index
                     else -> 400L - 50L * index
                 }
                 action.animate().alpha(if (open) 1f else 0f)
-                    .translationX(restingX + if (open) 0f else horizontal)
+                    .translationX(restingX)
                     .translationY(if (open) 0f else distance).setDuration(duration)
                     .setInterpolator(if (open) OvershootInterpolator() else AccelerateDecelerateInterpolator())
                     .withEndAction { if (!expanded) action.visibility = View.INVISIBLE }.start()

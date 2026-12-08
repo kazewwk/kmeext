@@ -370,58 +370,157 @@ class QqRenderBenchTest {
         }
     }
 
-    @Test fun allFourNativeTabsCanBeTappedOnEveryKmeerBase() {
+    @Test fun allFourNativeTabsCanBeTappedOnEveryKmeerBaseN4() = withThemes { loaded ->
         assumeTrue("The original adapter is captured separately", phase != "before")
-        withThemes { loaded ->
-            val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
-            val cases = bases.map { resolver.resolve("kmeer.compat.$it") }
-            Host(temp.root, cases.first()).use { host ->
-                for (theme in cases) {
-                    host.publish(theme)
-                    for (screen in homeScreens) {
-                        val fixture = host.show(screen, false)
-                        assertTrue("${theme.sources.last().id} $screen tab bar", fixture.tab.visibleOnScreen())
-                        assertEquals(fixture.dp(54), fixture.tab.height)
-                        assertEquals(0f, fixture.tab.translationY)
-                        if (theme.sources.last().id == "kmeer.compat.rrine" && screen == "home") {
-                            val content = host.activity.findViewById<View>(android.R.id.content)
-                            val unfold = content.tree().filterIsInstance<Button>().single { it.text == "展开会话" }
-                            assertTrue("fold button must be visible", unfold.visibleOnScreen())
-                            val list = checkNotNull(fixture.list)
-                            val collapsed = list.height
-                            assertTrue(unfold.height >= fixture.dp(48))
-                            assertEquals(1, unfold.lineCount)
-                            val buttonBounds = android.graphics.Rect()
-                            val listBounds = android.graphics.Rect()
-                            assertTrue(unfold.getGlobalVisibleRect(buttonBounds))
-                            assertTrue(list.getGlobalVisibleRect(listBounds))
-                            assertTrue("fold button must stay below every row", buttonBounds.top >= listBounds.bottom)
-                            assertTrue(unfold.performClick())
-                            host.awaitArtwork()
-                            assertTrue("tap must expand QQ's native list", checkNotNull(fixture.list).height > collapsed)
-                        }
-                        for ((index, item) in fixture.tabButtons.withIndex()) {
-                            assertTrue("$screen tab $index must stay visible and enabled", item.visibleOnScreen() && item.isEnabled)
-                            val location = IntArray(2)
-                            item.getLocationInWindow(location)
-                            val origin = IntArray(2)
-                            val content = host.activity.findViewById<View>(android.R.id.content)
-                            content.getLocationInWindow(origin)
-                            val now = SystemClock.uptimeMillis()
-                            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-                                val event = MotionEvent.obtain(now, now, action, location[0] - origin[0] + item.width / 2f,
-                                    location[1] - origin[1] + item.height / 2f, 0)
-                                content.dispatchTouchEvent(event)
-                                event.recycle()
-                            }
-                            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(48))
-                            assertEquals("$screen tab $index must receive a tap",
-                                listOf("conversation", "频道", "contacts", "leba")[index], fixture.lastClickedTab)
-                        }
+        val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
+        val destinations = mapOf("消息" to "conversation", "联系人" to "contacts", "动态" to "leba", "频道" to "频道")
+        Host(temp.root, resolver.resolve("kmeer.compat.hana")).use { host ->
+            for (module in bases) {
+                host.publish(resolver.resolve("kmeer.compat.$module"))
+                for ((label, key) in destinations) {
+                    val switchToMessages = label == "消息" && module in setOf("breeze", "rrine")
+                    val fixture = host.show(if (switchToMessages) "contacts" else "home", false)
+                    host.awaitArtwork()
+                    val content = host.activity.findViewById<View>(android.R.id.content)
+                    assertEquals("$module retained tabs", View.INVISIBLE, fixture.tab.visibility)
+                    assertEquals(fixture.dp(54), fixture.tab.height)
+                    assertEquals(0f, fixture.tab.translationY)
+                    assertTrue(fixture.tabButtons.all { it.isEnabled && !it.isShown })
+                    if (module in setOf("hana", "ocha", "rrine", "scarlet")) {
+                        tap(content, checkNotNull(content.control("展开快捷导航")))
+                        host.awaitNavigation()
                     }
+                    val isPicker = label == "频道" && module in setOf("usagi", "amai", "breeze")
+                    val prefix = when {
+                        isPicker -> "QQ 标签："
+                        module == "scarlet" -> "QQ "
+                        else -> ""
+                    }
+                    if (isPicker) {
+                        val target = checkNotNull(content.control(if (module == "breeze") "联系人" else "消息"))
+                        tap(content, target, hold = true)
+                        host.awaitNavigation()
+                    }
+                    val target = checkNotNull(content.control(prefix + label)) { "$module $label" }
+                    assertTrue("$module $label must be shown", target.visibleOnScreen())
+                    tap(content, target)
+                    host.awaitNavigation()
+                    assertEquals("$module $label must hit the native QQ target", key, fixture.lastClickedTab)
+                    if (key == "频道") {
+                        assertEquals("$module uses the native strip on the channel page", View.VISIBLE, fixture.tab.visibility)
+                        tap(content, fixture.tabButtons[0])
+                        host.awaitNavigation()
+                        assertEquals("conversation", fixture.lastClickedTab)
+                    }
+                    host.assertNoHostErrors("$module $label")
                 }
             }
         }
+    }
+
+    @Test fun lingRadialSearchDelegatesToQqN4() = withThemes { loaded ->
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.rrine")
+        Host(temp.root, theme).use { host ->
+            val fixture = host.show("home", false)
+            host.awaitArtwork()
+            val content = host.activity.findViewById<View>(android.R.id.content)
+            val launcher = checkNotNull(content.control("展开快捷导航"))
+            tap(content, launcher)
+            host.awaitNavigation()
+            val search = checkNotNull(content.control("搜索"))
+            assertEquals(launcher.qqWindowY() - fixture.dp(80), search.qqWindowY())
+            tap(content, search)
+            assertEquals("搜索", fixture.lastClickedHostControl)
+        }
+    }
+
+    @Test fun retainedNativeNavigationFailsOpenAndDoesNotConsumeBackN4() = withThemes { loaded ->
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.hana")
+        Host(temp.root, theme).use { host ->
+            val fixture = host.show("home", false)
+            host.awaitArtwork()
+            val params = fixture.tab.layoutParams
+            val back = android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_BACK)
+            val content = host.activity.findViewById<View>(android.R.id.content)
+            // Dispatch on the same content root that receives coordinate events.
+            val closedResult = content.dispatchKeyEvent(back)
+            tap(content, checkNotNull(content.control("展开快捷导航")))
+            host.awaitNavigation()
+            assertEquals(closedResult, content.dispatchKeyEvent(back))
+            assertEquals(null, fixture.lastClickedTab)
+            fixture.tabButtons[2].setOnClickListener(null)
+            host.awaitNavigation()
+            assertEquals(View.VISIBLE, fixture.tab.visibility)
+            assertSame(params, fixture.tab.layoutParams)
+            assertEquals(1f, fixture.tab.alpha)
+            assertNull(content.control("展开快捷导航"))
+            assertNull(content.control("收起快捷导航"))
+            tap(content, fixture.tabButtons[1])
+            assertEquals("频道", fixture.lastClickedTab)
+            host.assertNoHostErrors("restoring QQ tabs")
+        }
+    }
+
+    @Test fun retainedTabBoundsKeepTheFoldControlAtTheListEdgeN4() = withThemes { loaded ->
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.rrine")
+        Host(temp.root, theme).use { host ->
+            val fixture = host.show("home", false)
+            val content = host.activity.findViewById<View>(android.R.id.content)
+            val unfold = content.tree().filterIsInstance<Button>().single { it.text == "展开会话" }
+            val list = checkNotNull(fixture.list)
+            val collapsed = list.height
+            val buttonBounds = android.graphics.Rect()
+            val listBounds = android.graphics.Rect()
+            assertTrue(unfold.height >= fixture.dp(48))
+            assertEquals(1, unfold.lineCount)
+            assertTrue(unfold.getGlobalVisibleRect(buttonBounds))
+            assertTrue(list.getGlobalVisibleRect(listBounds))
+            assertTrue("Fold control must stay below the native rows", buttonBounds.top >= listBounds.bottom)
+            assertTrue(unfold.performClick())
+            host.awaitArtwork()
+            assertTrue("Fold control expands the native QQ list", list.height > collapsed)
+        }
+    }
+
+    @Test fun retainedQqUnreadIsShownInTheFlanMenuN4() = withThemes { loaded ->
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.scarlet")
+        Host(temp.root, theme).use { host ->
+            val fixture = host.show("home", false)
+            val content = host.activity.findViewById<View>(android.R.id.content)
+            fixture.tabButtons[0].contentDescription = "消息，未读 83 条"
+            fixture.tabButtons[2].contentDescription = "联系人，未读 24 条"
+            host.awaitNavigation()
+            assertEquals(View.INVISIBLE, fixture.tab.visibility)
+            tap(content, checkNotNull(content.control("展开快捷导航")))
+            host.awaitNavigation()
+            val message = checkNotNull(content.control("QQ 消息"))
+            val badge = message.tree().filterIsInstance<android.widget.TextView>().single { it.text == "99+" }
+            assertTrue(badge.visibleOnScreen())
+            fixture.tabButtons[0].contentDescription = "消息，未读 2 条"
+            host.awaitNavigation()
+            assertEquals("26", badge.text.toString())
+            assertTrue(badge.visibleOnScreen())
+        }
+    }
+
+    private fun tap(root: View, target: View, hold: Boolean = false) {
+        val position = IntArray(2).also(target::getLocationInWindow)
+        val origin = IntArray(2).also(root::getLocationInWindow)
+        val x = position[0] - origin[0] + target.width / 2f
+        val y = position[1] - origin[1] + target.height / 2f
+        val down = SystemClock.uptimeMillis()
+        fun dispatch(action: Int) {
+            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
+            try {
+                root.dispatchTouchEvent(event)
+            } finally {
+                event.recycle()
+            }
+        }
+        dispatch(MotionEvent.ACTION_DOWN)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(if (hold) 650 else 32))
+        dispatch(MotionEvent.ACTION_UP)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(48))
     }
 
     @Test fun floatingNavigationDispatchesOnlyItsOwnControls() = withThemes { loaded ->
@@ -429,27 +528,28 @@ class QqRenderBenchTest {
         Host(temp.root, theme).use { host ->
             val fixture = host.show("home", false)
             host.awaitArtwork()
-            val launcher = checkNotNull(fixture.root.control("展开快捷导航"))
+            val content = host.activity.findViewById<View>(android.R.id.content)
+            val launcher = checkNotNull(content.control("展开快捷导航"))
             assertTrue(launcher.performClick())
             host.awaitArtwork()
             val first = fixture.rows.first().row
             val position = IntArray(2).also(first::getLocationInWindow)
-            val origin = IntArray(2).also(fixture.root::getLocationInWindow)
+            val origin = IntArray(2).also(content::getLocationInWindow)
             val now = SystemClock.uptimeMillis()
             for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
                 MotionEvent.obtain(now, now, action, (position[0] - origin[0] + fixture.dp(36)).toFloat(),
                     position[1] - origin[1] + first.height / 2f, 0).also {
-                    fixture.root.dispatchTouchEvent(it)
+                    content.dispatchTouchEvent(it)
                     it.recycle()
                 }
             }
             host.awaitArtwork()
             assertEquals("静物摄影", fixture.lastClickedHostControl)
-            val contacts = checkNotNull(fixture.root.control("联系人", exclude = fixture.tab))
+            val contacts = checkNotNull(content.control("联系人", exclude = fixture.tab))
             assertTrue(contacts.performClick())
             host.awaitArtwork()
             assertEquals("contacts", fixture.lastClickedTab)
-            assertNull(fixture.root.control("收起快捷导航"))
+            assertNull(content.control("收起快捷导航"))
         }
     }
 
@@ -713,17 +813,19 @@ class QqRenderBenchTest {
                         if (cases.isNotEmpty() && key !in cases) continue
                         val fixture = host.show(screen, dark)
                         host.awaitArtwork()
-                        if (phase == "after" && screen in setOf("home-menu", "home-menu-closed")) {
+                        val navigationRoot = host.activity.findViewById<View>(android.R.id.content)
+                        val launcher = navigationRoot.control("展开快捷导航")
+                        if (phase == "after" && screen in setOf("home-menu", "home-menu-closed") && launcher != null) {
                             val previousScale = ValueAnimator.getDurationScale()
                             val setter = ValueAnimator::class.java.getMethod("setDurationScale", Float::class.javaPrimitiveType)
                             setter.invoke(null, 0f)
                             try {
-                                checkNotNull(fixture.root.control("展开快捷导航")).performClick()
+                                launcher.performClick()
                                 host.awaitNavigation()
                                 if (screen == "home-menu-closed") {
-                                    checkNotNull(fixture.root.control("收起快捷导航")).performClick()
+                                    checkNotNull(navigationRoot.control("收起快捷导航")).performClick()
                                     host.awaitNavigation()
-                                    assertNull(fixture.root.control("联系人", fixture.tab))
+                                    assertNull(navigationRoot.control("联系人", fixture.tab))
                                 }
                             } finally {
                                 setter.invoke(null, previousScale)
@@ -776,6 +878,106 @@ class QqRenderBenchTest {
         }
     }
 
+    @Test fun captureBottomNavigationN4() {
+        assumeTrue("Run the N4 QQ navigation captures", phase == "after" && suffix == "qqnav")
+        val originals = KmeerReferenceAssets(File(checkNotNull(System.getProperty("kmeext.qq.referenceDir"))))
+        val output = File(checkNotNull(System.getProperty("kmeext.qq.shotDirectory"))).apply { mkdirs() }
+        withThemes { loaded ->
+            val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
+            Host(temp.root, resolver.resolve("kmeer.compat.hana")).use { host ->
+                fun capture(module: String, dark: Boolean = false, expanded: Boolean = false) {
+                    RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
+                    val theme = resolver.resolve("kmeer.compat.$module")
+                    host.publish(theme)
+                    val fixture = host.show("home", dark)
+                    host.awaitArtwork(650)
+                    val content = host.activity.findViewById<View>(android.R.id.content)
+                    assertEquals("$module retained tabs", View.INVISIBLE, fixture.tab.visibility)
+                    if (expanded) {
+                        tap(content, checkNotNull(content.control("展开快捷导航")))
+                        host.awaitNavigation()
+                    }
+                    val expectedLauncher = mapOf("hana" to 76, "ocha" to 76, "rrine" to 80, "scarlet" to 80)
+                    val expectedRail = mapOf("amai" to 50, "breeze" to 60, "usagi" to 50)
+                    val representative = checkNotNull(content.control(when {
+                        expanded -> "收起快捷导航"
+                        module in expectedLauncher -> "展开快捷导航"
+                        else -> "联系人"
+                    }))
+                    assertEquals(fixture.dp(expectedLauncher[module] ?: expectedRail.getValue(module)), representative.width)
+                    assertEquals(representative.width, representative.height)
+                    val source = originals.source(module, "Kmeer $module", qhd = true)
+                    val reference = host.newFixture("home", dark)
+                    KmeerRenderReference(theme, theme.view(HostTarget.QQ, dark), reference, source)
+                        .assemble(if (expanded) "home-menu" else "home")
+                    host.layout(reference.root, content.width, content.height)
+                    val mode = if (dark) "dark" else "light"
+                    val key = "bottom-$module" + (if (expanded) "-expanded" else "") + "-$mode"
+                    val top = if (expanded) 0 else content.height - fixture.dp(250)
+                    save(output.resolve("$key.png"), content, reference.root, top)
+                    val viewport = checkNotNull(fixture.list)
+                    val visibleRows = if (expanded) emptySequence() else fixture.rows.asSequence()
+                    val labels = visibleRows.filter { insideAuditViewport(it.row, viewport, theme, dark) }
+                        .flatMap { it.row.tree() }.filter { it.qqWindowY() >= content.qqWindowY() + top }
+                    val navigationLabels = if (expanded) listOf("消息", "联系人", "动态", "频道")
+                        .mapNotNull { content.control("QQ $it") }.asSequence().flatMap { it.tree() } else emptySequence()
+                    val audit = output.resolve("audit").apply { mkdirs() }
+                    auditQqText(audit.resolve("$key.tsv"), content, 540, (labels + navigationLabels).asIterable())
+                    val icons = when {
+                        expanded -> listOf("QQ 消息", "QQ 联系人", "QQ 动态", "QQ 频道", "收起快捷导航")
+                        module in expectedLauncher -> listOf("展开快捷导航")
+                        module == "breeze" -> listOf("联系人", "动态")
+                        else -> listOf("消息", "联系人", "动态")
+                    }.associateWith { label ->
+                        checkNotNull(content.control(label)).tree().filterIsInstance<android.widget.ImageView>().first()
+                    }
+                    auditBottomIcons(audit.resolve("$key-icons.tsv"), content, icons)
+
+                    host.assertNoHostErrors(key)
+                }
+                for (module in bases) capture(module)
+                capture("scarlet", expanded = true)
+                capture("hana", dark = true)
+            }
+        }
+    }
+
+    private fun auditBottomIcons(file: File, pane: View, icons: Map<String, android.widget.ImageView>) {
+        val painted = Bitmap.createBitmap(pane.width, pane.height, Bitmap.Config.ARGB_8888)
+        val backing = Bitmap.createBitmap(pane.width, pane.height, Bitmap.Config.ARGB_8888)
+        try {
+            pane.draw(Canvas(painted))
+            val opacity = icons.values.associateWith { it.imageAlpha }
+            try {
+                icons.values.forEach { it.imageAlpha = 0 }
+                pane.draw(Canvas(backing))
+            } finally {
+                opacity.forEach { (view, alpha) -> view.imageAlpha = alpha }
+            }
+            val origin = IntArray(2).also(pane::getLocationInWindow)
+            file.bufferedWriter().use { writer ->
+                writer.appendLine("label\tpeakRatio")
+                for ((label, image) in icons) {
+                    val position = IntArray(2).also(image::getLocationInWindow)
+                    val startX = position[0] - origin[0]
+                    val startY = position[1] - origin[1]
+                    var peak = 1.0
+                    for (y in maxOf(0, startY) until minOf(pane.height, startY + image.height)) {
+                        for (x in maxOf(0, startX) until minOf(pane.width, startX + image.width)) {
+                            val foreground = ThemeColor(painted.getPixel(x, y))
+                            val background = ThemeColor(backing.getPixel(x, y))
+                            if (foreground != background) peak = maxOf(peak, ColorContrast.ratio(foreground, background))
+                        }
+                    }
+                    writer.appendLine("$label\t$peak")
+                }
+            }
+        } finally {
+            painted.recycle()
+            backing.recycle()
+        }
+    }
+
     private fun insideAuditViewport(view: View, list: View, theme: ResolvedTheme, dark: Boolean): Boolean {
         val density = list.resources.displayMetrics.density
         val fade = QqKmeerLayoutSpec.from(theme.view(HostTarget.QQ, dark).layoutFields("main"), "main", density)
@@ -792,11 +994,11 @@ class QqRenderBenchTest {
         return (0 until childCount).firstNotNullOfOrNull { getChildAt(it).control(label, exclude) }
     }
 
-    private fun save(file: File, kmeext: View, reference: View?) {
+    private fun save(file: File, kmeext: View, reference: View?, top: Int = 0) {
         val columns = if (reference == null) 1 else 2
         val width = if (suffix in setOf("r3", "dark", "qq4", "qqnav")) 1080 / columns else if (reference == null) 620 else 600
         val scale = width.toFloat() / kmeext.width
-        val height = (kmeext.height * scale).toInt()
+        val height = ((kmeext.height - top) * scale).toInt()
         val bitmap = Bitmap.createBitmap(width * columns, height + 32, Bitmap.Config.ARGB_8888)
         try {
             val canvas = Canvas(bitmap)
@@ -806,7 +1008,9 @@ class QqRenderBenchTest {
                 canvas.drawText(if (index == 0) "Kmeext · $phase" else "Kmeer · reference", (width * index + 12).toFloat(), 22f, paint)
                 canvas.save()
                 canvas.translate((width * index).toFloat(), 32f)
+                canvas.clipRect(0f, 0f, width.toFloat(), height.toFloat())
                 canvas.scale(scale, scale)
+                canvas.translate(0f, -top.toFloat())
                 content.draw(canvas)
                 canvas.restore()
             }

@@ -1,0 +1,219 @@
+// Ported from Kmeer (red.lolita.aoba) with the author's permission.
+package io.github.kazewwk.kmeext.adapter.qq
+
+import android.app.Activity
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
+import android.widget.FrameLayout
+import io.github.kazewwk.kmeext.engine.Feature
+import io.github.kazewwk.kmeext.theme.ThemeView
+import java.util.WeakHashMap
+
+internal enum class QqTabDestination(val page: String, val label: String, val icon: String) {
+    MESSAGE("main", "消息", "tab.message"),
+    CONTACTS("contacts", "联系人", "tab.contacts"),
+    SPACE("discover", "动态", "tab.discover"),
+    CHANNEL("channel", "频道", "tab.channel"),
+}
+
+internal class QqHomeShortcuts(private val runtime: QqRuntime) {
+    private data class NativeVisibility(
+        val view: View, val visibility: Int = view.visibility,
+        val accessibility: Int = view.importantForAccessibility,
+    ) {
+        fun hide() {
+            view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            view.visibility = View.INVISIBLE
+        }
+        fun restore() {
+            if (view.visibility == View.INVISIBLE) view.visibility = visibility
+            if (view.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS) {
+                view.importantForAccessibility = accessibility
+            }
+        }
+    }
+
+    private data class Plan(
+        val host: FrameLayout, val bar: ViewGroup, val theme: ThemeView, val module: String, val page: String,
+        val targets: Map<QqTabDestination, View>, val width: Int, val height: Int,
+        val search: View?, val canOpenSearch: Boolean,
+    )
+
+    private inner class Binding(
+        val plan: Plan, val layer: QqKmeerNavigationView, val native: List<NativeVisibility>,
+    ) {
+        private val observer = layer.viewTreeObserver
+        private val refresh = ViewTreeObserver.OnPreDrawListener {
+            refreshUnread(this)
+            true
+        }
+
+        fun watchUnread() {
+            refreshUnread(this)
+            observer.addOnPreDrawListener(refresh)
+        }
+
+        fun release() {
+            if (observer.isAlive) observer.removeOnPreDrawListener(refresh)
+            native.forEach(NativeVisibility::restore)
+            QqRetainedTabs.release(plan.bar)
+            plan.host.removeView(layer)
+        }
+    }
+
+    private val custom = QqCustomHomeShortcuts(runtime)
+    private val bindings = WeakHashMap<Activity, Binding>()
+    private val logged = WeakHashMap<Activity, Boolean>()
+
+    fun bind(activity: Activity, page: String, signals: QqViewSignals, theme: ThemeView?) {
+        val module = theme?.model?.layout?.get("main")?.kmeerModule
+        if (theme == null || module == null) {
+            removeKmeer(activity)
+            custom.bind(activity, page, signals, theme)
+            return
+        }
+        custom.remove(activity)
+        // Keep the QQ strip on the channel page so its original navigation stays available.
+        if (page !in setOf("main", "contacts", "discover") || signals.twoLevelOpen || signals.drawer != null ||
+            !runtime.allowsWallpaper(activity) || !runtime.ctx.features.allows(Feature.LAYOUT) ||
+            !runtime.ctx.features.allows(Feature.BAR)) {
+            removeKmeer(activity)
+            return
+        }
+
+        val bar = signals.tab ?: return failOpen(activity, "QQ tab strip")
+        val host = signals.content as? FrameLayout ?: return failOpen(activity, "navigation mount")
+        if (!host.isAttachedToWindow || host.width == 0 || host.height == 0 || bar.width == 0 || bar.height == 0) {
+            removeKmeer(activity)
+            return
+        }
+        if (bar.visibility == View.GONE || (!bar.visibleOnScreen() && !QqRetainedTabs.isRetained(bar))) {
+            removeKmeer(activity)
+            return
+        }
+        val targets = QqTabDestination.entries.mapNotNull { destination ->
+            bar.nativeDestination(destination)?.let { destination to it }
+        }.toMap()
+        if (targets.size != QqTabDestination.entries.size || targets.values.toSet().size != targets.size) {
+            return failOpen(activity, "four QQ destinations")
+        }
+
+        val search = signals.homeSearch?.qqNativeAction { it === signals.homeSearch || it.label() == "搜索" }
+        val searchRoute = if (module == "rrine" && search == null) activity.qqSearchRoute() else null
+        val plan = Plan(host, bar, theme, module, page, targets, host.width, host.height,
+            search, search != null || searchRoute != null)
+        val existing = bindings[activity]
+        if (existing?.plan == plan) {
+            existing.native.filter { it.view.visibility == View.VISIBLE }.forEach(NativeVisibility::hide)
+            refreshUnread(existing)
+            return
+        }
+        removeKmeer(activity)
+
+        var pending: QqKmeerNavigationView? = null
+        runCatching {
+            val view = QqKmeerNavigationView(activity, runtime, theme, module, page, plan.width, plan.height,
+                plan.canOpenSearch, select = { destination ->
+                    val active = bindings[activity]
+                    if (active != null && active.plan === plan) {
+                        val target = active.plan.targets.getValue(destination)
+                        if (runCatching { QqRetainedTabs.click(target) }.getOrDefault(false)) {
+                            runtime.schedule(activity, true)
+                        } else failOpen(activity, "QQ tab click")
+                    }
+                }, openSearch = {
+                    if (search != null) QqNavigationAction.Native(search).open(activity)
+                    else searchRoute?.open(activity)
+                })
+            check(view.build()) { "navigation artwork or bounds" }
+            pending = view
+            val originals = listOfNotNull(bar, bar.qqNativeTabBacking()).distinct().map { NativeVisibility(it) }
+            host.addView(view, FrameLayout.LayoutParams(-1, -1))
+            view.measure(View.MeasureSpec.makeMeasureSpec(plan.width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(plan.height, View.MeasureSpec.EXACTLY))
+            view.layout(0, 0, plan.width, plan.height)
+            check(view.isAttachedToWindow && view.width == plan.width && view.height == plan.height)
+            val binding = Binding(plan, view, originals)
+            bindings[activity] = binding
+            pending = null
+            QqRetainedTabs.retain(bar)
+            originals.forEach(NativeVisibility::hide)
+            binding.watchUnread()
+        }.onFailure {
+            pending?.takeIf { it.parent === host }?.let(host::removeView)
+            failOpen(activity, "navigation layout")
+        }
+    }
+
+    fun remove(activity: Activity) {
+        removeKmeer(activity)
+        custom.remove(activity)
+    }
+
+    private fun removeKmeer(activity: Activity) {
+        bindings.remove(activity)?.release()
+    }
+
+    private fun failOpen(activity: Activity, reason: String) {
+        removeKmeer(activity)
+        if (logged.put(activity, true) != true) {
+            runtime.ctx.backend.log("Kmeext QQ navigation kept the native tabs ($reason)")
+        }
+    }
+
+    private fun refreshUnread(binding: Binding) {
+        val sources = listOf(QqTabDestination.MESSAGE, QqTabDestination.CONTACTS, QqTabDestination.SPACE)
+        val count = sources.sumOf { destination ->
+            binding.plan.targets.getValue(destination).retainedTabUnread(binding.plan.bar, destination)
+        }.coerceAtMost(100)
+        binding.layer.setUnread(count)
+    }
+}
+
+private fun View.nativeDestination(destination: QqTabDestination): View? {
+    // A retained bar has no visible descendants from Android's perspective.
+    val bar = this
+    return tree().filter { view ->
+        QqRetainedTabs.visibleInsideBar(view, bar) &&
+            (QqPages.tab(view.label()) == destination.page || QqPages.tab(view.tag as? String) == destination.page ||
+                view is android.widget.TextView && QqPages.tab(view.text.toString()) == destination.page)
+    }.mapNotNull { hit ->
+        hit.parents().takeWhile { it !== bar }.firstOrNull {
+            it.isAttachedToWindow && it.isEnabled && it.hasOnClickListeners()
+        }
+    }.distinct().singleOrNull()
+}
+
+private val qqTabNumber = Regex("""(\d+)(\+)?""")
+
+private fun View.retainedTabUnread(bar: View, destination: QqTabDestination): Int {
+    fun read(label: CharSequence?): Int {
+        val number = label?.let(qqTabNumber::find) ?: return 0
+        return if (number.groups[2] != null) 100 else (number.groupValues[1].toIntOrNull() ?: 100).coerceAtMost(100)
+    }
+    fun readBadge(view: View): Int {
+        val description = view.contentDescription
+        val count = maxOf(read(description), read((view as? android.widget.TextView)?.text))
+        // QQ's visible message badge can expose an empty description for overflow.
+        return if (count == 0 && destination == QqTabDestination.MESSAGE && description?.isEmpty() == true) 100 else count
+    }
+    val badges = tree().filter {
+        it !== this && QqRetainedTabs.visibleInsideBar(it, bar) &&
+            (it.javaClass.simpleName.contains("Badge", true) || it.idName()?.let { name ->
+                name.contains("badge", true) || name.contains("unread", true)
+            } == true)
+    }.toList()
+    val count = badges.maxOfOrNull(::readBadge) ?: 0
+    if (count > 0) return count
+    val description = contentDescription?.toString().orEmpty()
+    if (description.contains("未读") || description.contains("unread", true)) return read(description)
+    val root = this as? ViewGroup ?: return 0
+    val index = if (destination == QqTabDestination.MESSAGE) root.childCount - 1
+        else if (destination == QqTabDestination.CONTACTS) 3 else return 0
+    return root.getChildAt(index)?.takeIf { QqRetainedTabs.visibleInsideBar(it, bar) }
+        ?.let { child ->
+            val description = child.contentDescription
+            if (destination == QqTabDestination.MESSAGE && description?.isEmpty() == true) 100 else read(description)
+        } ?: 0
+}

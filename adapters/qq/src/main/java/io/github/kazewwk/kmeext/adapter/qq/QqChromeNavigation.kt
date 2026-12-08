@@ -16,7 +16,8 @@ internal sealed interface QqNavigationAction {
 
     data class Native(val target: View) : QqNavigationAction {
         override fun open(activity: Activity) {
-            if (target.isAttachedToWindow && target.isShown && target.isEnabled) target.performClick()
+            if (QqRetainedTabs.barOf(target) != null) QqRetainedTabs.click(target)
+            else if (target.isAttachedToWindow && target.isShown && target.isEnabled) target.performClick()
         }
     }
 

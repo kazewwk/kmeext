@@ -111,7 +111,7 @@ internal class QqHomeControls(private val runtime: QqRuntime) {
         val top = local[1] - origin[1]
         val left = (local[0] - origin[0]).coerceIn(0, host.width)
         val end = (left + list.width).coerceIn(0, host.width)
-        val tabTop = signals.tab?.takeIf(View::visibleOnScreen)?.let { bar ->
+        val tabTop = signals.tab?.takeIf { it.visibleOnScreen() || QqRetainedTabs.isRetained(it) }?.let { bar ->
             val barLocation = IntArray(2)
             bar.getLocationInWindow(barLocation)
             barLocation[1] - origin[1]

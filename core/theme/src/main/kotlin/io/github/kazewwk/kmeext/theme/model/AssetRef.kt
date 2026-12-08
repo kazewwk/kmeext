@@ -81,7 +81,8 @@ object IconKeys {
     val STANDARD: Set<String> = setOf(
         "titleBar.back", "titleBar.backUnread", "titleBar.menu", "titleBar.search", "titleBar.add",
         "titleBar.logo", "titleBar.avatarFrame",
-        "tab.message", "tab.contacts", "tab.discover", "tab.me", "tab.channel", "tab.video",
+        "tab.message", "tab.contacts", "tab.discover", "tab.me", "tab.channel", "tab.video", "tab.search",
+        "tab.expandFlan", "tab.flanMessage", "tab.flanContacts", "tab.flanDiscover", "tab.sweetBackground",
         "popup.groupChat", "popup.addFriend", "popup.scan", "popup.fileTransfer", "popup.pay",
         "list.pinned", "list.unreadDot", "list.muted",
         "chatStatus.online", "chatStatus.away", "chatStatus.busy", "chatStatus.dnd", "chatStatus.qme",
