@@ -260,6 +260,16 @@ class BarStyler internal constructor(
         return glass.copy(material = glass.material.copy(tint = glass.material.tint.copy(normal = tint)))
     }
 
+    internal fun wechatTabSurfaceColor(): Int? {
+        val background = wechatBarBackground(theme.components.tabBar?.background, bottom = true)
+        val color = when (background) {
+            is Background.Color -> background.color
+            is Background.MaterialFill -> background.material.tint.normal
+            else -> null
+        } ?: wechatBottomSurface?.color
+        return color?.argb?.or(0xff000000.toInt())
+    }
+
     private fun nativeBackground(view: View, background: Background?, radius: Float = 0f, soften: Boolean = false) {
         val feather = 4 * view.resources.displayMetrics.density
         val budget = styles.budget
@@ -434,6 +444,15 @@ private class WechatChromeFeather(surface: android.graphics.drawable.Drawable, p
     }
 }
 
+internal fun View.navigationBottomInset(): Int = rootWindowInsets?.let {
+    if (Build.VERSION.SDK_INT >= 30) {
+        it.getInsets(WindowInsets.Type.navigationBars() or WindowInsets.Type.mandatorySystemGestures()).bottom
+    } else {
+        @Suppress("DEPRECATION")
+        it.stableInsetBottom
+    }
+} ?: 0
+
 internal class FloatingTabPlacement(private val view: View, margins: Insets) : AutoCloseable {
     private val density = view.resources.displayMetrics.density
     private val params = view.layoutParams as? ViewGroup.MarginLayoutParams
@@ -472,15 +491,7 @@ internal class FloatingTabPlacement(private val view: View, margins: Insets) : A
         val parent = view.parent as? ViewGroup ?: return
         if (view.height == 0 || parent.height == 0) return
         val decor = view.rootView
-        val inset = decor.rootWindowInsets?.let {
-            if (Build.VERSION.SDK_INT >= 30) {
-                it.getInsets(WindowInsets.Type.navigationBars() or WindowInsets.Type.mandatorySystemGestures()).bottom
-            }
-            else {
-                @Suppress("DEPRECATION")
-                it.stableInsetBottom
-            }
-        } ?: 0
+        val inset = decor.navigationBottomInset()
         decor.getLocationInWindow(location)
         val safeBottom = location[1] + decor.height - inset
         parent.getLocationInWindow(location)

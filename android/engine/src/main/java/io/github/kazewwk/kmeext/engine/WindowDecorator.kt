@@ -83,6 +83,20 @@ private class WechatTopSurface(context: android.content.Context) : View(context)
     }
 }
 
+/** Blend the bottom of the tab surface into an opaque theme color behind system gestures. */
+private class WechatGestureSurface(context: android.content.Context, private val color: Int) : View(context) {
+    private val paint = Paint()
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        val fade = minOf(8 * resources.displayMetrics.density, h.coerceAtLeast(1).toFloat())
+        paint.shader = LinearGradient(0f, 0f, 0f, fade, color and 0x00ffffff, color, Shader.TileMode.CLAMP)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+    }
+}
+
 class WindowStylers internal constructor(
     val bubble: BubbleStyler,
     val avatar: AvatarStyler,
@@ -167,6 +181,48 @@ class WindowStylers internal constructor(
             host.removeView(surface)
         }
         return surface
+    }
+
+    fun wechatGestureBacking(bar: View) {
+        val host = wechatBackdrop?.takeIf { hasScene } ?: return
+        val color = bars.wechatTabSurfaceColor() ?: return
+        val surface = WechatGestureSurface(bar.context, color)
+        val root = bar.rootView
+        val observer = root.viewTreeObserver
+        val hostPosition = IntArray(2)
+        val windowPosition = IntArray(2)
+        val barPosition = IntArray(2)
+        val params = FrameLayout.LayoutParams(-1, 0)
+        val listener = ViewTreeObserver.OnGlobalLayoutListener {
+            host.getLocationInWindow(hostPosition)
+            root.getLocationInWindow(windowPosition)
+            bar.getLocationInWindow(barPosition)
+            val windowBottom = windowPosition[1] + root.height
+            val bottom = (windowBottom - hostPosition[1]).coerceIn(0, host.height)
+            val inset = root.navigationBottomInset().takeIf { it > 0 }
+                ?: (windowBottom - barPosition[1] - bar.height).coerceIn(0, bar.height)
+            val fade = (8 * root.resources.displayMetrics.density).roundToInt()
+            val height = if (inset > 0) minOf(bottom, inset + fade) else 0
+            val top = bottom - height
+            if (params.topMargin != top || params.height != height) {
+                params.topMargin = top
+                params.height = height
+                surface.layoutParams = params
+            }
+            surface.visibility = if (height > 0) View.VISIBLE else View.GONE
+            if (height > 0 && host.width > 0) {
+                surface.measure(View.MeasureSpec.makeMeasureSpec(host.width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+                surface.layout(0, top, host.width, bottom)
+            }
+        }
+        host.addView(surface, params)
+        observer.addOnGlobalLayoutListener(listener)
+        listener.onGlobalLayout()
+        onVisualRestore(bar, "wechatGestureBacking") {
+            (if (observer.isAlive) observer else root.viewTreeObserver).removeOnGlobalLayoutListener(listener)
+            host.removeView(surface)
+        }
     }
 
     /** Paint artwork on top of a bar fill while retaining its restore lifecycle. */

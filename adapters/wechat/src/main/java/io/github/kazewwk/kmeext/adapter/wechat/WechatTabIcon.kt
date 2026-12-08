@@ -2,6 +2,8 @@ package io.github.kazewwk.kmeext.adapter.wechat
 
 import android.graphics.Canvas
 import android.graphics.ColorFilter
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
@@ -21,6 +23,8 @@ internal class WechatTabIcon(
     resolve: (IconSpec.Image) -> Drawable?,
 ) {
     var readableTint: Int? = null
+    var muteIllustration = false
+    private val secondaryArt = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(.18f) })
     private data class Filter(val image: Drawable, val ink: Int, val colorFilter: ColorFilter)
     private var appliedFilter: Filter? = null
     private val plate = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -80,6 +84,7 @@ internal class WechatTabIcon(
             }
             image.setBounds(left + inset, top + inset, left + drawWidth - inset, top + drawHeight - inset)
             val previous = image.colorFilter
+            if (illustration && muteIllustration) image.colorFilter = secondaryArt
             if (contrast != null && !illustration) {
                 val filtered = appliedFilter?.takeIf { it.image === image && it.ink == contrast }
                     ?: Filter(image, contrast, WechatIconContrast.filter(image, contrast)).also { appliedFilter = it }

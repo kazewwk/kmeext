@@ -6,6 +6,8 @@ import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Typeface
+import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
@@ -688,6 +690,7 @@ internal class WechatHooks(
             val barEnabled = complete && features.allows(Feature.BAR)
             val protect = barEnabled && stylers.hasScene
             if (barEnabled) stylers.bars.tabInWechatLayout(bar, views.tabStrip(bar, items))
+            if (protect) stylers.wechatGestureBacking(bar)
 
             val stale = tabIcons.filterValues { it.bar.get() === bar }.keys
             stale.forEach { tabIcons.remove(it); it.invalidate() }
@@ -708,7 +711,13 @@ internal class WechatHooks(
                     hsl[2] = if (theme.dark) .70f else .33f
                     ThemeColor(ColorUtils.HSLToColor(hsl))
                 }
-                ?: palette?.text?.defaultColor?.let(::ThemeColor)
+                ?: model.color("accent") ?: palette?.text?.defaultColor?.let(::ThemeColor)
+            val primary = (spec?.labelColor?.selected ?: tint?.selected ?: model.color("iconSelected")
+                ?: selectedInk ?: model.color("accent"))?.argb
+            val tabColors = if (palette != null && primary != null) {
+                wechatTabColors(primary, theme.dark, ChromeLuminance.translucent(palette.surface))
+            } else null
+            val inactiveLabel = items.firstNotNullOfOrNull { item -> item.label.takeIf { item.page != page } }
             for (item in items.takeIf { complete }.orEmpty()) {
                 val selected = item.page == page
                 val appearance = draw?.let {
@@ -730,29 +739,38 @@ internal class WechatHooks(
                         model.color("textSecondary") ?: model.color("textPrimary") ?: palette?.text?.defaultColor?.let(::ThemeColor)
                     else -> null
                 }
-                val labelColor = (if (selected) spec?.labelColor?.selected else spec?.labelColor?.normal)?.argb
+                val priorityInk = tabColors?.color(selected)
+                val labelColor = priorityInk ?: (if (selected) spec?.labelColor?.selected else spec?.labelColor?.normal)?.argb
                     ?: themeInk?.argb ?: fallbackInk?.argb
                 val label = item.label
                 if (label != null && labelColor != null) {
-                    stylers.chromeForeground(label, palette?.let { inkOnTranslucentSurface(it.surface, labelColor, 4.7) } ?: labelColor)
-                    if (protect) targets += WechatChromeTarget(label, labelColor, 4.5, { label.currentTextColor }) {
+                    if (selected && priorityInk != null && inactiveLabel != null) {
+                        stylers.matchTabWeight(label, inactiveLabel)
+                    }
+                    stylers.chromeForeground(label, priorityInk
+                        ?: palette?.let { inkOnTranslucentSurface(it.surface, labelColor, 4.7) } ?: labelColor)
+                    if (protect) targets += WechatChromeTarget(label, primary?.takeIf { selected && priorityInk != null } ?: labelColor,
+                        4.5, { label.currentTextColor }, selectedTab = selected.takeIf { priorityInk != null }) {
                         stylers.chromeForeground(label, it)
                     }
                 }
                 val baseTint = (if (selected) tint?.selected else tint?.normal)?.argb ?: themeInk?.argb ?: labelColor
-                val iconColor = appearance?.requestedTint(selected, baseTint) ?: baseTint
+                val iconColor = priorityInk ?: appearance?.requestedTint(selected, baseTint) ?: baseTint
                 if (iconColor != null) {
                     fun applyIcon(color: Int) {
                         if (appearance != null) {
                             appearance.readableTint = color
+                            appearance.muteIllustration = priorityInk != null && !selected
                             item.icon.invalidate()
                         } else stylers.chromeForeground(item.icon, color)
                     }
-                    applyIcon(palette?.let { inkOnTranslucentSurface(it.surface, iconColor, 4.0) } ?: iconColor)
-                    if (protect) targets += WechatChromeTarget(item.icon, iconColor, 3.8, apply = ::applyIcon)
+                    applyIcon(priorityInk ?: palette?.let { inkOnTranslucentSurface(it.surface, iconColor, 4.0) } ?: iconColor)
+                    if (protect) targets += WechatChromeTarget(item.icon,
+                        primary?.takeIf { selected && priorityInk != null } ?: iconColor, 3.8,
+                        selectedTab = selected.takeIf { priorityInk != null }, apply = ::applyIcon)
                 }
             }
-            if (protect) stylers.bindChromeColors(bar, theme.dark, targets)
+            if (protect) stylers.bindChromeColors(bar, theme.dark, targets, trustUniform = tabColors != null)
         }
         if (theme != null && features.allows(Feature.BAR) && (page == "chat" ||
                 page in WechatRules.tabPages && stylers.hasScene)) styleTitleColors(root, page, stylers, theme)
@@ -820,6 +838,30 @@ internal class WechatHooks(
                 for (index in 0 until list.childCount) styleRow(list.getChildAt(index), page, stylers)
             }
         }
+    }
+
+    private fun WindowStylers.matchTabWeight(label: TextView, reference: TextView) {
+        val originalTypeface = label.typeface
+        val original = originalTypeface ?: Typeface.DEFAULT
+        val inactive = reference.typeface ?: Typeface.DEFAULT
+        val fakeBold = label.paint.isFakeBoldText
+        val targetFakeBold = reference.paint.isFakeBoldText
+        val sameWeight = if (Build.VERSION.SDK_INT >= 28) original.weight == inactive.weight
+        else original.isBold == inactive.isBold
+        if (sameWeight && fakeBold == targetFakeBold) return
+        onVisualRestore(label, "wechatTabWeight") {
+            val text = it as TextView
+            text.typeface = originalTypeface
+            text.paint.isFakeBoldText = fakeBold
+        }
+        if (!sameWeight) {
+            label.typeface = if (Build.VERSION.SDK_INT >= 28) {
+                Typeface.create(original, inactive.weight, original.isItalic)
+            } else {
+                Typeface.create(original, (original.style and Typeface.ITALIC) or (inactive.style and Typeface.BOLD))
+            }
+        }
+        label.paint.isFakeBoldText = targetFakeBold
     }
 
     private fun WindowStylers.applyChromeGlyph(target: IconTarget, theme: ThemeView) {

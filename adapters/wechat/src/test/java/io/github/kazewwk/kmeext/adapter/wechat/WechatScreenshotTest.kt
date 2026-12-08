@@ -77,7 +77,7 @@ class WechatScreenshotTest {
         ShadowChoreographer.setPaused(true)
         val phase = System.getenv("KMEEXT_WECHAT_SHOT_PHASE")
         assumeNotNull(phase)
-        return requireNotNull(phase).also { require(it in setOf("before", "after", "after-r2", "after-r3", "after-r4")) }
+        return requireNotNull(phase).also { require(it in setOf("before", "after", "after-r2", "after-r3", "after-r4", "after-r6")) }
     }
 
     @Test fun sakura() = render("sakura", "kmeext.sub.sakura")
@@ -397,6 +397,69 @@ class WechatScreenshotTest {
             frame(decor)
             assertNotSame(native, selected.textColors)
             assertTrue(ColorUtils.calculateContrast(selected.currentTextColor, Color.WHITE) >= 4.5)
+        }
+    }
+
+    @Config(shadows = [WechatWallpaperFdShadow::class])
+    @Test fun r6TabHierarchyAndGestureSurface() {
+        assumeTrue(phase() == "after-r6")
+        val miku = mikuDirectory()
+        val installed = mapOf(
+            "miku" to bundle(miku.fileName.toString(), "w6-miku", miku),
+            "sakura" to bundle("kmeext.sub.sakura", "w6-sakura"),
+        )
+        val cases = listOf(
+            Triple("miku", "main", false), Triple("miku", "main", true),
+            Triple("miku", "contacts", false), Triple("sakura", "main", false),
+        )
+        for ((theme, page, dark) in cases) scene(page, dark) { scene, window, decor ->
+            window.publish(installed.getValue(theme))
+            snapshot(decor, "$page-$theme-${mode(dark)}", subdirectory = "r6")
+            val tabs = WechatViews { null }.tabItems(scene.tabs)
+            val selected = tabs.single { it.page == page }
+            val inactive = tabs.filter { it !== selected }
+            val weights = tabs.map { item ->
+                requireNotNull(item.label).let { it.typeface.weight to it.paint.isFakeBoldText }
+            }.distinct()
+            assertEquals("Tab labels must use the same weight", 1, weights.size)
+            val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+            try {
+                decor.draw(Canvas(bitmap))
+                val ink = tabs.associate { it.icon as View to requireNotNull(it.label).currentTextColor }
+                val ratios = WechatChromeRenderCheck.verify(scene, decor, bitmap, ink)
+                val active = listOf(requireNotNull(selected.label), selected.icon)
+                    .minOf { ratios.getValue(it).minimum }
+                val rest = inactive.flatMap { listOf(requireNotNull(it.label), it.icon) }
+                    .maxOf { ratios.getValue(it).maximum }
+                assertTrue("$theme/$page/${mode(dark)} selected $active must reach 4.5 and beat $rest", active >= 4.5 && active > rest)
+                val activeInk = requireNotNull(selected.label).currentTextColor
+                if (theme == "miku") assertTrue(Color.blue(activeInk) > Color.red(activeInk))
+                if (theme == "sakura") assertTrue(Color.red(activeInk) > Color.green(activeInk))
+                inactive.forEach {
+                    val gray = requireNotNull(it.label).currentTextColor
+                    assertTrue(gray != Color.BLACK && gray != Color.WHITE)
+                }
+                val gestureTop = bitmap.height - scene.dp(scene.systemBottom)
+                val gesture = bitmap.getPixel(scene.dp(12), bitmap.height - 2)
+                println("W6 $theme $page ${mode(dark)} active #${activeInk.toUInt().toString(16)} " +
+                    "contrast $active > $rest gesture #${gesture.toUInt().toString(16)}")
+                assertEquals(255, Color.alpha(gesture))
+                fun delta(a: Int, b: Int) = maxOf(kotlin.math.abs(Color.red(a) - Color.red(b)),
+                    kotlin.math.abs(Color.green(a) - Color.green(b)), kotlin.math.abs(Color.blue(a) - Color.blue(b)))
+                for (x in listOf(scene.dp(12), bitmap.width - scene.dp(12))) {
+                    for (y in gestureTop + 2 until bitmap.height step 3) {
+                        assertTrue("Wallpaper at gesture margin ($x,$y)", delta(gesture, bitmap.getPixel(x, y)) <= 2)
+                    }
+                    assertTrue("Tab and gesture surfaces must meet", delta(gesture, bitmap.getPixel(x, gestureTop - 1)) <= 3)
+                }
+                if (dark) assertTrue("Dark gesture surface is too light", ColorUtils.calculateLuminance(gesture) < .1)
+            } finally {
+                bitmap.recycle()
+            }
+            for (tab in tabs) {
+                tap(scene.tabs, tab.container)
+                assertEquals(tab.index, scene.tabClicked)
+            }
         }
     }
 
@@ -830,6 +893,7 @@ class WechatScreenshotTest {
 
     private fun snapshot(
         decor: ViewGroup, name: String, height: Int? = null, bottomOnly: Boolean = false, r4: Boolean = false,
+        subdirectory: String? = null,
     ) {
         frame(decor)
         repeat(3) {
@@ -843,7 +907,7 @@ class WechatScreenshotTest {
             val canvas = Canvas(bitmap)
             if (bottomOnly) canvas.translate(0f, (bitmap.height - decor.height).toFloat())
             decor.draw(canvas)
-            val folder = if (r4) Files.createDirectories(output.resolve("r4")) else output
+            val folder = (subdirectory ?: "r4".takeIf { r4 })?.let { Files.createDirectories(output.resolve(it)) } ?: output
             WechatScreenshotPng.write(bitmap, folder.resolve("$name.png"))
         } finally {
             bitmap.recycle()

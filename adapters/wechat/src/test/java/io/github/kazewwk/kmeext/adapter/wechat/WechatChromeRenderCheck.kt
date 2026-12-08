@@ -12,7 +12,11 @@ import kotlin.math.abs
 
 /** Compare solid stroke pixels against a matching render without those strokes. */
 internal object WechatChromeRenderCheck {
-    fun verify(scene: Wechat3220Scene, decor: View, foreground: Bitmap) {
+    data class Contrast(val minimum: Double, val maximum: Double)
+
+    fun verify(
+        scene: Wechat3220Scene, decor: View, foreground: Bitmap, iconInk: Map<View, Int> = emptyMap(),
+    ): Map<View, Contrast> {
         val views = WechatViews { null }
         val targets = linkedMapOf<View, Double>()
         val field = if (scene.page == "chat") views.footer(decor)?.let { footer ->
@@ -40,6 +44,7 @@ internal object WechatChromeRenderCheck {
             if (textColors != null) field.setTextColor(textColors)
             if (hintColors != null) field.setHintTextColor(hintColors)
         }
+        val measured = linkedMapOf<View, Contrast>()
         try {
             for ((view, minimum) in targets) {
                 val point = IntArray(2).also(view::getLocationInWindow)
@@ -55,18 +60,20 @@ internal object WechatChromeRenderCheck {
                 }
                 val solid = (view as? TextView)?.let {
                     if (it is EditText && it.text.isEmpty()) it.currentHintTextColor else it.currentTextColor
-                } ?: strokes.maxByOrNull { it.value }?.key
+                } ?: iconInk[view] ?: strokes.maxByOrNull { it.value }?.key
                 val label = (view as? TextView)?.let { it.text.ifBlank { (it as? EditText)?.hint ?: "" } }
                     ?: view.contentDescription ?: view.javaClass.simpleName
                 assertTrue("No drawn strokes for $label", solid != null)
                 var count = 0
                 var ratio = Double.POSITIVE_INFINITY
+                var strongest = 0.0
                 var sample = ""
                 for (y in top until bottom) for (x in left until right) {
                     val ink = foreground.getPixel(x, y)
                     val background = clean.getPixel(x, y)
                     if (difference(ink, solid!!) <= 5 && difference(ink, background) > 36) {
                         val value = ColorUtils.calculateContrast(ink, background)
+                        strongest = maxOf(strongest, value)
                         if (value < ratio) {
                             ratio = value
                             sample = "at ($x,$y), ink=#${ink.toUInt().toString(16)}, backdrop=#${background.toUInt().toString(16)}"
@@ -74,13 +81,17 @@ internal object WechatChromeRenderCheck {
                         count++
                     }
                 }
-                assertTrue("Too few solid stroke pixels for $label: $count", count >= 3)
+                assertTrue("Too few solid stroke pixels for $label: $count, expected #${solid!!.toUInt().toString(16)}, " +
+                    "observed ${strokes.entries.sortedByDescending { it.value }.take(3).map { it.key.toUInt().toString(16) }}",
+                    count >= 3)
                 println("$label rendered at $ratio:1 (required $minimum:1)")
                 assertTrue("$label rendered at $ratio:1 $sample, expected $minimum:1", ratio >= minimum)
+                measured[view] = Contrast(ratio, strongest)
             }
         } finally {
             clean.recycle()
         }
+        return measured
     }
 
     private fun difference(a: Int, b: Int): Int = maxOf(

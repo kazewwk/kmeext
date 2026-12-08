@@ -89,6 +89,27 @@ class WechatChromeTest {
         source.recycle()
     }
 
+    @Test fun launcherTabAccentKeepsItsHueAndBeatsSecondaryInLightAndDark() {
+        val primary = 0xff99daf0.toInt()
+        val authorHue = FloatArray(3).also { ColorUtils.colorToHSL(primary, it) }[0]
+        fun range(vararg colors: Int): ChromeLuminance {
+            val values = colors.map(ColorUtils::calculateLuminance)
+            return ChromeLuminance(values.min(), values.max())
+        }
+        for ((dark, active, inactive) in listOf(
+            Triple(false, range(0xfff5eee0.toInt(), 0xfff7f3f0.toInt()), range(0xfff2ecdf.toInt(), Color.WHITE)),
+            Triple(true, range(0xff1b2427.toInt(), 0xff262b28.toInt()), range(0xff20252c.toInt(), 0xff272936.toInt())),
+        )) {
+            val palette = wechatTabColors(primary, dark, active, inactive)
+            assertTrue(active.lowestContrast(palette.selected) >= 4.5)
+            assertTrue(active.lowestContrast(palette.selected) > inactive.highestContrast(palette.inactive))
+            assertTrue(inactive.lowestContrast(palette.inactive) >= 4.5)
+            assertTrue(palette.inactive != Color.WHITE && palette.inactive != Color.BLACK)
+            val hue = FloatArray(3).also { ColorUtils.colorToHSL(palette.selected, it) }[0]
+            assertEquals(authorHue, hue, 2f)
+        }
+    }
+
     @Test fun normalOnlyTabTintLeavesTheNativeSelectedState() {
         val occurrence = WechatTabIcon(null, StateValue(normal = ThemeColor(Color.BLUE))) { null }
         assertEquals(Color.GREEN, occurrence.requestedTint(selected = true, fallback = Color.GREEN))
