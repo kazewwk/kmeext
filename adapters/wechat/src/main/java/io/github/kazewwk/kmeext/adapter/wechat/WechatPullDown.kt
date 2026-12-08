@@ -220,12 +220,18 @@ internal class WechatPullDown(private val dynamicContainer: Class<*>?, bounceBac
                 reboundRect.setEmpty()
             }
             val extensionTop = maxOf(visible.bottom, reboundRect.bottom)
-            if (full && extensionTop < panelEnd) {
-                extra.set(visible.left, extensionTop, visible.right, panelEnd)
+            // WeChat's tab surface fades in over its first four dp. Cover that transparent
+            // edge with the ending sheet fade so the raw wallpaper never flashes between them.
+            val tabBlend = (4f * root.resources.displayMetrics.density).toInt()
+            val extensionEnd = if (full && bottomRect.top == tabStart) {
+                minOf(panelEnd + tabBlend, bottomRect.bottom)
+            } else panelEnd
+            if (full && extensionTop < extensionEnd) {
+                extra.set(visible.left, extensionTop, visible.right, extensionEnd)
                 decor.getLocationInWindow(point)
                 extension.setBounds(extra.left - point[0], extra.top - point[1],
                     extra.right - point[0], extra.bottom - point[1])
-                extension.reveal(extra, fadeStart, panelEnd)
+                extension.reveal(extra, fadeStart, extensionEnd)
                 if (!extensionAttached) {
                     decor.overlay.add(extension)
                     extensionAttached = true
