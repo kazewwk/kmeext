@@ -99,7 +99,7 @@ internal class QqSecondaryHeader(private val runtime: QqRuntime) {
             nav.visibility = View.INVISIBLE
             Mount(root, nav, original, header, title, fold, theme).also { mounts[activity] = it }
         }
-        runtime.ctx.style(activity, Feature.COMPONENTS) { it.qqSecondaryText(mount.title, StateValue(ThemeColor(titleInk))) }
+        runtime.ctx.style(activity, Feature.COMPONENTS) { it.qqWallpaperTextWithShadow(mount.title, StateValue(ThemeColor(titleInk))) }
         mount.fold.contentDescription = if (folded) "展开群助手" else "收起群助手"
         mount.fold.setOnClickListener {
             preference.setFolded(!folded)

@@ -37,10 +37,10 @@ internal fun WindowStylers.qqForwardLabels(container: View, ink: StateValue<Them
     val labels = container.tree().filterIsInstance<TextView>().filter { it.text.isNotBlank() }.toList()
     (sequenceOf(container) + labels.asSequence().flatMap { it.parents().takeWhile { parent -> parent !== container } })
         .distinct().filter { it.background != null }.forEach { background(it, Background.None) }
-    labels.forEach { qqSecondaryText(it, ink) }
+    labels.forEach { qqWallpaperTextWithShadow(it, ink) }
 }
 
-internal fun WindowStylers.qqSecondaryText(label: TextView, ink: StateValue<ThemeColor>?) {
+internal fun WindowStylers.qqWallpaperTextWithShadow(label: TextView, ink: StateValue<ThemeColor>?) {
     val radius = label.shadowRadius
     val dx = label.shadowDx
     val dy = label.shadowDy
