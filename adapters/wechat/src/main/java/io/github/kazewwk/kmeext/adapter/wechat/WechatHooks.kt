@@ -563,10 +563,11 @@ internal class WechatHooks(
                     nativeSurface = surface, protectPinnedInk = surface != null)
                 items.time?.let { time ->
                     val color = theme?.model?.components?.listItem?.timeColor ?: theme?.model?.tokens?.colors?.get("textSecondary")
-                    color?.let { stylers.text(time, it) }
-                    paintedSurface?.let { tint ->
-                        stylers.chromeForeground(time, inkOnTranslucentSurface(tint, time.currentTextColor, 4.9))
-                    }
+                    val backing = paintedSurface
+                    if (backing != null) {
+                        val requested = color?.normal?.argb ?: time.currentTextColor
+                        stylers.chromeForeground(time, inkOnTranslucentSurface(backing, requested, 5.3))
+                    } else color?.let { stylers.text(time, it) }
                 }
                 paintedSurface?.let { tint ->
                     items.pinnedTag?.let { tag ->
