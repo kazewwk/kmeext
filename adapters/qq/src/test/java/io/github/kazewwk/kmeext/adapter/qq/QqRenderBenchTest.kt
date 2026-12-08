@@ -1034,13 +1034,15 @@ class QqRenderBenchTest {
         val drawable = checkNotNull(icon.drawable)
         assertNull("$module drawable filter", drawable.colorFilter)
         assertNull("$module image tint", icon.imageTintList)
-        val expected = checkNotNull(qqFilledSvgPaths("/kmeext-qq-drawer/$module/side_more.svg").lastOrNull()).second
+        val colors = qqFilledSvgPaths("/kmeext-qq-drawer/$module/side_more.svg").takeLast(2).map { it.second }
+        assertTrue("$module needs a distinct plate and glyph", colors[0] != colors[1])
         val area = Rect(drawable.bounds)
         val bitmap = Bitmap.createBitmap(50, 50, Bitmap.Config.ARGB_8888)
         try {
             drawable.setBounds(0, 0, 50, 50)
             drawable.draw(Canvas(bitmap))
-            assertEquals("$module authored ink", expected, bitmap.getPixel(25, 25))
+            assertEquals("$module authored plate", colors[0], bitmap.getPixel(25, 15))
+            assertEquals("$module authored ink", colors[1], bitmap.getPixel(25, 25))
         } finally {
             drawable.bounds = area
             bitmap.recycle()
@@ -1153,49 +1155,142 @@ class QqRenderBenchTest {
         }
     }
 
-    @Test fun captureDrawerN7b() {
-        assumeTrue("Run the N7b drawer captures", phase == "after" && suffix == "qqnav-n7b")
-        val originals = KmeerReferenceAssets(File(checkNotNull(System.getProperty("kmeext.qq.referenceDir"))))
-        val output = File(checkNotNull(System.getProperty("kmeext.qq.shotDirectory"))).apply { mkdirs() }
+    @Test fun drawerWithoutADarkSurfaceKeepsTheLightPanelsHue() {
+        val light = 0xccffe6ef.toInt()
+        val derived = qqDrawerFallbackSurface(ThemeColor(light), null).argb
+        val before = FloatArray(3).also { androidx.core.graphics.ColorUtils.colorToHSL(light, it) }
+        val after = FloatArray(3).also { androidx.core.graphics.ColorUtils.colorToHSL(derived, it) }
+        val lab = DoubleArray(3).also { androidx.core.graphics.ColorUtils.colorToLAB(derived, it) }
+        assertEquals(before[0], after[0], 2f)
+        assertTrue(after[1] in .18f.. .28f)
+        assertTrue(lab[0] in 18.0..24.0)
+    }
+
+    @Test fun drawerDarkModePreservesEveryComponentShape() {
+        val capture = phase == "after" && suffix == "qqnav-n7c"
+        val originals = if (capture) KmeerReferenceAssets(File(checkNotNull(System.getProperty("kmeext.qq.referenceDir"))))
+            else null
+        val output = if (capture) File(checkNotNull(System.getProperty("kmeext.qq.shotDirectory"))).apply { mkdirs() }
+            else null
         val selected = System.getProperty("kmeext.qq.shotThemes").orEmpty().split(',').filter(String::isNotBlank)
         withThemes { loaded ->
             val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
             Host(temp.root, resolver.resolve("kmeer.compat.hana")).use { host ->
-                registerFlanActivities(host.activity)
                 val content = host.activity.findViewById<View>(android.R.id.content)
-                val geometry = linkedMapOf<String, Map<String, List<Int>>>()
-                for (module in listOf("hana", "scarlet", "usagi", "rrine", "amai", "ocha", "breeze").filter { selected.isEmpty() || it in selected }) {
+                for (module in QQ_REPLACEMENT_DRAWERS.filter { !capture || selected.isEmpty() || it in selected }) {
                     val theme = resolver.resolve("kmeer.compat.$module")
                     host.publish(theme)
-                    for (dark in if (module in setOf("hana", "scarlet", "rrine")) listOf(false, true) else listOf(false)) {
+                    var light = emptyMap<String, List<Float>>()
+                    var lightMore = emptyMap<String, List<Float>>()
+                    var lightExpanded = emptyMap<String, List<Float>>()
+                    for (dark in listOf(false, true)) {
                         RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
                         host.show("drawer", dark)
                         host.awaitArtwork(650)
-                        val reference = host.newFixture("drawer", dark)
-                        val source = checkNotNull(originals.source(module, "Kmeer $module", qhd = true))
-                        KmeerRenderReference(theme, theme.view(HostTarget.QQ, dark), reference, source).assemble("drawer")
-                        host.layout(reference.root, content.width, content.height)
-                        val shipped = checkNotNull(content.findViewWithTag<View>("kmeext-drawer"))
-                        val plate = checkNotNull(reference.root.findViewWithTag<View>("kmeer-drawer"))
-                        val observed = drawerBounds(shipped, "kmeext-drawer")
-                        val expected = drawerBounds(plate, "kmeer-drawer")
-                        for ((key, bounds) in expected) {
-                            val actual = checkNotNull(observed[key]) { "$module: $key" }
-                            assertTrue("$module $key: $actual vs $bounds",
-                                actual.zip(bounds).all { (a, b) -> kotlin.math.abs(a - b) <= reference.dp(4) })
-                        }
-                        if (dark) assertEquals(geometry[module], observed) else geometry[module] = observed
+                        val drawer = checkNotNull(content.findViewWithTag<View>("kmeext-drawer"))
+                        val controls = checkNotNull(drawer.findViewWithTag<View>("kmeext-drawer-controls"))
+                        val current = componentGeometry(controls)
+                        if (dark) verifyDrawerGeometry(module, light, current) else light = current
+                        verifyDrawerMoreIcon(module, drawer)
                         val mode = if (dark) "dark" else "light"
-                        save(output.resolve("drawer-$module-$mode.png"), content, reference.root)
-                        if (module == "hana" && !dark) {
-                            tap(content, checkNotNull(shipped.findViewWithTag<View>("kmeext-drawer:more")))
-                            host.awaitNavigation()
-                            save(output.resolve("drawer-more-hana-light.png"), content, reference.root)
+                        if (output != null && originals != null) {
+                            val reference = host.newFixture("drawer", dark)
+                            val source = originals.source(module, "Kmeer $module", qhd = true)
+                            // The reference is the original Kmeer palette for both comparisons.
+                            KmeerRenderReference(theme, theme.view(HostTarget.QQ), reference, source).assemble("drawer")
+                            host.layout(reference.root, content.width, content.height)
+                            val plate = checkNotNull(reference.root.findViewWithTag<View>("kmeer-drawer"))
+                            val observed = drawerBounds(drawer, "kmeext-drawer")
+                            val expected = drawerBounds(plate, "kmeer-drawer")
+                            for ((key, bounds) in expected) {
+                                val actual = checkNotNull(observed[key]) { "$module: $key" }
+                                // Sweet extends its final group by the authored 44dp More row.
+                                val expectedBounds = if (module == "amai" && key == "-group-0") {
+                                    bounds.take(3) + (bounds[3] + reference.dp(44))
+                                } else bounds
+                                assertTrue("$module $key: $actual vs $expectedBounds",
+                                    actual.zip(expectedBounds).all { (v, w) -> kotlin.math.abs(v - w) <= reference.dp(4) })
+                            }
+                            save(output.resolve("drawer-$module-$mode.png"), content, reference.root)
+                            if (module == "hana") {
+                                tap(content, checkNotNull(drawer.findViewWithTag<View>("kmeext-drawer:more")))
+                                host.awaitNavigation()
+                                save(output.resolve("more-hana-$mode.png"), content, reference.root)
+                            }
                         }
+                        if (module == "rrine") {
+                            tap(content, checkNotNull(drawer.findViewWithTag<View>("kmeext-drawer:expand")))
+                            host.awaitNavigation()
+                            val expanded = componentGeometry(controls)
+                            if (dark) verifyDrawerGeometry("$module expanded", lightExpanded, expanded)
+                            else lightExpanded = expanded
+                        }
+                        if (drawer.findViewWithTag<View>("kmeext-drawer-more-panel") == null) {
+                            val moreEntry = checkNotNull(drawer.findViewWithTag<View>("kmeext-drawer:more"))
+                            moreEntry.requestRectangleOnScreen(Rect(0, 0, moreEntry.width, moreEntry.height), true)
+                            tap(content, moreEntry)
+                            host.awaitNavigation()
+                        }
+                        val more = checkNotNull(drawer.findViewWithTag<View>("kmeext-drawer-more-panel"))
+                        val moreGeometry = componentGeometry(more)
+                        if (dark) verifyDrawerGeometry("$module 更多", lightMore, moreGeometry) else lightMore = moreGeometry
                         host.assertNoHostErrors("$module $mode drawer")
                     }
                 }
             }
+        }
+    }
+
+    private fun verifyDrawerGeometry(module: String, light: Map<String, List<Float>>, dark: Map<String, List<Float>>) {
+        assertEquals("$module component tree", light.keys, dark.keys)
+        for ((path, before) in light) {
+            val after = dark.getValue(path)
+            assertEquals("$module $path silhouette samples", before.size, after.size)
+            val mismatch = before.indices.firstOrNull { kotlin.math.abs(before[it] - after[it]) > 1f }
+            assertNull("$module $path index $mismatch, light=${mismatch?.let(before::get)}, dark=${mismatch?.let(after::get)}", mismatch)
+        }
+    }
+
+    private fun componentGeometry(root: View): Map<String, List<Float>> = buildMap {
+        fun visit(view: View, path: String) {
+            if (view.visibility != View.VISIBLE) return
+            val name = "$path/${view.tag ?: view.javaClass.simpleName}"
+            put(name, listOf(view.left.toFloat(), view.top.toFloat(), view.right.toFloat(), view.bottom.toFloat()) +
+                backgroundShape(view))
+            if (view is ViewGroup) for (index in 0 until view.childCount) visit(view.getChildAt(index), "$path.$index")
+        }
+        visit(root, "")
+    }
+
+    private fun backgroundShape(view: View): List<Float> {
+        val background = view.background ?: return emptyList()
+        val width = view.width
+        val height = view.height
+        if (width == 0 || height == 0) return emptyList()
+        val outline = android.graphics.Outline().also(background::getOutline)
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val oldBounds = Rect(background.bounds)
+        try {
+            background.setBounds(0, 0, width, height)
+            background.draw(Canvas(bitmap))
+            val row = IntArray(width)
+            val edges = (0..32).map { it * (height - 1) / 32 }.toMutableSet()
+            // Sample every scanline through each corner, plus the spans through the body.
+            for (i in 0 until minOf(120, height / 2)) {
+                edges += i
+                edges += height - 1 - i
+            }
+            val centerAlpha = Color.alpha(bitmap.getPixel(width / 2, height / 2))
+            // Measure the solid silhouette at half opacity. The low-alpha shadow is not a corner.
+            val threshold = maxOf(16, centerAlpha / 2)
+            return listOf(outline.radius, centerAlpha.toFloat()) + edges.sorted().flatMap { y ->
+                    bitmap.getPixels(row, 0, width, 0, y, width, 1)
+                    listOf(row.indexOfFirst { Color.alpha(it) > threshold }.toFloat(),
+                        row.indexOfLast { Color.alpha(it) > threshold }.toFloat())
+                }
+        } finally {
+            background.bounds = oldBounds
+            bitmap.recycle()
         }
     }
 
@@ -2658,7 +2753,9 @@ class QqRenderBenchTest {
     ) {
         val columns = if (reference == null) 1 else 2
         val cleanContacts = suffix == "qqnav-n6b"
-        val width = if (cleanContacts || suffix in setOf("r3", "dark", "qq4", "qqnav", "qqnav-n4b", "qqnav-n4c", "qqnav-n7b", "qqnav-n9")) 1080 / columns
+        val width = if (cleanContacts || suffix in setOf(
+                "r3", "dark", "qq4", "qqnav", "qqnav-n4b", "qqnav-n4c", "qqnav-n7b", "qqnav-n7c", "qqnav-n9",
+            )) 1080 / columns
             else if (reference == null) 620 else 600
         val scale = width.toFloat() / kmeext.width
         val height = ((bottom - top) * scale).toInt()
@@ -2682,7 +2779,7 @@ class QqRenderBenchTest {
                 content.draw(canvas)
                 canvas.restore()
             }
-            if (cleanContacts || suffix == "qqnav-n9") saveContactsPng(file, bitmap)
+            if (cleanContacts || suffix in setOf("qqnav-n7c", "qqnav-n9")) saveComparisonPng(file, bitmap)
             else file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         } finally { bitmap.recycle() }
     }
@@ -2710,7 +2807,7 @@ class QqRenderBenchTest {
         canvas.restore()
     }
 
-    private fun saveContactsPng(file: File, bitmap: Bitmap) {
+    private fun saveComparisonPng(file: File, bitmap: Bitmap) {
         val w = bitmap.width
         val h = bitmap.height
         val pixels = IntArray(w * h)

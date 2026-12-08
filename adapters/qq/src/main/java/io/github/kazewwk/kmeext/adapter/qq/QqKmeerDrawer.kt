@@ -99,7 +99,8 @@ internal class QqKmeerDrawer(private val runtime: QqRuntime) {
 
         var mounted: QqKmeerDrawerView? = null
         runCatching {
-            val layer = QqKmeerDrawerView(activity, styler, theme, module, preset, host.width, targets) { role ->
+            val light = runtime.ctx.themes.current?.light ?: theme
+            val layer = QqKmeerDrawerView(activity, styler, theme, light, module, preset, host.width, targets) { role ->
                 failOpen(activity, "action $role", root)
             }
             layer.build()
