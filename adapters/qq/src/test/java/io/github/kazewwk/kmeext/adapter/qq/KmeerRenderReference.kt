@@ -759,7 +759,7 @@ internal class KmeerRenderReference(
         header.place(actions, h = dp(100) + statusBar, top = statusBar, start = dp(15), end = dp(15))
         actions.place(art("qzs_top_ico_left", label = "返回"), dp(60), dp(60),
             gravity = Gravity.CENTER_VERTICAL or Gravity.START)
-        actions.place(label("群助手", 22f, 0xff666666.toInt()), start = dp(60), end = dp(60))
+        actions.place(label("群助手", 22f, 0xff666666.toInt()), start = dp(60), end = dp(65))
         actions.place(art("qzs_top_ico_right", label = "折叠"), dp(60), dp(60),
             gravity = Gravity.CENTER_VERTICAL or Gravity.END)
         list.background = null

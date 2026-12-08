@@ -291,7 +291,7 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
         val density = activity.resources.displayMetrics.density
         val layout = QqKmeerLayoutSpec.from(theme?.layoutFields(page), page, density)
         val lab = runtime.ctx.kmeerLab.overrides
-        val secondary = page == "secondary" && signals.isGroupAssistant
+        val secondary = page == "secondary" && runtime.isGroupAssistant(activity)
         val forward = page == "secondary" && activity.javaClass.name == QqPages.FORWARD_HISTORY &&
             theme?.model?.layout?.get("main")?.kmeerModule != null && runtime.allowsWallpaper(activity)
         val typed = theme?.model?.layout?.get(page)
@@ -397,7 +397,7 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
         val qzsViewport = qzsFolded != null
         if (qzsViewport) signals.content?.let { parent ->
             layouts.getOrPut(list) { QqViewGeometry(list) }.viewport(list,
-                parent.qqWindowY() + parent.dp(110), parent.qqWindowY() + parent.height, 0)
+                parent.qqWindowY() + parent.dp(QQ_GROUP_ASSISTANT_LIST_TOP_DP), parent.qqWindowY() + parent.height, 0)
         } else if (secondary) layouts[list]?.restoreViewport(list)
         if (forward) layouts.getOrPut(list) { QqViewGeometry(list) }.padding(list, Rect(list.dp(15), 0, 0, 0))
         val collapsedHeight = if (qzsViewport) {

@@ -1694,6 +1694,95 @@ class QqRenderBenchTest {
         assertTrue(issues.joinToString("\n"), issues.isEmpty())
     }
 
+    @Test fun miniAppsPullHintAndAssistantHeaderMatchN11() = withThemes { loaded ->
+        val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
+        val hana = resolver.resolve("kmeer.compat.hana")
+        val output = n11Output()
+        val originals = n11References(output)
+        Host(temp.root, hana).use { host ->
+            RuntimeEnvironment.setQualifiers("+notnight")
+            host.publish(hana, KmeerLab(display = KmeerLab.Display(pullDownMiniApps = true)))
+            val miniApps = host.show("home-n8", false)
+            pullMiniApps(miniApps)
+            host.awaitArtwork(650)
+            val hint = checkNotNull(miniApps.panel).tree().filterIsInstance<TextView>()
+                .single { it.text.toString() == "下滑查看全部" }
+            assertFalse(hint.background is QqCaptionSurface)
+            val density = hint.resources.displayMetrics.density
+            assertEquals(2 * density, hint.shadowRadius, .01f)
+            assertEquals(0f, hint.shadowDx, .01f)
+            assertEquals(density, hint.shadowDy, .01f)
+            assertEquals(102, Color.alpha(hint.shadowColor))
+            assertEquals(hint.currentTextColor xor 0x00ffffff, hint.shadowColor or Color.BLACK)
+            if (output != null && originals != null) {
+                val content = host.activity.findViewById<View>(android.R.id.content)
+                val reference = host.newFixture("home-open", false)
+                KmeerRenderReference(hana, hana.view(HostTarget.QQ), reference,
+                    originals.source("hana", null, qhd = true)).assembleOpenMiniApps()
+                host.layout(reference.root, content.width, content.height)
+                save(output.resolve("miniapps-on.png"), content, reference.root, bottom = miniApps.dp(690))
+                val bitmap = Bitmap.createBitmap(content.width, content.height, Bitmap.Config.ARGB_8888)
+                try {
+                    content.draw(Canvas(bitmap))
+                    val y = hint.qqWindowY() - content.qqWindowY()
+                    val paper = ThemeColor(bitmap.getPixel(content.width / 2, y + hint.height / 5))
+                    assertTrue("Mini-apps hint contrast on its wallpaper",
+                        ColorContrast.ratio(ThemeColor(hint.currentTextColor), paper) >= 4.5)
+                } finally { bitmap.recycle() }
+            }
+            for (module in QQ_REPLACEMENT_DRAWERS) {
+                val theme = resolver.resolve("kmeer.compat.$module")
+                host.publish(theme)
+                val fixture = host.show("assistant", false)
+                host.awaitArtwork(480)
+                val content = host.activity.findViewById<View>(android.R.id.content)
+                val header = checkNotNull(content.findViewWithTag<View>("kmeext-qzs-header")) { module }
+                val title = checkNotNull(header.findViewWithTag<TextView>("kmeext-qzs-title"))
+                val left = checkNotNull(header.control("返回")) as ImageView
+                val right = checkNotNull(header.findViewWithTag<ImageView>("kmeext-qzs-fold"))
+                val list = checkNotNull(fixture.list)
+                val status = content.qqStatusBarHeight()
+                val buttonTop = status + (fixture.dp(100) + status) / 2 - fixture.dp(30)
+                assertEquals(module, "群助手", title.text.toString())
+                assertEquals(module, 22 * title.resources.displayMetrics.scaledDensity, title.textSize, .01f)
+                assertEquals(module, fixture.dp(110), header.height)
+                assertEquals(module, fixture.dp(110), list.qqWindowY() - content.qqWindowY())
+                assertEquals(module, fixture.dp(15), left.left)
+                assertEquals(module, fixture.dp(75), title.left)
+                assertEquals(module, header.width - fixture.dp(15), right.right)
+                for (button in listOf(left, right)) {
+                    assertEquals(module, fixture.dp(60), button.width)
+                    assertEquals(module, fixture.dp(60), button.height)
+                    assertEquals(module, buttonTop, button.top)
+                }
+                val source = originals?.source(module, null, qhd = true)
+                if (source != null) {
+                    assertAuthorColor(left, checkNotNull(source.image("qzs_top_ico_left")))
+                    assertAuthorColor(right, checkNotNull(source.image("qzs_top_ico_right")))
+                }
+                if (output != null && source != null && module in setOf("usagi", "hana")) {
+                    val reference = host.newFixture("assistant", false)
+                    KmeerRenderReference(theme, theme.view(HostTarget.QQ), reference, source).assemble("assistant")
+                    host.layout(reference.root, content.width, content.height)
+                    val window = host.activity.window
+                    val darkIcons = window.decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR != 0
+                    val statusBar = CapturedStatusBar(window.statusBarColor, if (darkIcons) Color.BLACK else Color.WHITE)
+                    save(output.resolve("assistant-$module-light.png"), content, reference.root,
+                        statusBars = statusBar to statusBar)
+                }
+                host.assertNoHostErrors("$module assistant")
+            }
+        }
+    }
+
+    private fun n11Output(): File? = if (phase == "after" && suffix == "qqnav-n11") {
+        File(checkNotNull(System.getProperty("kmeext.qq.shotDirectory"))).apply { mkdirs() }
+    } else null
+
+    private fun n11References(output: File?): KmeerReferenceAssets? = output?.let {
+        KmeerReferenceAssets(File(checkNotNull(System.getProperty("kmeext.qq.referenceDir"))))
+    }
+
     @Test fun captureMiniAppsChannelAndQzsStatusN8() {
         assumeTrue("Run only the N8 captures", phase == "after" && suffix == "qqnav" &&
             System.getProperty("kmeext.qq.shotCases") == "n8")

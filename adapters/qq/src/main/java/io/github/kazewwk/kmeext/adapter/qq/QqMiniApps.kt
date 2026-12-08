@@ -1,9 +1,15 @@
 package io.github.kazewwk.kmeext.adapter.qq
 
 import android.app.Activity
+import android.graphics.Color
 import android.view.View
+import android.widget.TextView
 import io.github.kazewwk.kmeext.engine.Feature
 import io.github.kazewwk.kmeext.engine.HookCallbacks
+import io.github.kazewwk.kmeext.engine.WindowStylers
+import io.github.kazewwk.kmeext.theme.model.Background
+import io.github.kazewwk.kmeext.theme.model.StateValue
+import io.github.kazewwk.kmeext.theme.model.ThemeColor
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
@@ -63,4 +69,22 @@ internal class QqMiniApps(private val runtime: QqRuntime) {
         page == "main" && runtime.allowsWallpaper(activity) && runtime.ctx.features.allows(Feature.LAYOUT) &&
             runtime.theme(activity)?.model?.layout?.get("main")?.kmeerModule != null &&
             runtime.ctx.kmeerLab.resolve().display?.pullDownMiniApps != true
+}
+
+internal fun WindowStylers.qqMiniAppsPullHint(label: TextView, ink: StateValue<ThemeColor>?) {
+    background(label, Background.None)
+    // The text styler samples the wallpaper at the label and adjusts lightness in the authored hue.
+    val requested = ink ?: StateValue()
+    text(label, requested.copy(normal = requested.normal ?: ThemeColor(label.currentTextColor)))
+    val originalRadius = label.shadowRadius
+    val originalX = label.shadowDx
+    val originalY = label.shadowDy
+    val originalColor = label.shadowColor
+    onVisualRestore(label, "qq:mini-apps-pull-shadow") {
+        (it as TextView).setShadowLayer(originalRadius, originalX, originalY, originalColor)
+    }
+    val density = label.resources.displayMetrics.density
+    val color = label.currentTextColor
+    label.setShadowLayer(2 * density, 0f, density,
+        Color.argb(102, 255 - Color.red(color), 255 - Color.green(color), 255 - Color.blue(color)))
 }
