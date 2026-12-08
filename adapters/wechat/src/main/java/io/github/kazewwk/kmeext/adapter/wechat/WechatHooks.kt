@@ -388,6 +388,12 @@ internal class WechatHooks(
         }
     }
 
+    private fun preferencePage(row: View, fallback: String): String {
+        if (fallback != "settings") return fallback
+        return row.activity()?.let { ctx.pages.page(it).key }
+            ?.takeIf { it == "profile" || it == "discover" } ?: fallback
+    }
+
     private fun installComponents() {
         for ((key, page) in listOf(
             "list.conversation" to "main", "contacts.legacy" to "contacts", "settings.preference" to "settings",
@@ -397,14 +403,12 @@ internal class WechatHooks(
                 ctx.hook(bind, Feature.COMPONENTS, HookCallbacks(
                     before = { call ->
                         (call.args.getOrNull(reused) as? View)?.let { row ->
-                            restoreRow(row, if (page == "settings" &&
-                                row.activity()?.let { ctx.pages.page(it).key } == "profile") "profile" else page)
+                            restoreRow(row, preferencePage(row, page))
                         }
                     },
                     after = { _, result ->
                         (result as? View)?.let { row ->
-                            styleBoundRow(row, if (page == "settings" &&
-                                row.activity()?.let { ctx.pages.page(it).key } == "profile") "profile" else page)
+                            styleBoundRow(row, preferencePage(row, page))
                         }
                         result
                     },
@@ -416,8 +420,11 @@ internal class WechatHooks(
         )) {
             found.method(key)?.let { bind ->
                 ctx.hook(bind, Feature.COMPONENTS, HookCallbacks(
-                    before = { call -> call.args.firstOrNull().holderView()?.let { restoreRow(it, page) } },
-                    after = { call, result -> call.args.firstOrNull().holderView()?.let { styleBoundRow(it, page) }; result },
+                    before = { call -> call.args.firstOrNull().holderView()?.let { restoreRow(it, preferencePage(it, page)) } },
+                    after = { call, result ->
+                        call.args.firstOrNull().holderView()?.let { styleBoundRow(it, preferencePage(it, page)) }
+                        result
+                    },
                 ))
             }
         }
@@ -544,7 +551,9 @@ internal class WechatHooks(
         when (page) {
             "main" -> {
                 val items = views.conversation(row)
-                val surface = theme?.takeIf { stylers.hasScene }?.let { current -> { stylers.styleWechatRow(row, current, geometry ?: current) } }
+                val surface: (() -> Unit)? = theme?.takeIf { stylers.hasScene }?.let { current ->
+                    { stylers.styleWechatRow(row, current, geometry ?: current) }
+                }
                 stylers.components.conversation(items.copy(time = null), muted = icons.any { it.key == "list.muted" && it.view.isShownWithin(row) },
                     pinned = items.pinnedTag != null || icons.any { it.key == "list.pinned" && it.view.isShownWithin(row) },
                     nativeSurface = surface)
@@ -562,16 +571,18 @@ internal class WechatHooks(
                 }
                 styleConversationLabels(row, stylers)
             }
-            "contacts" -> views.contactLabels(row).forEach(stylers.components::contactItem)
-            "settings" -> stylers.components.settingsItem(row)
-            "profile" -> if (theme != null && stylers.hasScene) {
-                stylers.components.restore(row)
-                stylers.styleWechatRow(row, theme, geometry ?: theme)
-                views.contactLabels(row).forEach { label ->
-                    val color = theme.model.tokens.colors["textPrimary"] ?: StateValue(ThemeColor(label.currentTextColor))
-                    stylers.text(label, color)
-                }
+            "contacts", "discover", "profile" -> {
+                val labels = views.contactLabels(row)
+                if (theme != null && stylers.hasScene && labels.isNotEmpty()) {
+                    stylers.components.restore(row)
+                    val surface = stylers.styleWechatRow(row, theme, geometry ?: theme, secondary = true)
+                    if (surface != null) labels.forEach { label ->
+                        val ink = theme.model.color("textPrimary")?.argb ?: label.currentTextColor
+                        stylers.chromeForeground(label, inkOnTranslucentSurface(surface, ink, 4.7))
+                    }
+                } else if (page == "contacts") labels.forEach(stylers.components::contactItem)
             }
+            "settings" -> stylers.components.settingsItem(row)
         }
         if (theme != null && ctx.features.allows(Feature.ICONS)) icons.forEach { stylers.icons.apply(it, theme.model.icons) }
     }
@@ -725,29 +736,27 @@ internal class WechatHooks(
             ctx.hooks.run(Feature.BUBBLE) { ctx.theme(activity)?.let { bubbles.restyle(root, stylers.bubble, it, labOverrides().bubbleMargin) } }
         }
         if (!features.allows(Feature.COMPONENTS)) return
-        if (theme != null && stylers.hasScene && page in setOf("contacts", "discover")) {
-            val pager = root.tree().firstOrNull { it.isHostType(WX_PAGER) }
-            val body = pager?.tree()?.firstOrNull {
-                it.isShownWithin(pager) && (it.isHostType(NESTED_BOUNCE) || it.isHostType(BOUNCE) ||
-                    it.isHostType(CONTACTS_LIST) || it is ListView || it.id == android.R.id.list)
-            }
-            if (body != null) {
+        if (page in setOf("contacts", "discover", "profile")) {
+            val pager = root.tree().firstOrNull { it.isHostType(WX_PAGER) && it.isShownWithin(root) }
+            val content = pager ?: root
+            val outer = views.pageList(content, page)
+            val list = outer?.let { views.scrollingList(it) ?: it }
+            if (outer != null && theme != null && stylers.hasScene) {
+                val parent = generateSequence(outer.parent as? View) { it.parent as? View }
+                    .takeWhile { it !== content }.firstOrNull {
+                        it.isHostType(NESTED_BOUNCE) || it.isHostType(BOUNCE) || it.isHostType(PROFILE_UI)
+                    } ?: outer
                 val token = theme.model.color("background") ?: theme.model.color("surface")
                 val fallback = if (theme.dark) 0xff22212a.toInt() else 0xfff3efed.toInt()
-                val tint = androidx.core.graphics.ColorUtils.setAlphaComponent(token?.argb ?: fallback, 242)
-                stylers.background(body, Background.Color(ThemeColor(tint)))
+                val tint = androidx.core.graphics.ColorUtils.setAlphaComponent(token?.argb ?: fallback, if (theme.dark) 180 else 135)
+                stylers.background(parent, Background.Color(ThemeColor(tint)))
             }
+            if (list != null) for (index in 0 until list.childCount) styleRow(list.getChildAt(index), page, stylers)
+            if (page == "contacts") root.tree().firstOrNull {
+                it.isShownWithin(root) && it.semanticName().contains("address") && it.semanticName().contains("header")
+            }?.let { stylers.components.contactTopCard(it) }
         }
-        if (page == "profile" && stylers.hasScene) root.tree().firstOrNull {
-            it.isHostType(PROFILE_UI) && it.isShownWithin(root)
-        }?.let { profile ->
-            val list = views.profileList(profile)
-            if (list != null) {
-                stylers.hideWechatListDivider(list)
-                for (index in 0 until list.childCount) styleRow(list.getChildAt(index), page, stylers)
-            }
-        }
-        if (page in setOf("main", "contacts", "settings")) ctx.hooks.run(Feature.COMPONENTS) {
+        if (page in setOf("main", "settings")) ctx.hooks.run(Feature.COMPONENTS) {
             root.tree().filterIsInstance<ViewGroup>().filter { candidate ->
                 candidate.isShownWithin(root) && when (page) {
                     "main" -> candidate.isHostType(CONVERSATIONS) || candidate.isHostType(CONVERSATIONS_RECYCLER)
@@ -757,9 +766,6 @@ internal class WechatHooks(
                 if (page == "main" && stylers.hasScene) stylers.hideWechatListDivider(list)
                 for (index in 0 until list.childCount) styleRow(list.getChildAt(index), page, stylers)
             }
-            if (page == "contacts") root.tree().firstOrNull {
-                it.isShownWithin(root) && it.semanticName().contains("address") && it.semanticName().contains("header")
-            }?.let { stylers.components.contactTopCard(it) }
         }
     }
 

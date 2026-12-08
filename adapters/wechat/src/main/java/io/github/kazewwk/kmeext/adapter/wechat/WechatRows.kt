@@ -3,6 +3,8 @@ package io.github.kazewwk.kmeext.adapter.wechat
 import android.view.Gravity
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.GradientDrawable
+import androidx.core.graphics.ColorUtils
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ListView
@@ -18,7 +20,7 @@ import io.github.kazewwk.kmeext.theme.model.VisualState
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-internal fun WindowStylers.styleWechatRow(row: View, theme: ThemeView, geometry: ThemeView) {
+internal fun WindowStylers.styleWechatRow(row: View, theme: ThemeView, geometry: ThemeView, secondary: Boolean = false): Int? {
     val model = theme.model
     val item = model.components.listItem
     val kmeer = geometry.model.usesKmeerWechatLayout()
@@ -26,16 +28,30 @@ internal fun WindowStylers.styleWechatRow(row: View, theme: ThemeView, geometry:
         ?: ThemeColor(if (theme.dark) 0xff20252e.toInt() else 0xfff6f4f1.toInt())
     val card = geometry.model.components.listItem?.card.takeUnless { kmeer }
     val declared = (item?.card?.background ?: item?.background).takeUnless { kmeer }?.forState(VisualState.NORMAL)
-    val color = (declared as? Background.Color)?.color ?: token
+    val base = (declared as? Background.Color)?.color ?: token
+    val accent = model.color("primary") ?: model.color("iconSelected")
+        ?: (item?.tag?.background?.forState(VisualState.NORMAL) as? Background.Color)?.color
+    val color = if (!theme.dark && accent != null && (kmeer || secondary)) {
+        ThemeColor(ColorUtils.blendARGB(base.argb, accent.argb, .055f))
+    } else base
     val parent = row.parent as? View
     val quietConversation = kmeer && parent != null &&
         (parent.isHostType(CONVERSATIONS) || parent.isHostType(CONVERSATIONS_RECYCLER))
-    val alpha = if (quietConversation) {
-        if (theme.dark) 240 else 242
-    } else minOf(if (theme.dark) 207 else 199, color.alpha)
+    val alpha = when {
+        secondary -> if (theme.dark) 204 else 202
+        quietConversation -> if (theme.dark) 240 else 242
+        else -> minOf(if (theme.dark) 207 else 199, color.alpha)
+    }
     val fill = Background.Color(ThemeColor(color.argb and 0xffffff or (alpha shl 24)))
     val pressed = item?.pressedColor?.normal ?: model.color("surfaceVariant")
     val background = if (pressed != null) Background.Stateful(StateValue(fill, Background.Color(pressed))) else fill
+
+    if (secondary) {
+        val density = row.resources.displayMetrics.density
+        val radius = (row.background as? GradientDrawable)?.cornerRadius?.div(density) ?: 0f
+        background(row, background, radius)
+        return fill.color.argb
+    }
 
     val inset = card?.inset?.let {
         if (geometry.model.effects.particles.any { effect -> effect.preset == ParticlePreset.SAKURA }) {
@@ -43,7 +59,7 @@ internal fun WindowStylers.styleWechatRow(row: View, theme: ThemeView, geometry:
         } else it
     } ?: if (card != null) Insets(16f, 4f, 16f, 4f) else null
     if (kmeer) {
-        val rowFill = drawable(row, background) ?: return
+        val rowFill = drawable(row, background) ?: return null
         val line = model.color("divider") ?: ThemeColor(if (theme.dark) 0x2affffff else 0x26000000)
         val stacked = LayerDrawable(arrayOf(rowFill, ColorDrawable(line.argb))).apply {
             isAutoMirrored = true
@@ -82,6 +98,7 @@ internal fun WindowStylers.styleWechatRow(row: View, theme: ThemeView, geometry:
             child.visibility = View.INVISIBLE
         }
     }
+    return fill.color.argb
 }
 
 internal fun WindowStylers.hideWechatListDivider(list: ViewGroup) {

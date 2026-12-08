@@ -117,7 +117,7 @@ internal class WechatViews(private val sourceName: (View) -> String?) {
         it.isShownWithin(root) && when (page) {
             "main" -> it.isHostType(CONVERSATIONS) || it.isHostType(CONVERSATIONS_RECYCLER)
             "chat" -> it.isHostType(CHAT_LIST)
-            "contacts" -> it is AbsListView || it.isHostType(CONTACTS_LIST)
+            "contacts" -> it is AbsListView || it.isHostType(CONTACTS_LIST) || it.id == android.R.id.list
             "discover", "profile", "settings" -> it is AbsListView || it.id == android.R.id.list
             else -> false
         }

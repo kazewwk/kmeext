@@ -185,6 +185,12 @@ internal class WechatChromeColors(
     }
 }
 
+internal fun inkOnTranslucentSurface(surface: Int, ink: Int, minimum: Double): Int {
+    val dark = ColorUtils.calculateLuminance(ColorUtils.compositeColors(surface, Color.BLACK))
+    val light = ColorUtils.calculateLuminance(ColorUtils.compositeColors(surface, Color.WHITE))
+    return readableChromeColor(ink, dark, light, minimum)
+}
+
 internal fun readableChromeColor(color: Int, darkest: Double, lightest: Double, minimum: Double): Int {
     val original = ColorUtils.setAlphaComponent(color, 255)
     fun contrast(value: Int): Double {

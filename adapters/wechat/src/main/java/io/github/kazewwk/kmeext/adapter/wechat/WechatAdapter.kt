@@ -124,8 +124,9 @@ class WechatAdapter : HostAdapter, PageAvatarSource {
                 val perChat = if (style.perConversation == true) theme.model.perConversation[conversation]?.background else null
                 perChat ?: theme.model.surfaces["chat"]?.background
             }
-            "contacts", "discover", "profile" -> style.background
-                ?: theme.model.color("surface")?.let { Background.Color(it) }
+            "contacts", "discover", "profile" -> theme.model.surfaces[page]?.background
+                ?: theme.model.surfaces["main"]?.background.takeIf { theme.model.usesKmeerWechatLayout() }
+                ?: style.background ?: theme.model.color("surface")?.let { Background.Color(it) }
                 ?: theme.model.surface("main").background
             else -> style.background
         }

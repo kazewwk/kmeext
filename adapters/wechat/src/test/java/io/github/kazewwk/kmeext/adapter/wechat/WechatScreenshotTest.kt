@@ -223,6 +223,31 @@ class WechatScreenshotTest {
         }
     }
 
+    @Test fun p1SecondaryRows() {
+        val phase = phase()
+        assumeTrue(phase == "after-r3")
+        val directory = mikuDirectory()
+        val installed = bundle(directory.fileName.toString(), "miku-secondary", directory)
+        for (dark in listOf(false, true)) for (page in listOf("contacts", "discover", "profile")) {
+            scene(page, dark) { _, window, decor ->
+                val list = requireNotNull(decor.findViewById<ViewGroup>(android.R.id.list))
+                val originals = (0 until list.childCount).map(list::getChildAt)
+                fun bounds() = originals.map { Rect(it.left, it.top, it.right, it.bottom) }
+                val nativePositions = bounds()
+                window.publish(installed)
+                snapshot(decor, "$page-miku-${mode(dark)}-$phase")
+                assertEquals(nativePositions, bounds())
+                for (row in originals) {
+                    val surface = requireNotNull(row.background).current as GradientDrawable
+                    val fill = requireNotNull(surface.color).defaultColor
+                    assertEquals(if (dark) 204 else 202, Color.alpha(fill))
+                }
+                val labels = originals.flatMap { row -> WechatViews { null }.contactLabels(row) }
+                WechatChatRenderCheck.notices(decor, labels)
+            }
+        }
+    }
+
     private fun mikuDirectory(): Path {
         System.getenv("KMEEXT_WECHAT_MIKU_THEME")?.let { return Path.of(it) }
         val samples = System.getenv("KMEEXT_KMEER_SAMPLES")

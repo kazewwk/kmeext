@@ -318,7 +318,7 @@ internal class Wechat3220Scene(
 
     private fun menu(names: List<String>) = NestedBounceView(activity).apply {
         setBackgroundColor(chrome)
-        val rows = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        val rows = LinearLayout(activity).apply { id = android.R.id.list; orientation = LinearLayout.VERTICAL }
         for ((index, name) in names.withIndex()) {
             rows.addView(menuRow(name, index), LinearLayout.LayoutParams(-1, dp(56)).apply {
                 if (index in setOf(1, 4, 7)) topMargin = dp(8)
