@@ -230,11 +230,9 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
     }
 
     fun groupTodo(styler: WindowStylers, panel: ViewGroup, theme: ThemeView) {
-        val fill = Background.Color(ThemeColor(qqChromeTint(theme)))
-        val base = qqSurfaceColor(fill, theme.dark)
         styler.background(panel, Background.None)
         panel.tree().filterIsInstance<TextView>().filter { it.text.isNotBlank() }.forEach {
-            styler.qqReadableText(it, theme.model.components.listItem?.titleColor, base)
+            styler.qqWallpaperTextWithShadow(it, theme.model.components.listItem?.titleColor)
         }
     }
 
@@ -283,7 +281,9 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
                 val originalFilter = image.colorFilter
                 image.imageTintList = null
                 image.clearColorFilter()
-                titleImages.override(image, QqGlyphDrawable(artwork, minOf(bounds.width(), bounds.height())), true)
+                val plateContrast = if (module == "breeze" && key.startsWith("titleBar.back")) 8.0 else 5.2
+                titleImages.override(image, QqGlyphDrawable(artwork, minOf(bounds.width(), bounds.height()),
+                    correctPlate = true, plateContrast = plateContrast), true)
                 styler.onVisualRestore(image, "qq:chat-action") {
                     titleImages.restore(it)
                     val restored = it as ImageView

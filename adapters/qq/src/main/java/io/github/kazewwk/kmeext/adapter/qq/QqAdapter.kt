@@ -273,12 +273,15 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         val surfaces = if (tab == null) binding.transparentViews
             else binding.transparentViews + listOfNotNull(tab, tab.qqNativeTabBacking())
         // The Kmeer preset defines an absolute spacer. Keep the engine from also adding headerHeight.
+        val kmeerChat = page == "chat" &&
+            (theme?.model?.layout?.get("chat")?.kmeerModule ?: theme?.model?.layout?.get("main")?.kmeerModule) != null
         val list = binding.listContainer.takeUnless { page == "main" || theme?.qqLayoutPreset(page) != null }
         val kmeerHome = page == "main" && theme?.model?.layout?.get("main")?.kmeerModule != null
         val drawerMount = if (page == "drawer" && theme?.qqDrawerModule() in QQ_REPLACEMENT_DRAWERS &&
             ctx.features.allows(Feature.LAYOUT) && allowsWallpaper(activity)) signal.drawer?.qqDrawerMount()?.findViewWithTag<QqKmeerDrawerView>("kmeext-drawer")?.wallpaperHost else null
         return binding.copy(
             listContainer = list.takeIf { drawerMount == null },
+            ownsListFade = kmeerChat,
             headerContainer = binding.headerContainer.takeUnless { kmeerHome || drawerMount != null },
             backgroundContainer = drawerMount ?: binding.backgroundContainer,
             transparentViews = if (drawerMount != null) emptyList() else surfaces,
@@ -315,6 +318,33 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         bootstrap.apply(activity, "chat", signals)
         chatLab.apply(activity, signals)
         bubbles.rebindVisible(signals.chatList)
+        val theme = ctx.theme(activity) ?: return
+        if ((theme.model.layout["chat"]?.kmeerModule ?: theme.model.layout["main"]?.kmeerModule) == null) return
+        val list = signals.chatList ?: return
+        ctx.style(activity, Feature.COMPONENTS) { styler ->
+            val observer = list.viewTreeObserver
+            val refresh = Runnable(styler::refreshTextContrast)
+            val scroll = ViewTreeObserver.OnScrollChangedListener {
+                list.removeCallbacks(refresh)
+                list.postDelayed(refresh, 100)
+            }
+            val firstDraw = object : ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    if (list.isLayoutRequested) return true
+                    list.viewTreeObserver.removeOnPreDrawListener(this)
+                    refresh.run()
+                    return true
+                }
+            }
+            observer.addOnPreDrawListener(firstDraw)
+            observer.addOnScrollChangedListener(scroll)
+            styler.onVisualRestore(list, "qq:chat-text-scroll") {
+                it.removeCallbacks(refresh)
+                val activeObserver = if (observer.isAlive) observer else it.viewTreeObserver
+                activeObserver.removeOnScrollChangedListener(scroll)
+                activeObserver.removeOnPreDrawListener(firstDraw)
+            }
+        }
     }
 
     fun allowsWallpaper(activity: Activity): Boolean =

@@ -348,7 +348,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
                             it.bars.restore(inputBar, signals.edit, signals.send)
                             // The default Flower and Sweet row shows only chat_edit_bg behind the editor and send button.
                             val rowArtwork = inputStyle?.background?.takeUnless { sharedField } ?: Background.None
-                            it.chatInputBackground(inputBar, rowArtwork, darkSurface)
+                            it.chatInputBackground(inputBar, rowArtwork, darkSurface, opaque = chatModule == "scarlet")
                         }
                     }
                     val shortcuts = signals.inputIcons
@@ -356,7 +356,9 @@ internal class QqChrome(private val runtime: QqRuntime) {
                         val nested = shortcuts.parents().any { it === inputBar }
                         val fill = inputStyle?.buttonsBackground ?: inputStyle?.background.takeUnless { nested }
                             ?: Background.None.takeIf { chatModule != null }
-                        if (fill != null) style(shortcuts, Feature.BAR) { it.chatInputBackground(shortcuts, fill, darkSurface) }
+                        if (fill != null) style(shortcuts, Feature.BAR) {
+                            it.chatInputBackground(shortcuts, fill, darkSurface, opaque = chatModule == "scarlet")
+                        }
                     }
                 } else if ((signals.edit?.visibleOnScreen() == true || signals.chatList?.visibleOnScreen() == true) &&
                     ctx.features.allows(Feature.BAR) &&
@@ -402,8 +404,8 @@ internal class QqChrome(private val runtime: QqRuntime) {
                         val text = field?.textColor ?: bar?.textColor ?: StateValue(ThemeColor(nativeText))
                         val hint = field?.hintColor ?: bar?.hintColor ?: StateValue(ThemeColor(nativeHint))
                         if (module != null) {
-                            styler.kmeerText(input, text, minimumRatio = 4.5)
-                            styler.kmeerText(input, hint, hint = true, minimumRatio = 4.5)
+                            styler.kmeerText(input, text, minimumRatio = 5.0)
+                            styler.kmeerText(input, hint, hint = true, minimumRatio = 5.0)
                         } else {
                             styler.text(input, text)
                             styler.hint(input, hint, minimumRatio = 4.5)
@@ -607,7 +609,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
             else -> null
         }
         val bitmap = (fill as? Background.Image)?.src?.normal?.let { runtime.image(bar, it)?.bitmap }
-        val drawable = if (bitmap?.hasVisiblePixels() != false) styler.drawable(bar, fill) else null
+        val drawable = if (bitmap?.hasVisiblePixels() != false) styler.drawable(bar, fill, fitFixedRegions = true) else null
         if (darkSurface != null) {
             val darkDrawable = drawable?.apply {
                 colorFilter = LightingColorFilter(darkSurface, 0)
@@ -618,10 +620,18 @@ internal class QqChrome(private val runtime: QqRuntime) {
         } else styler.backgroundDrawable(bar, drawable ?: ColorDrawable(Color.TRANSPARENT))
     }
 
-    private fun WindowStylers.chatInputBackground(view: View, fill: Background, darkSurface: Int?, radius: Float = 0f) {
-        if (darkSurface != null && fill != Background.None) {
-            drawable(view, fill, radius)?.let { artwork ->
+    private fun WindowStylers.chatInputBackground(
+        view: View, fill: Background, darkSurface: Int?, radius: Float = 0f, opaque: Boolean = false,
+    ) {
+        if (opaque && darkSurface != null) {
+            background(view, Background.Color(ThemeColor(darkSurface)), radius, behindContent = true)
+            if (fill != Background.None) drawable(view, fill, radius, fitFixedRegions = true)?.let { artwork ->
                 artwork.colorFilter = LightingColorFilter(darkSurface, 0)
+                layerOnBackground(view, artwork, key = "qq:composerArtwork")
+            }
+        } else if (fill is Background.Image || fill is Background.Layers || darkSurface != null && fill != Background.None) {
+            drawable(view, fill, radius, fitFixedRegions = true)?.let { artwork ->
+                if (darkSurface != null) artwork.colorFilter = LightingColorFilter(darkSurface, 0)
                 backgroundDrawable(view, artwork)
             }
         } else background(view, fill, radius, behindContent = true)

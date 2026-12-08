@@ -84,7 +84,7 @@ class BubbleStyler @JvmOverloads internal constructor(
 
     /** Shared entry point for a Kmeer skin drawn inside the host's existing message layout. */
     fun applyKmeer(
-        view: View, self: Boolean, margins: Insets, usePressed: Boolean = false,
+        view: View, self: Boolean, margins: Insets, usePressed: Boolean = false, fitPatch: Boolean = false,
     ): Boolean {
         val set = theme.components.bubble ?: return false
         val skin = (if (self) set.self else set.peer) ?: return false
@@ -102,7 +102,7 @@ class BubbleStyler @JvmOverloads internal constructor(
         val normal = checkNotNull(matchGeometry(spec.fill, reference?.fill))
         val pressed = matchGeometry(spec.pressed, reference?.pressed).takeIf { usePressed }
         val mapped = withDarkPatch(spec.copy(fill = normal, pressed = pressed,
-            radiusDp = reference?.radiusDp ?: spec.radiusDp, kmeerMargin = styles.mapper.insets(margins)))
+            radiusDp = reference?.radiusDp ?: spec.radiusDp, kmeerMargin = styles.mapper.insets(margins), fitPatch = fitPatch))
         return styles.bubble(view, mapped, imageDim = skin.imageDim, preserveHostPadding = true)
     }
 

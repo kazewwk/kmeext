@@ -34,6 +34,7 @@ data class BubbleSpec(
     val pressed: BubbleFill? = null,
     val kmeerMargin: Insets? = null,
     val imageDim: Float = 0f,
+    val fitPatch: Boolean = false,
 )
 
 /** An installed NinePatch whose artwork comes from an authored Kmeer asset. */
@@ -52,7 +53,7 @@ class BubbleDrawableFactory(private val assets: RenderAssets) {
         val margins = spec.kmeerMargin
         val glass = ArrayList<GlassDrawable>(2)
         fun create(fill: BubbleFill): Drawable? = when (fill) {
-            is BubbleFill.Patch -> buildPatch(fill, metrics.widthPixels.takeIf { margins != null })?.apply {
+            is BubbleFill.Patch -> buildPatch(fill, metrics.widthPixels.takeIf { margins != null }, spec.fitPatch)?.apply {
                 if (margins != null && spec.imageDim > 0f && fill.darkBody == null) {
                     val channel = ((1f - spec.imageDim) * 255).roundToInt().coerceIn(0, 255)
                     colorFilter = LightingColorFilter(Color.rgb(channel, channel, channel), 0)
@@ -71,7 +72,7 @@ class BubbleDrawableFactory(private val assets: RenderAssets) {
         return Result(PaddingDrawable(drawable, padding), Rect(padding), glass)
     }
 
-    private fun buildPatch(fill: BubbleFill.Patch, screenWidth: Int?): Drawable? {
+    private fun buildPatch(fill: BubbleFill.Patch, screenWidth: Int?, fit: Boolean): Drawable? {
         val tier = screenWidth?.let(::kmeerBubbleTier)
         val preferred = if (fill.autoNinePatch) AssetTier.QHD else tier
         val ref = preferred?.let { fill.asset.copy(preferred = it) } ?: fill.asset
@@ -97,14 +98,15 @@ class BubbleDrawableFactory(private val assets: RenderAssets) {
                 var body: Drawable? = null
                 var originalArtwork: Drawable? = null
                 var paddingLimit: Rect? = null
-                val drawable = NinePatchFactory.createKmeer(bitmap, scale, fill.insetsPx, recolor) { image, guides ->
+                val drawable = NinePatchFactory.artwork(bitmap, false, fill.insetsPx, autoNinePatch = true, scale,
+                    hostPadding = true, fit, authored = assets.source.isKmeerArtwork(path), recolor) { image, guides ->
                     val authored = assets.bubbleArtwork(path, image, guides)
                     // With no authored clearance, keep the original envelope. This
                     // preserves the built-in asymmetric Flan bubble and its native anchor.
                     val crop = authored.transparentCrop.takeIf { guides.padding != Rect() }
-                    sticker = authored.stickerMask?.let { NinePatchFactory.stickerMask(it, guides, scale, crop) }
-                    body = authored.bodyMask?.let { NinePatchFactory.stickerMask(it, guides, scale, crop) }
-                    if (body != null && recolor != null) originalArtwork = NinePatchFactory.stickerMask(image, guides, scale, crop)
+                    sticker = authored.stickerMask?.let { NinePatchFactory.stickerMask(it, guides, scale, crop, fit) }
+                    body = authored.bodyMask?.let { NinePatchFactory.stickerMask(it, guides, scale, crop, fit) }
+                    if (body != null && recolor != null) originalArtwork = NinePatchFactory.stickerMask(image, guides, scale, crop, fit)
                     (body ?: sticker)?.let { mask ->
                         val densityScale = mask.intrinsicWidth.toFloat() / (crop?.width() ?: image.width)
                         val padding = guides.padding
@@ -115,8 +117,7 @@ class BubbleDrawableFactory(private val assets: RenderAssets) {
                     crop
                 }
                 if (drawable != null && (sticker != null || body != null)) {
-                    val tagged = if (assets.source.isKmeerArtwork(path)) KmeerAuthorBubblePatch(drawable) else drawable
-                    AuthoredBubblePatch(tagged, sticker, body, paddingLimit, originalArtwork)
+                    AuthoredBubblePatch(drawable, sticker, body, paddingLimit, originalArtwork)
                 } else drawable
             }
         }

@@ -93,7 +93,8 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean, val st
     data class MessageRow(val row: ViewGroup, val bubble: ViewGroup, val text: TextView, val self: Boolean,
         val member: Boolean, val nativeSkin: Boolean = true, val avatarSlot: View? = null, val photo: Boolean = false)
     var chatViewport: ViewGroup? = null
-    var systemTip: TextView? = null
+    val systemTips = mutableListOf<TextView>()
+    val systemTip: TextView? get() = systemTips.firstOrNull()
     var todo: ChatNotificationScrollLayout? = null
     var todoOpened = false
 
@@ -583,11 +584,12 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean, val st
         }
         chatViewport = messagesViewport
         body.put(messagesViewport)
-        val rows = if (stress) object : LinearLayout(activity) {
+        // The real RecyclerView measures message children without a height cap in its scroll axis.
+        val rows = object : LinearLayout(activity) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
             }
-        } else LinearLayout(activity)
+        }
         val canvas = rows.apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(14), 0, 0)
@@ -596,11 +598,12 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean, val st
         val tip = text("今天 09:36 · 对方撤回了一条消息", 12f, if (fidelity) ink else muted).apply {
             gravity = Gravity.CENTER
         }
-        systemTip = tip
+        systemTips += tip
         canvas.addView(tip, LinearLayout.LayoutParams(-1, dp(if (fidelity) 35 else 44)))
         if (stress) {
-            canvas.addView(text(PressureContent.system, 12f, muted).apply { gravity = Gravity.CENTER },
-                LinearLayout.LayoutParams(-1, dp(28)))
+            val pressureTip = text(PressureContent.system, 12f, muted).apply { gravity = Gravity.CENTER }
+            systemTips += pressureTip
+            canvas.addView(pressureTip, LinearLayout.LayoutParams(-1, dp(28)))
             message(canvas, PressureContent.emoji, 168, true, role = "emoji")
             message(canvas, "引用回复", 228, false, role = "quote", detail = PressureContent.quote)
             message(canvas, PressureContent.file, 235, true, role = "file")
@@ -753,8 +756,8 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean, val st
         messages += MessageRow(row, bubble, label, self, member = false, nativeSkin = skin, avatarSlot = frame, photo = image)
     }
 
-    private fun mapPreview(width: Int): ImageView {
-        val bitmap = android.graphics.Bitmap.createBitmap(dp(width), dp(49), android.graphics.Bitmap.Config.ARGB_8888)
+    private fun mapPreview(width: Int, height: Int = 49): ImageView {
+        val bitmap = android.graphics.Bitmap.createBitmap(dp(width), dp(height), android.graphics.Bitmap.Config.ARGB_8888)
         val canvas = android.graphics.Canvas(bitmap)
         val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
         val x = bitmap.width.toFloat()
@@ -809,7 +812,12 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean, val st
             val card = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(label, LinearLayout.LayoutParams(-1, -2))
-                addView(text(detail, 12f, muted), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+                val description = if (role == "quote") AIOReplyTextView(activity).apply {
+                    text = detail
+                    textSize = 12f
+                    setTextColor(muted)
+                } else text(detail, 12f, muted)
+                addView(description, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
             }
             bubble.put(card, height = -2)
         }
@@ -827,7 +835,7 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean, val st
         if (role != "text") label.contentDescription = role
         if (role == "image") {
             label.visibility = View.GONE
-            bubble.put(avatar(4), height = 84)
+            bubble.put(mapPreview(width - 18, 84), height = 84)
         }
         if (member) {
             label.setPadding(dp(9), 0, dp(9), 0)
@@ -843,7 +851,8 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean, val st
         row.put(bubble, width, if (member) 49 else -2, top = if (self) 7 else 19,
             start = if (self) 0 else 62, end = if (self) 62 else 0,
             gravity = if (self) Gravity.END else Gravity.START)
-        messages += MessageRow(row, bubble, label, self, member)
+        val photo = role == "image"
+        messages += MessageRow(row, bubble, label, self, member, nativeSkin = !photo && role != "file", photo = photo)
     }
 
     private fun text(value: String, size: Float, color: Int = ink) = TextView(activity).apply {

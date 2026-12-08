@@ -125,6 +125,8 @@ class WindowStylers internal constructor(
                   minimumRatio: Double? = null) =
         visuals.kmeerText(view, color, hint, onBubble, minimumRatio)
 
+    fun refreshTextContrast() = visuals.refreshTextContrast()
+
     var hasScene: Boolean = false
         internal set
     internal var wechatBackdrop: ViewGroup? = null
@@ -237,7 +239,7 @@ class WindowStylers internal constructor(
     }
 
     /** Paint artwork on top of a bar fill while retaining its restore lifecycle. */
-    fun layerOnBackground(view: View, artwork: Drawable) {
+    fun layerOnBackground(view: View, artwork: Drawable, key: String = "layeredBackground") {
         val original = view.background
         if (original == null) {
             backgroundDrawable(view, artwork)
@@ -246,7 +248,7 @@ class WindowStylers internal constructor(
         val combined = android.graphics.drawable.LayerDrawable(arrayOf(original, artwork))
         combined.paddingMode = android.graphics.drawable.LayerDrawable.PADDING_MODE_STACK
         val installed = InstalledVisualBackground.isInstalled(view)
-        visuals.remember(view, "layeredBackground") {
+        visuals.remember(view, key) {
             if (it.background === combined) {
                 TransparencyController.setVisualBackground(it, original)
                 if (installed) InstalledVisualBackground.mark(it, original)
