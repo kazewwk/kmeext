@@ -1160,11 +1160,9 @@ private class WechatWallpaperAssets(
     private val onReady: () -> Unit,
 ) : AssetSource by source {
     private data class Geometry(val size: Long, val variant: String? = null)
-    private data class Crop(val path: String, val minimumRows: Int)
-
     private val loader = BitmapLoader.forContext(context, source)
-    private val geometry = mutableMapOf<Crop, Geometry>()
-    private val pending = mutableSetOf<Crop>()
+    private val geometry = mutableMapOf<String, Geometry>()
+    private val pending = mutableSetOf<String>()
     private val variants = ConcurrentHashMap<String, ByteArray>()
 
     override fun exists(path: String) = variants.containsKey(path) || source.exists(path)
@@ -1189,10 +1187,7 @@ private class WechatWallpaperAssets(
                 val path = assets.path(spec.asset) ?: return layer
                 // The converter encodes Kmeer modes 0/1/4 as scroll plus a short-image anchor.
                 val canScroll = kmeer && spec.placement.scale == ScaleMode.SCROLL && spec.placement.shortImageAnchor != null
-                // Preserve part of the author's terminal matte when cutting all of it would
-                // enlarge the illustrated source beyond the visible image quality budget.
-                val crop = Crop(path, kotlin.math.ceil(height * .76).toInt())
-                val info = if (kmeer) geometry[crop] ?: prepare(crop) else null
+                val info = if (kmeer) geometry[path] ?: prepare(path) else null
                 val long = info?.size?.let { size ->
                     DecodeMath.height(size).toLong() * width > DecodeMath.width(size).toLong() * height
                 } == true
@@ -1204,74 +1199,46 @@ private class WechatWallpaperAssets(
         }
     }
 
-    private fun prepare(crop: Crop): Geometry? {
-        if (pending.add(crop)) RenderThreads.io.execute {
-            val info = runCatching { preparePicture(crop) }.getOrElse { Geometry(0) }
+    private fun prepare(path: String): Geometry? {
+        if (pending.add(path)) RenderThreads.io.execute {
+            val info = runCatching { preparePicture(path) }.getOrElse { Geometry(0) }
             RenderThreads.main.post {
-                geometry[crop] = info
-                pending.remove(crop)
+                geometry[path] = info
+                pending.remove(path)
                 if (info.size > 0) onReady()
             }
         }
         return null
     }
 
-    private fun preparePicture(crop: Crop): Geometry {
-        val path = crop.path
+    private fun preparePicture(path: String): Geometry {
         val size = loader.bounds(path) ?: return Geometry(0)
-        val sourceRows = DecodeMath.height(size)
-        if (sourceRows == crop.minimumRows) return Geometry(size)
-        val needsMatte = sourceRows < crop.minimumRows
-        val keep = if (needsMatte) 1f else {
-            val sample = loader.decode(path, 48, 120, FitMode.FIT) ?: return Geometry(size)
-            try { artworkRows(sample) } finally { sample.recycle() }
-        }
-        if (!needsMatte && keep == 1f) return Geometry(size)
+        val sample = loader.decode(path, 48, 120, FitMode.FIT) ?: return Geometry(size)
+        val hasMatte = try { artworkRows(sample) < sample.height } finally { sample.recycle() }
+        if (!hasMatte) return Geometry(size)
+
+        // Reframe the original artwork using its actual pixels. A preview is only a cheap
+        // way to screen for exports with an extended, flat footer.
         val bitmap = loader.decode(path, 0, 0, FitMode.NATIVE) ?: return Geometry(size)
         try {
-            val rows = maxOf((bitmap.height * keep).roundToInt(), crop.minimumRows).coerceAtMost(bitmap.height)
-            val cropped = if (needsMatte) extendWallpaperMatte(bitmap, crop.minimumRows)
-            else Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, rows)
+            val rows = artworkRows(bitmap)
+            if (rows == bitmap.height) return Geometry(size)
+            val artwork = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, rows)
             try {
                 val output = ByteArrayOutputStream()
-                if (!cropped.compress(Bitmap.CompressFormat.PNG, 100, output)) return Geometry(size)
-                val key = "wechat-artwork/${crop.minimumRows}/$path.png"
+                if (!artwork.compress(Bitmap.CompressFormat.PNG, 100, output)) return Geometry(size)
+                val key = "wechat-artwork/$path.png"
                 variants[key] = output.toByteArray()
-                return Geometry(DecodeMath.pack(cropped.width, cropped.height), key)
+                return Geometry(DecodeMath.pack(artwork.width, artwork.height), key)
             } finally {
-                if (cropped !== bitmap) cropped.recycle()
+                artwork.recycle()
             }
         } finally {
             bitmap.recycle()
         }
     }
 
-    private fun extendWallpaperMatte(image: Bitmap, height: Int): Bitmap {
-        val result = Bitmap.createBitmap(image.width, height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(result)
-        val top = (height - image.height) / 2
-        val bottom = top + image.height
-        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-        val width = image.width.toFloat()
-        canvas.drawBitmap(image, null, android.graphics.Rect(0, top, image.width, bottom), paint)
-        fun edge(row: Int, from: Int, to: Int, outer: Int, inner: Int) {
-            if (from >= to) return
-            val sample = android.graphics.Rect(0, row, image.width, row + 1)
-            val destination = android.graphics.Rect(0, from, image.width, to)
-            canvas.drawBitmap(image, sample, destination, null)
-            val color = image.getPixel(image.width / 2, row)
-            paint.shader = LinearGradient(0f, outer.toFloat(), 0f, inner.toFloat(),
-                color, color and 0x00ffffff, Shader.TileMode.CLAMP)
-            canvas.drawRect(0f, from.toFloat(), width, to.toFloat(), paint)
-            paint.shader = null
-        }
-        // Extend from the author's edge colors. Every original pixel still scales equally.
-        edge(0, 0, top, 0, top)
-        edge(image.height - 1, bottom, height, height, bottom)
-        return result
-    }
-
-    private fun artworkRows(bitmap: Bitmap): Float {
+    private fun artworkRows(bitmap: Bitmap): Int {
         val width = bitmap.width
         val height = bitmap.height
         val reference = bitmap.getPixel(width / 2, height - 1)
@@ -1286,7 +1253,7 @@ private class WechatWallpaperAssets(
             first--
         }
         // Require a substantial, uniform terminal region and a substantial illustrated area.
-        return if (first in height / 4..height * 3 / 4 && first > 0) first.toFloat() / height else 1f
+        return if (first in height / 4..height * 3 / 4 && first > 0) first else height
     }
 }
 

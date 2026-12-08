@@ -2,6 +2,9 @@ package io.github.kazewwk.kmeext.adapter.wechat
 
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
@@ -27,6 +30,7 @@ import io.github.kazewwk.kmeext.render.BackgroundLayerView
 import io.github.kazewwk.kmeext.engine.TransparencyController
 import io.github.kazewwk.kmeext.engine.BarStyler
 import java.util.concurrent.TimeUnit
+import io.github.kazewwk.kmeext.theme.BundleReader
 import io.github.kazewwk.kmeext.theme.BundleWriter
 import io.github.kazewwk.kmeext.theme.HostTarget
 import io.github.kazewwk.kmeext.visuallint.VisualNinePatchShadow
@@ -78,7 +82,7 @@ class WechatScreenshotTest {
         ShadowChoreographer.setPaused(true)
         val phase = System.getenv("KMEEXT_WECHAT_SHOT_PHASE")
         assumeNotNull(phase)
-        return requireNotNull(phase).also { require(it in setOf("before", "after", "after-r2", "after-r3", "after-r4", "after-r6", "after-r7")) }
+        return requireNotNull(phase).also { require(it in setOf("before", "after", "after-r2", "after-r3", "after-r4", "after-r6", "after-r7", "after-r8")) }
     }
 
     @Test fun sakura() = render("sakura", "kmeext.sub.sakura")
@@ -314,6 +318,73 @@ class WechatScreenshotTest {
                 changes[0] > changes[1] && changes[1] > changes[2] && changes[2] <= 3)
         } finally {
             bitmap.recycle()
+        }
+    }
+
+    @Config(shadows = [WechatWallpaperFdShadow::class])
+    @Test fun r8LightWallpaperMatchesTheAuthorsArtwork() {
+        assumeTrue(phase() == "after-r8")
+        val miku = mikuDirectory()
+        val installed = bundle(miku.fileName.toString(), "miku-r8-wallpaper", miku)
+        scene("main", dark = false) { scene, window, decor ->
+            window.publish(installed)
+            settleArtwork(decor)
+            val image = BundleReader.open(installed.toPath()).use { bundle ->
+                val main = bundle.view(HostTarget.WECHAT).model.surface("main").background as Background.Layers
+                val artwork = main.layers.filterIsInstance<Background.Image>().single()
+                val path = requireNotNull(artwork.src.normal?.select(decor.width))
+                val bytes = bundle.readAsset(path)
+                requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+            }
+
+            val actual = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+            val reference = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+            try {
+                val matte = image.getPixel(image.width / 2, image.height - 1)
+                val line = IntArray(image.width)
+                val lastPaintedRow = (image.height - 1 downTo 0).first { y ->
+                    image.getPixels(line, 0, image.width, 0, y, image.width, 1)
+                    line.any { it != matte }
+                }
+                val height = lastPaintedRow + 1
+                val scale = maxOf(decor.width.toFloat() / image.width, decor.height.toFloat() / height)
+                val dx = (decor.width - image.width * scale) / 2f
+                val dy = (decor.height - height * scale) / 2f
+                Canvas(reference).drawBitmap(image, Rect(0, 0, image.width, height),
+                    RectF(dx, dy, dx + image.width * scale, dy + height * scale), Paint(Paint.FILTER_BITMAP_FLAG))
+                decor.draw(Canvas(actual))
+                val last = scene.conversationRows.last()
+                val top = windowTop(last) + last.height + scene.dp(4)
+                val bottom = windowTop(scene.tabs) - scene.dp(4)
+                fun statistics(bitmap: Bitmap): Pair<List<Double>, Double> {
+                    val sums = DoubleArray(3)
+                    val squares = DoubleArray(3)
+                    var count = 0
+                    for (y in top until bottom step 4) for (x in 0 until bitmap.width step 4) {
+                        val pixel = bitmap.getPixel(x, y)
+                        val channels = intArrayOf(Color.red(pixel), Color.green(pixel), Color.blue(pixel))
+                        for ((index, channel) in channels.withIndex()) {
+                            sums[index] += channel.toDouble()
+                            squares[index] += (channel * channel).toDouble()
+                        }
+                        count++
+                    }
+                    assertTrue("The list must expose a wallpaper sample", count > 0)
+                    val means = sums.map { it / count }
+                    return means to squares.indices.sumOf { squares[it] / count - means[it] * means[it] } / 3
+                }
+                val (actualMean, variance) = statistics(actual)
+                val (referenceMean) = statistics(reference)
+                println("W8 light wallpaper variance $variance, mean $actualMean, source mean $referenceMean")
+                assertTrue("The opening below the list must contain the illustration", variance > 150)
+                for (channel in actualMean.indices) {
+                    assertEquals("Light wallpaper must keep the source color", referenceMean[channel], actualMean[channel], 6.0)
+                }
+            } finally {
+                image.recycle()
+                actual.recycle()
+                reference.recycle()
+            }
         }
     }
 
@@ -996,17 +1067,20 @@ class WechatScreenshotTest {
         decor.viewTreeObserver.dispatchOnPreDraw()
     }
 
-    private fun snapshot(
-        decor: ViewGroup, name: String, height: Int? = null, bottomOnly: Boolean = false, r4: Boolean = false,
-        subdirectory: String? = null,
-    ) {
+    private fun settleArtwork(decor: ViewGroup) {
         frame(decor)
         repeat(3) {
-            // Image surfaces and particle sprites decode on the renderer's single FIFO worker.
             RenderThreads.io.submit {}.get(30, TimeUnit.SECONDS)
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(350))
             frame(decor)
         }
+    }
+
+    private fun snapshot(
+        decor: ViewGroup, name: String, height: Int? = null, bottomOnly: Boolean = false, r4: Boolean = false,
+        subdirectory: String? = null,
+    ) {
+        settleArtwork(decor)
         val bitmap = Bitmap.createBitmap(decor.width, height ?: decor.height, Bitmap.Config.ARGB_8888)
         try {
             val canvas = Canvas(bitmap)
