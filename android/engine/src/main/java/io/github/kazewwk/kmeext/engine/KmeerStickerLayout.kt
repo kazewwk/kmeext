@@ -229,9 +229,12 @@ internal class KmeerStickerLayout(private val styles: VisualStyles) {
         val layout = textView?.takeUnless { it.compoundDrawables.any { icon -> icon != null } }?.layout
         val width = view.width
         val height = view.height
+        val hostPainter = if (layout == null && view !is TextView) HostGlyphPainter.forView(view) else null
+        var inkOnly = layout != null
         val ink = glyph.read(width, height) { canvas ->
             if (layout == null) {
-                view.draw(canvas)
+                inkOnly = hostPainter?.paintOpaque(view, canvas) == true
+                if (!inkOnly) view.draw(canvas)
             } else {
                 val prior = android.graphics.Paint(layout.paint)
                 try {
@@ -245,7 +248,7 @@ internal class KmeerStickerLayout(private val styles: VisualStyles) {
                 }
             }
         }
-        val fill = if (layout == null) view.background?.let { drawable -> backdrop.read(width, height, drawable::draw) }
+        val fill = if (!inkOnly) view.background?.let { drawable -> backdrop.read(width, height, drawable::draw) }
             else null
         val regions = ArrayList<Rect>()
         var line: Rect? = null
@@ -288,7 +291,27 @@ internal class KmeerStickerLayout(private val styles: VisualStyles) {
     }
 }
 
-internal class HostGlyphPainter private constructor(private val draw: java.lang.reflect.Method) {
+internal class HostGlyphPainter private constructor(
+    private val draw: java.lang.reflect.Method,
+    private val getColor: java.lang.reflect.Method?,
+    private val setColor: java.lang.reflect.Method?,
+    private val getColors: java.lang.reflect.Method?,
+    private val setColors: java.lang.reflect.Method?,
+) {
+    fun paintOpaque(view: View, canvas: Canvas): Boolean {
+        val setter = setColor ?: return paint(view, canvas)
+        return runCatching {
+            val original = getColor?.invoke(view) as? Int ?: return paint(view, canvas)
+            val colors = if (setColors != null) getColors?.invoke(view) else null
+            setter.invoke(view, Color.WHITE)
+            try {
+                paint(view, canvas)
+            } finally {
+                if (colors != null) setColors?.invoke(view, colors) else setter.invoke(view, original)
+            }
+        }.getOrDefault(false)
+    }
+
     fun paint(view: View, canvas: Canvas): Boolean {
         val save = canvas.save()
         try {
@@ -306,7 +329,13 @@ internal class HostGlyphPainter private constructor(private val draw: java.lang.
             generateSequence(view.javaClass as Class<*>) { it.superclass }.takeWhile { it != View::class.java }
                 .firstNotNullOfOrNull { type ->
                     runCatching { type.getDeclaredMethod("onDraw", Canvas::class.java).apply { isAccessible = true } }
-                        .getOrNull()?.let(::HostGlyphPainter)
+                        .getOrNull()?.let { draw ->
+                            fun method(name: String, vararg parameters: Class<*>) =
+                                runCatching { view.javaClass.getMethod(name, *parameters) }.getOrNull()
+                            HostGlyphPainter(draw, method("getCurrentTextColor"),
+                                method("setTextColor", Int::class.javaPrimitiveType!!),
+                                method("getTextColors"), method("setTextColor", android.content.res.ColorStateList::class.java))
+                        }
                 }
         }
     }

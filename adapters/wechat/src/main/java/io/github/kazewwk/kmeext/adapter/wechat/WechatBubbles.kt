@@ -371,16 +371,17 @@ internal class WechatBubbles(
                 val bounds = Rect(location[0], location[1], location[0] + bubble.width, location[1] + bubble.height)
                 val state = drawable.state.contentHashCode()
                 val backdrop = styler.bubbleBackdropStamp()
-                val changed = inkLayoutChanged || bounds != previous || state != previousState || backdrop != previousBackdrop
-                if (changed) {
+                val geometryChanged = inkLayoutChanged || bounds.width() != previous?.width() ||
+                    bounds.height() != previous?.height() || state != previousState
+                if (styler.avoidKmeerSticker(bubble, labels, remeasureInk = geometryChanged)) return@OnPreDrawListener false
+                align?.invoke()
+                if (geometryChanged || bounds != previous || backdrop != previousBackdrop) {
                     inkLayoutChanged = false
                     previous = bounds
                     previousState = state
                     previousBackdrop = backdrop
                     apply.forEach { it() }
                 }
-                if (styler.avoidKmeerSticker(bubble, labels, remeasureInk = changed)) return@OnPreDrawListener false
-                align?.invoke()
             }
             true
         }
