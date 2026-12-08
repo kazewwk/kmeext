@@ -357,6 +357,7 @@ class WindowDecorator internal constructor(
     private var touch: TouchEffects? = null
     private var burst: TouchEffectLayer? = null
     private var wallpaper: ParallaxWallpaperView? = null
+    private var wallpaperScene: BackgroundLayerView? = null
     private var particleSpecs = emptyList<Pair<ParticleLayer, ParticleSpec>>()
     private val particles = mutableListOf<ParticleLayerView>()
     private var decorationSpecs = emptyMap<ParticleLayer, List<DecorationSpec>>()
@@ -522,14 +523,26 @@ class WindowDecorator internal constructor(
                 surface.liveWallpaper != false && gate.allows(Feature.BACKGROUND) && mode != TransparencyController.Mode.OFF
             }
             ?.let(mapper::wallpaper)
-        if (live != wallpaperSpec || wallpaper?.parent?.let { it !== if (overlay) overlayBackground else back } == true) {
+        if (live != wallpaperSpec) {
+            wallpaperScene?.setAdaptiveParallax(null)
             wallpaper?.let { it.release(); (it.parent as? ViewGroup)?.removeView(it) }
             wallpaperSpec = live
-            wallpaper = live?.let { spec ->
-                ParallaxWallpaperView(activity, renderAssets).also {
-                    it.setWallpaper(spec)
-                    (if (overlay) overlayBackground else back).addView(it, full())
-                }
+            wallpaper = live?.let { spec -> ParallaxWallpaperView(activity, renderAssets).also { it.setWallpaper(spec) } }
+        }
+        val adaptiveScene = activeScene?.takeIf {
+            !overlay && wallpaper != null && it.spec.adaptiveDarkening == WallpaperDarkening.Limits.ADJACENT_TO_DARK_SURFACE
+        }?.view
+        if (wallpaperScene !== adaptiveScene) {
+            wallpaperScene?.setAdaptiveParallax(null)
+            wallpaperScene = adaptiveScene
+        }
+        if (adaptiveScene != null) {
+            adaptiveScene.setAdaptiveParallax(wallpaper)
+        } else {
+            val target = if (overlay) overlayBackground else back
+            wallpaper?.takeUnless { it.parent === target }?.let {
+                (it.parent as? ViewGroup)?.removeView(it)
+                target.addView(it, full())
             }
         }
 
@@ -622,6 +635,8 @@ class WindowDecorator internal constructor(
                 if (current.scroll != signals.scroll) bindScroll(current.scroll)
                 if (listensForInput && current.chatInput !== signals.chatInput) bindInput(current.chatInput)
                 signals = current
+                activeScene?.takeIf { it.spec.adaptiveDarkening == WallpaperDarkening.Limits.ADJACENT_TO_DARK_SURFACE }
+                    ?.view?.setDarkeningList(current.listContainer)
             }
         }
         if (gate.allows(Feature.BAR)) applySystemBars(activity.window, surface, model)
@@ -812,8 +827,10 @@ class WindowDecorator internal constructor(
     }
 
     private fun BackgroundLayer.withWallpaperDim(dim: Float?): BackgroundLayer {
-        val adaptive = wechat && theme?.dark == true
-        return copy(wallpaperDim = if (adaptive) 0f else dim ?: 0f, adaptiveDarkening = adaptive)
+        val limits = if (!wechat || theme?.dark != true) null
+        else if (page.key in setOf("main", "contacts", "discover", "profile")) WallpaperDarkening.Limits.ADJACENT_TO_DARK_SURFACE
+        else WallpaperDarkening.Limits.STANDARD
+        return copy(wallpaperDim = if (limits != null) 0f else dim ?: 0f, adaptiveDarkening = limits)
     }
 
     private fun scene(key: String, value: Background?, dim: Float?, overlay: Boolean): Scene? {
@@ -822,7 +839,9 @@ class WindowDecorator internal constructor(
         val layer = mapped.withWallpaperDim(dim)
         val previous = scenes[key]
         if (previous != null && previous.spec == layer && previous.overlay == overlay) {
-            if (layer.adaptiveDarkening && key == "main") previous.view.setDarkeningList(signals.listContainer)
+            if (layer.adaptiveDarkening == WallpaperDarkening.Limits.ADJACENT_TO_DARK_SURFACE) {
+                previous.view.setDarkeningList(signals.listContainer)
+            }
             return previous
         }
         previous?.let(::dispose)
@@ -841,7 +860,9 @@ class WindowDecorator internal constructor(
         init {
             view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             view.setBackgroundLayer(spec)
-            if (spec.adaptiveDarkening && page.key == "main") view.setDarkeningList(signals.listContainer)
+            if (spec.adaptiveDarkening == WallpaperDarkening.Limits.ADJACENT_TO_DARK_SURFACE) {
+                view.setDarkeningList(signals.listContainer)
+            }
             view.setScrollProgress(progress)
             val host = if (overlay) overlayBackground else back
             host.addView(view, index.coerceAtMost(host.childCount), full())
@@ -905,7 +926,10 @@ class WindowDecorator internal constructor(
 
     private fun setScrollProgress(value: Float) {
         progress = if (value.isFinite()) value.coerceIn(0f, 1f) else 0f
-        activeScene?.view?.setScrollProgress(progress)
+        activeScene?.view?.let {
+            it.setScrollProgress(progress)
+            it.refreshDarkeningOpening()
+        }
         specialScene?.view?.setScrollProgress(progress)
         wallpaper?.setScrollProgress(progress)
         decorations.values.forEach { it.setScrollProgress(progress) }
@@ -1065,6 +1089,8 @@ class WindowDecorator internal constructor(
     }
 
     private fun clearLayers() {
+        wallpaperScene?.setAdaptiveParallax(null)
+        wallpaperScene = null
         wallpaper?.let { it.release(); (it.parent as? ViewGroup)?.removeView(it) }
         wallpaper = null
         wallpaperSpec = null

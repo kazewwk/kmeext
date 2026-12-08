@@ -26,4 +26,24 @@ class WallpaperDarkeningTest {
         assertTrue(WallpaperDarkening.measure(patch, opacity).brightestArea <= 50)
         assertTrue(WallpaperDarkening.measure(patch, opacity - 1).brightestArea > 50)
     }
+
+    @Test fun adjacentSurfaceLimitDarkensAnOtherwiseAcceptableWallpaper() {
+        val gray = IntArray(1000) { 0xff464646.toInt() }
+        val limits = WallpaperDarkening.Limits.ADJACENT_TO_DARK_SURFACE
+        assertEquals(0, WallpaperDarkening.requiredAlpha(gray))
+        val opacity = WallpaperDarkening.requiredAlpha(gray, limits = limits)
+        assertTrue(WallpaperDarkening.measure(gray, opacity).within(limits))
+        assertTrue(WallpaperDarkening.measure(gray, opacity - 1).mean > 22)
+    }
+
+    @Test fun theExposedOpeningHasItsOwnBrightestTwoPercentLimit() {
+        val dark = 0xff181c21.toInt()
+        val pixels = IntArray(10_000) { if (it < 10) -1 else dark }
+        val opening = pixels.copyOf(1000)
+        val limits = WallpaperDarkening.Limits.ADJACENT_TO_DARK_SURFACE
+        assertEquals(0, WallpaperDarkening.requiredAlpha(pixels, limits = limits))
+        val opacity = WallpaperDarkening.requiredAlpha(pixels, opening, limits)
+        assertTrue(WallpaperDarkening.measure(opening, opacity).within(limits))
+        assertTrue(WallpaperDarkening.measure(opening, opacity - 1).brightestArea > 40)
+    }
 }

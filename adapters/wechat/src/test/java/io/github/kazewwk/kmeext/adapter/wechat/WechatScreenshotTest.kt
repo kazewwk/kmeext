@@ -22,6 +22,7 @@ import io.github.kazewwk.kmeext.engine.EngineSettings
 import io.github.kazewwk.kmeext.kmeer.KmeerConverter
 import io.github.kazewwk.kmeext.render.RenderThreads
 import io.github.kazewwk.kmeext.render.WallpaperDarkening
+import io.github.kazewwk.kmeext.render.wallpaperTailRow
 import io.github.kazewwk.kmeext.render.BackgroundLayerView
 import io.github.kazewwk.kmeext.engine.TransparencyController
 import io.github.kazewwk.kmeext.engine.BarStyler
@@ -77,7 +78,7 @@ class WechatScreenshotTest {
         ShadowChoreographer.setPaused(true)
         val phase = System.getenv("KMEEXT_WECHAT_SHOT_PHASE")
         assumeNotNull(phase)
-        return requireNotNull(phase).also { require(it in setOf("before", "after", "after-r2", "after-r3", "after-r4", "after-r6")) }
+        return requireNotNull(phase).also { require(it in setOf("before", "after", "after-r2", "after-r3", "after-r4", "after-r6", "after-r7")) }
     }
 
     @Test fun sakura() = render("sakura", "kmeext.sub.sakura")
@@ -214,6 +215,105 @@ class WechatScreenshotTest {
             } finally {
                 frame.recycle()
             }
+        }
+    }
+
+    @Config(shadows = [WechatWallpaperFdShadow::class])
+    @Test fun r7DarkListWallpaperAndTailFade() {
+        assumeTrue(phase() == "after-r7")
+        val miku = mikuDirectory()
+        val mikuBundle = bundle(miku.fileName.toString(), "miku-r7", miku)
+        val sakuraBundle = bundle("kmeext.sub.sakura", "sakura-r7")
+        for ((name, installed) in listOf("miku" to mikuBundle, "sakura" to sakuraBundle)) {
+            val pages = if (name == "miku") listOf("main", "contacts", "discover", "profile") else listOf("main")
+            for (page in pages) scene(page, dark = true) { scene, window, decor ->
+                window.publish(installed)
+                if (page in setOf("main", "contacts")) {
+                    snapshot(decor, "$page-$name-dark", subdirectory = "r7")
+                } else {
+                    repeat(3) {
+                        RenderThreads.io.submit {}.get(30, TimeUnit.SECONDS)
+                        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(350))
+                        frame(decor)
+                    }
+                }
+                val views = WechatViews { null }
+                val outer = requireNotNull(views.pageList(decor, page))
+                val list = views.scrollingList(outer) ?: outer
+                val row = requireNotNull(list.wallpaperTailRow())
+                val selected = window.selected()
+                val surface = wechatRowSurface(row, selected, selected, secondary = page != "main")
+                val edge = windowTop(row) + row.height - ((surface.inset?.bottom ?: 0f) *
+                    decor.resources.displayMetrics.density).toInt()
+                val limit = windowTop(scene.tabs) - scene.dp(4)
+                val view = requireNotNull(window.wallpaper() as? BackgroundLayerView)
+                val host = decor.tree().single { it.background?.javaClass?.simpleName == "WechatListEnd" }
+                verifyW7Wallpaper(name, page, decor, view, host, edge, limit, scene)
+                if (name == "miku" && page == "main") {
+                    val scroll = scene.dp(28)
+                    list.scrollTo(0, scroll)
+                    frame(decor)
+                    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+                    frame(decor)
+                    verifyW7Wallpaper(name, "$page after scrolling", decor, view, host, edge - scroll, limit, scene)
+                }
+            }
+        }
+    }
+
+    private fun verifyW7Wallpaper(
+        name: String, page: String, decor: View, wallpaper: BackgroundLayerView, host: View,
+        edge: Int, limit: Int, scene: Wechat3220Scene,
+    ) {
+        val limits = WallpaperDarkening.Limits.ADJACENT_TO_DARK_SURFACE
+        val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        fun measure(top: Int, bottom: Int): WallpaperDarkening.Lightness {
+            val pixels = ArrayList<Int>()
+            for (y in top until bottom step 3) for (x in 0 until bitmap.width step 3) {
+                pixels += bitmap.getPixel(x, y)
+            }
+            return WallpaperDarkening.measure(pixels.toIntArray())
+        }
+        fun difference(a: Int, b: Int): Int =
+            kotlin.math.abs(Color.red(a) - Color.red(b)) + kotlin.math.abs(Color.green(a) - Color.green(b)) +
+                kotlin.math.abs(Color.blue(a) - Color.blue(b))
+        try {
+            (wallpaper.parent as? View)?.background?.let { (it as? ColorDrawable)?.color }?.let(canvas::drawColor)
+                ?: canvas.drawColor(Color.BLACK)
+            wallpaper.drawForContrast(canvas)
+            val whole = measure(0, bitmap.height)
+            assertTrue("$name $page wallpaper must meet L* 22/40, was $whole", whole.mean > 0 && whole.within(limits))
+
+            canvas.drawColor(Color.BLACK)
+            decor.draw(canvas)
+            val opening = edge + scene.dp(24)
+            assertTrue("$name $page must expose a measurable opening", limit - opening > bitmap.height / 50)
+            val visible = measure(opening, limit)
+            println("W7 $name $page wallpaper $whole, below the transition $visible")
+            assertTrue("$name $page opening must meet L* 22/40, was $visible", visible.within(limits))
+
+            val xs = listOf(bitmap.width / 4, bitmap.width / 2, bitmap.width * 3 / 4)
+            val ys = listOf(edge + scene.dp(1), edge + scene.dp(12), edge + scene.dp(25))
+            val withFade = xs.map { x -> ys.map { y -> bitmap.getPixel(x, y) } }
+            val seam = xs.maxOf { x -> difference(bitmap.getPixel(x, edge - 1), bitmap.getPixel(x, edge)) }
+            assertTrue("$name $page must blend at the last row without a divider, RGB difference $seam", seam <= 8)
+            val background = host.background
+            try {
+                host.background = null
+                canvas.drawColor(Color.BLACK)
+                decor.draw(canvas)
+            } finally {
+                host.background = background
+            }
+            val changes = ys.indices.map { index ->
+                xs.indices.sumOf { x -> difference(withFade[x][index], bitmap.getPixel(xs[x], ys[index])) }
+            }
+            println("W7 $name $page fade samples at 1/12/25dp $changes")
+            assertTrue("$name $page row tint must taper into the wallpaper: $changes",
+                changes[0] > changes[1] && changes[1] > changes[2] && changes[2] <= 3)
+        } finally {
+            bitmap.recycle()
         }
     }
 

@@ -1,6 +1,7 @@
 package io.github.kazewwk.kmeext.adapter.wechat
 
 import android.view.Gravity
+import android.graphics.Canvas
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.GradientDrawable
@@ -22,7 +23,9 @@ import io.github.kazewwk.kmeext.theme.model.VisualState
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-internal fun WindowStylers.styleWechatRow(row: View, theme: ThemeView, geometry: ThemeView, secondary: Boolean = false): Int? {
+internal data class WechatRowSurface(val color: ThemeColor, val inset: Insets?)
+
+internal fun wechatRowSurface(row: View, theme: ThemeView, geometry: ThemeView, secondary: Boolean): WechatRowSurface {
     val model = theme.model
     val item = model.components.listItem
     val kmeer = geometry.model.usesKmeerWechatLayout()
@@ -44,7 +47,20 @@ internal fun WindowStylers.styleWechatRow(row: View, theme: ThemeView, geometry:
         quietConversation -> if (theme.dark) 240 else 242
         else -> minOf(if (theme.dark) 207 else 199, color.alpha)
     }
-    val fill = Background.Color(ThemeColor(color.argb and 0xffffff or (alpha shl 24)))
+    val inset = card?.inset?.let {
+        if (geometry.model.effects.particles.any { effect -> effect.preset == ParticlePreset.SAKURA }) {
+            it.copy(left = max(it.left, 16f), right = max(it.right, 16f))
+        } else it
+    } ?: if (card != null) Insets(16f, 4f, 16f, 4f) else null
+    return WechatRowSurface(ThemeColor(color.argb and 0xffffff or (alpha shl 24)), inset.takeUnless { secondary })
+}
+
+internal fun WindowStylers.styleWechatRow(row: View, theme: ThemeView, geometry: ThemeView, secondary: Boolean = false): Int? {
+    val kmeer = geometry.model.usesKmeerWechatLayout()
+    val model = theme.model
+    val item = model.components.listItem
+    val (color, inset) = wechatRowSurface(row, theme, geometry, secondary)
+    val fill = Background.Color(color)
     val pressed = item?.pressedColor?.normal ?: model.color("surfaceVariant")
     val background = if (pressed != null) Background.Stateful(StateValue(fill, Background.Color(pressed))) else fill
 
@@ -55,22 +71,24 @@ internal fun WindowStylers.styleWechatRow(row: View, theme: ThemeView, geometry:
         return fill.color.argb
     }
 
-    val inset = card?.inset?.let {
-        if (geometry.model.effects.particles.any { effect -> effect.preset == ParticlePreset.SAKURA }) {
-            it.copy(left = max(it.left, 16f), right = max(it.right, 16f))
-        } else it
-    } ?: if (card != null) Insets(16f, 4f, 16f, 4f) else null
     if (kmeer) {
         val rowFill = drawable(row, background) ?: return null
         val line = model.color("divider") ?: ThemeColor(if (theme.dark) 0x2affffff else 0x26000000)
-        val stacked = LayerDrawable(arrayOf(rowFill, ColorDrawable(line.argb))).apply {
+        val divider = if (theme.dark) {
+            object : ColorDrawable(line.argb) {
+                override fun draw(canvas: Canvas) {
+                    if (!row.continuesIntoWechatWallpaper()) super.draw(canvas)
+                }
+            }
+        } else ColorDrawable(line.argb)
+        val stacked = LayerDrawable(arrayOf(rowFill, divider)).apply {
             isAutoMirrored = true
             setLayerGravity(1, Gravity.BOTTOM or Gravity.FILL_HORIZONTAL)
             setLayerHeight(1, row.resources.displayMetrics.density.roundToInt().coerceAtLeast(1))
         }
         backgroundDrawable(row, stacked)
     } else {
-        background(row, background, (geometry.model.tokens.radius["card"] ?: 16f).takeIf { card != null } ?: 0f, inset)
+        background(row, background, (geometry.model.tokens.radius["card"] ?: 16f).takeIf { inset != null } ?: 0f, inset)
         if (inset != null) {
             val density = row.resources.displayMetrics.density
             val start = row.paddingStart

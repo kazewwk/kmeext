@@ -658,7 +658,7 @@ internal class WechatHooks(
         fun bindings() = listOf(
             views.title(decor, page), views.tabs(decor).takeIf { page in WechatRules.tabPages },
             views.footer(decor).takeIf { page == "chat" },
-            views.pageList(decor, page)?.let { views.scrollingList(it) ?: it }.takeIf { page == "main" || page == "chat" },
+            views.pageList(decor, page)?.let { views.scrollingList(it) ?: it }.takeIf { page in WechatRules.tabPages || page == "chat" },
         )
         var previous = bindings()
         val observer = decor.viewTreeObserver
@@ -820,7 +820,11 @@ internal class WechatHooks(
                 val token = theme.model.color("background") ?: theme.model.color("surface")
                 val fallback = if (theme.dark) 0xff22212a.toInt() else 0xfff3efed.toInt()
                 val tint = ColorUtils.setAlphaComponent(token?.argb ?: fallback, if (theme.dark) 180 else 135)
-                stylers.background(parent, wechatSecondaryListUnderlay(parent, tint))
+                if (theme.dark && list != null) {
+                    stylers.bindWechatListEnd(parent, list, theme, lightTheme() ?: theme, tint)
+                } else {
+                    stylers.background(parent, wechatSecondaryListUnderlay(parent, tint))
+                }
             }
             if (list != null) for (index in 0 until list.childCount) styleRow(list.getChildAt(index), page, stylers)
             if (page == "contacts") root.tree().firstOrNull {
@@ -836,6 +840,11 @@ internal class WechatHooks(
             }.forEach { list ->
                 if (page == "main" && stylers.hasScene) stylers.hideWechatListDivider(list)
                 for (index in 0 until list.childCount) styleRow(list.getChildAt(index), page, stylers)
+            }
+            if (page == "main" && theme?.dark == true && stylers.hasScene) {
+                val outer = views.pageList(root, page)
+                val list = outer?.let { views.scrollingList(it) ?: it }
+                if (list != null) stylers.bindWechatListEnd(list, list, theme, lightTheme() ?: theme)
             }
         }
     }

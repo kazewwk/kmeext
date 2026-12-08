@@ -9,21 +9,29 @@ object WallpaperDarkening {
         if (value <= .04045) value / 12.92 else ((value + .055) / 1.055).pow(2.4)
     }
 
-    fun requiredAlpha(pixels: IntArray, exposedRegion: IntArray = IntArray(0)): Int {
+    enum class Limits(val mean: Double, val brightestArea: Double) {
+        STANDARD(30.0, 50.0),
+        ADJACENT_TO_DARK_SURFACE(22.0, 40.0),
+    }
+
+    fun requiredAlpha(
+        pixels: IntArray, exposedRegion: IntArray = IntArray(0), limits: Limits = Limits.STANDARD,
+    ): Int {
         if (pixels.isEmpty()) return 0
         var lo = 0
         var hi = 255
         while (lo < hi) {
             val alpha = (lo + hi) / 2
-            val light = measure(pixels, alpha)
-            // The brightest 2% bounds the mean of every area covering 2% of the image or more.
-            if (light.mean <= 30.0 && light.brightestArea <= 50.0 && measure(exposedRegion, alpha).mean <= 30.0) hi = alpha
+            // Apply the brightest-2% limit to the visible opening as well as the whole frame.
+            if (measure(pixels, alpha).within(limits) && measure(exposedRegion, alpha).within(limits)) hi = alpha
             else lo = alpha + 1
         }
         return lo
     }
 
-    data class Lightness(val mean: Double, val brightestArea: Double)
+    data class Lightness(val mean: Double, val brightestArea: Double) {
+        fun within(limits: Limits): Boolean = mean <= limits.mean && brightestArea <= limits.brightestArea
+    }
 
     fun measure(pixels: IntArray, alpha: Int = 0): Lightness {
         if (pixels.isEmpty()) return Lightness(0.0, 0.0)
