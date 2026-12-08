@@ -74,7 +74,7 @@ internal class KmeerRenderReference(
         textSize = sp
         setTextColor(ink)
         gravity = Gravity.CENTER_VERTICAL
-        setSingleLine()
+        maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
     }
 

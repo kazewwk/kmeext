@@ -149,6 +149,31 @@ class KmeerRenderReferenceTest {
         }
     }
 
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun centeredReferenceLabelsPaintTheClockAndSearchText() {
+        fun assertPainted(label: TextView) {
+            val pixels = Bitmap.createBitmap(label.width, label.height, Bitmap.Config.ARGB_8888)
+            try {
+                val canvas = Canvas(pixels)
+                canvas.drawColor(Color.WHITE)
+                label.draw(canvas)
+                assertTrue("Expected visible glyphs inside the centered label " + label.text,
+                    (0 until pixels.height).any { y ->
+                        (0 until pixels.width).any { x -> Color.red(pixels.getPixel(x, y)) < 112 }
+                    })
+            } finally {
+                pixels.recycle()
+            }
+        }
+        render("scarlet") { page ->
+            assertPainted(page.viewport().tree().filterIsInstance<TextView>().first { it.text == "09:42" })
+        }
+        render("usagi") { page ->
+            assertPainted(page.tagged("kmeer-rabbit-search").tree().filterIsInstance<TextView>().first())
+        }
+    }
+
     @Test fun homeWallpaperModeFourHasABottomAnchorAndWhiteBacking() =
         render("hana", preferences = mapOf("home_main_bg_1.mode" to "4")) { page ->
             val wallpaper = page.tagged("kmeer-home-wallpaper") as FrameLayout
