@@ -169,6 +169,8 @@ internal class QqRuntime(private val adapter: QqAdapter) {
     private val colorHooks = QqColors.Hooks(this)
     private var loadAssets: QqAssets? = null
 
+    private data class ListPosition(val view: ViewGroup, val child: View?, val y: Int, val childY: Int, val scroll: Int)
+
     private class Watch(
         val decor: View,
         val listener: ViewTreeObserver.OnGlobalLayoutListener,
@@ -186,6 +188,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         var forced = false
         var twoLevelOpen = false
         var twoLevelCoversList = false
+        var listPosition: ListPosition? = null
     }
 
     fun install(context: EngineContext, results: FinderResults) {
@@ -398,6 +401,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
                     ctx.hooks.run(Feature.ADAPTATION) {
                         colorHooks.syncBlur(activity, signals)
                         bootstrap.syncHomeHeader(activity)
+                        refreshNavigationRows(activity, watch, signals)
                     }
                     if (watch.layoutPage == "chat") {
                         val imeVisible = signals.chatList?.rootWindowInsets.qqImeVisible()
@@ -416,6 +420,24 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         decor.viewTreeObserver.addOnGlobalLayoutListener(listener)
         decor.viewTreeObserver.addOnPreDrawListener(preDraw)
         schedule(activity)
+    }
+
+    private fun refreshNavigationRows(activity: Activity, watch: Watch, signals: QqViewSignals) {
+        val list = when (watch.layoutPage) {
+            "main" -> signals.homeList
+            "contacts" -> signals.contactsList ?: signals.contactsPager
+            else -> null
+        }
+        if (list !is ViewGroup || watch.theme?.model?.layout?.get("main")?.kmeerModule == null) {
+            watch.listPosition = null
+            return
+        }
+        val first = list.getChildAt(0)
+        val position = ListPosition(list, first, list.qqWindowY(), first?.qqWindowY() ?: 0, list.scrollY)
+        if (watch.listPosition == position) return
+        watch.listPosition = position
+        // A retained row can move over a different part of the wallpaper between adapter binds.
+        ctx.style(activity, Feature.COMPONENTS) { it.refreshTextContrast() }
     }
 
     private fun detach(activity: Activity) {

@@ -95,6 +95,7 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime, private val heade
     private inner class Binding(
         val plan: Plan, val layer: QqKmeerNavigationView, val native: List<NativeVisibility>,
         private val contactSpace: ContactSpace?,
+        val expandedByModule: MutableMap<String, Boolean>,
     ) {
         private val observer = layer.viewTreeObserver
         private val refresh = ViewTreeObserver.OnPreDrawListener {
@@ -171,10 +172,11 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime, private val heade
             refreshUnread(existing)
             return
         }
-        val reopen = existing?.let {
-            it.layer.menuExpanded && it.plan.host === host && it.plan.bar === bar && it.plan.page == page &&
-                it.plan.module == module && it.plan.miniAppsUnderlay == underlay
-        } == true
+        val expandedByModule = existing?.takeIf {
+            it.plan.host === host && it.plan.bar === bar && it.plan.page == page && it.plan.miniAppsUnderlay == underlay
+        }?.let {
+            it.expandedByModule.also { state -> state[it.plan.module] = it.layer.menuExpanded }
+        } ?: mutableMapOf()
         removeKmeer(activity)
 
         var pending: QqKmeerNavigationView? = null
@@ -213,14 +215,14 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime, private val heade
                 View.MeasureSpec.makeMeasureSpec(plan.height, View.MeasureSpec.EXACTLY))
             view.layout(0, 0, plan.width, plan.height)
             check(view.isAttachedToWindow && view.width == plan.width && view.height == plan.height)
-            val binding = Binding(plan, view, originals, contactSpace)
+            val binding = Binding(plan, view, originals, contactSpace, expandedByModule)
             bindings[activity] = binding
             pending = null
             QqRetainedTabs.retain(bar)
             originals.forEach(NativeVisibility::hide)
             contactSpace?.reclaim()
             binding.watchUnread()
-            if (reopen) view.setExpanded(true, animate = false)
+            if (expandedByModule[module] == true) view.setExpanded(true, animate = false)
         }.onFailure {
             pending?.takeIf { it.parent === host }?.let(host::removeView)
             failOpen(activity, "navigation layout")

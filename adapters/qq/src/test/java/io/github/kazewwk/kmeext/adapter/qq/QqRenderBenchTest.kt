@@ -939,6 +939,39 @@ class QqRenderBenchTest {
         }
     }
 
+    @Test fun expandedMenuSurvivesThemeAndNightRoundTrips() = withThemes { loaded ->
+        val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
+        val scarlet = resolver.resolve("kmeer.compat.scarlet")
+        val tea = resolver.resolve("kmeer.compat.ocha")
+        Host(temp.root, scarlet, stillFrames = true).use { host ->
+            host.show("home", false)
+            host.awaitArtwork()
+            val content = host.activity.findViewById<View>(android.R.id.content)
+            fun menu() = content.renderedTree().filterIsInstance<QqKmeerNavigationView>().single()
+            checkNotNull(content.control("展开快捷导航")).performClick()
+            host.awaitNavigation()
+            assertTrue(menu().menuExpanded)
+
+            host.mode(true)
+            assertTrue(menu().menuExpanded)
+            host.publish(tea)
+            host.awaitArtwork()
+            assertFalse(menu().menuExpanded)
+            host.publish(scarlet)
+            host.awaitArtwork()
+            assertTrue(menu().menuExpanded)
+            host.mode(false)
+            assertTrue(menu().menuExpanded)
+
+            checkNotNull(content.control("收起快捷导航")).performClick()
+            host.awaitNavigation()
+            host.publish(tea)
+            host.publish(scarlet)
+            host.awaitArtwork()
+            assertFalse(menu().menuExpanded)
+        }
+    }
+
     @Test fun floatingChannelMatchesTheOtherMenuControlsN4c() = withThemes { loaded ->
         val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
         Host(temp.root, resolver.resolve("kmeer.compat.hana")).use { host ->

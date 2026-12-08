@@ -542,10 +542,10 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
         val protectText = page == "main" || page == "contacts" || page == "secondary"
         if (hasFade && (current?.effect?.top != fadeTop || current.effect.bottom != fadeBottom ||
                 current.effect.kmeer != kmeerChat || (current.edges != null) != protectText)) {
-            current?.edges?.restore(list)
+            current?.edges?.close(list)
             val effect = QqListFade(fadeTop, fadeBottom, kmeerChat)
             fades[list] = FadeBinding(effect,
-                current?.originalWillNotDraw ?: list.willNotDraw(), QqNavFadeEdges().takeIf { protectText })
+                current?.originalWillNotDraw ?: list.willNotDraw(), if (protectText) QqNavFadeEdges(list) else null)
             list.setTag(ListFadeGeometry.QQ_TAG, effect)
             // A transparent QQ list can skip View.draw and go straight to dispatchDraw.
             list.setWillNotDraw(false)
@@ -567,7 +567,7 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
     private fun restoreFade(view: View) {
         val binding = fades.remove(view) ?: return
         view.setTag(ListFadeGeometry.QQ_TAG, null)
-        binding.edges?.restore(view)
+        binding.edges?.close(view)
         view.setWillNotDraw(binding.originalWillNotDraw)
         view.invalidate()
     }
@@ -845,20 +845,34 @@ internal class QqViewGeometry(view: View) {
 }
 
 /** Leave complete navigation labels readable and trim partial lines at the viewport edges. */
-private class QqNavFadeEdges {
+private class QqNavFadeEdges(view: View) {
     private var originalClip: Rect? = null
     private var appliedClip: Rect? = null
+    private var extent: Rect? = null
+    private var firstLine = 0
+    private var lastLine = 0
     var visibleBottom: Int? = null
 
-    fun <T> draw(view: View, canvas: Canvas, fade: QqListFade, paintFade: Boolean, content: () -> T): T {
+    private val observer = view.viewTreeObserver
+    private val prepare = android.view.ViewTreeObserver.OnPreDrawListener {
+        prepare(view)
+        true
+    }
+
+    init {
+        observer.addOnPreDrawListener(prepare)
+    }
+
+    private fun prepare(view: View) {
+        extent = null
         val clip = view.clipBounds
         if (appliedClip == null || clip != appliedClip) originalClip = clip
         val extent = originalClip?.let(::Rect) ?: Rect(0, 0, view.width, view.height)
         val visible = Rect()
         val offset = android.graphics.Point()
-        if (!view.getGlobalVisibleRect(visible, offset)) return content()
+        if (!view.getGlobalVisibleRect(visible, offset)) return
         visible.offset(-offset.x, -offset.y)
-        if (!extent.intersect(visible)) return content()
+        if (!extent.intersect(visible)) return
         val origin = view.qqWindowY()
         visibleBottom?.let { extent.bottom = minOf(extent.bottom, it - origin) }
         var firstLine = extent.bottom
@@ -890,7 +904,13 @@ private class QqNavFadeEdges {
         val target = extent.takeIf { it != (originalClip ?: Rect(0, 0, view.width, view.height)) } ?: originalClip
         if (clip != target) view.clipBounds = target
         appliedClip = target?.takeIf { it != originalClip }
+        this.extent = extent
+        this.firstLine = firstLine
+        this.lastLine = lastLine
+    }
 
+    fun <T> draw(view: View, canvas: Canvas, fade: QqListFade, paintFade: Boolean, content: () -> T): T {
+        val extent = extent ?: return content()
         val saved = canvas.save()
         return try {
             canvas.clipRect(extent)
@@ -902,9 +922,9 @@ private class QqNavFadeEdges {
         }
     }
 
-    fun restore(view: View) {
+    fun close(view: View) {
+        (observer.takeIf { it.isAlive } ?: view.viewTreeObserver).removeOnPreDrawListener(prepare)
         if (appliedClip != null && view.clipBounds == appliedClip) view.clipBounds = originalClip
-        appliedClip = null
     }
 }
 
