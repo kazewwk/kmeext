@@ -9,13 +9,15 @@ import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.LightingColorFilter
 import android.graphics.Paint
-import android.graphics.PixelFormat
+import android.graphics.LinearGradient
 import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.Shader
+import android.graphics.PixelFormat
 import android.graphics.PorterDuffColorFilter
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
-import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.DrawableWrapper
 import android.graphics.drawable.GradientDrawable
@@ -31,6 +33,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import io.github.kazewwk.kmeext.engine.WindowStylers
+import io.github.kazewwk.kmeext.engine.darkPanelColor
 import io.github.kazewwk.kmeext.render.BackgroundColorSample
 import io.github.kazewwk.kmeext.render.NinePatchFactory
 import io.github.kazewwk.kmeext.theme.ThemeView
@@ -59,7 +62,7 @@ internal class QqKmeerDrawerView(
     private val skin = light.model.components.drawerPanel ?: DrawerPanelStyle()
     private val statusBar = qqStatusBarHeight()
     private val dark = theme.dark
-    private val darkSurface = theme.qqDarkPanelColor()
+    private val darkSurface = theme.darkPanelColor(light)
     private val help = if (targets.has("help")) HELP else HELP.copy(caption = "设置", destination = "settings")
     private val lab = if (targets.has("lab")) LAB.copy(caption = "QQ实验室")
         else LAB.copy(caption = "切换账号", destination = "account")
@@ -73,9 +76,7 @@ internal class QqKmeerDrawerView(
     } else skin.menuTextColor?.normal?.argb ?: 0xff444444.toInt()
     private val nameInk = if (dark) ink else skin.nameTextColor?.normal?.argb
         ?: if (module in setOf("scarlet", "usagi", "rrine", "breeze")) 0xff666666.toInt() else ink
-    val wallpaperHost = FrameLayout(context).apply {
-        if (dark && module.qqDrawerNeedsWallpaperWash()) foreground = ColorDrawable(theme.qqDarkPanelColor(alpha = 184))
-    }
+    val wallpaperHost = FrameLayout(context)
     private val controls = FrameLayout(context).apply { tag = "kmeext-drawer-controls" }
     private val heading = label("", 20f, nameInk)
     private val signature = label("", 16f, if (dark) ink else
@@ -265,13 +266,12 @@ internal class QqKmeerDrawerView(
             tag = "kmeext-drawer-illustration"
             fill(topCard(), "top_bg_card")
         }
-        val lower = image(sceneArtwork(theme.model.surface("drawer").background.drawerLowerArt(), "main_bg_2"))
-            .apply {
-                tag = "kmeext-drawer-lower-artwork"
-                scaleType = ImageView.ScaleType.CENTER_CROP
-            }
-        controls.place(lower, topPx = statusBar + dp(390))
+        val artwork = sceneArtwork(theme.model.surface("drawer").background.drawerLowerArt(), "main_bg_2")
+        val lower = if (dark) FadingDrawerArtwork(context, dp(62)).apply { setImageDrawable(artwork) } else image(artwork)
+        lower.tag = "kmeext-drawer-lower-artwork"
+        lower.scaleType = ImageView.ScaleType.CENTER_CROP
         controls.addView(upper, LayoutParams(-1, statusBar + dp(315)))
+        controls.place(lower, topPx = statusBar + dp(if (dark) 280 else 390))
 
         val profile = profile(90, 70, 20, 130, 75, "avatarFrame", "top_ico_headbg",
             showSignature = false, frameOverlay = "head_fg")
@@ -862,7 +862,7 @@ internal class QqKmeerDrawerView(
 
     private fun panelColor(lightColor: Int, raised: Boolean = false): Int {
         if (!dark) return lightColor
-        if (!raised) return theme.qqDarkPanelColor(Color.alpha(lightColor))
+        if (!raised) return theme.darkPanelColor(light, Color.alpha(lightColor))
         return (qqRaisedDarkCardColor(lightColor, darkSurface) and 0x00ffffff) or (lightColor and Color.BLACK)
     }
 
@@ -974,4 +974,18 @@ private class QqDrawerPortrait(private val source: Drawable) : Drawable() {
     override fun setColorFilter(colorFilter: ColorFilter?) = Unit
     @Deprecated("Deprecated in Android")
     override fun getOpacity() = PixelFormat.TRANSLUCENT
+}
+
+private class FadingDrawerArtwork(context: android.content.Context, edge: Int) : ImageView(context) {
+    private val fade = Paint().apply {
+        shader = LinearGradient(0f, 0f, 0f, edge.toFloat(), Color.TRANSPARENT, Color.WHITE, Shader.TileMode.CLAMP)
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val layer = canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
+        super.onDraw(canvas)
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fade)
+        canvas.restoreToCount(layer)
+    }
 }

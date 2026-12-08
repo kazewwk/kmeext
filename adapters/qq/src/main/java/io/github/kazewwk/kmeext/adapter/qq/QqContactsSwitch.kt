@@ -21,6 +21,7 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
+import io.github.kazewwk.kmeext.engine.darkPanelColor
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.ColorContrast
 import io.github.kazewwk.kmeext.theme.model.ThemeColor
@@ -250,7 +251,7 @@ internal class QqContactsSwitch {
 
     private class Palette(theme: ThemeView) {
         private val model = theme.model
-        val surface = if (theme.dark) model.color("surface") ?: ThemeColor(0xff2b2528.toInt())
+        val surface = if (theme.dark) ThemeColor(theme.darkPanelColor())
             else ThemeColor(0xb8ffffff.toInt())
         private val primary = model.color("primary") ?: model.color("accent") ?: model.color("iconSelected")
             ?: ThemeColor(when (model.layout["main"]?.kmeerModule) {

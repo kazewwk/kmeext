@@ -129,7 +129,7 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
         try {
             val canvas = Canvas(sample)
             val backing = (parent as? View)?.background as? ColorDrawable
-            canvas.drawColor(backing?.color ?: Color.BLACK)
+            canvas.drawColor(layer.darkeningSurface(backing?.color))
             canvas.scale(sampleWidth.toFloat() / width, sampleHeight.toFloat() / height)
             layer.drawBackdrop(canvas, 1f, stable = true, forDarkening = true)
             val pixels = IntArray(sampleWidth * sampleHeight)
@@ -145,7 +145,7 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
                 val h = (kotlin.math.ceil(rect.bottom * sy).toInt() - y).coerceIn(1, sampleHeight - y)
                 IntArray(w * h).also { sample.getPixels(it, 0, w, x, y, w, h) }
             } ?: IntArray(0)
-            val required = WallpaperDarkening.requiredAlpha(pixels, exposed, limits)
+            val required = WallpaperDarkening.requiredAlpha(pixels, exposed, limits, layer.wallpaperTint)
             // Leave one alpha step for rounding between the reduced sample and the full-size composite.
             val opacity = if (limits == WallpaperDarkening.Limits.ADJACENT_TO_DARK_SURFACE && required in 1..254) {
                 required + 1
@@ -455,7 +455,19 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
             val channel = ((1f - imageDim) * 255).roundToInt()
             LightingColorFilter(Color.rgb(channel, channel, channel), 0)
         } else null
-        private var maskColor = if (foreground) 0 else (layer.wallpaperDim.coerceIn(0f, 1f) * 255).roundToInt() shl 24
+        val wallpaperTint = layer.wallpaperTint
+        private fun veilColor(alpha: Int) =
+            if (alpha == 0) Color.TRANSPARENT else (wallpaperTint and 0x00ffffff) or (alpha shl 24)
+
+        fun darkeningSurface(backing: Int?) = if (layer.adaptiveDarkening == WallpaperDarkening.Limits.THEMED) {
+            wallpaperTint
+        } else backing ?: Color.BLACK
+
+        private var maskColor = when {
+            foreground -> Color.TRANSPARENT
+            layer.adaptiveDarkening == WallpaperDarkening.Limits.THEMED -> veilColor(230)
+            else -> veilColor((layer.wallpaperDim.coerceIn(0f, 1f) * 255).roundToInt())
+        }
         private val maskView = if (!foreground && (maskColor != 0 || layer.adaptiveDarkening != null)) {
             View(context).apply { setBackgroundColor(maskColor) }
         } else null
@@ -539,7 +551,7 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
         }
 
         fun setAdaptiveMask(alpha: Int): Boolean {
-            val color = alpha shl 24
+            val color = veilColor(alpha)
             if (layer.adaptiveDarkening == null || maskColor == color || maskView == null) return false
             maskColor = color
             maskView.setBackgroundColor(color)

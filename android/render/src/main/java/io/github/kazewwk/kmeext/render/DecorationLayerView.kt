@@ -94,7 +94,6 @@ class DecorationLayerView(
         val sourceHeight: Float,
         val boxWidth: Float,
         val boxHeight: Float,
-        val patch: android.graphics.drawable.NinePatchDrawable?,
     )
 
     private inner class Decoration(val spec: DecorationSpec) : VisualView(context) {

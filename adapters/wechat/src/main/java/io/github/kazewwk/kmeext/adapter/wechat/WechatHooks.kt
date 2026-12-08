@@ -31,6 +31,7 @@ import io.github.kazewwk.kmeext.engine.LayoutTuner
 import io.github.kazewwk.kmeext.engine.TransparencyController
 import io.github.kazewwk.kmeext.engine.usesKmeerWechatLayout
 import io.github.kazewwk.kmeext.engine.WindowStylers
+import io.github.kazewwk.kmeext.engine.darkPanelColor
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Background
 import io.github.kazewwk.kmeext.theme.model.IconSpec
@@ -850,7 +851,8 @@ internal class WechatHooks(
                     } ?: outer
                 val token = theme.model.color("background") ?: theme.model.color("surface")
                 val fallback = if (theme.dark) 0xff22212a.toInt() else 0xfff3efed.toInt()
-                val tint = ColorUtils.setAlphaComponent(token?.argb ?: fallback, if (theme.dark) 180 else 135)
+                val tint = if (theme.dark) theme.darkPanelColor(lightTheme(), alpha = 220)
+                    else ColorUtils.setAlphaComponent(token?.argb ?: fallback, 135)
                 if (theme.dark && list != null) {
                     stylers.bindWechatListEnd(parent, list, theme, lightTheme() ?: theme, tint)
                 } else {

@@ -22,6 +22,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.kazewwk.kmeext.engine.WindowStylers
+import io.github.kazewwk.kmeext.engine.darkPanelColor
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Background
 import io.github.kazewwk.kmeext.theme.model.ColorContrast
@@ -118,7 +119,10 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
         for (header in signals.refreshHeaders.takeUnless { kmeer }.orEmpty()) {
             val wallpaper = runtime.qqTitleSurfaceColor(header, theme.model.surface("main").background, theme.dark)
             for (view in header.tree()) when {
-                view is TextView && view.text.isNotBlank() -> styler.qqWallpaperCaption(view, ink, theme)
+                view is TextView && view.text.isNotBlank() -> {
+                    styler.background(view, Background.None)
+                    styler.qqWallpaperTextWithShadow(view, ink)
+                }
                 view is ImageView && view.drawable != null -> styler.tint(view, ColorStateList.valueOf(qqReadableColor(accent, wallpaper)))
                 view is android.widget.ProgressBar || view.isType("com.tencent.biz.qui.dragrefresh.QUIDragRefreshView") -> {
                     // QQ's animated indicator paints its own bitmap. Tint its output without replacing its state machine.
@@ -141,7 +145,12 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
                     labels.count { it.parents().any { parent -> parent === candidate } } == 1
             }
         }.distinct()
-        cards.forEach { styler.background(it, if (kmeer) Background.None else fill, if (kmeer) 0f else radius) }
+        if (kmeer && signals.twoLevelOpen) {
+            labels.asSequence().flatMap { it.parents().takeWhile { parent -> parent !== panel } }
+                .distinct().filter { it.background != null }.forEach { styler.background(it, Background.None) }
+        } else {
+            cards.forEach { styler.background(it, if (kmeer) Background.None else fill, if (kmeer) 0f else radius) }
+        }
         val wallpaper = runtime.qqTitleSurfaceColor(panel, theme.model.surface("main").background, theme.dark)
         val pullHints = setOf("下滑查看全部", "下滑查看更多")
         labels.forEach { label ->
@@ -352,11 +361,9 @@ internal fun WindowStylers.qqTintedShape(view: View, shape: Background.Image, co
     }
 
 internal fun qqChromeTint(theme: ThemeView): Int {
-    val color = theme.model.color("surface")?.argb ?: qqSurfaceColor(null, theme.dark)
-    val strength = if (theme.dark && Color.luminance(color) > .3f) .2f else 1f
-    val alpha = if (theme.dark) 184 else 204
-    return Color.argb(alpha, (Color.red(color) * strength).roundToInt(),
-        (Color.green(color) * strength).roundToInt(), (Color.blue(color) * strength).roundToInt())
+    if (theme.dark) return theme.darkPanelColor(alpha = 184)
+    val color = theme.model.color("surface")?.argb ?: qqSurfaceColor(null, false)
+    return Color.argb(204, Color.red(color), Color.green(color), Color.blue(color))
 }
 
 private fun qqDefaultForeground(dark: Boolean) = if (dark) Color.WHITE else 0xff202124.toInt()

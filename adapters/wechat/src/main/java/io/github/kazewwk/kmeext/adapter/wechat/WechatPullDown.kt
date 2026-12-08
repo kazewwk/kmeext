@@ -18,6 +18,7 @@ import android.widget.TextView
 import android.widget.ImageView
 import androidx.core.graphics.ColorUtils
 import io.github.kazewwk.kmeext.engine.WindowStylers
+import io.github.kazewwk.kmeext.engine.darkPanelColor
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Background
 import java.lang.reflect.Field
@@ -308,10 +309,12 @@ internal data class WechatPullDownPalette(val surface: Int, val text: ColorState
     companion object {
         fun from(theme: ThemeView): WechatPullDownPalette {
             val model = theme.model
-            val neutral = if (theme.dark) 0xff191919.toInt() else 0xfff7f7f7.toInt()
+            if (theme.dark) return WechatPullDownPalette(theme.darkPanelColor(alpha = 220),
+                ColorStateList.valueOf(Color.WHITE))
+            val neutral = 0xfff7f7f7.toInt()
             val themeSurface = model.color("surface")?.argb ?: model.color("background")?.argb ?: neutral
-            val alpha = if (theme.dark) 179 else 199
-            val standard = if (theme.dark) Color.WHITE else Color.BLACK
+            val alpha = 199
+            val standard = Color.BLACK
             val preferred = model.color("textPrimary")?.argb ?: standard
             for (step in 0..10) {
                 val blend = ColorUtils.blendARGB(themeSurface, neutral, step / 10f)

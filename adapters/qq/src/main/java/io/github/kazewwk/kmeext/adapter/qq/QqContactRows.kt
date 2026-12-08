@@ -10,6 +10,7 @@ import android.widget.FrameLayout
 import android.widget.RelativeLayout
 import android.widget.TextView
 import io.github.kazewwk.kmeext.engine.WindowStylers
+import io.github.kazewwk.kmeext.engine.darkPanelColor
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Background
 import io.github.kazewwk.kmeext.theme.model.Insets
@@ -76,7 +77,7 @@ internal fun QqRuntime.styleKmeerContactRow(
     }
 
     val surface = if (theme.dark) {
-        qqSurfaceColor(theme.model.color("surface")?.let { Background.Color(it) }, true)
+        theme.darkPanelColor()
     } else qqTitleSurfaceColor(row, card, false)
     val defaultInk = if (theme.dark) 0xfff3f1f6.toInt() else 0xff444444.toInt()
     val itemInk = theme.model.components.contacts?.itemTextColor ?: StateValue(ThemeColor(defaultInk))

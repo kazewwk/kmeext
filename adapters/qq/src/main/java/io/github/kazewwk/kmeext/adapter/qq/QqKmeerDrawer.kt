@@ -12,6 +12,7 @@ import android.widget.RelativeLayout
 import android.widget.TextView
 import io.github.kazewwk.kmeext.engine.OverlayLayer
 import io.github.kazewwk.kmeext.engine.WindowStylers
+import io.github.kazewwk.kmeext.engine.darkPanelColor
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Background
 import io.github.kazewwk.kmeext.theme.model.SurfaceStyle
@@ -22,20 +23,17 @@ internal val QQ_REPLACEMENT_DRAWERS = setOf("hana", "scarlet", "usagi", "rrine",
 
 internal fun ThemeView.qqDrawerModule() = model.layout["drawer"]?.kmeerModule ?: model.layout["main"]?.kmeerModule
 
-internal fun String?.qqDrawerNeedsWallpaperWash() = this == "breeze" || this == "rrine" || this == "scarlet"
-
 internal fun ThemeView.qqKmeerDrawerSurface(): SurfaceStyle {
     val surface = model.surface("drawer")
     if (qqDrawerModule() == null) return surface
     val wallpaper = surface.background?.takeUnless { it == Background.None } ?: return surface
-    val underlay = Background.Color(ThemeColor(if (dark) qqDarkPanelColor() else Color.WHITE))
+    val underlay = Background.Color(ThemeColor(if (dark) darkPanelColor() else Color.WHITE))
     val background = if (wallpaper is Background.Layers) {
         val visible = if (qqDrawerModule() == "rrine") wallpaper.layers.filterNot { it is Background.Image && it.foreground }
             else wallpaper.layers
         wallpaper.copy(layers = listOf(underlay) + visible)
     } else Background.Layers(listOf(underlay, wallpaper))
-    val dim = if (dark && qqDrawerModule().qqDrawerNeedsWallpaperWash()) maxOf(surface.dim ?: 0f, .82f) else surface.dim
-    return surface.copy(background = background, dim = dim)
+    return surface.copy(background = background)
 }
 
 private fun ViewGroup.isNativeDrawerContainer(native: ViewGroup): Boolean =

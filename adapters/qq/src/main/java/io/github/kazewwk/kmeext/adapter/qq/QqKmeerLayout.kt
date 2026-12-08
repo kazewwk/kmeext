@@ -11,11 +11,11 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.Shader
 import android.os.Build
-import android.graphics.drawable.Drawable
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import io.github.kazewwk.kmeext.engine.Feature
+import io.github.kazewwk.kmeext.engine.darkPanelColor
 import io.github.kazewwk.kmeext.engine.HookCallbacks
 import io.github.kazewwk.kmeext.engine.withKmeerChatBackground
 import io.github.kazewwk.kmeext.theme.KmeerLab
@@ -68,9 +68,7 @@ internal fun SurfaceStyle.qqChatBackground(theme: ThemeView, lab: KmeerLab): Sur
         ThemeModel.parse(JsonObject(mapOf("surfaces" to visible))).surface("chat")
     } else this
     val display = lab.display ?: KmeerLab.Display()
-    // A small uniform dim gives Scarlet's white captions enough contrast over the brightest wallpaper details.
-    val backdrop = if (theme.dark && module == "scarlet") source.copy(dim = maxOf(source.dim ?: 0f, .41f)) else source
-    return backdrop.withKmeerChatBackground(lab.copy(display = display.copy(
+    return source.withKmeerChatBackground(lab.copy(display = display.copy(
         chatBackground = display.chatBackground ?: !themeOff,
     )), module != null)
 }
@@ -133,7 +131,7 @@ internal fun QqRuntime.positionHomeDecoration(
         root.qqStatusBarHeight(), ctx.kmeerLab.overrides.topScale, root.qqImeVisible())
     val origin = root.qqWindowY()
     val listBottom = signals.homeList?.takeIf { it.height > 0 }?.let { it.qqWindowY() - origin + it.height }
-    val tone = if (theme.dark) theme.model.color("surface") ?: ThemeColor(0xff202126.toInt()) else null
+    val tone = if (theme.dark) ThemeColor(theme.darkPanelColor(ctx.themes.current?.light)) else null
     val top = parent.qqWindowY() - origin
     return geometry.card(decoration, top, listBottom, top + parent.height)?.copy(colorMultiplier = tone)
 }
@@ -158,9 +156,7 @@ internal fun ThemeView.qqContactsSurface(): SurfaceStyle {
         home.background != null && home.background != Background.None) {
         contacts.copy(background = home.background, dim = home.dim ?: contacts.dim)
     } else contacts
-    return if (dark && model.layout["main"]?.kmeerModule != null && selected.background != null &&
-        selected.background != Background.None) selected.copy(dim = maxOf(selected.dim ?: 0f, .68f))
-    else selected
+    return selected
 }
 
 internal fun ThemeView.qqChannelSurface(): SurfaceStyle {
@@ -469,14 +465,6 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
             binding.scrollBar(list, hide = hideScrollBar)
         } else restore(list)
         if (kmeerContacts) layouts.getOrPut(list) { QqViewGeometry(list) }.contactBottomReserve(list, (50 * density).roundToInt())
-        val contactsModule = theme?.model?.layout?.get("main")?.kmeerModule
-        if (kmeerContacts && theme?.dark == false && contactsModule in setOf("hana", "amai", "scarlet", "ocha") &&
-            theme.qqContactsSurface().background?.let { it != Background.None } == true) {
-            val wash = contactWashes.getOrPut(list) { ContactWallpaperWash(list.dp(32), list.dp(76)) }
-            if (list.background !== wash) runtime.ctx.style(activity, Feature.BACKGROUND) {
-                it.backgroundDrawable(list, wash)
-            }
-        }
         val fade = lab.fade
         val useChatFade = page == "chat" &&
             (kmeerChat || fade?.let { it.chatTop != null || it.chatBottom != null } == true)

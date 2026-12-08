@@ -10,6 +10,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ListView
 import io.github.kazewwk.kmeext.engine.WindowStylers
+import io.github.kazewwk.kmeext.engine.darkPanelColor
 import io.github.kazewwk.kmeext.engine.usesKmeerWechatLayout
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Background
@@ -29,11 +30,11 @@ internal fun wechatRowSurface(row: View, theme: ThemeView, geometry: ThemeView, 
     val model = theme.model
     val item = model.components.listItem
     val kmeer = geometry.model.usesKmeerWechatLayout()
-    val token = model.color("surface") ?: model.color("background")
-        ?: ThemeColor(if (theme.dark) 0xff20252e.toInt() else 0xfff6f4f1.toInt())
+    val token = if (theme.dark) ThemeColor(theme.darkPanelColor(geometry))
+        else model.color("surface") ?: model.color("background") ?: ThemeColor(0xfff6f4f1.toInt())
     val card = geometry.model.components.listItem?.card.takeUnless { kmeer }
     val declared = (item?.card?.background ?: item?.background).takeUnless { kmeer }?.forState(VisualState.NORMAL)
-    val base = (declared as? Background.Color)?.color ?: token
+    val base = if (theme.dark) token else (declared as? Background.Color)?.color ?: token
     val accent = model.color("primary") ?: model.color("iconSelected")
         ?: (item?.tag?.background?.forState(VisualState.NORMAL) as? Background.Color)?.color
     val color = if (!theme.dark && accent != null && (kmeer || secondary)) {

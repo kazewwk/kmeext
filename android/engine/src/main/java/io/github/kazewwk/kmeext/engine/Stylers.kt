@@ -246,10 +246,13 @@ class BarStyler internal constructor(
     private val nativeGlass = linkedMapOf<GlassDrawable, GlassTier>()
     private var wechatSurface: Background.Color? = null
     private var wechatBottomSurface: Background.Color? = null
+    private var darkWechatSurface = false
 
-    internal fun prepareWechatSurface(dark: Boolean) {
+    internal fun prepareWechatSurface(darkSurface: Int?) {
+        val dark = darkSurface != null
+        darkWechatSurface = dark
         val token = theme.color("surface") ?: theme.color("background")
-        val rgb = token?.argb ?: if (dark) 0xff171b23.toInt() else 0xfff7f3f0.toInt()
+        val rgb = darkSurface ?: token?.argb ?: 0xfff7f3f0.toInt()
         fun surface(alpha: Int) = Background.Color(ThemeColor(rgb and 0xffffff or (alpha shl 24)))
         wechatSurface = surface(if (dark) 179 else 199)
         wechatBottomSurface = surface(if (dark) 184 else 204)
@@ -259,6 +262,8 @@ class BarStyler internal constructor(
         val surface = (if (bottom) wechatBottomSurface else wechatSurface) ?: return requested
         val glass = requested?.forState(VisualState.NORMAL) as? Background.MaterialFill
         if (glass == null || glass.material.type == MaterialType.NONE) return surface
+        if (darkWechatSurface) return glass.copy(material = glass.material.copy(
+            tint = StateValue(surface.color)))
         if (!bottom) return glass
         val color = glass.material.tint.normal ?: surface.color
         val tint = ThemeColor(color.argb and 0xffffff or (maxOf(color.alpha, surface.color.alpha) shl 24))

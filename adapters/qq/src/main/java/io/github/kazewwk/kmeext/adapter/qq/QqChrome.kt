@@ -21,7 +21,7 @@ import android.widget.TextView
 import io.github.kazewwk.kmeext.engine.Feature
 import io.github.kazewwk.kmeext.engine.HookCallbacks
 import io.github.kazewwk.kmeext.engine.WindowStylers
-import io.github.kazewwk.kmeext.engine.dimImage
+import io.github.kazewwk.kmeext.engine.darkPanelColor
 import io.github.kazewwk.kmeext.render.InsetCardDrawable
 import io.github.kazewwk.kmeext.render.StateDrawableFactory
 import io.github.kazewwk.kmeext.render.VisualStates
@@ -309,9 +309,9 @@ internal class QqChrome(private val runtime: QqRuntime) {
                     if (module == null) title(bar) else {
                         val authored = ctx.themes.current?.light?.model?.components?.titleBar?.background
                             ?.forState(VisualState.NORMAL)
-                        val dark = runtime.theme(activity)?.dark == true
+                        val darkSurface = runtime.theme(activity)?.takeIf { it.dark }?.darkPanelColor(ctx.themes.current?.light)
                         style(bar, Feature.BAR) { styler ->
-                            styleKmeerChatTitle(styler, bar, module, authored, dark)
+                            styleKmeerChatTitle(styler, bar, module, authored, darkSurface)
                         }
                     }
                     val label = bar.tree().filterIsInstance<TextView>()
@@ -336,7 +336,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
                 val inputBar = signals.inputBar
                 val authoredInput = if (chatModule == null) null else ctx.themes.current?.light?.model?.components
                 val inputStyle = if (chatModule != null) authoredInput?.inputBar else chatTheme?.model?.components?.inputBar
-                val dim = if (chatModule != null && chatTheme?.dark == true) .62f else 0f
+                val darkSurface = chatTheme?.takeIf { it.dark }?.darkPanelColor(ctx.themes.current?.light)
                 val sharedField = chatModule == "hana" || chatModule == "amai"
                 if (inputBar != null) {
                     style(inputBar, Feature.BAR) {
@@ -346,7 +346,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
                             it.bars.restore(inputBar, signals.edit, signals.send)
                             // The default Flower and Sweet row shows only chat_edit_bg behind the editor and send button.
                             val rowArtwork = inputStyle?.background?.takeUnless { sharedField } ?: Background.None
-                            it.chatInputBackground(inputBar, rowArtwork, dim)
+                            it.chatInputBackground(inputBar, rowArtwork, darkSurface)
                         }
                     }
                     val shortcuts = signals.inputIcons
@@ -354,7 +354,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
                         val nested = shortcuts.parents().any { it === inputBar }
                         val fill = inputStyle?.buttonsBackground ?: inputStyle?.background.takeUnless { nested }
                             ?: Background.None.takeIf { chatModule != null }
-                        if (fill != null) style(shortcuts, Feature.BAR) { it.chatInputBackground(shortcuts, fill, dim) }
+                        if (fill != null) style(shortcuts, Feature.BAR) { it.chatInputBackground(shortcuts, fill, darkSurface) }
                     }
                 } else if ((signals.edit?.visibleOnScreen() == true || signals.chatList?.visibleOnScreen() == true) &&
                     ctx.features.allows(Feature.BAR) &&
@@ -377,9 +377,9 @@ internal class QqChrome(private val runtime: QqRuntime) {
                                 ?: kmeerChatFieldDefault(module)
                             val artwork = if (fill is Background.Color && fill.color.alpha == 0) Background.None else fill
                             if (artwork != Background.None && sharedField) {
-                                inputArtwork.field(styler, signals, artwork, radius = 20f, dim = dim)
+                                inputArtwork.field(styler, signals, artwork, radius = 20f, darkSurface = darkSurface)
                             } else {
-                                styler.chatInputBackground(input, artwork, dim, radius = 20f)
+                                styler.chatInputBackground(input, artwork, darkSurface, radius = 20f)
                             }
                             styler.kmeerEditorPadding(input, module)
                             field?.hintText?.get()?.let { hint ->
@@ -570,7 +570,7 @@ internal class QqChrome(private val runtime: QqRuntime) {
     }
 
     private fun styleKmeerChatTitle(
-        styler: WindowStylers, bar: ViewGroup, module: String, authored: Background?, dark: Boolean,
+        styler: WindowStylers, bar: ViewGroup, module: String, authored: Background?, darkSurface: Int?,
     ) {
         styler.bars.restore(bar)
         // C1942 paints Rabbit/Flan on the title strip. Ccon uses chat_title0_bg on
@@ -586,14 +586,20 @@ internal class QqChrome(private val runtime: QqRuntime) {
         }
         val bitmap = (fill as? Background.Image)?.src?.normal?.let { runtime.image(bar, it)?.bitmap }
         val drawable = if (bitmap?.hasVisiblePixels() != false) styler.drawable(bar, fill) else null
-        if (dark && drawable != null) drawable.colorFilter = LightingColorFilter(0xff606060.toInt(), 0)
-        styler.backgroundDrawable(bar, drawable ?: ColorDrawable(Color.TRANSPARENT))
+        if (darkSurface != null) {
+            val darkDrawable = drawable?.apply {
+                colorFilter = LightingColorFilter(darkSurface, 0)
+            }
+            styler.backgroundDrawable(bar, darkDrawable ?: ColorDrawable(
+                if (module == "rrine") darkSurface else Color.TRANSPARENT,
+            ))
+        } else styler.backgroundDrawable(bar, drawable ?: ColorDrawable(Color.TRANSPARENT))
     }
 
-    private fun WindowStylers.chatInputBackground(view: View, fill: Background, dim: Float, radius: Float = 0f) {
-        if (dim > 0f && fill != Background.None) {
+    private fun WindowStylers.chatInputBackground(view: View, fill: Background, darkSurface: Int?, radius: Float = 0f) {
+        if (darkSurface != null && fill != Background.None) {
             drawable(view, fill, radius)?.let { artwork ->
-                artwork.dimImage(dim)
+                artwork.colorFilter = LightingColorFilter(darkSurface, 0)
                 backgroundDrawable(view, artwork)
             }
         } else background(view, fill, radius, behindContent = true)

@@ -123,13 +123,6 @@ class WindowStylers internal constructor(
                   minimumRatio: Double? = null) =
         visuals.kmeerText(view, color, hint, onBubble, minimumRatio)
 
-    /** For bare text drawn directly over the page wallpaper. */
-    fun wallpaperText(view: TextView,
-                      color: io.github.kazewwk.kmeext.theme.model.StateValue<io.github.kazewwk.kmeext.theme.model.ThemeColor>,
-                      minimumRatio: Double,
-                      setter: (View, android.content.res.ColorStateList) -> Unit) =
-        visuals.customText(view, color, view.textColors, setter, minimumRatio, wallpaperOnly = true)
-
     var hasScene: Boolean = false
         internal set
     internal var wechatBackdrop: ViewGroup? = null
@@ -530,6 +523,11 @@ class WindowDecorator internal constructor(
             }
         }
         val overlay = mode == TransparencyController.Mode.OVERLAY
+        val darkSurface = theme?.takeIf { it.dark }?.darkPanelColor(generation?.light)
+        if (darkSurface != null && background != null && background != Background.None &&
+            mode != TransparencyController.Mode.OFF && !overlay) {
+            back.setBackgroundColor(darkSurface)
+        }
         activeScene = scene(page.key, background, surface.dim, overlay)
         persistentScene = scene("chat-persistent", surface.persistentBackground.takeIf {
             page.key == "chat" && gate.allows(Feature.BACKGROUND) && mode != TransparencyController.Mode.OFF
@@ -554,7 +552,7 @@ class WindowDecorator internal constructor(
             wallpaper = live?.let { spec -> ParallaxWallpaperView(activity, renderAssets).also { it.setWallpaper(spec) } }
         }
         val adaptiveScene = activeScene?.takeIf {
-            !overlay && wallpaper != null && it.spec.adaptiveDarkening == WallpaperDarkening.Limits.ADJACENT_TO_DARK_SURFACE
+            !overlay && wallpaper != null && it.spec.adaptiveDarkening != null
         }?.view
         if (wallpaperScene !== adaptiveScene) {
             wallpaperScene?.setAdaptiveParallax(null)
@@ -577,10 +575,8 @@ class WindowDecorator internal constructor(
         }
 
         val backdrop = { specialScene?.view ?: activeScene?.view }
-        val kmeerQqChat = !wechat && page.key == "chat" &&
-            (model.layout["chat"]?.kmeerModule ?: model.layout["main"]?.kmeerModule) != null
         val visual = VisualStyles(renderAssets, mapper, backdrop) { safe.failed(Feature.GLASS.key, it) }
-        if (kmeerQqChat) visual.paintedBackdrop = { back.takeUnless { mode == TransparencyController.Mode.OVERLAY } }
+        if (activeScene != null) visual.paintedBackdrop = { back.takeUnless { mode == TransparencyController.Mode.OVERLAY } }
         styles = visual
         visual.budget = gatedBudget()
         stylers = WindowStylers(BubbleStyler(visual, model, dark = theme?.dark == true), AvatarStyler(io.github.kazewwk.kmeext.render.AvatarStyler(renderAssets),
@@ -590,7 +586,7 @@ class WindowDecorator internal constructor(
                 it.hasScene = activeScene != null && mode == TransparencyController.Mode.BACKGROUND
                 if (wechat) {
                     it.wechatBackdrop = back
-                    if (it.hasScene) it.bars.prepareWechatSurface(theme!!.dark)
+                    if (it.hasScene) it.bars.prepareWechatSurface(darkSurface)
                 }
             }
         stylers?.let { safe.run(Feature.ADAPTATION) { adapter.stylePage(activity, page.key, it, gate) } }
@@ -666,7 +662,7 @@ class WindowDecorator internal constructor(
                 if (current.scroll != signals.scroll) bindScroll(current.scroll)
                 if (listensForInput && current.chatInput !== signals.chatInput) bindInput(current.chatInput)
                 signals = current
-                activeScene?.takeIf { it.spec.adaptiveDarkening == WallpaperDarkening.Limits.ADJACENT_TO_DARK_SURFACE }
+                activeScene?.takeIf { it.spec.adaptiveDarkening != null }
                     ?.view?.setDarkeningList(current.listContainer)
             }
         }
@@ -717,13 +713,11 @@ class WindowDecorator internal constructor(
                     val fillsQqChat = qqChatModule != null && placed.width == null && placed.height == null
                     val fitted = when {
                         fillsQqChat -> {
-                            val dim = if (theme?.dark == true) {
-                                maxOf(.40f, model.surface("chat").dim ?: 0f, activeScene?.spec?.wallpaperDim ?: 0f)
-                            } else 0f
+                            val tone = theme?.takeIf { it.dark }?.darkPanelColor(generation?.light)
                             val inset = if (qqChatModule == "breeze" && spec.insetDp == io.github.kazewwk.kmeext.render.Insets()) {
                                 io.github.kazewwk.kmeext.render.Insets(7f, 0f, 7f, 70f)
                             } else spec.insetDp
-                            spec.copy(fillBounds = true, imageDim = dim, insetDp = inset)
+                            spec.copy(fillBounds = true, colorMultiplier = tone ?: spec.colorMultiplier, insetDp = inset)
                         }
                         custom != null -> spec
                         else -> layout.headerDecoration(parent, header, spec) ?: return@mapNotNull null
@@ -884,10 +878,20 @@ class WindowDecorator internal constructor(
     }
 
     private fun BackgroundLayer.withWallpaperDim(dim: Float?): BackgroundLayer {
-        val limits = if (!wechat || theme?.dark != true) null
-        else if (page.key in setOf("main", "contacts", "discover", "profile")) WallpaperDarkening.Limits.ADJACENT_TO_DARK_SURFACE
-        else WallpaperDarkening.Limits.STANDARD
-        return copy(wallpaperDim = if (limits != null) 0f else dim ?: 0f, adaptiveDarkening = limits)
+        val selected = theme?.takeIf { it.dark } ?: return copy(wallpaperDim = dim ?: 0f)
+        val tint = selected.darkPanelColor(generation?.light)
+        return withDarkWallpaper(tint).copy(wallpaperTint = tint, adaptiveDarkening = WallpaperDarkening.Limits.THEMED)
+    }
+
+    private fun BackgroundLayer.withDarkWallpaper(tint: Int): BackgroundLayer {
+        if (foreground || (spec as? BackgroundSpec.Image)?.particleScale != null) return this
+        val dark = when (val value = spec) {
+            is BackgroundSpec.Color -> BackgroundSpec.Color(tint and 0x00ffffff or (value.color and 0xff000000.toInt()))
+            is BackgroundSpec.Image -> value.copy(dim = 0f)
+            is BackgroundSpec.Layers -> value.copy(layers = value.layers.map { it.withDarkWallpaper(tint) })
+            else -> value
+        }
+        return copy(spec = dark)
     }
 
     private fun darkQqChatModule(): String? {
@@ -906,7 +910,7 @@ class WindowDecorator internal constructor(
         val layer = mapped.withWallpaperDim(dim)
         val previous = scenes[key]
         if (previous != null && previous.spec == layer && previous.overlay == overlay) {
-            if (layer.adaptiveDarkening == WallpaperDarkening.Limits.ADJACENT_TO_DARK_SURFACE) {
+            if (layer.adaptiveDarkening != null) {
                 previous.view.setDarkeningList(signals.listContainer)
             }
             return previous
@@ -927,7 +931,7 @@ class WindowDecorator internal constructor(
         init {
             view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             view.setBackgroundLayer(spec)
-            if (spec.adaptiveDarkening == WallpaperDarkening.Limits.ADJACENT_TO_DARK_SURFACE) {
+            if (spec.adaptiveDarkening != null) {
                 view.setDarkeningList(signals.listContainer)
             }
             view.setScrollProgress(progress)
@@ -1146,7 +1150,7 @@ class WindowDecorator internal constructor(
         stylers = null
         layout.restoreAll()
         transparency.restoreAll()
-        if (wechat) back.background = null
+        back.background = null
         restoreSurface?.invoke()
         restoreSurface = null
         restoreBars?.invoke()

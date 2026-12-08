@@ -279,7 +279,7 @@ internal class QqRows(private val runtime: QqRuntime) {
             Insets(side, 0f, side, 0f)
         } else null
         val rowSurface = raised ?: (pageCard ?: replacement?.takeUnless { it == Background.None })?.let {
-            val material = if (pageCard != null && theme.dark) model.color("surface")?.let { color -> Background.Color(color) } else it
+            val material = if (pageCard != null && theme.dark) Background.Color(ThemeColor(theme.qqHomePanelColor())) else it
             runtime.qqTitleSurfaceColor(card, material, theme.dark).also { color -> rowSurfaces[row] = color }
         }
         val readableSurface = rowSurface ?: qqSurfaceColor(null, theme.dark).takeIf { kmeer }

@@ -20,7 +20,7 @@ import android.widget.TextView
 import io.github.kazewwk.kmeext.engine.Feature
 import io.github.kazewwk.kmeext.engine.HookCallbacks
 import io.github.kazewwk.kmeext.engine.WindowStylers
-import io.github.kazewwk.kmeext.engine.dimImage
+import android.graphics.LightingColorFilter
 import io.github.kazewwk.kmeext.render.ArtworkDrawable
 import io.github.kazewwk.kmeext.render.StateDrawableFactory
 import io.github.kazewwk.kmeext.render.VisualStates
@@ -149,12 +149,13 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
         if (contentDescription.isNullOrBlank()) send.contentDescription = send.text
     }
 
-    fun field(styler: WindowStylers, signals: QqViewSignals, fill: Background, radius: Float, dim: Float) {
+    fun field(styler: WindowStylers, signals: QqViewSignals, fill: Background, radius: Float, darkSurface: Int?) {
         val row = signals.inputBar ?: return
         val editor = signals.edit ?: return
         val send = signals.send ?: return
         if (!editor.visibleOnScreen() || !send.visibleOnScreen()) return
-        val artwork = styler.drawable(row, fill, radius)?.also { it.dimImage(dim) } ?: return
+        val artwork = styler.drawable(row, fill, radius) ?: return
+        if (darkSurface != null) artwork.colorFilter = LightingColorFilter(darkSurface, 0)
         val origin = IntArray(2)
         row.getLocationInWindow(origin)
         fun bounds(child: View): Rect {
