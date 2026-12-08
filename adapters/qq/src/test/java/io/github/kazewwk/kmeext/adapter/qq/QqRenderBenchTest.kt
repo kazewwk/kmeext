@@ -271,8 +271,15 @@ class QqRenderBenchTest {
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         try {
             view.draw(Canvas(bitmap))
-            val upper = bitmap.getPixel(fixture.dp(6), fixture.dp(162))
-            val lower = bitmap.getPixel(fixture.dp(6), fixture.dp(700))
+            fun band(centerDp: Int): Int {
+                // A petal may cross an individual pixel in this strip.
+                val sample = (3..9).flatMap { x ->
+                    (centerDp - 4..centerDp + 4).map { y -> bitmap.getPixel(fixture.dp(x), fixture.dp(y)) }
+                }.sortedBy(Color::red)
+                return sample[sample.size / 2]
+            }
+            val upper = band(162)
+            val lower = band(700)
             for (color in listOf(upper, lower)) {
                 assertTrue("Expected an opaque purple gradient, found ${Integer.toHexString(color)}",
                     Color.alpha(color) == 255 && Color.red(color) in 44..59 &&
