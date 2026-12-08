@@ -2,6 +2,7 @@ package io.github.kazewwk.kmeext.manager.interop
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.kazewwk.kmeext.kmeer.CmoContainer
@@ -30,12 +31,43 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.ByteBuffer
 import java.nio.file.Files
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.zip.CRC32
 
 class KmeerInteropTest {
     private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Test
+    fun repairsOversizeAndAmbiguousCmoPreviews() {
+        val original = Bitmap.createBitmap(120, 80, Bitmap.Config.ARGB_8888).let { bitmap ->
+            try {
+                ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+            } finally {
+                bitmap.recycle()
+            }
+        }
+        val marker = byteArrayOf(0x10, 0x3e, 3, 3, 0x1e, 0, 0, 0x31, 0x55, 0x58, 0x30, 2)
+        fun checkRepair(payload: ByteArray) {
+            val type = "raNd".toByteArray(Charsets.US_ASCII)
+            val crc = CRC32().apply { update(type); update(payload) }
+            val chunk = ByteBuffer.allocate(12 + payload.size).putInt(payload.size).put(type).put(payload)
+                .putInt(crc.value.toInt()).array()
+            val input = original.copyOf(original.size - 12) + chunk + original.takeLast(12).toByteArray()
+            val repaired = compatibleCmoPreview(input)
+            CmoContainer.validateExportPreview(repaired)
+            assertTrue(repaired.size < input.size)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(repaired, 0, repaired.size, bounds)
+            assertEquals(120, bounds.outWidth)
+            assertEquals(80, bounds.outHeight)
+        }
+        assertArrayEquals(original, compatibleCmoPreview(original))
+        checkRepair(marker)
+        checkRepair(ByteArray(12 * 1024 * 1024))
+    }
 
     @Test
     fun sdkWritesSchema4AndKmeextReadsVersion23() {

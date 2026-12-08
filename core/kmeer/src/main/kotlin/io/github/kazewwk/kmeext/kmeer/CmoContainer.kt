@@ -12,9 +12,9 @@ class CmoContainer private constructor(
     private val bytes: ByteArray,
     val pngLength: Int,
 ) {
-    val realmOffset: Int get() = pngLength + PREFIX.size + 64
+    val realmOffset: Int get() = pngLength + PREFIX.size + KEY_BYTES
     val preview: ByteArray get() = bytes.copyOfRange(0, pngLength)
-    val key: ByteArray get() = bytes.copyOfRange(realmOffset - 64, realmOffset)
+    val key: ByteArray get() = bytes.copyOfRange(realmOffset - KEY_BYTES, realmOffset)
     val encryptedRealm: ByteArray get() = bytes.copyOfRange(realmOffset, bytes.size)
 
     fun decryptRealm(): ByteArray = RealmPageCipher.decrypt(bytes, key, realmOffset)
@@ -22,11 +22,26 @@ class CmoContainer private constructor(
     companion object {
         private val PREFIX = byteArrayOf(0x10, 0x3e, 3, 3, 0x1e, 0, 0, 0x31, 0x55, 0x58, 0x30, 2)
 
-        fun write(preview: ByteArray, key: ByteArray, realm: Path, output: OutputStream) {
-            checkFormat(key.size == 64) { "CMO needs a 64-byte Realm key" }
-            checkFormat(preview.size <= MAX_ASSET && PngStructure.read(preview).end == preview.size) {
-                "Expected a standalone PNG preview"
+        private const val KEY_BYTES = 64
+        private const val SCAN_WINDOW = 12 * MIB
+
+        /** Kmeer reads the key after the first marker in its 12 MiB scan window. */
+        fun validateExportPreview(preview: ByteArray) {
+            checkFormat(preview.size <= SCAN_WINDOW - PREFIX.size - KEY_BYTES) {
+                "预览 PNG、标记与密钥合计超过 Kmeer 的 12 MiB 扫描窗口"
             }
+            checkFormat(PngStructure.read(preview).end == preview.size) { "预览须为独立的 PNG 文件" }
+            for (offset in 0..preview.size - PREFIX.size) {
+                if (preview[offset] != PREFIX[0]) continue
+                checkFormat(PREFIX.indices.any { preview[offset + it] != PREFIX[it] }) {
+                    "预览 PNG 内含 Kmeer 标记，Kmeer 会提前读到错误的密钥"
+                }
+            }
+        }
+
+        fun write(preview: ByteArray, key: ByteArray, realm: Path, output: OutputStream) {
+            checkFormat(key.size == KEY_BYTES) { "CMO needs a 64-byte Realm key" }
+            validateExportPreview(preview)
             val realmSize = Files.size(realm)
             checkFormat(realmSize <= MAX_INPUT - preview.size - PREFIX.size - key.size) { "CMO exceeds 256 MiB" }
             RealmPageCipher.pageCount(realmSize.toInt())
@@ -44,7 +59,7 @@ class CmoContainer private constructor(
             checkFormat(size <= MAX_INPUT) { "CMO exceeds 256 MiB" }
             val end = PngStructure.fileEnd(file)
             checkEnvelope(size.toInt(), end)
-            val header = file.read(end.toLong(), PREFIX.size + 64)
+            val header = file.read(end.toLong(), PREFIX.size + KEY_BYTES)
             checkPrefix(header, 0)
             val preview = file.read(0, end)
             checkFormat(PngStructure.read(preview).end == end) { "Invalid CMO preview boundary" }
@@ -80,10 +95,10 @@ class CmoContainer private constructor(
 
         private fun checkEnvelope(size: Int, end: Int) {
             checkFormat(end <= MAX_ASSET) { "CMO preview exceeds 64 MiB" }
-            checkFormat(size - end >= PREFIX.size + 64 + 2 * RealmPageCipher.PAGE_SIZE) {
+            checkFormat(size - end >= PREFIX.size + KEY_BYTES + 2 * RealmPageCipher.PAGE_SIZE) {
                 "Truncated CMO envelope or Realm"
             }
-            RealmPageCipher.pageCount(size - (end + PREFIX.size + 64))
+            RealmPageCipher.pageCount(size - (end + PREFIX.size + KEY_BYTES))
         }
 
         private fun checkPrefix(bytes: ByteArray, start: Int) {

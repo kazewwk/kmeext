@@ -19,7 +19,7 @@ import java.nio.file.Path
 internal object KmeerRealmWriter {
     private const val SCHEMA = 4L
     private const val VIDEO_PART_BYTES = 5_200_000
-    private const val MAX_KMEER_COVER_BYTES = 12_388_888
+    const val MAX_KMEER_COVER_BYTES = 12_388_888
 
     fun configuration(path: Path, key: ByteArray): RealmConfiguration =
         RealmConfiguration.Builder().directory(path.parent.toFile()).name(path.fileName.toString())

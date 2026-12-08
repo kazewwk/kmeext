@@ -36,6 +36,43 @@ class ContainerTest {
     }
 
     @Test
+    fun exportKeyMustFitInsideKmeerScanWindow() {
+        val maximumPreview = 12 * MIB - 12 - 64
+        val png = samplePng()
+        fun padded(size: Int) = png.copyOf(png.size - 12) +
+            chunk("raNd", ByteArray(size - png.size - 12)) + chunk("IEND")
+
+        val realm = Files.write(temporary.resolve("data.realm"), ByteArray(8192))
+        val output = temporary.resolve("theme.cmo.png")
+        Files.newOutputStream(output).use { CmoContainer.write(padded(maximumPreview), testKey, realm, it) }
+        val container = CmoContainer.read(output)
+        assertEquals(12 * MIB, container.realmOffset)
+        assertContentEquals(testKey, container.key)
+
+        val tooLarge = padded(maximumPreview + 1)
+        val preflight = assertFailsWith<KmeerFormatException> { CmoContainer.validateExportPreview(tooLarge) }
+        val failedOutput = ByteArrayOutputStream()
+        val write = assertFailsWith<KmeerFormatException> { CmoContainer.write(tooLarge, testKey, realm, failedOutput) }
+        assertEquals(preflight.message, write.message)
+        assertContains(write.message.orEmpty(), "12 MiB")
+        assertEquals(0, failedOutput.size())
+    }
+
+    @Test
+    fun exportRejectsMarkerInPngBeforeWritingAnything() {
+        val png = samplePng()
+        val marker = container(png).copyOfRange(png.size, png.size + 12)
+        val ambiguous = png.copyOf(png.size - 12) + chunk("raNd", marker) + chunk("IEND")
+        val realm = Files.write(temporary.resolve("data.realm"), ByteArray(8192))
+        val output = ByteArrayOutputStream()
+        assertContains(assertFailsWith<KmeerFormatException> {
+            CmoContainer.validateExportPreview(ambiguous)
+        }.message.orEmpty(), "内含 Kmeer 标记")
+        assertFailsWith<KmeerFormatException> { CmoContainer.write(ambiguous, testKey, realm, output) }
+        assertEquals(0, output.size())
+    }
+
+    @Test
     fun iendInsideAncillaryDataDoesNotEndPreview() {
         val png = samplePng()
         val falseEnd = chunk("tEXt", chunk("IEND"))

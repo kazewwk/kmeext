@@ -2,7 +2,6 @@ package io.github.kazewwk.kmeext.manager.interop
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import io.github.kazewwk.kmeext.kmeer.CmoContainer
 import io.github.kazewwk.kmeext.kmeer.KmeerDiyProject
@@ -41,7 +40,7 @@ class DefaultKmeerExporter(context: Context, private val manager: KmeextManager)
     /** Writes a .cmo.png for an installed theme. The caller owns [output]. */
     suspend fun export(themeId: String, output: OutputStream): KmeerExportChecklist =
         inTemporaryDirectory { directory ->
-            val mapping = load(themeId, directory)
+            val mapping = prepareCmo(load(themeId, directory))
             writeCmo(mapping.theme, directory, output)
             mapping.checklist
         }
@@ -56,7 +55,7 @@ class DefaultKmeerExporter(context: Context, private val manager: KmeextManager)
 
     override suspend fun check(scheme: Scheme): List<KmeerExportCheck> = interopResult {
         inTemporaryDirectory { directory ->
-            val mapping = load(scheme, directory)
+            val mapping = prepareCmo(load(scheme, directory))
             val omissions = mapping.checklist.omissions
             val hasContent = mapping.checklist.resourceIds.isNotEmpty() || mapping.checklist.settingIds.isNotEmpty()
             val bytes = mapping.theme.resources.values.sumOf { resource -> resource.variants.values.sumOf { it.size.toLong() } }
@@ -76,7 +75,7 @@ class DefaultKmeerExporter(context: Context, private val manager: KmeextManager)
     override suspend fun export(scheme: Scheme, target: Uri, onProgress: (Float) -> Unit): Result<Unit> = interopResult {
         inTemporaryDirectory { directory ->
             onProgress(0f)
-            val mapping = load(scheme, directory)
+            val mapping = prepareCmo(load(scheme, directory))
             onProgress(.2f)
             val staged = directory.resolve("theme.cmo.png")
             Files.newOutputStream(staged).use { writeCmo(mapping.theme, directory, it) }
@@ -149,7 +148,10 @@ class DefaultKmeerExporter(context: Context, private val manager: KmeextManager)
 
     private fun prepare(mapping: KmeerExportMapping): KmeerExportMapping {
         val theme = mapping.theme
-        val cover = theme.cover?.asPng() ?: theme.preview ?: neutralPreview()
+        val cover = theme.cover?.let {
+            if (it.size >= 8 && it[0] == 0x89.toByte() && it[1] == 0x50.toByte()) it
+            else it.reencodePng("主题封面") { true }
+        } ?: theme.preview ?: neutralPreview()
         val preview = theme.preview ?: cover
         val omissions = if (theme.cover == null && theme.preview == null) mapping.checklist.omissions +
             KmeerExportOmission("preview", "原主题未附封面，已生成纯色 PNG") else mapping.checklist.omissions
@@ -163,10 +165,17 @@ class DefaultKmeerExporter(context: Context, private val manager: KmeextManager)
         CmoContainer.write(requireNotNull(theme.preview), key, realm, output)
     }
 
-    private fun ByteArray.asPng(): ByteArray {
-        if (size >= 8 && this[0] == 0x89.toByte() && this[1] == 0x50.toByte()) return this
-        val bitmap = BitmapFactory.decodeByteArray(this, 0, size) ?: error("无法读取主题封面")
-        return bitmap.toPng()
+    private fun prepareCmo(mapping: KmeerExportMapping): KmeerExportMapping {
+        val theme = mapping.theme
+        val preview = compatibleCmoPreview(requireNotNull(theme.preview))
+        val originalCover = requireNotNull(theme.cover)
+        val maxCover = KmeerRealmWriter.MAX_KMEER_COVER_BYTES
+        val cover = when {
+            originalCover.size <= maxCover -> originalCover
+            originalCover.contentEquals(theme.preview) && preview.size <= maxCover -> preview
+            else -> originalCover.reencodePng("主题封面") { it.size <= maxCover }
+        }
+        return mapping.copy(theme = theme.copy(preview = preview, cover = cover))
     }
 
     private fun neutralPreview(): ByteArray = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888).apply {
