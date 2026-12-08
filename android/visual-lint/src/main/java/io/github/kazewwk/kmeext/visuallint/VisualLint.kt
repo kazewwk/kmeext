@@ -54,7 +54,8 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
         val scrollable: Boolean, val bands: List<FadeBand>,
     )
 
-    private val fixedFadeTargets = scene.chrome + scene.controls.map { it.view }
+    private val fixedControls = scene.controls.mapTo(linkedSetOf()) { it.view }
+    private val fixedFadeTargets = scene.chrome + fixedControls
     private val listFades = order.flatMap { view ->
         listOf(ListFadeGeometry.ENGINE_TAG, ListFadeGeometry.QQ_TAG).mapNotNull { tag ->
             val effect = view.getTag(tag) as? ListFadeGeometry ?: return@mapNotNull null
@@ -64,7 +65,7 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
             val scrollable = view is ViewGroup &&
                 (view.canScrollVertically(1) || view.canScrollVertically(-1) ||
                     view is android.widget.AbsListView || view is android.widget.ScrollView)
-            val rows = if (scrollable) scrollingRows(view as ViewGroup) else emptyList()
+            val rows = if (scrollable) scrollingRows(view) else emptyList()
             val padded = g.box(view, Rect(view.paddingLeft, view.paddingTop,
                 view.width - view.paddingRight, view.height - view.paddingBottom))
             val bands = effect.bands(view).mapNotNull { bounds ->
@@ -148,6 +149,7 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
     }
 
     private fun text() {
+        val controlMasks = mutableMapOf<View, Mask>()
         val backdrop by lazy { textBackdrop(scene.root, textRuns.values) }
         for ((view, run) in textRuns) {
             val box = visibleText(view)
@@ -175,6 +177,21 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
                 widget?.background is io.github.kazewwk.kmeext.render.ArtworkDrawable &&
                 android.graphics.Color.alpha(widget.currentTextColor) == 0
             if (!replacement) {
+                val position = stacking[view] ?: -1
+                val covers = fixedControls.filter { control ->
+                    (stacking[control] ?: -1) > position && !control.isInside(view) && !view.isInside(control) &&
+                        Rect.intersects(g.visible(control), ink) &&
+                        generateSequence(control) { it.parent as? View }.all { it.alpha == 1f }
+                }.map { control ->
+                    controlMasks.getOrPut(control) {
+                        Mask.draw(g.visible(control)) { canvas ->
+                            canvas.concat(g.matrix(control))
+                            canvas.translate(-control.scrollX.toFloat(), -control.scrollY.toFloat())
+                            control.draw(canvas)
+                        }
+                    }
+                }
+                val visibleInk = masks.contrastInk.withoutOpaqueCover(covers)
                 for (line in 0 until layout.lineCount) {
                     val fullLine = g.box(view, run.localLineBox(line))
                     val lineBox = Rect(fullLine)
@@ -185,13 +202,13 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
                         if (band.box.top <= lineBox.top) lineBox.top = maxOf(lineBox.top, band.box.bottom)
                         else if (band.box.bottom >= lineBox.bottom) lineBox.bottom = minOf(lineBox.bottom, band.box.top)
                     }
-                    val glyph = masks.contrastInk.ink(lineBox)
+                    val glyph = visibleInk.ink(lineBox)
                     if (glyph.isEmpty) continue
-                    if (lineBox.top != fullLine.top || lineBox.bottom != fullLine.bottom) {
+                    if (visibleInk !== masks.contrastInk || lineBox.top != fullLine.top || lineBox.bottom != fullLine.bottom) {
                         val fullGlyph = masks.contrastInk.ink(fullLine)
                         if (glyph.height() * 2 < fullGlyph.height()) continue
                     }
-                    val outside = contrastOnBackdrop(pixels, backdrop, masks.contrastInk, lineBox)
+                    val outside = contrastOnBackdrop(pixels, backdrop, visibleInk, lineBox)
                     if (masks.halo == null) {
                         if (outside != null) {
                             measurements += Finding(Rule.V1, view.path(), glyph,
@@ -199,7 +216,7 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
                             if (outside < limit) fail(Rule.V1, view, "line ${line + 1}: ${number(outside)}:1 < $limit:1", glyph)
                         }
                     } else {
-                        val halo = localContrast(pixels, masks.contrastInk, lineBox, masks.reach, searchPastGap = false) { x, y ->
+                        val halo = localContrast(pixels, visibleInk, lineBox, masks.reach, searchPastGap = false) { x, y ->
                             mask.alpha(x, y) == 0 && masks.halo.alpha(x, y) >= 4
                         }
                         shadowContrast += ShadowContrast(view.path(), glyph, line + 1, halo, outside, limit)
@@ -401,6 +418,9 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
                 } else {
                     val targets = fixedFadeTargets + protected
                     for (target in targets) {
+                        val inside = target.isInside(view)
+                        val chrome = scene.chrome.any(target::isInside)
+                        if (!inside && !chrome && (stacking[target] ?: continue) > stacking.getValue(view)) continue
                         if (rows.any(target::isInside) && fixedFadeTargets.none(target::isInside)) continue
                         val box = protectedBox(target)
                         if (!box.intersect(band)) continue

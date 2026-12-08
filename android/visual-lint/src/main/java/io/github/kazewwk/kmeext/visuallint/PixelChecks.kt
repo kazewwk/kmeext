@@ -89,6 +89,20 @@ internal class Mask(val bounds: Rect, private val pixels: IntArray) {
         return filtered?.let { Mask(bounds, it) } ?: this
     }
 
+    fun withoutOpaqueCover(covers: List<Mask>): Mask {
+        var filtered: IntArray? = null
+        for (cover in covers) {
+            val area = Rect(bounds)
+            if (!area.intersect(cover.bounds)) continue
+            for (y in area.top until area.bottom) for (x in area.left until area.right) {
+                if (cover.alpha(x, y) != 255 || alpha(x, y) == 0) continue
+                val result = filtered ?: pixels.copyOf().also { filtered = it }
+                result[(y - bounds.top) * bounds.width() + x - bounds.left] = 0
+            }
+        }
+        return filtered?.let { Mask(bounds, it) } ?: this
+    }
+
     fun hasChromaticStrokes(): Boolean {
         val hsv = FloatArray(3)
         var opaque = 0

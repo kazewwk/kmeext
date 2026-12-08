@@ -96,6 +96,20 @@ class VisualLintTest {
         inspect(scene).expect(Rule.V1, false)
     }
 
+    @Test fun v1MeasuresGlyphsThroughTransparentPartsOfFixedControls() {
+        val root = root()
+        root.place(label("H", Color.LTGRAY).apply { textSize = 28f }, 0, 8, 120, 110)
+        val glyph = inspect(VisualScene(root)).findings.single { it.rule == Rule.V1 }.box
+        val control = root(Color.TRANSPARENT)
+        val opaque = box(Color.WHITE)
+        control.place(opaque, glyph.left, glyph.top + 3, glyph.width(), glyph.height() - 3)
+        root.place(control, 0, 0, 140, 150)
+        val scene = VisualScene(root, controls = listOf(Control(control, "floating button")))
+        inspect(scene).expect(Rule.V1, false)
+        opaque.setBackgroundColor(0x55ffffff)
+        inspect(scene).expect(Rule.V1, true)
+    }
+
     @Test fun v1KeepsMonochromeInkInAnEmojiMixedLine() {
         val root = root()
         val text = label("Ink 🙂💛🌻😀🙂👋", Color.BLACK)
@@ -610,7 +624,10 @@ class VisualLintTest {
         height = 35
         val floating = box(0x77770000)
         root.place(floating, 4, 92, 30, 24)
-        inspect(scene.copy(controls = listOf(Control(floating, "floating button")))).expect(Rule.V6, true)
+        val withFloating = scene.copy(controls = listOf(Control(floating, "floating button")))
+        inspect(withFloating).expect(Rule.V6, false)
+        floating.translationZ = -1f
+        inspect(withFloating).expect(Rule.V6, true)
         root.removeView(floating)
         val footer = box(0x55770000)
         root.place(footer, 0, 105, 160, 40)
