@@ -12,13 +12,17 @@ import android.widget.TextView
 import kotlin.math.ceil
 import kotlin.math.floor
 
-enum class Rule { V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12 }
+enum class Rule { V1, V2, V3, V4, V5, V6, V7, V8, V8b, V9, V10, V11, V12 }
 
 data class Finding(val rule: Rule, val element: String, val box: Rect, val measured: String)
 
 data class Control(val view: View, val role: String, val icon: View? = null, val iconUsesBackground: Boolean = false, val iconTextLength: Int = 0)
 data class Column(val list: String, val role: String, val view: View, val right: Boolean = false)
-data class Bubble(val row: View, val view: View, val content: List<View>, val self: Boolean, val role: String = "text")
+data class Bubble(
+    val row: View, val view: View, val content: List<View>, val self: Boolean, val role: String = "text",
+    /** Reference artwork edges relative to its row, in capture pixels at the same density. */
+    val reference: Rect? = null,
+)
 data class Seam(val upper: View, val lower: View, val designedDivider: Boolean = false)
 
 /** Text drawn by a host widget with its own Layout and Paint. */

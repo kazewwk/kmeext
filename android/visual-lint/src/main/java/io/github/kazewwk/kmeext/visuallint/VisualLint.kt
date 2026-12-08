@@ -27,6 +27,10 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
     private val stacking = order.withIndex().associate { it.value to it.index }
     private val findings = mutableListOf<Finding>()
     private val textBoxes = mutableMapOf<View, Rect>()
+    private val glyphLines = mutableMapOf<View, List<Rect>>()
+    private val authoredGlyphMasks = mutableMapOf<View, Mask>()
+    private val authorText = scene.bubbles.filter { it.view.background?.authorPatch() != null }
+        .flatMap { it.content }.toSet()
     private val textRuns = (scene.host.walk().filterIsInstance<TextView>().mapNotNull { view ->
         view.displayLayout()?.let(view::hostText)
     }.toList() + scene.hostText()).associateBy { it.view }
@@ -85,6 +89,13 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
             val mask = textMask(run, g)
             val ink = mask.ink(box)
             if (!ink.isEmpty) textBoxes[view] = ink
+            if (view in authorText) {
+                authoredGlyphMasks[view] = mask
+                glyphLines[view] = (0 until layout.lineCount).mapNotNull { line ->
+                    val lineBox = g.box(view, run.localLineBox(line))
+                    if (lineBox.intersect(box)) mask.ink(lineBox).takeUnless(Rect::isEmpty) else null
+                }
+            }
             val sp = TypedValue.deriveDimension(TypedValue.COMPLEX_UNIT_SP, layout.paint.textSize, view.resources.displayMetrics)
             val large = sp >= 18f - .01f || sp >= 14f - .01f &&
                 (layout.paint.typeface?.isBold == true || layout.paint.isFakeBoldText)
@@ -293,13 +304,45 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
             if (g.visible(view).isEmpty) continue
             val drawable = view.background
             val full = g.box(view)
-            val region = visibleBackground(view)?.let { g.box(view, it) } ?: full
+            val author = drawable?.authorPatch()
+            val art = if (author != null && drawable != null) paintedBackground(view, g, drawable) else null
+            val region = art?.ink()?.takeUnless(Rect::isEmpty) ?: visibleBackground(view)?.let { g.box(view, it) } ?: full
+            val row = g.box(bubble.row)
+            if (author != null) {
+                val lines = bubble.content.flatMap { glyphLines[it].orEmpty() }
+                if (lines.isNotEmpty()) stickerPatch(author)?.let { sticker ->
+                    val (box, count) = stickerOverlap(view, sticker, g, lines)
+                    if (count != 0) fail(Rule.V8b, view, "${bubble.role}: fixed-corner sticker overlaps glyph bounds by $count px²", box)
+                }
+                val expected = bubble.reference
+                if (expected != null) {
+                    val actual = Rect(region).apply { offset(-row.left, -row.top) }
+                    val delta = maxOf(abs(actual.left - expected.left), abs(actual.right - expected.right),
+                        abs(actual.top - expected.top), abs(actual.bottom - expected.bottom)) / density
+                    if (delta > 2) fail(Rule.V8, view, "${bubble.role} reference edge Δ ${number(delta.toDouble())}dp " +
+                        "(actual ${actual.toShortString()}, reference ${expected.toShortString()})")
+                } else {
+                    for (content in bubble.content) {
+                        val glyphs = authoredGlyphMasks[content] ?: continue
+                        val outside = Rect()
+                        for (line in glyphLines[content].orEmpty()) {
+                            for (y in line.top until line.bottom) for (x in line.left until line.right) {
+                                if (glyphs.alpha(x, y) >= 128 && art?.alpha(x, y) == 0) outside.union(x, y, x + 1, y + 1)
+                            }
+                        }
+                        if (!outside.isEmpty) fail(Rule.V8, content,
+                            "glyphs outside visible ${bubble.role} artwork ${region.toShortString()}", outside)
+                    }
+                    val margin = if (bubble.self) row.right - region.right else region.left - row.left
+                    margins += bubble to margin / density.toDouble()
+                }
+                continue
+            }
             val patch = drawable?.let { patchContent(it, view.width, view.height) }
             val allowed = if (patch != null) region else Rect(full).apply {
                 inset(view.paddingLeft, view.paddingTop, view.paddingRight, view.paddingBottom)
                 if (!intersect(region)) setEmpty()
             }
-            val row = g.box(bubble.row)
             val margin = if (bubble.self) row.right - region.right else region.left - row.left
             margins += bubble to margin / density.toDouble()
             val contentBox = Rect()

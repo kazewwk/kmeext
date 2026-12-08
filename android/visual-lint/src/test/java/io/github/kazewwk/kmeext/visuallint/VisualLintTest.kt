@@ -8,6 +8,8 @@ import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
+import io.github.kazewwk.kmeext.render.KmeerAuthorBubblePatch
+import io.github.kazewwk.kmeext.render.NinePatchFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -197,6 +199,42 @@ class VisualLintTest {
                 Bubble(row, bubble, listOf(text), self)
             }
             inspect(VisualScene(root, bubbles = bubbles)).expect(Rule.V8, bad)
+        }
+    }
+
+    private fun authoredBubble(sticker: Boolean = false) = root(Color.TRANSPARENT).apply {
+        val bitmap = Bitmap.createBitmap(40, 40, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.LTGRAY)
+            if (sticker) setPixels(IntArray(12 * 12) { Color.RED }, 0, 12, 0, 0, 12, 12)
+        }
+        background = KmeerAuthorBubblePatch(checkNotNull(NinePatchFactory.create(bitmap,
+            autoNinePatch = true, insets = Rect(12, 12, 12, 12))))
+    }
+
+    @Test fun v8AuthorInsetsDeferToReferenceEdges() {
+        val root = root()
+        val bubble = authoredBubble()
+        val text = label("偏")
+        root.place(bubble, 14, 6, 100, 46)
+        bubble.place(text, 0, 0, 48, 24)
+        val original = Bubble(root, bubble, listOf(text), self = false)
+        inspect(VisualScene(root, bubbles = listOf(original.copy(reference = Rect(16, 6, 114, 52))))).expect(Rule.V8, false)
+        inspect(VisualScene(root, bubbles = listOf(original.copy(reference = Rect(17, 6, 114, 52))))).expect(Rule.V8, true)
+        inspect(VisualScene(root, bubbles = listOf(original))).expect(Rule.V8, false)
+        bubble.background = ColorDrawable(Color.LTGRAY)
+        inspect(VisualScene(root, bubbles = listOf(original))).expect(Rule.V8, true)
+    }
+
+    @Test fun v8bRejectsCornerStickerOverGlyphsOnly() {
+        for ((left, bad) in listOf(0 to true, 28 to false)) {
+            val root = root()
+            val bubble = authoredBubble(sticker = true)
+            val text = label("I")
+            root.place(bubble, 14, 6, 100, 46)
+            bubble.setPadding(0, 0, 0, 0)
+            bubble.place(text, left, 0, 12, 18)
+            val entry = Bubble(root, bubble, listOf(text), self = false)
+            inspect(VisualScene(root, bubbles = listOf(entry))).expect(Rule.V8b, bad)
         }
     }
 

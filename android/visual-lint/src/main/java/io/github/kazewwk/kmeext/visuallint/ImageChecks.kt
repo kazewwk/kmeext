@@ -16,6 +16,8 @@ import android.widget.ImageView
 import io.github.kazewwk.kmeext.render.BackgroundLayerView
 import io.github.kazewwk.kmeext.render.BackgroundSpec
 import io.github.kazewwk.kmeext.render.NinePatchFactory
+import io.github.kazewwk.kmeext.render.NinePatchGuides
+import io.github.kazewwk.kmeext.render.KmeerAuthorBubblePatch
 import kotlin.math.abs
 
 internal data class Placement(val view: View, val source: Any, val width: Float, val height: Float, val drawn: RectF) {
@@ -73,6 +75,7 @@ private fun sourceSize(source: Any, width: String, height: String): Pair<Float, 
 private fun Any.field(name: String): Any? = javaClass.getDeclaredField(name).apply { isAccessible = true }.get(this)
 
 internal fun Drawable.patches(): Sequence<NinePatchDrawable> = when (this) {
+    is android.graphics.drawable.DrawableContainer -> current.takeUnless { it === this }?.patches() ?: emptySequence()
     is NinePatchDrawable -> sequenceOf(this)
     is DrawableWrapper -> drawable?.patches() ?: emptySequence()
     is LayerDrawable -> (0 until numberOfLayers).asSequence().flatMap { getDrawable(it).patches() }
@@ -89,9 +92,46 @@ internal fun patchContent(drawable: Drawable, width: Int, height: Int): Rect? {
 internal fun visibleBackground(view: View): Rect? {
     val drawable = view.background ?: return null
     patchContent(drawable, view.width, view.height)?.let { return it }
-    val box = Rect(0, 0, view.width, view.height)
-    return Mask.draw(box, drawable::draw).ink().takeUnless(Rect::isEmpty)
+    return paintedBackground(view)
 }
+
+internal fun paintedBackground(view: View): Rect? {
+    val drawable = view.background ?: return null
+    if (drawable.bounds.isEmpty) drawable.setBounds(0, 0, view.width, view.height)
+    return Mask.draw(Rect(drawable.bounds), drawable::draw).ink().takeUnless(Rect::isEmpty)
+}
+
+internal fun paintedBackground(view: View, geometry: ViewGeometry, drawable: Drawable): Mask =
+    Mask.draw(geometry.box(view, drawable.bounds)) { canvas ->
+        canvas.concat(geometry.matrix(view))
+        drawable.draw(canvas)
+    }
+
+fun referenceBubbleEdges(bubbles: List<Bubble>, root: View): List<Rect?> {
+    val g = ViewGeometry(root)
+    return bubbles.map { bubble ->
+        if (bubble.view.background?.patches()?.none() != false) return@map null
+        paintedBackground(bubble.view)?.let {
+            val row = g.box(bubble.row)
+            g.box(bubble.view, it).apply { offset(-row.left, -row.top) }
+        }
+    }
+}
+
+internal fun Drawable.authorPatch(): NinePatchDrawable? = when (this) {
+    is KmeerAuthorBubblePatch -> drawable as? NinePatchDrawable
+    is DrawableWrapper -> drawable?.authorPatch()
+    is android.graphics.drawable.DrawableContainer -> current.takeUnless { it === this }?.authorPatch()
+    is LayerDrawable -> (0 until numberOfLayers).firstNotNullOfOrNull { getDrawable(it).authorPatch() }
+    else -> null
+}
+
+internal fun NinePatchDrawable.guides(): NinePatchGuides? {
+    val chunk = nativePatch()?.let(VisualNinePatchShadow::chunk) ?: sourceBitmap()?.ninePatchChunk
+    return chunk?.let(NinePatchFactory::parseChunk)
+}
+
+internal fun NinePatchDrawable.targetDensity(): Int = field("mTargetDensity") as Int
 
 private fun NinePatchDrawable.nativePatch() = field("mNinePatchState")?.field("mNinePatch") as? NinePatch
 internal fun NinePatchDrawable.sourceBitmap(): Bitmap? = nativePatch()?.field("mBitmap") as? Bitmap
@@ -122,8 +162,7 @@ internal fun stretchCrossesArtwork(bitmap: Bitmap, x: IntArray, y: IntArray): Bo
 
 internal fun NinePatchDrawable.stretchCrossesArtwork(): Boolean {
     val bitmap = sourceBitmap() ?: return false
-    val chunk = nativePatch()?.let(VisualNinePatchShadow::chunk) ?: bitmap.ninePatchChunk
-    val guides = chunk?.let(NinePatchFactory::parseChunk) ?: return false
+    val guides = guides() ?: return false
     return stretchCrossesArtwork(bitmap, guides.xDivs, guides.yDivs)
 }
 

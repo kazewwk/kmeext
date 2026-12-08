@@ -228,6 +228,7 @@ internal class BundleAssets(private val fd: ParcelFileDescriptor, private val as
     AssetSource, AutoCloseable {
     private var closed = false
     @Synchronized override fun exists(path: String) = !closed && path in assets
+    override fun isKmeerArtwork(path: String) = assets[path]?.entry?.kmeerArtwork == true
 
     @Synchronized override fun openFd(path: String): AssetFd? {
         if (closed) return null

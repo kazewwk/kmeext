@@ -15,6 +15,7 @@ import android.widget.Button
 import io.github.kazewwk.kmeext.visuallint.Frame
 import io.github.kazewwk.kmeext.visuallint.VisualNinePatchShadow
 import io.github.kazewwk.kmeext.visuallint.VisualReport
+import io.github.kazewwk.kmeext.visuallint.referenceBubbleEdges
 import io.github.kazewwk.kmeext.visuallint.withPressureFont
 import com.tencent.mobileqq.activity.SplashActivity
 import io.github.kazewwk.kmeext.engine.AdaptationCache
@@ -447,8 +448,11 @@ class QqRenderBenchTest {
                             "qq-chat-${label.removeSuffix("-static")}-$mode.png"
                         } else "$key-$phase$postfix.png"
                         save(output.resolve(filename), content, reference?.root)
+                        val referenceEdges = reference?.let {
+                            referenceBubbleEdges(it.visualScene(it.root, screen).bubbles, it.root)
+                        }.orEmpty()
                         host.lintMatrix(fixture, content, screen, label, dark, light, report, theme,
-                            shot.stress, themes.firstOrNull { it.label != label }?.theme)
+                            shot.stress, themes.firstOrNull { it.label != label }?.theme, referenceEdges)
                     }
                 }
             }

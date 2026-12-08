@@ -115,6 +115,9 @@ object BundleWriter {
                     }
                     AssetIndexEntry(path, size, hash, AssetMetadata.mediaType(ext), width, height)
                 }
+                if (location.path.startsWith("assets/kmeer/") && !entry.kmeerArtwork) {
+                    byHash[hash] = entry.copy(kmeerArtwork = true)
+                }
                 bundlePaths[ref] = entry.path
             }
 
@@ -175,6 +178,7 @@ data class AssetIndexEntry(
     val mediaType: String,
     val width: Int?,
     val height: Int?,
+    val kmeerArtwork: Boolean = false,
 ) {
     internal fun toJson(): JsonObject = JsonObject(mapOf(
         "path" to JsonPrimitive(path),
@@ -183,7 +187,7 @@ data class AssetIndexEntry(
         "mediaType" to JsonPrimitive(mediaType),
         "width" to (width?.let(::JsonPrimitive) ?: JsonNull),
         "height" to (height?.let(::JsonPrimitive) ?: JsonNull),
-    ))
+    ) + if (kmeerArtwork) mapOf("kmeerArtwork" to JsonPrimitive(true)) else emptyMap())
 }
 
 internal fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).hex()

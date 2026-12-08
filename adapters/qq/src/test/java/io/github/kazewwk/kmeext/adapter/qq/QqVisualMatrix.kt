@@ -1,5 +1,6 @@
 package io.github.kazewwk.kmeext.adapter.qq
 
+import android.graphics.Rect
 import android.view.View
 import io.github.kazewwk.kmeext.theme.ResolvedTheme
 import io.github.kazewwk.kmeext.visuallint.Finding
@@ -20,14 +21,18 @@ internal fun QqRenderBenchTest.Host.lintMatrix(
     theme: ResolvedTheme,
     stress: ResolvedTheme,
     other: ResolvedTheme?,
+    reference: List<Rect?> = emptyList(),
 ) {
     val native = newFixture(screen, dark)
     layout(native.root, content.width, content.height)
     var controls = VisualLint.controlGeometry(native.visualScene(native.root, screen))
     val decor = activity.window.decorView
-    fun capture(current: QqRenderFixture, night: Boolean = dark): Frame {
+    fun capture(current: QqRenderFixture, night: Boolean = dark, useReference: Boolean = false): Frame {
         val bitmap = screenshot(decor)
-        return try { VisualLint(current.visualScene(decor, screen, night), bitmap, controls).inspect() }
+        val scene = current.visualScene(decor, screen, night)
+        val measured = if (useReference && reference.isNotEmpty()) scene.copy(bubbles =
+            scene.bubbles.mapIndexed { index, bubble -> bubble.copy(reference = reference.getOrNull(index)) }) else scene
+        return try { VisualLint(measured, bitmap, controls).inspect() }
         finally { bitmap.recycle() }
     }
     fun record(state: String, frame: Frame, reuse: List<Finding> = emptyList()) {
@@ -35,7 +40,7 @@ internal fun QqRenderBenchTest.Host.lintMatrix(
             else { light[state] = frame; emptyList() }
         report.write(SceneKey("qq", screen, label, dark, state), frame, modes + reuse)
     }
-    val first = capture(fixture)
+    val first = capture(fixture, useReference = true)
     record("first", first)
     val scroll = fixture.scrollTarget()
     for (position in listOf(24, 104, 50)) scroll.scrollTo(0, fixture.dp(position))
