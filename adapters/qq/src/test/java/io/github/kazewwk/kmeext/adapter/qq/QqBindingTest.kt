@@ -166,6 +166,30 @@ class QqBindingTest {
         assertEquals(1f, page.scaleY, 0f)
     }
 
+    @Test fun homepageNoticeAndLittleEarUseTheViewportAndRestoreN5() {
+        val content = FrameLayout(host)
+        val notice = com.tencent.biz.qui.noticebar.view.VQUINoticeBarLayout(host)
+        val ear = View(host)
+        val viewport = View(host)
+        content.addView(notice, FrameLayout.LayoutParams(400, 48))
+        content.addView(ear, FrameLayout.LayoutParams(80, 30))
+        content.addView(viewport, FrameLayout.LayoutParams(400, 500).apply { topMargin = 220 })
+        host.setContentView(content)
+        content.measure(View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY))
+        content.layout(0, 0, 400, 800)
+
+        val misc = QqHomeMisc()
+        misc.rememberEar(ear)
+        misc.apply(host, content, viewport, enabled = true)
+        assertEquals(View.GONE, notice.visibility)
+        assertEquals(viewport.qqWindowY(), ear.qqWindowY())
+
+        misc.apply(host, content, viewport, enabled = false)
+        assertEquals(View.VISIBLE, notice.visibility)
+        assertEquals(0f, ear.translationY, 0f)
+    }
+
     @Test fun tokenApiPreservesKeysTypesAndAlpha() {
         val host = linkedMapOf("qui_common_bubble_host_text_primary" to "#5E000001",
             "bubble_host_text_secondary" to 0x70000012, "unmapped" to "#B34D00")

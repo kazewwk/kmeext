@@ -58,5 +58,6 @@ internal class QqHomeMisc {
 }
 
 internal fun View.isQqNoticeBar() =
-    isType("com.tencent.biz.qui.noticebar.QUINoticeBar") ||
+    isType("com.tencent.biz.qui.noticebar.view.VQUINoticeBarLayout") ||
+        isType("com.tencent.biz.qui.noticebar.QUINoticeBar") ||
         javaClass.name.startsWith("com.tencent.biz.qui.noticebar.") && javaClass.simpleName.endsWith("NoticeBarView")
