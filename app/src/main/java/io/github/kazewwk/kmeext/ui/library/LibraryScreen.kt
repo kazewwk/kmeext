@@ -38,9 +38,11 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -83,6 +85,7 @@ import io.github.kazewwk.kmeext.manager.api.ThemeOrigin
 import io.github.kazewwk.kmeext.manager.api.ThemeSummary
 import io.github.kazewwk.kmeext.manager.data.ImportFailure
 import io.github.kazewwk.kmeext.manager.data.ImportStage
+import io.github.kazewwk.kmeext.manager.interop.DefaultKmeerDiyImporter
 import io.github.kazewwk.kmeext.ui.BottomBarSpace
 import io.github.kazewwk.kmeext.ui.LocalManager
 import io.github.kazewwk.kmeext.ui.LocalSnackbar
@@ -96,6 +99,7 @@ import io.github.kazewwk.kmeext.ui.theme.Space
 import io.github.kazewwk.kmeext.ui.theme.Kmeext
 import io.github.kazewwk.kmeext.ui.theme.Radius
 import io.github.kazewwk.kmeext.ui.theme.glass
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -127,7 +131,9 @@ fun LibraryScreen(
     val manager = LocalManager.current
     val snackbar = LocalSnackbar.current
     val scope = rememberCoroutineScope()
-    val resolver = LocalContext.current.contentResolver
+    val context = LocalContext.current
+    val resolver = context.contentResolver
+    val diyImporter = remember(context, manager) { DefaultKmeerDiyImporter(context, manager) }
     val themes by manager.themes.themes.collectAsStateWithLifecycle()
     val scheme by manager.scheme.active.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(LibraryTab.MODULES) }
@@ -147,14 +153,26 @@ fun LibraryScreen(
     val msgDirectory = stringResource(R.string.import_directory_summary)
     val themeMimes = arrayOf("application/zip", "application/octet-stream", "image/png", "*/*")
 
+    suspend fun displayName(uri: Uri): String? = withContext(Dispatchers.IO) {
+        if (uri.scheme == "content") runCatching {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        }.getOrNull() else uri.lastPathSegment
+    }
+
     fun importTheme(uri: Uri?, compatibilityBase: Boolean) {
         if (uri == null || importing != null) return
         importing = 0f
         resultCard = null
         scope.launch {
             try {
-                val result = if (compatibilityBase) manager.themes.importKmeerLibrary(uri) { importing = it }
-                else manager.themes.import(uri) { importing = it }
+                val name = if (compatibilityBase) null else displayName(uri)
+                val diy = if (name?.endsWith(".cmoera.png", true) == true) diyImporter.install(uri) else null
+                val result = when {
+                    compatibilityBase -> manager.themes.importKmeerLibrary(uri) { importing = it }
+                    diy != null -> diy.installation
+                    else -> manager.themes.import(uri) { importing = it }
+                }
                 when (result) {
                     is ImportResult.Failure -> failure = result.diagnostic(msgFailed, msgDirectory)
                     is ImportResult.MissingParent -> failure = ImportFailure(
@@ -169,12 +187,6 @@ fun LibraryScreen(
                         } else {
                             val conversion = result.conversion
                             val missing = if (conversion == null) 0 else {
-                                val name = withContext(Dispatchers.IO) {
-                                    if (uri.scheme == "content") runCatching {
-                                        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                                            ?.use { if (it.moveToFirst()) it.getString(0) else null }
-                                    }.getOrNull() else uri.lastPathSegment
-                                }
                                 manager.themes.missingLooseMedia(result.theme.id, name?.endsWith(".cmo.png", true) == true)
                             }
                             if (missing > 0) {
@@ -182,17 +194,23 @@ fun LibraryScreen(
                                 resultCard = result.theme to missing
                                 gridState.scrollToItem(0)
                             } else {
-                                snackbar.showSnackbar(msgImported.format(result.theme.name))
+                                val notes = diy?.notices.orEmpty()
+                                snackbar.showSnackbar((listOf(msgImported.format(result.theme.name)) + notes).joinToString("\n"))
                                 onOpenTheme(result.theme.id)
                             }
                         }
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                failure = ImportFailure(ImportStage.VALIDATION, msgFailed, error.message.orEmpty())
             } finally {
                 importing = null
             }
         }
     }
+
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { importTheme(it, false) }
     val kmeerPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { importTheme(it, true) }
@@ -227,6 +245,7 @@ fun LibraryScreen(
     val (builtInBases, regularThemes) = visible.partition(ThemeSummary::isBuiltInKmeerBase)
 
     failure?.let { ImportFailureDialog(it, onDismiss = { failure = null }) }
+
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Column(Modifier.fillMaxWidth().padding(horizontal = Space.m).padding(top = Space.m),

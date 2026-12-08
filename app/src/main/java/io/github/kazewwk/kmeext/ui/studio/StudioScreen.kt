@@ -55,6 +55,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -70,6 +71,7 @@ import io.github.kazewwk.kmeext.manager.api.HostApp
 import io.github.kazewwk.kmeext.manager.api.PublishState
 import io.github.kazewwk.kmeext.manager.api.SubThemeExport
 import io.github.kazewwk.kmeext.manager.api.UserAssetKind
+import io.github.kazewwk.kmeext.manager.interop.DefaultKmeerExporter
 import io.github.kazewwk.kmeext.render.Placement
 import io.github.kazewwk.kmeext.render.ScaleMode
 import io.github.kazewwk.kmeext.ui.BottomBarSpace
@@ -259,7 +261,8 @@ fun StudioScreen(initialCategory: StudioCategory = StudioCategory.BACKGROUND) {
         })
     }
     if (kmeerExportOpen) {
-        val exporter = remember(manager) { PendingKmeerExporter(manager) }
+        val context = LocalContext.current
+        val exporter = remember(context, manager) { DefaultKmeerExporter(context, manager) }
         KmeerExportSheet(scheme.copy(overrides = state.overrides), exporter) { kmeerExportOpen = false }
     }
     if (exportOpen) {

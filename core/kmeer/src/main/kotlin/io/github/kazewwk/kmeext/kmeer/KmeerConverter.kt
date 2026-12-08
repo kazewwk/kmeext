@@ -36,7 +36,7 @@ class KmeerConverter(
 
     companion object {
         // The origin version stays the adaptation version; this orders revisions of the conversion.
-        const val CONVERSION_REVISION = 4L
+        const val CONVERSION_REVISION = 6L
         private const val LIBRARY_CONVERSION_REVISION = 6L
 
         fun compatibilityBase(host: String): String? =
@@ -44,7 +44,9 @@ class KmeerConverter(
     }
 
     fun convert(input: Path, output: Path, baseDir: Path? = null): ConversionReport =
-        convert(atStage(KmeerImportStage.CMO) { KmeerTheme.read(input) }, output, baseDir)
+        withKmeerStaging { staging ->
+            convert(atStage(KmeerImportStage.CMO) { KmeerTheme.read(input, staging) }, output, baseDir)
+        }
 
     /** Identifies a distribution ZIP by its entries while preserving native Kmeext archives. */
     fun isThemeArchive(input: Path): Boolean = try {
@@ -67,11 +69,11 @@ class KmeerConverter(
                 bytes.copyOf(size)
             }
         }
-        if (PngStructure.matches(header)) budget.checkBytes(Files.size(input))
-        if (PngStructure.matches(header)) return mapOf(input.fileName.toString() to convert(
-            atStage(KmeerImportStage.CMO) { KmeerTheme.read(CmoContainer.parse(input.readKmeerInput(budget.checkpoint)), budget.checkpoint) },
-            output, null, baseRepository = bases,
-        ))
+        if (PngStructure.matches(header)) return withKmeerStaging { staging ->
+            mapOf(input.fileName.toString() to convert(
+                atStage(KmeerImportStage.CMO) { KmeerTheme.read(input, staging, budget) }, output, null, baseRepository = bases,
+            ))
+        }
         if (header.size < 4 || header[0] != 'P'.code.toByte() || header[1] != 'K'.code.toByte()) {
             throw KmeerFormatException("Expected ZIP or CMO PNG", stage = KmeerImportStage.RECOGNITION)
         }
@@ -160,6 +162,7 @@ class KmeerConverter(
             })
         }
         val cover = theme.cover?.let(assets::cover)
+        if (source == null) assets.preserveSource(theme, cover)
         val manifest = buildJsonObject {
             put("format", 1)
             put("id", id)
@@ -178,6 +181,7 @@ class KmeerConverter(
             cover?.let { put("cover", it) }
         }
         val notices = buildList {
+            addAll(theme.notices)
             if (base != null && KmeerSlots.module(theme.info.hostModule) == null) {
                 add("未知 Kmeer 宿主模块 ${theme.info.hostModule}，使用 kmeer.compat.usagi。")
             }
@@ -446,8 +450,7 @@ private class StyleConversion(
         val titleColor = raw("chat_title_bg")?.let(KmeerValues::color)
             ?: raw("chat_titlebar_bg")?.let(KmeerValues::color)
         val artColor = listOf("chat_title_bg", "chat_titlebar_bg", "chat_title0_bg").firstNotNullOfOrNull { key ->
-            val bytes = theme.resources[key]?.preferred(KmeerDensity.QHD) ?: theme.looseMedia[key]?.bytes
-            bytes?.let(assets::titleBackgroundColor)
+            preferredAsset(key)?.takeIf { it.media() == Media.PNG }?.bytes()?.let(assets::titleBackgroundColor)
         }
         val readable = (artColor ?: titleColor)?.let(KmeerValues::contrastingText)
             ?: "#FF202124".takeIf { defaultLibrary }
@@ -552,12 +555,12 @@ private class StyleConversion(
 
     private fun media(id: String, path: String, kind: MediaKind = MediaKind.IMAGE): KmeerAssets.Reference? {
         val loose = theme.looseMedia[id].takeUnless { id in theme.resources }
-        val input = theme.resources[id] ?: loose?.let { KmeerResource(mapOf(KmeerDensity.QHD to it.bytes)) } ?: return null
+        val input = theme.resources[id] ?: loose?.let { KmeerResource.fromAssets(mapOf(KmeerDensity.QHD to it.asset)) } ?: return null
         val converted = atStage(KmeerImportStage.MEDIA, loose?.ordinal, loose?.member) {
             val usable = if (path == "components.avatar.frame") {
-                KmeerResource(input.variants.filterValues(assets::isAvatarFrame))
+                KmeerResource.fromAssets(input.assets.filterValues { it.media() == Media.PNG && assets.isAvatarFrame(it.bytes()) })
             } else input
-            if (usable.variants.isEmpty() && path == "components.avatar.frame") {
+            if (usable.assets.isEmpty() && path == "components.avatar.frame") {
                 val reason = "中心区域有不透明像素或缺少有效外圈，避免遮盖宿主头像"
                 resource(id, IGNORED, reason, path, "unsafe_avatar_frame")
                 setting(id, IGNORED, reason, path, "unsafe_avatar_frame")
@@ -661,10 +664,12 @@ private class StyleConversion(
         }
     }
 
+    private fun preferredAsset(id: String): KmeerAsset? =
+        theme.resources[id]?.preferredAsset(KmeerDensity.QHD) ?: theme.looseMedia[id]?.asset
+
     private fun imageSample(id: String): KmeerImageSample? {
         if (id !in imageSamples) {
-            val bytes = theme.resources[id]?.preferred(KmeerDensity.QHD) ?: theme.looseMedia[id]?.bytes
-            imageSamples[id] = bytes?.let(assets::sample)
+            imageSamples[id] = preferredAsset(id)?.takeIf { it.media()?.kind == MediaKind.IMAGE }?.bytes()?.let(assets::sample)
         }
         return imageSamples[id]
     }

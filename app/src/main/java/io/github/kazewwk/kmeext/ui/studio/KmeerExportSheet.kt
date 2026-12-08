@@ -24,7 +24,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.kazewwk.kmeext.manager.api.*
 import io.github.kazewwk.kmeext.manager.api.KmeerExportCheck.Status.*
-import io.github.kazewwk.kmeext.theme.AssetRefs
 import io.github.kazewwk.kmeext.ui.components.ButtonStyle
 import io.github.kazewwk.kmeext.ui.components.Divider
 import io.github.kazewwk.kmeext.ui.components.KmeextButton
@@ -36,60 +35,9 @@ import io.github.kazewwk.kmeext.ui.theme.Space
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.*
 
-internal class PendingKmeerExporter(private val manager: KmeextManager) : KmeerExporter {
-    override val canWrite = false
-    override suspend fun check(scheme: Scheme): List<KmeerExportCheck> = withContext(Dispatchers.IO) {
-        val module = KmeerModule.forBase(scheme.baseId)
-        val preview = manager.scheme.preview(HostApp.QQ, dark = false)
-        val refs = collectRefs(preview.theme).toSet()
-        val valid = refs.isNotEmpty() && refs.all(preview.assets::exists) &&
-            preview.issues.none { it.severity == ValidationIssue.Severity.ERROR }
-        val sizes = refs.map(preview.assets::size)
-        val sizeCheck = when {
-            sizes.filterNotNull().any { it > 64L * 1024 * 1024 } || sizes.filterNotNull().sum() > 256L * 1024 * 1024 ->
-                KmeerExportCheck("资源大小", FAILED, "素材超过 Kmeer 资源上限")
-            sizes.any { it == null } || sizes.isEmpty() ->
-                KmeerExportCheck("资源大小", WARNING, "写出时检查编码后的资源大小")
-            else -> KmeerExportCheck("资源大小", PASSED, "未超过 Kmeer 资源上限")
-        }
-        val installed = manager.themes.themes.value.associateBy(ThemeSummary::id)
-        val mix = scheme.layers.any { layer ->
-            installed[layer.themeId]?.moduleIn(installed) != module || layer.include.isNotEmpty() || layer.exclude.isNotEmpty()
-        }
-        val names = mapOf("glass" to "玻璃材质", "particles" to "粒子", "transition" to "转场",
-            "transitions" to "转场", "touch" to "触摸效果")
-        val effects = collectKeys(scheme.overrides).mapNotNull(names::get).distinct().toList() +
-            listOfNotNull("会话专属外观".takeIf { scheme.perConversation.isNotEmpty() })
-        listOf(
-            KmeerExportCheck("必要素材", if (valid) PASSED else FAILED, if (valid) "${refs.size} 项素材齐全" else "缺少素材或方案无法解析"),
-            sizeCheck,
-            KmeerExportCheck("宿主模块", if (module != null) PASSED else FAILED, module?.label ?: "请选择 Kmeer 兼容底包"),
-            KmeerExportCheck("混搭资格", if (mix) WARNING else PASSED, if (mix) "跨模块或按区块混搭可能无法保留" else "全部来自同一模块，可完整保留"),
-            KmeerExportCheck("无法导出的 Kmeext 效果", if (effects.isEmpty()) PASSED else WARNING,
-                effects.takeIf { it.isNotEmpty() }?.joinToString("、") ?: "没有，所有效果都能保留"),
-        )
-    }
-
-    override suspend fun export(scheme: Scheme, target: Uri, onProgress: (Float) -> Unit): Result<Unit> =
-        Result.failure(UnsupportedOperationException("主题写出等待互操作接入"))
-}
-
-private fun collectRefs(value: JsonElement): Sequence<String> = when (value) {
-    is JsonObject -> value.values.asSequence().flatMap(::collectRefs)
-    is JsonArray -> value.asSequence().flatMap(::collectRefs)
-    is JsonPrimitive -> sequenceOf(value.content).filter { value.isString && AssetRefs.isAssetRef(it) }
-}
-
-private fun collectKeys(value: JsonElement): Sequence<String> = when (value) {
-    is JsonObject -> value.keys.asSequence() + value.values.asSequence().flatMap(::collectKeys)
-    is JsonArray -> value.asSequence().flatMap(::collectKeys)
-    is JsonPrimitive -> emptySequence()
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 internal fun KmeerExportSheet(scheme: Scheme, exporter: KmeerExporter, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -167,10 +115,8 @@ internal fun KmeerExportSheet(scheme: Scheme, exporter: KmeerExporter, onDismiss
                             }
                         }
                         KmeextButton("导出 .cmo.png", modifier = Modifier.fillMaxWidth(),
-                            enabled = checklist.none { it.status == FAILED }, onClick = {
-                                if (exporter.canWrite) picker.launch(filename)
-                                else error = "主题写出等待互操作接入"
-                            })
+                            enabled = exporter.canWrite && checklist.none { it.status == FAILED },
+                            onClick = { picker.launch(filename) })
                     }
                 }
             }

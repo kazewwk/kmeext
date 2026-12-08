@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.serialization.json.JsonObject
 import java.io.InputStream
+import java.io.OutputStream
 
 /**
  * Contract between the manager UI and the manager data layer.
@@ -303,6 +304,9 @@ interface PreviewAssets {
     fun open(path: String): InputStream?
     fun exists(path: String): Boolean
     fun size(path: String): Long? = null
+    fun copyTo(path: String, output: OutputStream): Long =
+        open(path)?.use { it.copyTo(output) } ?: error("找不到素材 $path")
+
     /** Source reference accepted by scheme overrides for a resolved preview asset. */
     fun editorReference(path: String): String? = null
 }
@@ -315,6 +319,8 @@ sealed interface PublishState {
 }
 
 enum class UserAssetKind { IMAGE, ANIMATED, VIDEO, FONT, NINE_PATCH }
+
+data class UserAssetImport(val source: Uri, val kind: UserAssetKind)
 
 data class SubThemeExport(
     val id: String,
@@ -345,6 +351,11 @@ interface SchemeRepository {
 
     /** Copies a user-picked file into manager storage and returns its "user-assets/..." path. */
     suspend fun importUserAsset(source: Uri, kind: UserAssetKind): Result<String>
+
+    /** Validate all sources before publishing a batch. The builder receives paths in source order. */
+    suspend fun <T> importUserAssets(sources: List<UserAssetImport>, build: (List<String>) -> T): Result<T> =
+        Result.failure(UnsupportedOperationException("当前素材库不支持批量导入"))
+
 
     suspend fun publishNow(): Result<Unit>
 

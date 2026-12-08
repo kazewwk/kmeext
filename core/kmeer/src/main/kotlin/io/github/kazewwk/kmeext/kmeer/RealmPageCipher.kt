@@ -1,6 +1,7 @@
 package io.github.kazewwk.kmeext.kmeer
 
 import io.github.kazewwk.kmeext.theme.source.RandomAccessInput
+import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
@@ -26,6 +27,20 @@ object RealmPageCipher {
     }
 
     fun decrypt(encrypted: ByteArray, key: ByteArray): ByteArray = decrypt(encrypted, key, 0)
+
+    internal fun decrypt(
+        file: RandomAccessInput, key: ByteArray, offset: Int, output: OutputStream, checkpoint: () -> Unit,
+    ) {
+        val reader = pages(file, key, offset.toLong(), checkpoint)
+        val page = ByteArray(PAGE_SIZE)
+        for (position in 0L until reader.size step PAGE_SIZE.toLong()) {
+            reader.readFully(position, page)
+            if (position == 0L) checkFormat(String(page, 16, 4, Charsets.US_ASCII) == "T-DB") {
+                "Decrypted Realm lacks the T-DB header"
+            }
+            output.write(page)
+        }
+    }
 
     internal fun decrypt(bytes: ByteArray, key: ByteArray, offset: Int, checkpoint: () -> Unit = {}): ByteArray {
         val reader = pages(KmeerArrayInput(bytes), key, offset.toLong(), checkpoint)

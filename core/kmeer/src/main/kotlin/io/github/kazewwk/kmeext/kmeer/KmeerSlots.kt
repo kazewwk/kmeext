@@ -18,6 +18,12 @@ internal object KmeerSlots {
 
     fun baseId(host: String?): String = "kmeer.compat.${module(host) ?: "usagi"}"
 
+    fun nativeHost(host: String?): String? {
+        val moduleId = host?.takeIf(String::isNotBlank)?.let(::module) ?: return null
+        return modules.entries.firstOrNull { it.value == moduleId }?.key
+    }
+
+
     fun rule(id: String): Rule? = rules[id] ?: when {
         id.startsWith('#') -> Rule(Kind.CUSTOM, "theme.json comments")
         id.startsWith("setting_item_ico_") && id.removePrefix("setting_item_ico_").matches(Regex("[a-z][a-z0-9_]{0,63}")) ->

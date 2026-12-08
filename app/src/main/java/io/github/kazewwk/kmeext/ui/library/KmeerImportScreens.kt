@@ -58,6 +58,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.kazewwk.kmeext.manager.api.*
+import io.github.kazewwk.kmeext.manager.interop.DefaultKmeerDiyImporter
+import io.github.kazewwk.kmeext.manager.interop.KmeerStudioProject
 import io.github.kazewwk.kmeext.manager.data.scanStatus
 import io.github.kazewwk.kmeext.ui.BottomBarSpace
 import io.github.kazewwk.kmeext.ui.LocalManager
@@ -467,19 +469,15 @@ private fun SelectionMark(checked: Boolean, enabled: Boolean) {
     }
 }
 
-internal object PendingKmeerDiyImporter : KmeerDiyImporter {
-    override suspend fun importProject(source: Uri): Result<KmeerDiyProject> =
-        Result.failure(UnsupportedOperationException("DIY 工程解析等待互操作接入"))
-}
-
-private data class DiyEntry(val title: String, val project: KmeerDiyProject? = null, val error: String? = null)
+private data class DiyEntry(val title: String, val project: KmeerStudioProject? = null, val error: String? = null)
 
 @Composable
-internal fun KmeerDiyScreen(onBack: () -> Unit, onStudio: () -> Unit, importer: KmeerDiyImporter = PendingKmeerDiyImporter) {
+internal fun KmeerDiyScreen(onBack: () -> Unit, onStudio: () -> Unit) {
     val context = LocalContext.current
     val manager = LocalManager.current
     val scope = rememberCoroutineScope()
     val snackbar = LocalSnackbar.current
+    val importer = remember(context, manager) { DefaultKmeerDiyImporter(context, manager) }
     val entries = remember { mutableStateListOf<DiyEntry>() }
     var busy by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -492,7 +490,7 @@ internal fun KmeerDiyScreen(onBack: () -> Unit, onStudio: () -> Unit, importer: 
                             ?.use { if (it.moveToFirst()) it.getString(0) else null }
                     }.getOrNull() ?: uri.lastPathSegment.orEmpty()
                 }
-                val result = if (name.endsWith(".cmoera.png", true)) importer.importProject(uri)
+                val result = if (name.endsWith(".cmoera.png", true)) importer.importForStudio(uri)
                     else Result.failure(IllegalArgumentException("请选择 .cmoera.png 工程文件"))
                 entries.add(0, result.fold({ DiyEntry(it.name, it) },
                     { DiyEntry(name, error = it.message ?: "工程导入失败") }))
@@ -517,12 +515,12 @@ internal fun KmeerDiyScreen(onBack: () -> Unit, onStudio: () -> Unit, importer: 
                     Text(entry.title, style = MaterialTheme.typography.titleMedium)
                     entry.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Kmeext.colors.textSecondary) }
                     entry.project?.let { project ->
+                        for (notice in project.notices) {
+                            Text(notice, style = MaterialTheme.typography.bodySmall, color = Kmeext.colors.textSecondary)
+                        }
                         TextButton(onClick = {
                             scope.launch {
-                                val result = manager.scheme.update {
-                                    it.copy(name = project.name, baseId = project.moduleId, layers = emptyList(),
-                                        overrides = project.overrides, perConversation = emptyMap())
-                                }
+                                val result = manager.scheme.update(project::applyTo)
                                 if (result.isSuccess) onStudio() else snackbar.showSnackbar("无法打开这个工程")
                             }
                         }, modifier = Modifier.heightIn(min = 48.dp)) { Text("在工作室打开") }

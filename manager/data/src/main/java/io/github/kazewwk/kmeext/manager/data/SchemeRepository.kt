@@ -11,6 +11,7 @@ import io.github.kazewwk.kmeext.manager.api.ResolvedPreview
 import io.github.kazewwk.kmeext.manager.api.Scheme
 import io.github.kazewwk.kmeext.manager.api.SchemeRepository
 import io.github.kazewwk.kmeext.manager.api.SubThemeExport
+import io.github.kazewwk.kmeext.manager.api.UserAssetImport
 import io.github.kazewwk.kmeext.manager.api.UserAssetKind
 import io.github.kazewwk.kmeext.manager.api.ValidationIssue
 import io.github.kazewwk.kmeext.manager.api.usesTheme
@@ -47,6 +48,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.File
+import java.io.OutputStream
 import java.nio.file.Files
 
 internal class DefaultSchemeRepository(
@@ -185,6 +187,10 @@ internal class DefaultSchemeRepository(
 
     override suspend fun importUserAsset(source: Uri, kind: UserAssetKind): Result<String> =
         ioResult(io) { assets.import(source, kind) }
+
+    override suspend fun <T> importUserAssets(sources: List<UserAssetImport>, build: (List<String>) -> T): Result<T> =
+        resultOf { assets.importBatch(sources, io, build) }
+
 
     override suspend fun publishNow(): Result<Unit> = publish(PublishReason.MANUAL)
 
@@ -365,9 +371,11 @@ internal class DefaultSchemeRepository(
             entries[path]?.let { it.source.open(it.path) }
         }.getOrNull()
 
-        override fun size(path: String): Long? = entries[path]?.let { it.source.size(it.path) }
-
         override fun exists(path: String) = entries[path]?.let { it.source.exists(it.path) } ?: false
+        override fun size(path: String): Long? = entries[path]?.let { it.source.size(it.path) }
+        override fun copyTo(path: String, output: OutputStream): Long =
+            entries[path]?.let { it.source.copyTo(it.path, output) } ?: error("找不到素材 $path")
+
         override fun editorReference(path: String): String? = entries[path]?.toString()
     }
 }

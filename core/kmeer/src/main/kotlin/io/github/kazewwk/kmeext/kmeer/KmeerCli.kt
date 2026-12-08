@@ -36,7 +36,7 @@ fun main(args: Array<String>) {
                         JsonObject(KmeerLibraryImporter().read(path).mapValues { describe(it.value) })
                     path.fileName.toString().endsWith(".realm", ignoreCase = true) ->
                         describe(KmeerTheme.readRealm(MiniRealmReader(path.readKmeerInput())))
-                    else -> describe(KmeerTheme.read(path))
+                    else -> withKmeerStaging { describe(KmeerTheme.read(path, it)) }
                 }
             }
             else -> throw KmeerFormatException(USAGE)
@@ -59,9 +59,9 @@ private fun describe(theme: KmeerTheme) = buildJsonObject {
     put("schemaVersion", theme.schemaVersion)
     put("resourceCount", theme.resources.size)
     put("settingCount", theme.settings.size)
-    put("videoCount", theme.resources.values.count { it.variants.values.any { bytes -> Media.detect(bytes)?.video == true } })
+    put("videoCount", theme.resources.values.count { it.assets.values.any { asset -> asset.media()?.video == true } })
     put("resources", JsonObject(theme.resources.toSortedMap().mapValues { (_, resource) ->
-        JsonObject(resource.variants.mapKeys { it.key.field }.mapValues { JsonPrimitive(it.value.size) })
+        JsonObject(resource.sizes.mapKeys { it.key.field }.mapValues { JsonPrimitive(it.value) })
     }))
     put("settingIds", JsonArray(theme.settings.keys.sorted().map(::JsonPrimitive)))
 }

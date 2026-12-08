@@ -9,6 +9,7 @@ import java.io.ByteArrayOutputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.file.Files
 import java.nio.file.Path
 import java.util.zip.CRC32
 import javax.crypto.Cipher
@@ -32,6 +33,43 @@ class ContainerTest {
         assertContentEquals(png, parsed.preview)
         assertContentEquals(testKey, parsed.key)
         assertContentEquals(input.copyOfRange(parsed.realmOffset, input.size), parsed.encryptedRealm)
+    }
+
+    @Test
+    fun exportKeyMustFitInsideKmeerScanWindow() {
+        val maximumPreview = 12 * MIB - 12 - 64
+        val png = samplePng()
+        fun padded(size: Int) = png.copyOf(png.size - 12) +
+            chunk("raNd", ByteArray(size - png.size - 12)) + chunk("IEND")
+
+        val realm = Files.write(temporary.resolve("data.realm"), ByteArray(8192))
+        val output = temporary.resolve("theme.cmo.png")
+        Files.newOutputStream(output).use { CmoContainer.write(padded(maximumPreview), testKey, realm, it) }
+        val container = CmoContainer.read(output)
+        assertEquals(12 * MIB, container.realmOffset)
+        assertContentEquals(testKey, container.key)
+
+        val tooLarge = padded(maximumPreview + 1)
+        val preflight = assertFailsWith<KmeerFormatException> { CmoContainer.validateExportPreview(tooLarge) }
+        val failedOutput = ByteArrayOutputStream()
+        val write = assertFailsWith<KmeerFormatException> { CmoContainer.write(tooLarge, testKey, realm, failedOutput) }
+        assertEquals(preflight.message, write.message)
+        assertContains(write.message.orEmpty(), "12 MiB")
+        assertEquals(0, failedOutput.size())
+    }
+
+    @Test
+    fun exportRejectsMarkerInPngBeforeWritingAnything() {
+        val png = samplePng()
+        val marker = container(png).copyOfRange(png.size, png.size + 12)
+        val ambiguous = png.copyOf(png.size - 12) + chunk("raNd", marker) + chunk("IEND")
+        val realm = Files.write(temporary.resolve("data.realm"), ByteArray(8192))
+        val output = ByteArrayOutputStream()
+        assertContains(assertFailsWith<KmeerFormatException> {
+            CmoContainer.validateExportPreview(ambiguous)
+        }.message.orEmpty(), "内含 Kmeer 标记")
+        assertFailsWith<KmeerFormatException> { CmoContainer.write(ambiguous, testKey, realm, output) }
+        assertEquals(0, output.size())
     }
 
     @Test
@@ -120,7 +158,14 @@ class ContainerTest {
     fun decryptsAuthenticatedRealmThroughCmo() {
         val page = realmPage()
         val encrypted = encryptPages(listOf(page))
-        assertContentEquals(page, CmoContainer.parse(container(encrypted = encrypted)).decryptRealm())
+        val sealed = container(encrypted = encrypted)
+        val inMemory = CmoContainer.parse(sealed)
+        assertContentEquals(page, inMemory.decryptRealm())
+        val file = Files.write(temporary.resolve("streamed.cmo.png"), sealed)
+        val realm = temporary.resolve("plaintext.realm")
+        val preview = Files.newOutputStream(realm).use { CmoContainer.readPayload(file, it) }
+        assertContentEquals(inMemory.preview, preview)
+        assertContentEquals(page, Files.readAllBytes(realm))
     }
 
     @Test

@@ -28,6 +28,7 @@ include(
     ":adapters:qq",
     ":adapters:wechat",
     ":manager:data",
+    ":manager:kmeer-export",
     ":app",
     ":tools:finder-verify",
 )

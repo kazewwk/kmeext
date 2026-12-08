@@ -6,6 +6,7 @@ import io.github.kazewwk.kmeext.theme.ThemeJson
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.InputStream
+import java.io.OutputStream
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -28,6 +29,10 @@ interface ThemeSource : Closeable {
 
     /** 素材的可关闭输入流。 */
     fun open(path: String): InputStream = read(path).inputStream()
+
+    /** Copies the complete entry to a sink without requiring an in-memory asset. */
+    fun copyTo(path: String, output: OutputStream): Long = open(path).use { it.copyTo(output) }
+
 
     /** 文件解压后的大小；不存在返回 null。 */
     fun size(path: String): Long?
@@ -137,6 +142,11 @@ class ZipThemeSource private constructor(
     override fun read(path: String): ByteArray {
         val e = fileEntries[path] ?: throw ThemeFormatException("条目不存在", path)
         return archive.read(e)
+    }
+
+    override fun copyTo(path: String, output: OutputStream): Long {
+        val entry = fileEntries[path] ?: throw ThemeFormatException("条目不存在", path)
+        return archive.stream(entry, null, output::write)
     }
 
     override fun size(path: String): Long? = fileEntries[path]?.declaredSize

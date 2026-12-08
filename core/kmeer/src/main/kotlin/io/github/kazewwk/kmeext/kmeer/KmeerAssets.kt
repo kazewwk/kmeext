@@ -84,6 +84,41 @@ internal class KmeerAssets(private val root: Path, private val pngReader: KmeerP
         checkFormat(it.end == bytes.size) { "Unexpected data after asset PNG IEND" }
     }
 
+    fun preserveSource(theme: KmeerTheme, cover: String?) {
+        val source = buildJsonObject {
+            put("resources", buildJsonObject {
+                val media = theme.looseMedia.mapValues { (_, loose) ->
+                    KmeerResource.fromAssets(mapOf(KmeerDensity.QHD to loose.asset))
+                } + theme.resources
+                for ((id, resource) in media) put(id, buildJsonObject {
+                    for ((density, asset) in resource.assets) {
+                        val kind = asset.media()
+                        val ninePatch = if (kind == Media.PNG) {
+                            val bytes = asset.bytes()
+                            val png = inspectPng(bytes)
+                            png.ninePatch || isSourceNinePatch(bytes, png)
+                        } else false
+                        val extension = if (ninePatch) "9.png" else kind?.extension ?: "bin"
+                        val digest = asset.digest()
+                        val path = originalPaths[digest to extension] ?: "assets/$digest.$extension"
+                        writeFile(path, asset)
+                        put(density.field, path)
+                    }
+                })
+            })
+            put("settings", JsonObject(theme.settings.mapValues { JsonPrimitive(it.value) }))
+            theme.preview?.let {
+                val path = if (cover != null && theme.cover?.contentEquals(it) == true) cover else {
+                    "preview/kmeer-preview.png".also { preview -> writeFile(preview, it) }
+                }
+                put("preview", path)
+            }
+        }
+        // Store the source settings as UTF-8 text so their separate Realm limit applies.
+        writeFile(KMEER_SOURCE, source.toString().toByteArray(Charsets.UTF_8))
+        writeFile(KMEER_SOURCE_INFO, theme.infoIni ?: theme.info.encode())
+    }
+
     fun sample(bytes: ByteArray): KmeerImageSample? = pngReader.sample(bytes)
 
     fun isAvatarFrame(bytes: ByteArray): Boolean {
@@ -127,17 +162,18 @@ internal class KmeerAssets(private val root: Path, private val pngReader: KmeerP
     fun write(resource: KmeerResource, kind: MediaKind, forceQhd: Boolean): Reference? {
         var plainImage = false
         val paths = buildMap {
-            for ((density, bytes) in resource.variants) {
-                val media = Media.detect(bytes)?.takeIf { it.kind == kind || (kind == MediaKind.AUDIO && it == Media.MP4) } ?: continue
+            for ((density, asset) in resource.assets) {
+                val media = asset.media()?.takeIf { it.kind == kind || (kind == MediaKind.AUDIO && it == Media.MP4) } ?: continue
                 val ninePatch = if (media == Media.PNG) {
+                    val bytes = asset.bytes()
                     val png = inspectPng(bytes)
                     png.ninePatch || isSourceNinePatch(bytes, png)
                 } else false
                 if (kind == MediaKind.IMAGE && !ninePatch) plainImage = true
                 val extension = if (ninePatch) "9.png" else media.extension
-                val digest = hash(bytes)
+                val digest = asset.digest()
                 val path = originalPaths[digest to extension] ?: "assets/$digest.$extension"
-                writeFile(path, bytes)
+                writeFile(path, asset)
                 put(density.field, JsonPrimitive(path))
             }
         }
@@ -146,7 +182,7 @@ internal class KmeerAssets(private val root: Path, private val pngReader: KmeerP
             listOf("qhd", "fhd", "hd").first { it in paths }
         } else "auto"
         return Reference(JsonObject(paths + ("preferred" to JsonPrimitive(preferred))),
-            plainImage, resource.variants.size - paths.size)
+            plainImage, resource.assets.size - paths.size)
     }
 
     fun cover(bytes: ByteArray): String {
@@ -158,14 +194,16 @@ internal class KmeerAssets(private val root: Path, private val pngReader: KmeerP
         return path
     }
 
-    private fun writeFile(path: String, bytes: ByteArray) {
+    private fun writeFile(path: String, bytes: ByteArray) = writeFile(path, KmeerAsset(bytes))
+
+    private fun writeFile(path: String, asset: KmeerAsset) {
         if (!written.add(path)) return
-        checkFormat(bytes.size <= MAX_ASSET) { "Asset exceeds 64 MiB" }
-        total += bytes.size
+        checkFormat(asset.size <= MAX_ASSET) { "Asset exceeds 64 MiB" }
+        total += asset.size
         checkFormat(total <= MAX_INPUT && written.size <= 4_080) { "Converted theme exceeds size or entry limit" }
         val target = root.resolve(path)
         Files.createDirectories(target.parent)
-        Files.write(target, bytes)
+        asset.open().use { Files.copy(it, target) }
     }
 
     private fun isSourceNinePatch(bytes: ByteArray, png: PngStructure): Boolean {
@@ -213,3 +251,6 @@ fun sampleKmeerImage(width: Int, height: Int, pixel: (Int, Int) -> Int): KmeerIm
     fun average(sum: Long) = ((sum + weight / 2) / weight).toInt()
     return KmeerImageSample(luminance / weight, ThemeColor.argb(255, average(red), average(green), average(blue)))
 }
+
+internal const val KMEER_SOURCE = "kmeer/source.txt"
+internal const val KMEER_SOURCE_INFO = "kmeer/info.ini"

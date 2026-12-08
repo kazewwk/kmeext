@@ -6,7 +6,13 @@ import android.database.Cursor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import io.github.kazewwk.kmeext.manager.api.ImageRef
+import io.github.kazewwk.kmeext.manager.api.UserAssetImport
 import io.github.kazewwk.kmeext.manager.api.UserAssetKind
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
@@ -16,6 +22,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowContentResolver
 import java.io.File
 import java.io.RandomAccessFile
+import kotlin.coroutines.CoroutineContext
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
@@ -93,6 +100,73 @@ class UserAssetsTest : ManagerTest() {
         val output = java.io.ByteArrayOutputStream()
         assertThrows(IllegalArgumentException::class.java) { ByteArray(32).inputStream().copyBounded(output, 31) }
         assertEquals(0, output.size())
+    }
+
+    @Test fun batchValidatesEverySourceAndReusesSuccessfulImports() = runTest {
+        val f = fixture(backgroundScope)
+        val png = UserAssetImport(input("batch.png", pngBytes), UserAssetKind.IMAGE)
+        val wrong = UserAssetImport(input("wrong.mp4", pngBytes), UserAssetKind.VIDEO)
+        val directory = File(f.root, "user-assets")
+        var builderCalled = false
+        val failure = f.scheme.importUserAssets(listOf(png, wrong)) {
+            builderCalled = true
+            it
+        }
+        assertTrue(failure.isFailure)
+        assertFalse(builderCalled)
+        assertTrue(directory.listFiles().orEmpty().isEmpty())
+
+        val first = f.scheme.importUserAssets(listOf(png, png)) { it }.getOrThrow()
+        assertEquals(first[0], first[1])
+        val second = f.scheme.importUserAssets(listOf(png)) { it.single() }.getOrThrow()
+        assertEquals(first[0], second)
+        assertEquals(1, directory.listFiles().orEmpty().size)
+    }
+
+    @Test fun batchRollsBackFilesPublishedBeforeACommitFailure() = runTest {
+        val f = fixture(backgroundScope)
+        val png = UserAssetImport(input("batch.png", pngBytes), UserAssetKind.IMAGE)
+        val video = UserAssetImport(input("blocked.mp4", mp4Header), UserAssetKind.VIDEO)
+        val previous = f.scheme.importUserAssets(listOf(png)) { it.single() }.getOrThrow()
+        val variant = UserAssetImport(input("frame.9.png", pngBytes), UserAssetKind.NINE_PATCH)
+        val directory = File(f.root, "user-assets")
+        val blocked = File(directory, File(requireNotNull(video.source.path)).sha256() + ".mp4")
+        assertTrue(blocked.mkdir())
+
+        val failed = f.scheme.importUserAssets(listOf(png, variant, video)) { it }
+        assertTrue(failed.isFailure)
+        assertEquals(setOf(previous.substringAfterLast('/'), blocked.name), directory.list()!!.toSet())
+        assertTrue(blocked.delete())
+        val paths = f.scheme.importUserAssets(listOf(png, variant, video)) { it }.getOrThrow()
+        assertEquals(previous, paths.first())
+        assertEquals(3, directory.list()!!.size)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun cancellationBeforeDeliveryRollsBackPublishedFiles() = runTest {
+        val f = fixture(backgroundScope)
+        val pending = ArrayDeque<Runnable>()
+        val io = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                pending.addLast(block)
+            }
+        }
+        val store = UserAssets(context, f.root)
+        val request = UserAssetImport(input("cancel.png", pngBytes), UserAssetKind.IMAGE)
+        val job = launch(StandardTestDispatcher(testScheduler)) {
+            store.importBatch(listOf(request), io) {}
+        }
+        runCurrent()
+        pending.removeFirst().run()
+        val directory = File(f.root, "user-assets")
+        assertEquals(1, directory.listFiles().orEmpty().size)
+
+        job.cancel()
+        runCurrent()
+        pending.removeFirst().run()
+        runCurrent()
+        assertTrue(job.isCancelled)
+        assertTrue(directory.listFiles().orEmpty().isEmpty())
     }
 
     private fun overLimit(name: String, bytes: ByteArray, mib: Int): Uri {

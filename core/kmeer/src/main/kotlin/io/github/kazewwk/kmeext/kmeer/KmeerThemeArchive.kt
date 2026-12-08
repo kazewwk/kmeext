@@ -8,8 +8,13 @@ import java.io.Closeable
 import java.nio.charset.Charset
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.io.path.ExperimentalPathApi
+import kotlin.io.path.deleteRecursively
 
-data class KmeerLooseMedia(val member: String, val bytes: ByteArray, val ordinal: Int? = null)
+class KmeerLooseMedia internal constructor(val member: String, internal val asset: KmeerAsset, val ordinal: Int? = null) {
+    constructor(member: String, bytes: ByteArray, ordinal: Int? = null) : this(member, KmeerAsset(bytes), ordinal)
+    val bytes: ByteArray get() = asset.bytes()
+}
 
 /** Reads selected members directly; nested archives and unused metadata stay unopened. */
 internal class KmeerThemeArchive private constructor(
@@ -20,14 +25,21 @@ internal class KmeerThemeArchive private constructor(
     val members: List<String> = entries.keys.filter(::isContainer).sorted()
     private val mediaByName = entries.keys.filter { isMediaFilename(it) && it !in members }
         .groupBy { it.substringAfterLast('/') }
-    private val looseCache = mutableMapOf<String, KmeerLooseMedia>()
+    private val staging = lazy { Files.createTempDirectory("kmeer-zip-") }
+    private val looseCache = mutableMapOf<Pair<Path, String>, KmeerLooseMedia>()
     private val accountedMembers = mutableSetOf<String>()
     private var decodedSize = 0L
 
-    fun read(member: String): KmeerTheme {
+    fun read(member: String, workspace: Path = staging.value): KmeerTheme {
         val entry = entries.getValue(member)
+        Files.createDirectories(workspace)
         val theme = atStage(KmeerImportStage.CMO, entry.ordinal, entry.name) {
-            KmeerTheme.read(CmoContainer.parse(readMember(entry, MAX_INPUT)), budget.checkpoint)
+            val encrypted = stageMember(entry, MAX_INPUT, workspace)
+            try {
+                KmeerTheme.read(encrypted, workspace, budget)
+            } finally {
+                Files.deleteIfExists(encrypted)
+            }
         }
         val parent = member.substringBeforeLast('/', "")
         val loose = buildMap {
@@ -35,10 +47,10 @@ internal class KmeerThemeArchive private constructor(
                 val kind = KmeerSlots.rule(id)?.kind
                 if (id in theme.resources || kind == null || kind in TEXT_KINDS || !isMediaFilename(value)) continue
                 val matchingMember = resolve(parent, value) ?: continue
-                val media = looseCache.getOrPut(matchingMember) {
+                val media = looseCache.getOrPut(workspace to matchingMember) {
                     val asset = this@KmeerThemeArchive.entries.getValue(matchingMember)
                     atStage(KmeerImportStage.MEDIA, asset.ordinal, asset.name) {
-                        KmeerLooseMedia(asset.name, readMember(asset, MAX_ASSET), asset.ordinal)
+                        KmeerLooseMedia(asset.name, KmeerAsset(stageMember(asset, MAX_ASSET, workspace)), asset.ordinal)
                     }
                 }
                 put(id, media)
@@ -60,21 +72,20 @@ internal class KmeerThemeArchive private constructor(
         return if (nearby.isEmpty()) candidates.singleOrNull() else nearby.singleOrNull()
     }
 
-    private fun readMember(entry: ZipEntryInfo, limit: Int): ByteArray {
+    private fun stageMember(entry: ZipEntryInfo, limit: Int, workspace: Path): Path {
         if (entry.declaredSize > limit || entry.compressedSize > limit) throw KmeerSizeException()
         if (accountedMembers.add(entry.name)) {
             budget.checkBytes(decodedSize + entry.declaredSize)
             decodedSize += entry.declaredSize
         }
-        val bytes = ByteArray(entry.declaredSize.toInt())
-        var position = 0
-        zip.stream(entry, null) { chunk, start, count ->
-            budget.checkpoint()
-            checkFormat(count <= bytes.size - position) { "ZIP entry exceeds declared length" }
-            chunk.copyInto(bytes, position, start, start + count)
-            position += count
+        val target = Files.createTempFile(workspace, "member-", ".tmp")
+        Files.newOutputStream(target).use { output ->
+            zip.stream(entry, null) { chunk, start, count ->
+                budget.checkpoint()
+                output.write(chunk, start, count)
+            }
         }
-        return bytes
+        return target
     }
 
     fun spool(member: String, target: Path) {
@@ -87,7 +98,14 @@ internal class KmeerThemeArchive private constructor(
         }
     }
 
-    override fun close() = zip.close()
+    @OptIn(ExperimentalPathApi::class)
+    override fun close() {
+        try {
+            zip.close()
+        } finally {
+            if (staging.isInitialized()) staging.value.deleteRecursively()
+        }
+    }
 
     companion object {
         private val TEXT_KINDS = setOf(KmeerSlots.Kind.TEXT, KmeerSlots.Kind.DP, KmeerSlots.Kind.COLOR, KmeerSlots.Kind.OMIT)
