@@ -217,7 +217,10 @@ internal class KmeerRenderReference(
             styleHomeRow(row, module)
             stack.addView(row.row, LinearLayout.LayoutParams(-1, dp(80)))
         }
-        viewport.place(stack, h = -2)
+        // The item decorations belong to the scrolling content. Measuring it at the
+        // viewport height would cut off the last visible row before the fade starts.
+        val rowsHeight = geometry.firstItemTop + page.rows.size * dp(80) + geometry.lastItemBottom
+        viewport.place(stack, h = rowsHeight)
         val fold = if (geometry.folded) geometry.foldedHeight - geometry.controlStrip else -1
         page.root.place(viewport, h = fold, start = geometry.viewportInset, end = geometry.viewportInset,
             top = geometry.viewportTop + geometry.controlStrip, bottom = if (fold < 0) geometry.viewportBottom else 0)
@@ -287,14 +290,16 @@ internal class KmeerRenderReference(
         })
         if (module in setOf("hana", "usagi") && row.pinned) {
             val explicit = setting("home_item_topico_bg")?.let(::parseColor)
-            val pinned = label(setting("home_item_topico_text")?.takeIf(String::isNotBlank) ?: "TOP", 10f,
-                ink("home_item_topico_textcolor", Color.WHITE)).apply {
+            val pinned = TextView(page.activity).apply {
+                text = setting("home_item_topico_text")?.takeIf(String::isNotBlank) ?: "TOP"
+                textSize = 10f
+                setTextColor(ink("home_item_topico_textcolor", Color.WHITE))
                 gravity = Gravity.CENTER
                 background = explicit?.let { page.rounded(it, 16) }
                     ?: rawDrawable("home_item_topico_bg") ?: page.rounded(0xffffc3b2.toInt(), 9)
                 setPadding(dp(9), dp(2), dp(9), dp(2))
             }
-            subtitle.addView(pinned, LinearLayout.LayoutParams(-2, -1).apply {
+            subtitle.addView(pinned, LinearLayout.LayoutParams(-2, dp(28) - 2 * dp(4)).apply {
                 setMargins(dp(2), dp(4), dp(2), dp(4))
             })
         }
@@ -961,19 +966,29 @@ internal class KmeerRenderReference(
 
     private class FadeViewport(fixture: QqRenderFixture, private val fadeTopPx: Float, private val fadeBottomPx: Float)
         : FrameLayout(fixture.activity) {
-        private val mask = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
-
-        override fun dispatchDraw(canvas: Canvas) {
-            val save = canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
-            super.dispatchDraw(canvas)
-            val top = fadeTopPx.coerceAtMost(height.toFloat())
-            val bottom = fadeBottomPx.coerceAtMost(height.toFloat())
-            if (top > 0f) erase(canvas, 0f, top, -1, 0)
-            if (bottom > 0f) erase(canvas, height - bottom, height.toFloat(), 0, -1)
-            canvas.restoreToCount(save)
+        private val mask = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
         }
 
-        private fun erase(canvas: Canvas, start: Float, end: Float, from: Int, to: Int) {
+        override fun dispatchDraw(canvas: Canvas) {
+            val top = fadeTopPx.coerceIn(0f, height.toFloat())
+            val bottom = fadeBottomPx.coerceIn(0f, height.toFloat())
+            if (width == 0 || height == 0 || top == 0f && bottom == 0f) {
+                super.dispatchDraw(canvas)
+                return
+            }
+            val edge = height - bottom
+            val save = canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
+            try {
+                super.dispatchDraw(canvas)
+                if (top > 0f) retain(canvas, 0f, top, Color.TRANSPARENT, Color.BLACK)
+                if (bottom > 0f) retain(canvas, edge, height.toFloat(), Color.BLACK, Color.TRANSPARENT)
+            } finally {
+                canvas.restoreToCount(save)
+            }
+        }
+
+        private fun retain(canvas: Canvas, start: Float, end: Float, from: Int, to: Int) {
             mask.shader = LinearGradient(0f, start, 0f, end, from, to, Shader.TileMode.CLAMP)
             canvas.drawRect(0f, start, width.toFloat(), end, mask)
         }

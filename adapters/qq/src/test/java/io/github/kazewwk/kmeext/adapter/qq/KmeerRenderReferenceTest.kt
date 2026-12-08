@@ -2,6 +2,8 @@
 package io.github.kazewwk.kmeext.adapter.qq
 
 import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.view.Gravity
@@ -23,6 +25,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
@@ -45,6 +48,7 @@ class KmeerRenderReferenceTest {
         assertEquals(page.dp(3), (search.layoutParams as LinearLayout.LayoutParams).leftMargin)
         assertEquals(page.dp(10), list.getChildAt(0).paddingTop)
         assertEquals(page.dp(120), list.getChildAt(0).paddingBottom)
+        assertEquals(page.dp(10 + page.rows.size * 80 + 120), list.getChildAt(0).height)
         assertTrue(list.clipChildren)
         assertEquals(0, list.paddingTop)
         assertNull(page.rows.first().fill.background)
@@ -114,6 +118,35 @@ class KmeerRenderReferenceTest {
         val sweet = geometry("amai")
         assertEquals(72 + 3 * 190, sweet.pageCardTop)
         assertEquals(72 + 3 * 270, sweet.pageForegroundTop)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun flowerReferencePaintsViewportFadesAndTopGlyphs() = render("hana") { page ->
+        page.tagged("kmeer-home-wallpaper").visibility = View.GONE
+        val viewport = page.viewport()
+        viewport.getChildAt(0).setBackgroundColor(Color.BLACK)
+        val label = viewport.tree().filterIsInstance<TextView>().first { it.text == "TOP" }
+        val left = label.parents().takeWhile { it !== page.root }.sumOf { it.left }
+        val top = label.parents().takeWhile { it !== page.root }.sumOf { it.top }
+        val bitmap = Bitmap.createBitmap(page.root.width, page.root.height, Bitmap.Config.ARGB_8888)
+        try {
+            page.root.draw(Canvas(bitmap))
+            fun ink(y: Int) = Color.red(bitmap.getPixel(8, y))
+            assertTrue("The top pixel should blend almost completely into the white backing", ink(viewport.top + 1) > 220)
+            assertEquals(Color.BLACK, bitmap.getPixel(8, viewport.top + 45))
+            assertEquals(Color.BLACK, bitmap.getPixel(8, viewport.bottom - 122))
+            assertTrue("The last pixel should blend almost completely into the white backing", ink(viewport.bottom - 2) > 220)
+            assertTrue("TOP glyphs within the badge must paint",
+                (top + page.dp(4) until top + label.height - page.dp(4)).any { y ->
+                    (left + page.dp(9) until left + label.width - page.dp(9)).any { x ->
+                        val pixel = bitmap.getPixel(x, y)
+                        Color.red(pixel) > 245 && Color.green(pixel) > 230 && Color.blue(pixel) > 225
+                    }
+                })
+        } finally {
+            bitmap.recycle()
+        }
     }
 
     @Test fun homeWallpaperModeFourHasABottomAnchorAndWhiteBacking() =
