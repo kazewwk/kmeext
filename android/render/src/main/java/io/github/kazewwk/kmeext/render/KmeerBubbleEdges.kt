@@ -13,7 +13,7 @@ class KmeerBubbleEdges {
     private var pixels = IntArray(0)
 
     /** Coordinates are relative to the owner of the bubble drawable. */
-    fun measure(skin: KmeerBubbleDrawable, glyphs: Rect): Rect? {
+    fun measure(skin: KmeerBubbleDrawable, glyphs: Rect, useOriginalArtwork: Boolean = false): Rect? {
         val area = skin.paintBounds
         if (area.isEmpty || glyphs.isEmpty) return null
         val width = area.width()
@@ -45,7 +45,9 @@ class KmeerBubbleEdges {
         if (body.isEmpty) return null
         if (skin.hasAuthoredBodyMask) {
             // Drawing artwork alone samples the fill without letters, emoji, or wallpaper.
-            capture(skin::draw)
+            capture { canvas ->
+                if (useOriginalArtwork) skin.drawClearanceArtwork(canvas, area) else skin.draw(canvas)
+            }
             val local = Rect(glyphs).apply { offset(-area.left, -area.top) }
             innerEdges(body, local, pixels, width)
         }

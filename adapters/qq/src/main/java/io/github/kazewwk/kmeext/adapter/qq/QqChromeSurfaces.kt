@@ -232,25 +232,40 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
         val module = theme.model.layout["chat"]?.kmeerModule ?: theme.model.layout["main"]?.kmeerModule ?: return
         val tint = (theme.model.components.titleBar?.iconTint as? io.github.kazewwk.kmeext.theme.model.Tint.Color)
             ?.color?.normal ?: theme.model.color("textPrimary")
-        for (view in bar.tree()) {
-            val key = QqIcons.chatAction(view) ?: continue
-            val icon = theme.model.icons[key]?.forState(VisualState.NORMAL) as? IconSpec.Image
+        val actions = bar.tree().filter(View::isShown).mapNotNull { view ->
+            QqIcons.chatAction(view)?.let { key -> view to key }
+        }.toList()
+        actions.forEach { (view, key) ->
+            if (view is ImageView) titleImages.restore(view)
+            else view.icon(key)?.let(styler.icons::restore)
+        }
+        val bitmaps = actions.mapNotNull { (view, key) ->
+            val image = view as? ImageView ?: return@mapNotNull null
+            val icon = theme.model.icons[key]?.forState(VisualState.NORMAL) as? IconSpec.Image ?: return@mapNotNull null
+            val themed = runtime.image(image, icon.src)?.bitmap
+            val bitmap = if (module == "hana" && themed != null && isLegacyFlowerGlyph(themed)) flowerTitleDefault(key) else themed
+            bitmap?.visibleGlyph()?.let { image to it }
+        }.toMap()
+        // Use the native set if the theme cannot supply every visible action.
+        val complete = actions.all { (view, key) ->
+            if (view is ImageView) bitmaps.containsKey(view) && !nativeGlyphBounds(view).isEmpty
+            else {
+                val icon = theme.model.icons[key]?.forState(VisualState.NORMAL) as? IconSpec.Image
+                icon != null && view.icon(key) != null && styler.icons.image(view, icon) != null
+            }
+        }
+        for ((view, key) in actions) {
             val image = view as? ImageView
             if (image == null) {
                 val target = view.icon(key)
-                if (icon != null && target != null &&
+                if (complete && target != null &&
                     styler.icons.apply(target, theme.model.icons, preserveArtworkColors = true)) continue
                 if (view is TextView && view.compoundDrawables.filterNotNull().let {
                     it.isNotEmpty() && it.all { drawable -> drawable.isMonochrome() }
                 }) styleNativeChatAction(styler, view, theme.dark, tint)
                 continue
             }
-            titleImages.restore(image)
-            val themed = icon?.src?.let { runtime.image(image, it)?.bitmap }
-            val bitmap = if (module == "hana" && themed != null && isLegacyFlowerGlyph(themed)) {
-                flowerTitleDefault(key)
-            } else themed
-            val visible = bitmap?.visibleGlyph()
+            val visible = bitmaps[image].takeIf { complete }
             val bounds = nativeGlyphBounds(image)
             if (visible != null && !bounds.isEmpty) {
                 val artwork = BitmapDrawable(image.resources, visible)

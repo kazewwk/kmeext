@@ -49,7 +49,10 @@ internal class KmeerStickerLayout(private val styles: VisualStyles) {
         val text = textBounds(bubble, labels)
         val density = bubble.resources.displayMetrics.density
         // A reflow can place antialiased ink one pixel inward or outward after padding changes.
-        val room = visibleBodyInsets(skin, text, ceil(10 * density).toInt() + 1, ceil(7 * density).toInt() + 1)
+        val horizontalAllowance = if (skin.hasAuthoredBodyMask) 2 else 1
+        val verticalAllowance = if (skin.hasAuthoredBodyMask) 6 else 1
+        val room = visibleBodyInsets(skin, text,
+            ceil(10 * density).toInt() + horizontalAllowance, ceil(7 * density).toInt() + verticalAllowance)
         val last = pad.remaining
         pad.remaining = room
         val previous = pad.lastArea
@@ -186,7 +189,7 @@ internal class KmeerStickerLayout(private val styles: VisualStyles) {
     ): Rect {
         val glyphs = Rect()
         ink.forEach(glyphs::union)
-        val body = edges.measure(skin, glyphs) ?: return Rect()
+        val body = edges.measure(skin, glyphs, useOriginalArtwork = true) ?: return Rect()
         return Rect((horizontal + body.left - glyphs.left).coerceAtLeast(0),
             (vertical + body.top - glyphs.top).coerceAtLeast(0),
             (horizontal + glyphs.right - body.right).coerceAtLeast(0),

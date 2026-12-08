@@ -93,6 +93,7 @@ class BubbleDrawableFactory(private val assets: RenderAssets) {
                 } else 1f
                 var sticker: Drawable? = null
                 var body: Drawable? = null
+                var originalArtwork: Drawable? = null
                 var paddingLimit: Rect? = null
                 val drawable = NinePatchFactory.createKmeer(bitmap, scale, fill.insetsPx, recolor) { image, guides ->
                     val authored = assets.bubbleArtwork(path, image, guides)
@@ -101,6 +102,7 @@ class BubbleDrawableFactory(private val assets: RenderAssets) {
                     val crop = authored.transparentCrop.takeIf { guides.padding != Rect() }
                     sticker = authored.stickerMask?.let { NinePatchFactory.stickerMask(it, guides, scale, crop) }
                     body = authored.bodyMask?.let { NinePatchFactory.stickerMask(it, guides, scale, crop) }
+                    if (body != null && recolor != null) originalArtwork = NinePatchFactory.stickerMask(image, guides, scale, crop)
                     (body ?: sticker)?.let { mask ->
                         val densityScale = mask.intrinsicWidth.toFloat() / (crop?.width() ?: image.width)
                         val padding = guides.padding
@@ -112,7 +114,7 @@ class BubbleDrawableFactory(private val assets: RenderAssets) {
                 }
                 if (drawable != null && (sticker != null || body != null)) {
                     val tagged = if (assets.source.isKmeerArtwork(path)) KmeerAuthorBubblePatch(drawable) else drawable
-                    AuthoredBubblePatch(tagged, sticker, body, paddingLimit)
+                    AuthoredBubblePatch(tagged, sticker, body, paddingLimit, originalArtwork)
                 } else drawable
             }
         }

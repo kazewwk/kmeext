@@ -224,8 +224,8 @@ class VisualLintTest {
                 // A framed author patch supplies an outer body mask and an independent artwork border.
                 val drawable = android.graphics.drawable.Drawable::class.java
                 Class.forName("io.github.kazewwk.kmeext.render.AuthoredBubblePatch")
-                    .getConstructor(drawable, drawable, drawable, Rect::class.java)
-                    .newInstance(fill, null, ColorDrawable(Color.WHITE), null) as android.graphics.drawable.Drawable
+                    .getConstructor(drawable, drawable, drawable, Rect::class.java, drawable)
+                    .newInstance(fill, null, ColorDrawable(Color.WHITE), null, null) as android.graphics.drawable.Drawable
             } else fill
             bubble.background = io.github.kazewwk.kmeext.render.KmeerBubbleDrawable(skin, 1f,
                 io.github.kazewwk.kmeext.render.Insets())
@@ -269,6 +269,10 @@ class VisualLintTest {
             inspect(scene.copy(wallpaper = wallpaper.copy(expected = false))).expect(Rule.V14, false)
             root.background = android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TL_BR, intArrayOf(color, Color.BLUE))
+            inspect(scene).expect(Rule.V14, false)
+            root.background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0xffe8cbd5.toInt(), 0xfff8e3ed.toInt()))
             inspect(scene).expect(Rule.V14, false)
         }
     }

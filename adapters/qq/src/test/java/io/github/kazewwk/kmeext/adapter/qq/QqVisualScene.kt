@@ -17,8 +17,8 @@ internal fun QqRenderFixture.visualScene(finalRoot: View, page: String, night: B
     val visibleHost = themedDrawer ?: drawer ?: root
     val headers = root.tree().filter { it.javaClass.simpleName in setOf("TitleAreaHeadLayout", "AIOTitleRelativeLayout") }.toSet()
     val actions = listOf("返回", "聊天设置", "添加", "表情", "更多")
-    val navigation = finalRoot.tree().filterIsInstance<QqKmeerNavigationView>().singleOrNull()
-    val replacementHeader = finalRoot.tree().filterIsInstance<QqHomeHeaderView>().singleOrNull()
+    val navigation = finalRoot.tree().filterIsInstance<QqKmeerNavigationView>().firstOrNull { it.isShown }
+    val replacementHeader = finalRoot.tree().filterIsInstance<QqHomeHeaderView>().firstOrNull { it.isShown }
     val controls = buildList {
         if (navigation != null && themedDrawer == null) {
             navigation.tree().filter { it.isShown && it.isClickable && !it.contentDescription.isNullOrBlank() }
@@ -90,10 +90,12 @@ internal fun QqRenderFixture.visualScene(finalRoot: View, page: String, night: B
         protected = (visibleHost.tree().filter { it is QqRenderFixture.FixtureAvatarImageView }.toList() +
             text.filter { it.contentDescription == "unread" || it.text.toString().matches(Regex(".*\\d:\\d\\d")) }).toSet(),
         chrome = headers + listOfNotNull(footer, shortcuts), viewport = viewport, dark = night,
+        occluders = setOfNotNull(panel, footer, shortcuts),
         iconGroups = iconGroups + controls.filter { it.icon is ImageView }
             .groupBy { it.icon?.parent }.values.map { entries -> IconGroup("QQ chrome", entries.map { it.icon as ImageView }) },
         textBackingComponents = (rows.map { it.fill } + contactRows.map { it.view } + bubbles.map { it.view } +
             text.filter { it.contentDescription == "unread" } +
+            columns.filter { it.role == "time" }.map { it.view } +
             text.filter { it.tag?.toString() == "qq-kmeer-conversation-clock" } +
             listOfNotNull(list, panel, editor, send) +
             root.tree().filter { it.javaClass.simpleName in setOf("Cards", "HeaderScrollView", "GuildMainFrameLayout") }).toSet(),

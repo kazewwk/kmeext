@@ -16,6 +16,7 @@ import io.github.kazewwk.kmeext.render.asset.AssetTier
 
 internal class AuthoredBubblePatch(
     drawable: Drawable, val sticker: Drawable?, val body: Drawable?, val paddingLimit: Rect?,
+    val originalArtwork: Drawable? = null,
 ) : DrawableWrapper(drawable)
 
 /** C1917 draws the skin independently of the host's text layout. */
@@ -100,6 +101,11 @@ class KmeerBubbleDrawable(artwork: Drawable, private val density: Float, private
     fun drawBodyMask(canvas: Canvas, destination: Rect = paintBounds) {
         val mask = authoredPatch()?.body ?: drawable ?: return
         drawMask(canvas, mask, destination)
+    }
+
+    internal fun drawClearanceArtwork(canvas: Canvas, destination: Rect) {
+        val original = authoredPatch()?.originalArtwork
+        if (original != null) drawMask(canvas, original, destination) else draw(canvas)
     }
 
     private fun drawMask(canvas: Canvas, artwork: Drawable, destination: Rect) {

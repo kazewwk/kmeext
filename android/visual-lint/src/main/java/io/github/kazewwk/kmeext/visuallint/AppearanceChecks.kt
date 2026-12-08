@@ -49,7 +49,15 @@ private fun uniformWallTiles(pixels: Pixels, area: Rect): Double {
     // make an otherwise uniform replacement pass the check.
     val step = maxOf(2, minOf(area.width(), area.height()) / 48)
     val tile = maxOf(4 * step, minOf(area.width(), area.height()) / 4)
-    val deviations = mutableListOf<Double>()
+    fun deviation(sums: DoubleArray, squares: DoubleArray, count: Int): Double =
+        sqrt(squares.indices.sumOf { squares[it] / count - (sums[it] / count) * (sums[it] / count) }
+            .coerceAtLeast(0.0) / 3)
+
+    val total = DoubleArray(3)
+    val totalSquares = DoubleArray(3)
+    var totalCount = 0
+    var uniform = 0
+    var tiles = 0
     for (top in area.top..area.bottom - tile step tile) for (left in area.left..area.right - tile step tile) {
         val sums = DoubleArray(3)
         val squares = DoubleArray(3)
@@ -63,11 +71,17 @@ private fun uniformWallTiles(pixels: Pixels, area: Rect): Double {
             }
             count++
         }
-        deviations += sqrt(squares.indices.sumOf {
-            squares[it] / count - (sums[it] / count) * (sums[it] / count)
-        }.coerceAtLeast(0.0) / 3)
+        if (deviation(sums, squares, count) < 1.5) uniform++
+        tiles++
+        for (channel in 0..2) {
+            total[channel] += sums[channel]
+            totalSquares[channel] += squares[channel]
+        }
+        totalCount += count
     }
-    return if (deviations.isEmpty()) 0.0 else deviations.count { it < 1.5 }.toDouble() / deviations.size
+    // A gentle gradient can have nearly uniform tiles while varying across the region.
+    return if (tiles == 0 || deviation(total, totalSquares, totalCount) >= 2.5) 0.0
+        else uniform.toDouble() / tiles
 }
 
 private fun Drawable.chain(): Sequence<Drawable> = generateSequence(this) {
