@@ -1056,6 +1056,25 @@ class QqRenderBenchTest {
             drawable.draw(Canvas(bitmap))
             assertEquals("$module authored plate", colors[0], bitmap.getPixel(25, 15))
             assertEquals("$module authored ink", colors[1], bitmap.getPixel(25, 25))
+            if (module in setOf("hana", "ocha", "rrine")) {
+                val clock = checkNotNull(drawer.findViewWithTag<View>("kmeext-drawer:checkIn"))
+                    .tree().filterIsInstance<ImageView>().first().drawable
+                val originalBounds = Rect(clock.bounds)
+                val neighbor = Bitmap.createBitmap(50, 50, Bitmap.Config.ARGB_8888)
+                try {
+                    clock.setBounds(0, 0, 50, 50)
+                    clock.draw(Canvas(neighbor))
+                    val outer = neighbor.getPixel(25, if (module == "rrine") 16 else 14)
+                    val glyph = neighbor.getPixel(25, 25)
+                    assertTrue("$module clock plate and glyph", Color.luminance(outer) > Color.luminance(glyph))
+                    assertTrue("$module More matches the clock", Color.luminance(colors[0]) > Color.luminance(colors[1]))
+                } finally {
+                    clock.bounds = originalBounds
+                    neighbor.recycle()
+                }
+            } else if (module != "breeze") {
+                assertTrue("$module More retains light ink", Color.luminance(colors[1]) > Color.luminance(colors[0]))
+            }
         } finally {
             drawable.bounds = area
             bitmap.recycle()
@@ -1075,7 +1094,26 @@ class QqRenderBenchTest {
                 assertEquals(lab.width, more.width)
                 assertEquals(x(clock) - x(lab), x(lab) - x(more))
             }
-            "usagi", "ocha" -> {
+            "usagi" -> {
+                val settings = control("settings")
+                val capsule = checkNotNull(drawer.findViewWithTag<View>("kmeext-drawer-profile"))
+                assertEquals(y(clock), y(more))
+                assertEquals(y(settings), y(more))
+                assertEquals(clock.width, more.width)
+                val slot = (45 * drawer.resources.displayMetrics.density).toInt()
+                // Pixel rounding of independent dp offsets can change a slot by one pixel.
+                assertTrue(kotlin.math.abs(x(settings) - x(clock) - slot) <= 1)
+                assertTrue(kotlin.math.abs(x(more) - x(settings) - slot) <= 1)
+                val inset = (15 * drawer.resources.displayMetrics.density).toInt()
+                for (badge in listOf(clock, settings, more)) {
+                    assertSame(capsule, badge.parent)
+                    assertTrue(x(badge) >= x(capsule) + inset)
+                    assertTrue(x(badge) + badge.width <= x(capsule) + capsule.width - inset)
+                    assertTrue(y(badge) >= y(capsule) + inset)
+                    assertTrue(y(badge) + badge.height <= y(capsule) + capsule.height - inset)
+                }
+            }
+            "ocha" -> {
                 assertEquals(y(clock), y(more))
                 assertEquals(clock.width, more.width)
                 assertTrue(x(more) > x(clock))
@@ -1168,19 +1206,19 @@ class QqRenderBenchTest {
         }
     }
 
-    @Test fun drawerWithoutADarkSurfaceKeepsTheLightPanelsHue() {
-        val light = 0xccffe6ef.toInt()
-        val derived = qqDrawerFallbackSurface(ThemeColor(light), null).argb
-        val before = FloatArray(3).also { androidx.core.graphics.ColorUtils.colorToHSL(light, it) }
-        val after = FloatArray(3).also { androidx.core.graphics.ColorUtils.colorToHSL(derived, it) }
-        val lab = DoubleArray(3).also { androidx.core.graphics.ColorUtils.colorToLAB(derived, it) }
-        assertEquals(before[0], after[0], 2f)
-        assertTrue(after[1] in .18f.. .28f)
-        assertTrue(lab[0] in 18.0..24.0)
+    @Test fun raisedDarkCardsKeepTheirHueAndSitSevenLabPointsAboveThePanel() {
+        val panel = 0xff271f1b.toInt()
+        for (light in listOf(0xfffff7ee.toInt(), 0xffffefef.toInt())) {
+            val raised = qqRaisedDarkCardColor(light, panel)
+            val before = FloatArray(3).also { androidx.core.graphics.ColorUtils.colorToHSL(light, it) }
+            val after = FloatArray(3).also { androidx.core.graphics.ColorUtils.colorToHSL(raised, it) }
+            assertEquals(before[0], after[0], 4f)
+            assertTrue(drawerLab(raised)[0] - drawerLab(panel)[0] in 6.0..8.0)
+        }
     }
 
     @Test fun drawerDarkModePreservesEveryComponentShape() {
-        val capture = phase == "after" && suffix == "qqnav-n7c"
+        val capture = phase == "after" && suffix in setOf("qqnav-n7c", "qqnav-n11")
         val originals = if (capture) KmeerReferenceAssets(File(checkNotNull(System.getProperty("kmeext.qq.referenceDir"))))
             else null
         val output = if (capture) File(checkNotNull(System.getProperty("kmeext.qq.shotDirectory"))).apply { mkdirs() }
@@ -1203,10 +1241,15 @@ class QqRenderBenchTest {
                         val drawer = checkNotNull(content.findViewWithTag<View>("kmeext-drawer"))
                         val controls = checkNotNull(drawer.findViewWithTag<View>("kmeext-drawer-controls"))
                         val current = componentGeometry(controls)
-                        if (dark) verifyDrawerGeometry(module, light, current) else light = current
+                        if (dark) {
+                            verifyDrawerGeometry(module, light, current)
+                            verifyDrawerDarkPalette(module, drawer)
+                        } else light = current
                         verifyDrawerMoreIcon(module, drawer)
                         val mode = if (dark) "dark" else "light"
-                        if (output != null && originals != null) {
+                        val requested = if (dark) setOf("breeze", "rrine", "scarlet", "amai")
+                            else setOf("hana", "ocha", "rrine", "usagi")
+                        if (output != null && originals != null && (suffix != "qqnav-n11" || module in requested)) {
                             val reference = host.newFixture("drawer", dark)
                             val source = originals.source(module, "Kmeer $module", qhd = true)
                             // The reference is the original Kmeer palette for both comparisons.
@@ -1217,15 +1260,19 @@ class QqRenderBenchTest {
                             val expected = drawerBounds(plate, "kmeer-drawer")
                             for ((key, bounds) in expected) {
                                 val actual = checkNotNull(observed[key]) { "$module: $key" }
-                                // Sweet extends its final group by the authored 44dp More row.
-                                val expectedBounds = if (module == "amai" && key == "-group-0") {
-                                    bounds.take(3) + (bounds[3] + reference.dp(44))
-                                } else bounds
+                                val expectedBounds = when {
+                                    // Sweet extends its final group by the authored 44dp More row.
+                                    module == "amai" && key == "-group-0" -> bounds.take(3) + (bounds[3] + reference.dp(44))
+                                    // Rabbit shifts the original badge pair one slot inside the capsule.
+                                    module == "usagi" && key in setOf(":checkIn", ":settings") ->
+                                        listOf(bounds[0] - reference.dp(45)) + bounds.drop(1)
+                                    else -> bounds
+                                }
                                 assertTrue("$module $key: $actual vs $expectedBounds",
                                     actual.zip(expectedBounds).all { (v, w) -> kotlin.math.abs(v - w) <= reference.dp(4) })
                             }
                             save(output.resolve("drawer-$module-$mode.png"), content, reference.root)
-                            if (module == "hana") {
+                            if (module == "hana" && suffix != "qqnav-n11") {
                                 tap(content, checkNotNull(drawer.findViewWithTag<View>("kmeext-drawer:more")))
                                 host.awaitNavigation()
                                 save(output.resolve("more-hana-$mode.png"), content, reference.root)
@@ -1251,6 +1298,60 @@ class QqRenderBenchTest {
                     }
                 }
             }
+        }
+    }
+
+    private fun drawerLab(color: Int) =
+        DoubleArray(3).also { androidx.core.graphics.ColorUtils.colorToLAB(color, it) }
+
+    private fun verifyDrawerDarkPalette(module: String, drawer: View) {
+        val base = (drawer.background as ColorDrawable).color
+        assertEquals("$module opaque drawer blocks home text", 255, Color.alpha(base))
+        assertTrue("$module panel L*", drawerLab(base)[0] in 10.0..18.0)
+        val rootLocation = IntArray(2).also(drawer::getLocationInWindow)
+        val photoTag = when (module) {
+            "rrine" -> "kmeext-drawer-lower-artwork"
+            "breeze" -> "kmeext-drawer-illustration"
+            else -> null
+        }
+        val photo = photoTag?.let { tag -> drawer.findViewWithTag<View>(tag) }?.let { view ->
+            val xy = IntArray(2).also(view::getLocationInWindow)
+            val left = xy[0] - rootLocation[0]
+            val top = xy[1] - rootLocation[1]
+            Rect(left, top, left + view.width, top + view.height)
+        }
+        val bitmap = Bitmap.createBitmap(drawer.width, drawer.height, Bitmap.Config.ARGB_8888)
+        try {
+            drawer.draw(Canvas(bitmap))
+            val lab = DoubleArray(3)
+            var neutral = 0
+            var total = 0
+            for (y in 0 until bitmap.height step 4) for (x in 0 until bitmap.width step 4) {
+                if (photo?.contains(x, y) == true) continue
+                androidx.core.graphics.ColorUtils.colorToLAB(bitmap.getPixel(x, y), lab)
+                if (lab[0] in 30.0..60.0 && kotlin.math.hypot(lab[1], lab[2]) < 10) neutral++
+                total++
+            }
+            assertTrue("$module mid-gray occupies ${100f * neutral / total}% of non-photo area", neutral <= total * .05)
+            if (module == "rrine") {
+                for (role in listOf("mod", "settings")) {
+                    val card = checkNotNull(drawer.findViewWithTag<View>("kmeext-drawer:$role"))
+                    val xy = IntArray(2).also(card::getLocationInWindow)
+                    val sample = bitmap.getPixel(xy[0] - rootLocation[0] + card.width / 2,
+                        xy[1] - rootLocation[1] + card.height / 8)
+                    val delta = drawerLab(sample)[0] - drawerLab(base)[0]
+                    assertTrue("rrine card $role ΔL* $delta", delta in 6.0..8.0)
+                }
+            }
+            if (module in setOf("breeze", "rrine", "scarlet")) {
+                val y = if (module == "rrine") 348 else if (module == "scarlet") 131 else 105
+                val density = drawer.resources.displayMetrics.density
+                val row = (y * density).toInt()
+                val adjacent = (0 until bitmap.width step 4).map { x -> drawerLab(bitmap.getPixel(x, row))[0] }
+                assertTrue("$module wallpaper beside panel mean L* ${adjacent.average()}", adjacent.average() <= 22)
+            }
+        } finally {
+            bitmap.recycle()
         }
     }
 
@@ -2949,13 +3050,13 @@ class QqRenderBenchTest {
         val columns = if (reference == null) 1 else 2
         val cleanContacts = suffix == "qqnav-n6b"
         val width = if (cleanContacts || suffix in setOf(
-                "r3", "dark", "qq4", "qqnav", "qqnav-n4b", "qqnav-n4c", "qqnav-n7b", "qqnav-n7c", "qqnav-n9", "qqnav-n10",
+                "r3", "dark", "qq4", "qqnav", "qqnav-n4b", "qqnav-n4c", "qqnav-n7b", "qqnav-n7c", "qqnav-n9", "qqnav-n10", "qqnav-n11",
             )) 1080 / columns
             else if (reference == null) 620 else 600
         val scale = width.toFloat() / kmeext.width
         val height = ((bottom - top) * scale).toInt()
         val captionHeight = if (cleanContacts) 0 else 32
-        val statusInContent = suffix == "qqnav-n10"
+        val statusInContent = suffix in setOf("qqnav-n10", "qqnav-n11")
         val statusHeight = if (statusBars == null || statusInContent) 0 else 32
         val bitmap = Bitmap.createBitmap(width * columns, height + captionHeight + statusHeight, Bitmap.Config.ARGB_8888)
         try {
@@ -2977,7 +3078,7 @@ class QqRenderBenchTest {
                 if (statusBars != null && statusInContent) drawCapturedStatusBar(canvas, width, index, captionHeight,
                     if (index == 0) statusBars.first else statusBars.second)
             }
-            if (cleanContacts || suffix in setOf("qqnav-n7c", "qqnav-n9", "qqnav-n10")) saveComparisonPng(file, bitmap)
+            if (cleanContacts || suffix in setOf("qqnav-n7c", "qqnav-n9", "qqnav-n10", "qqnav-n11")) saveComparisonPng(file, bitmap)
             else file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         } finally { bitmap.recycle() }
     }
