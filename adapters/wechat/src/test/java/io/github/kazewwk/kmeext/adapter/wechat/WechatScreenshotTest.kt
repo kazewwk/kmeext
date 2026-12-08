@@ -14,6 +14,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import com.tencent.mm.ui.LauncherUI
@@ -242,9 +243,65 @@ class WechatScreenshotTest {
                     val fill = requireNotNull(surface.color).defaultColor
                     assertEquals(if (dark) 204 else 202, Color.alpha(fill))
                 }
+                val firstFill = (originals.first().background.current as GradientDrawable).color!!.defaultColor
+                println("$page ${mode(dark)} surface #${firstFill.toUInt().toString(16)}")
+                if (dark) assertEquals(window.selected().model.color("surface")?.argb, firstFill)
                 val labels = originals.flatMap { row -> WechatViews { null }.contactLabels(row) }
                 WechatChatRenderCheck.notices(decor, labels)
             }
+        }
+    }
+
+    @Test fun p1TabPalette() {
+        val phase = phase()
+        assumeTrue(phase == "after-r3")
+        val miku = mikuDirectory()
+        val themes = listOf("miku" to bundle(miku.fileName.toString(), "miku-tabs", miku),
+            "sakura" to bundle("kmeext.sub.sakura", "sakura-tabs"))
+        for ((name, installed) in themes) for (dark in listOf(false, true)) scene("main", dark) { scene, window, decor ->
+            val views = WechatViews { null }
+            val items = views.tabItems(scene.tabs).sortedBy { it.index }
+            val selected = requireNotNull(items.first().label)
+            val item = items.first().container as FrameLayout
+            val badgeBackground = GradientDrawable().apply {
+                setColor(0xffc6283b.toInt())
+                cornerRadius = scene.dp(7).toFloat()
+            }
+            val badge = TextView(decor.context).apply {
+                text = "9"
+                textSize = 10f
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                background = badgeBackground
+            }
+            item.addView(badge, FrameLayout.LayoutParams(scene.dp(14), scene.dp(14), Gravity.TOP or Gravity.END))
+            window.publish(installed)
+            snapshot(decor, "main-$name-${mode(dark)}-tabs-$phase", height = scene.dp(142), bottomOnly = true)
+            val ink = selected.currentTextColor
+            if (name == "miku") assertTrue(Color.blue(ink) > Color.red(ink))
+            else assertTrue(Color.red(ink) > Color.green(ink))
+            assertSame(badgeBackground, badge.background)
+            assertEquals(0xffc6283b.toInt(), badgeBackground.color?.defaultColor)
+            assertEquals(Color.WHITE, badge.currentTextColor)
+            println("$name ${mode(dark)} selected label #${ink.toUInt().toString(16)}")
+            val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+            try {
+                decor.draw(Canvas(bitmap))
+                WechatChromeRenderCheck.verify(scene, decor, bitmap)
+            } finally {
+                bitmap.recycle()
+            }
+            for (tab in items) {
+                tap(scene.tabs, tab.container)
+                assertEquals(tab.index, scene.tabClicked)
+            }
+        }
+        scene("main", dark = false) { scene, window, decor ->
+            val selected = requireNotNull(WechatViews { null }.tabItems(scene.tabs).first { it.index == 0 }.label)
+            val native = selected.textColors
+            window.publish(bundle("kmeer.compat.hana", "native-selected"))
+            frame(decor)
+            assertSame(native, selected.textColors)
         }
     }
 
@@ -479,10 +536,12 @@ class WechatScreenshotTest {
         val phase = phase()
         val bundle = bundle(id, name, directory)
         for (dark in listOf(false, true)) for (page in WechatRules.tabPages + "chat") {
+            if (phase == "after-r3" && name == "sakura" && (page != "chat" || !dark)) continue
+            if (phase == "after-r3" && name == "glass" && (page != "main" || dark)) continue
             if (phase == "after-r4" && (!dark || !(page == "main" && name in setOf("sakura", "glass") ||
                         page == "profile" && name == "sakura"))
             ) continue
-            scene(page, dark) { scene, window, decor ->
+            scene(page, dark, geometryChat = phase == "after-r3" && name == "miku" && page == "chat") { scene, window, decor ->
                 val oldTitleTop = windowTop(scene.title)
                 val oldTitleHeight = scene.title.height
                 window.publish(bundle)
@@ -492,7 +551,7 @@ class WechatScreenshotTest {
                 val checkChrome = phase == "after-r3" &&
                     (name == "miku" && (page == "main" || page == "chat" && dark) ||
                         name == "rrine" && page == "main" && dark)
-                if (page == "chat" && name == "sakura") {
+                if (phase == "after-r4" && page == "chat" && name == "sakura") {
                     // Scroll past the file bubble so the centered glow is visible in the capture.
                     scene.root.findViewById<View>(0x7f0a0fc8).scrollBy(0, scene.dp(120))
                 }

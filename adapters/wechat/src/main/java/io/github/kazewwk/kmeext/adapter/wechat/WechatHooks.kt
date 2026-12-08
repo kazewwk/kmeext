@@ -657,17 +657,9 @@ internal class WechatHooks(
             val items = views.tabItems(bar)
             val complete = items.size == WechatRules.tabPages.size
             if (!complete) renderDiagnostic("tabs", "found ${items.size} native tab targets")
-            val labels = items.mapNotNull { it.label }.toSet()
             val barEnabled = complete && features.allows(Feature.BAR)
             val protect = barEnabled && stylers.hasScene
-            if (barEnabled) {
-                val strip = views.tabStrip(bar, items)
-                stylers.bars.tabInWechatLayout(bar, strip)
-                if (!protect) stylers.bars.tabItems(labels.toList(), emptyList())
-                if (features.allows(Feature.COMPONENTS)) bar.tree().filterIsInstance<TextView>()
-                    .filter { it !in labels && it.isShownWithin(bar) && it.text.any(Char::isDigit) }
-                    .forEach { stylers.components.badge(it, muted = false) }
-            }
+            if (barEnabled) stylers.bars.tabInWechatLayout(bar, views.tabStrip(bar, items))
 
             val stale = tabIcons.filterValues { it.bar.get() === bar }.keys
             stale.forEach { tabIcons.remove(it); it.invalidate() }
@@ -676,9 +668,9 @@ internal class WechatHooks(
             val spec = theme.model.components.tabBar
             val tint = (spec?.iconTint as? Tint.Color)?.color
             val targets = mutableListOf<WechatChromeTarget>()
+            val palette = if (protect) WechatPullDownPalette.from(theme) else null
             for (item in items.takeIf { complete }.orEmpty()) {
                 val selected = item.page == page
-                val state = if (selected) VisualState.SELECTED else VisualState.NORMAL
                 val appearance = draw?.let {
                     WechatTabIcon(icons[views.tabKeys[item.index]], tint) { spec ->
                         stylers.icons.image(item.icon, spec)
@@ -687,19 +679,32 @@ internal class WechatHooks(
                         item.icon.invalidate()
                     }
                 }
-                if (protect) {
-                    val native = item.label?.currentTextColor ?: if (theme.dark) Color.WHITE else Color.BLACK
-                    val labelColor = spec?.labelColor?.get(state)?.argb ?: native
-                    item.label?.let { label ->
-                        targets += WechatChromeTarget(label, labelColor, 4.5) { stylers.chromeForeground(label, it) }
+                if (!barEnabled) continue
+                stylers.bars.restore(item.label, item.icon)
+                val themeInk = if (selected) theme.model.color("iconSelected") else theme.model.color("icon")
+                val normalInk = if (!selected && (spec?.labelColor?.selected != null || tint?.selected != null)) {
+                    theme.model.color("textPrimary") ?: palette?.text?.defaultColor?.let(::ThemeColor)
+                } else null
+                val labelColor = (if (selected) spec?.labelColor?.selected else spec?.labelColor?.normal)?.argb
+                    ?: themeInk?.argb ?: normalInk?.argb
+                val label = item.label
+                if (label != null && labelColor != null) {
+                    stylers.chromeForeground(label, palette?.let { inkOnTranslucentSurface(it.surface, labelColor, 4.7) } ?: labelColor)
+                    if (protect) targets += WechatChromeTarget(label, labelColor, 4.5, { label.currentTextColor }) {
+                        stylers.chromeForeground(label, it)
                     }
-                    val iconColor = appearance?.requestedTint(selected, native) ?: tint?.get(state)?.argb ?: native
-                    targets += WechatChromeTarget(item.icon, iconColor, 3.0) {
+                }
+                val baseTint = (if (selected) tint?.selected else tint?.normal)?.argb ?: themeInk?.argb ?: labelColor
+                val iconColor = appearance?.requestedTint(selected, baseTint) ?: baseTint
+                if (iconColor != null) {
+                    fun applyIcon(color: Int) {
                         if (appearance != null) {
-                            appearance.readableTint = it
+                            appearance.readableTint = color
                             item.icon.invalidate()
-                        } else stylers.chromeForeground(item.icon, it)
+                        } else stylers.chromeForeground(item.icon, color)
                     }
+                    applyIcon(palette?.let { inkOnTranslucentSurface(it.surface, iconColor, 3.2) } ?: iconColor)
+                    if (protect) targets += WechatChromeTarget(item.icon, iconColor, 3.0, apply = ::applyIcon)
                 }
             }
             if (protect) stylers.bindChromeColors(bar, theme.dark, targets)

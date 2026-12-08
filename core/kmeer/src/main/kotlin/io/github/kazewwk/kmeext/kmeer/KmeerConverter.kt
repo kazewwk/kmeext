@@ -33,7 +33,7 @@ class KmeerConverter(private val pngReader: KmeerPngReader) {
 
     companion object {
         // The origin version stays the adaptation version; this orders revisions of the conversion.
-        const val CONVERSION_REVISION = 4L
+        const val CONVERSION_REVISION = 5L
         private const val LIBRARY_CONVERSION_REVISION = 6L
 
         fun compatibilityBase(host: String): String? =
@@ -139,7 +139,8 @@ class KmeerConverter(private val pngReader: KmeerPngReader) {
             writeJson(directory.resolve("kmeer-resources.json"), assets.preserve(originals, theme.resources))
         }
         val conversion = StyleConversion(theme, assets, defaultLibrary = source != null)
-        val qq = conversion.convert()
+        val authored = conversion.convert()
+        val qq = if (source == null) withKmeerTabColors(authored, conversion.tabAccent()) else authored
         val wechat = wechatStyle(qq)
         val hue = conversion.darkHue()
         val wallpaperColors = conversion.darkWallpaperColors()
@@ -213,6 +214,15 @@ class KmeerConverter(private val pngReader: KmeerPngReader) {
     }
 }
 
+private fun withKmeerTabColors(style: JsonObject, accent: ThemeColor?): JsonObject {
+    if (accent == null) return style
+    val components = (style["components"] as? JsonObject).orEmpty()
+    val tab = (components["tabBar"] as? JsonObject).orEmpty()
+    val selected = JsonObject(mapOf("selected" to JsonPrimitive(accent.toHex())))
+    val colors = mapOf("labelColor" to selected, "iconTint" to selected)
+    return JsonObject(style + ("components" to JsonObject(components + ("tabBar" to JsonObject(colors + tab)))))
+}
+
 private fun wechatStyle(qq: JsonObject): JsonObject = buildJsonObject {
     val surfaces = (qq["surfaces"] as? JsonObject).orEmpty()
     val backgrounds = surfaces.filterKeys { it == "main" || it == "chat" }.mapNotNull { (name, style) ->
@@ -230,6 +240,8 @@ private fun wechatStyle(qq: JsonObject): JsonObject = buildJsonObject {
         it in setOf("card", "background", "titleColor", "timeColor", "contentColor", "extraColor", "tag")
     }
     if (listText.isNotEmpty()) common["listItem"] = JsonObject(listText)
+    val tabColors = (components["tabBar"] as? JsonObject).orEmpty().filterKeys { it in setOf("labelColor", "iconTint") }
+    if (tabColors.isNotEmpty()) common["tabBar"] = JsonObject(tabColors)
     if (common.isNotEmpty()) put("components", JsonObject(common))
     qq["tokens"]?.let { put("tokens", it) }
 
@@ -660,15 +672,22 @@ private class StyleConversion(
         return imageSamples[id]
     }
 
+    private fun authoredColor(id: String): ThemeColor? = raw(id)?.let(KmeerValues::color)
+        ?.let(ThemeColor::parseOrNull)?.takeIf { it.alpha > 0 && (it.red != it.green || it.red != it.blue) }
+
+    private fun authoredHue(): ThemeColor? = listOf("home_item_tipsbg_sl", "home_item_topico_bg", "ex_nick_text_color",
+        "home_item_title_textcolor", "chat_title_text_color", "nick_text_color", "chat_title_bg", "chat_titlebar_bg")
+        .firstNotNullOfOrNull(::authoredColor)
+
+    fun tabAccent(): ThemeColor? = listOf("home_tab_bg", "home_tab_bg_ccon", "home_tab_bg_sweet")
+        .firstNotNullOfOrNull(::authoredColor)
+        ?: authoredHue().takeIf { listOf("home_tab_ico_xx", "home_tab_ico_lxr", "home_tab_ico_kj").any(::hasMedia) }
+
     fun darkHue(): ThemeColor {
-        fun colored(color: ThemeColor?) = color?.takeIf { it.alpha > 0 && (it.red != it.green || it.red != it.blue) }
-        val namedColors = listOf("home_item_tipsbg_sl", "home_item_topico_bg", "ex_nick_text_color",
-            "home_item_title_textcolor", "chat_title_text_color", "nick_text_color", "chat_title_bg", "chat_titlebar_bg")
         val backgroundIds = KmeerSlots.backgrounds.keys.map { "${it}_main_bg_1" }
-        return namedColors.firstNotNullOfOrNull { id ->
-            colored(raw(id)?.let(KmeerValues::color)?.let(ThemeColor::parseOrNull))
-        } ?: backgroundIds.firstNotNullOfOrNull { id -> colored(imageSample(id)?.meanColor) }
-            ?: ThemeColor.parse("#526487")
+        return authoredHue() ?: backgroundIds.firstNotNullOfOrNull { id ->
+            imageSample(id)?.meanColor?.takeIf { it.alpha > 0 && (it.red != it.green || it.red != it.blue) }
+        } ?: ThemeColor.parse("#526487")
     }
 
     fun darkWallpaperColors(): List<ThemeColor> = KmeerSlots.backgrounds.mapNotNull { (prefix, page) ->

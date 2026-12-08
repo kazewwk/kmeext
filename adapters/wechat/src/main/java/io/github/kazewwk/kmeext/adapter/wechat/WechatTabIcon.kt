@@ -19,14 +19,19 @@ internal class WechatTabIcon(
 ) {
     var readableTint: Int? = null
 
-    fun requestedTint(selected: Boolean, fallback: Int): Int {
+    fun requestedTint(selected: Boolean, fallback: Int?): Int? {
         val state = if (selected) VisualState.SELECTED else VisualState.NORMAL
-        return (spec?.forState(state) as? IconSpec.Tint)?.color?.get(state)?.argb
-            ?: barTint?.get(state)?.argb ?: fallback
+        return (iconSpec(state) as? IconSpec.Tint)?.color?.get(state)?.argb ?: barColor(state) ?: fallback
     }
 
+    private fun iconSpec(state: VisualState): IconSpec? =
+        if (state == VisualState.SELECTED && spec is IconSpec.States) spec.values.selected else spec?.forState(state)
+
+    private fun barColor(state: VisualState): Int? =
+        (if (state == VisualState.SELECTED) barTint?.selected else barTint?.get(state))?.argb
+
     private val images = VisualState.entries.associateWith { state ->
-        (spec?.forState(state) as? IconSpec.Image)?.let(resolve)
+        (iconSpec(state) as? IconSpec.Image)?.let(resolve)
     }
 
     fun draw(
@@ -62,8 +67,8 @@ internal class WechatTabIcon(
             try { image.draw(canvas) } finally { if (contrast != null) image.colorFilter = previous }
             return null
         }
-        val tint = if (iconsEnabled) (spec?.forState(state) as? IconSpec.Tint)?.color?.get(state) else null
-        val color = contrast ?: tint?.argb ?: barTint?.get(state)?.argb?.takeIf { barEnabled } ?: return native()
+        val tint = if (iconsEnabled) (iconSpec(state) as? IconSpec.Tint)?.color?.get(state) else null
+        val color = contrast ?: tint?.argb ?: barColor(state)?.takeIf { barEnabled } ?: return native()
         val filter = PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN)
         val previous = brushes().map { it to it.colorFilter }
         previous.forEach { (paint, _) -> paint.colorFilter = filter }

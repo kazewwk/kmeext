@@ -55,14 +55,53 @@ class KmeerDarkStyleTest {
         assertEquals("0.31", main.getValue("dim").jsonPrimitive.content)
     }
 
-    private fun converted(settings: Map<String, String>, wallpaper: Int = 0x0000ff) = run {
+    @Test fun tabArtworkSharesTheAuthorHueAcrossBothHostsAndModes() {
+        converted(mapOf("home_item_tipsbg_sl" to "#FFFFFFFF", "home_item_topico_bg" to "#FF99DAF0"), tabArtwork = true)
+        val apps = ThemeJson.parseObject(Files.readAllBytes(temp.resolve("converted/theme.json")), "theme.json")
+            .getValue("apps").jsonObject
+        val palettes = listOf("qq", "wechat").map { host ->
+            val light = apps.getValue(host).jsonObject
+            val dark = light.getValue("dark").jsonObject
+            for (mode in listOf(light, dark)) {
+                val tab = mode.getValue("components").jsonObject.getValue("tabBar").jsonObject
+                for (key in listOf("labelColor", "iconTint")) {
+                    assertEquals("#FF99DAF0", tab.getValue(key).jsonObject.getValue("selected").jsonPrimitive.content)
+                }
+            }
+            dark.getValue("tokens").jsonObject.getValue("color").jsonObject.getValue("surface").jsonPrimitive.content
+        }
+        assertEquals(palettes.first(), palettes.last())
+        val surface = ThemeColor.parse(palettes.first())
+        assertTrue(surface.red < surface.green && surface.green < surface.blue)
+    }
+
+    @Test fun explicitTabColorWinsAndUnrelatedThemeColorAloneIsNotATabOverride() {
+        val unrelated = mapOf("home_item_topico_bg" to "#FF99DAF0")
+        converted(unrelated)
+        val apps = ThemeJson.parseObject(Files.readAllBytes(temp.resolve("converted/theme.json")), "theme.json")
+            .getValue("apps").jsonObject
+        val wechat = apps.getValue("wechat").jsonObject
+        assertNull(wechat["components"]?.jsonObject?.get("tabBar"))
+        val dark = converted(unrelated + ("home_tab_bg" to "#FFAA4488"), tabArtwork = true, outputName = "explicit")
+        val tab = dark.getValue("components").jsonObject.getValue("tabBar").jsonObject
+        assertEquals("#FFAA4488", tab.getValue("labelColor").jsonObject.getValue("selected").jsonPrimitive.content)
+    }
+
+    private fun converted(
+        settings: Map<String, String>, wallpaper: Int = 0x0000ff, tabArtwork: Boolean = false,
+        outputName: String = "converted",
+    ) = run {
         val image = BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB)
         for (x in 0 until 8) for (y in 0 until 8) image.setRGB(x, y, wallpaper)
         val output = ByteArrayOutputStream()
         assertTrue(ImageIO.write(image, "png", output))
         val asset = KmeerResource(mapOf(KmeerDensity.QHD to output.toByteArray()))
-        val files = mapOf("home_main_bg_1" to asset, "home_search_bg_left" to asset)
-        val directory = temp.resolve("converted")
+        val files = buildMap {
+            put("home_main_bg_1", asset)
+            put("home_search_bg_left", asset)
+            if (tabArtwork) put("home_tab_ico_xx", asset)
+        }
+        val directory = temp.resolve(outputName)
         KmeerConverter().convert(KmeerTheme(4, KmeerThemeInfo("Hue"), files, settings), directory)
         val style = ThemeJson.parseObject(Files.readAllBytes(directory.resolve("theme.json")), "theme.json")
         assertNotNull(style.getValue("apps").jsonObject.getValue("qq").jsonObject["dark"]).jsonObject

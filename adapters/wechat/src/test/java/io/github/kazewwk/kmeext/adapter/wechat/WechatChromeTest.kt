@@ -10,6 +10,7 @@ import com.tencent.mm.ui.TabIconView
 import io.github.kazewwk.kmeext.theme.model.AssetRef
 import io.github.kazewwk.kmeext.theme.model.IconSpec
 import io.github.kazewwk.kmeext.theme.model.StateValue
+import io.github.kazewwk.kmeext.theme.model.ThemeColor
 import android.widget.ImageView
 import org.junit.Assert.*
 import org.junit.Test
@@ -57,6 +58,12 @@ class WechatChromeTest {
         assertEquals(icons, views.tabItems(bar).associate { it.index to it.icon })
         (icons.getValue(1).parent as FrameLayout).addView(TabIconView(context))
         assertFalse(views.tabItems(bar).any { it.index == 1 })
+    }
+
+    @Test fun normalOnlyTabTintLeavesTheNativeSelectedState() {
+        val occurrence = WechatTabIcon(null, StateValue(normal = ThemeColor(Color.BLUE))) { null }
+        assertEquals(Color.GREEN, occurrence.requestedTint(selected = true, fallback = Color.GREEN))
+        assertEquals(Color.BLUE, occurrence.requestedTint(selected = false, fallback = Color.GREEN))
     }
 
     @Test fun themedAndNativeTabDrawingAreMutuallyExclusive() {

@@ -75,6 +75,7 @@ internal object WechatChromeRenderCheck {
                     }
                 }
                 assertTrue("Too few solid stroke pixels for $label: $count", count >= 3)
+                println("$label rendered at $ratio:1 (required $minimum:1)")
                 assertTrue("$label rendered at $ratio:1 $sample, expected $minimum:1", ratio >= minimum)
             }
         } finally {
