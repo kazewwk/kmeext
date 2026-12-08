@@ -87,7 +87,7 @@ internal object QqIcons {
             signals.homeTitle?.let { title ->
                 find(title, "titleBar", labels("logo" to "QQ",
                     "search" to "搜索|search", "add" to "添加|更多功能|add"))
-                    .filterNot { it.key == "titleBar.add" && kmeerModule == "rrine" }.let(::addAll)
+                    .filterNot { it.key == "titleBar.add" && kmeerModule != null }.let(::addAll)
             }
         }
         when (page) {

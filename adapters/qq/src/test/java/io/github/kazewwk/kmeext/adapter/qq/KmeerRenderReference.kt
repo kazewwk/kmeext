@@ -331,7 +331,7 @@ internal class KmeerRenderReference(
         val module = geometry.module
         val header = FrameLayout(page.activity).apply { tag = "kmeer-home-header" }
         val avatar = (page.title?.parent as? View)?.tree()?.filterIsInstance<ImageView>()
-            ?.firstOrNull { it.contentDescription == "头像" }
+            ?.firstOrNull { it.contentDescription?.startsWith("头像") == true }
         when (module) {
             "scarlet" -> {
                 val actions = LinearLayout(page.activity).apply {
@@ -387,7 +387,8 @@ internal class KmeerRenderReference(
                 line.addView(profile, LinearLayout.LayoutParams(0, dp(110), 1f))
                 profile.place(avatarFrame(avatar, dp(60), foreground = "home_head_fg"), dp(80), dp(80),
                     start = dp(10), gravity = Gravity.CENTER_VERTICAL or Gravity.START)
-                profile.place(label("晚上好", 18f, ink("home_time_greet_text_color", 0xff888888.toInt())), h = dp(28), start = dp(90), top = dp(26))
+                profile.place(label(qqHomeGreeting(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)),
+                    18f, ink("home_time_greet_text_color", 0xff888888.toInt())), h = dp(28), start = dp(90), top = dp(26))
                 profile.place(label("南星", 21f, ink("home_name_text_color", 0xff444444.toInt())), h = dp(32), start = dp(90), top = dp(54))
                 line.addView(messageBox().apply { background = rawDrawable("home_msgbox_bg") },
                     LinearLayout.LayoutParams(dp(110), dp(110)))
@@ -456,7 +457,14 @@ internal class KmeerRenderReference(
         }
     }
 
-    private fun messageBox(): View = art("home_msgbox_ico", label = "消息盒子")
+    private fun messageBox(): View = FrameLayout(page.activity).apply {
+        contentDescription = "消息盒子"
+        place(art("home_msgbox_ico", fallback = "homeHeader.messageBox"))
+        val unread = page.tabButtons.firstOrNull()?.contentDescription?.toString().orEmpty()
+        if (Regex("[1-9][0-9]*条未读").containsMatchIn(unread)) {
+            place(art("home_msgbox_ico_unmsg", fallback = "homeHeader.messageBoxUnread"))
+        }
+    }
 
     private fun avatarFrame(avatar: ImageView?, size: Int, foreground: String? = null): FrameLayout =
         FrameLayout(page.activity).apply {

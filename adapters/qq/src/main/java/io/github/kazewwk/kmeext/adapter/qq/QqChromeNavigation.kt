@@ -71,9 +71,10 @@ private fun Activity.qqFileAssistant(): QqNavigationAction? = runCatching {
 internal fun Activity.qqSearchRoute(): QqNavigationAction? = runCatching {
     val owner = classLoader.loadClass("${QqFinders.MOBILE}.search.activity.UniteSearchActivity")
     val signature = arrayOf(Context::class.java, String::class.java, Int::class.javaPrimitiveType)
-    val method = owner.methods.singleOrNull {
+    val candidates = owner.methods.filter {
         Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE && it.parameterTypes.contentEquals(signature)
-    } ?: return null
+    }
+    val method = candidates.firstOrNull { it.name == "I1" } ?: candidates.singleOrNull() ?: return null
     QqNavigationAction.HostMethod(method) { activity ->
         runCatching { method.invoke(null, activity, null, 2) }.getOrNull()
     }

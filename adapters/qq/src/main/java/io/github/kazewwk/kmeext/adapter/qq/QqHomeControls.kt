@@ -120,12 +120,12 @@ internal class QqHomeControls(private val runtime: QqRuntime) {
             fold.artwork = artwork
         }
         fold.control.contentDescription = if (folded) "展开会话列表" else "折叠会话列表"
-        val height = dp(when (module) { "ocha" -> 40; "rrine" -> 30; else -> 60 })
+        val height = dp(when (module) { "ocha" -> 40; "rrine" -> 30; else -> qqRabbitFoldWidth(host.width / host.resources.displayMetrics.density) })
         val width = when (module) {
             "ocha" -> (height * artwork.intrinsicWidth.toFloat() / artwork.intrinsicHeight.coerceAtLeast(1))
                 .roundToInt().coerceIn(dp(42), dp(130))
             "rrine" -> dp(100)
-            else -> dp(60)
+            else -> height
         }
         val strip = if (module == "ocha") height else 0
         val reserved = if (module == "rrine") height + dp(16) else 0
@@ -140,7 +140,7 @@ internal class QqHomeControls(private val runtime: QqRuntime) {
         val left = when (module) {
             "ocha" -> host.width - width - dp(15) - inset
             "rrine" -> (host.width - width) / 2
-            else -> host.width - width - dp(75)
+            else -> host.width - width - dp(15) - dp(50) - 2 * dp(3) - dp(60)
         }
         val top = when (module) {
             "ocha" -> viewportTop
@@ -157,7 +157,16 @@ internal class QqHomeControls(private val runtime: QqRuntime) {
             fold.control.layoutParams = placement
         }
         fold.control.translationX = left.toFloat()
-        fold.control.translationY = top.toFloat()
+        fold.control.translationY = (top + if (module == "usagi") (dp(60) - height) / 2 else 0).toFloat()
+        if (module == "usagi") fold.control.setOnTouchListener { view, event ->
+            val scale = when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> .8f
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> 1f
+                else -> return@setOnTouchListener false
+            }
+            view.animate().scaleX(scale).scaleY(scale).setDuration(200).start()
+            false
+        }
         // Ling's switch moves below the list. Keep its hit target above the home
         // and navigation overlays while the viewport is being resized.
         if (module == "rrine" && host.getChildAt(host.childCount - 1) !== fold.control) fold.control.bringToFront()
@@ -344,6 +353,8 @@ internal class QqHomeControls(private val runtime: QqRuntime) {
 
     private fun View.isQqFoldRow() = isType(QqFinders.SWIPE) ||
         javaClass.simpleName.endsWith("RecentContactItemLayout")
+
+    fun hasHomeFold(activity: Activity) = homeFolds[activity]?.control?.isAttachedToWindow == true
 
     fun removeFold(activity: Activity) {
         removeHomeFold(activity)

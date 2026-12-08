@@ -239,7 +239,10 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
     private data class FadeBinding(val effect: QqListFade, val originalWillNotDraw: Boolean)
     private val fades = WeakHashMap<View, FadeBinding>()
 
+    fun hasHomeFold(activity: Activity) = controls.hasHomeFold(activity)
+
     fun install() {
+        homeOffsets.install()
         val drawers = android.widget.ScrollView::class.java.getMethod("draw", Canvas::class.java)
         for (member in listOfNotNull(runtime.method("list.draw"), runtime.method("contacts.listDraw"), drawers)) {
             runtime.hook(member, Feature.LAYOUT, HookCallbacks(replace = { call, next ->

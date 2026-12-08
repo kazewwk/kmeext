@@ -51,6 +51,8 @@ import io.github.kazewwk.kmeext.theme.ThemeResolver
 import io.github.kazewwk.kmeext.theme.model.ColorContrast
 import io.github.kazewwk.kmeext.theme.model.ThemeColor
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -149,7 +151,10 @@ class QqRenderBenchTest {
                         val fixture = host.show("home", dark)
                         host.awaitArtwork()
                         val signals = QqViewSignals(host.activity)
-                        val search = checkNotNull(signals.homeSearch)
+                        val content = host.activity.findViewById<ViewGroup>(android.R.id.content)
+                        val search = (0 until content.childCount).map(content::getChildAt)
+                            .filterIsInstance<QqHomeHeaderView>().firstOrNull()?.control("搜索")
+                            ?: checkNotNull(signals.homeSearch)
                         val list = checkNotNull(fixture.list)
                         val searchPosition = IntArray(2).also(search::getLocationInWindow)
                         val columns = fixture.rows.map { row ->
@@ -433,7 +438,8 @@ class QqRenderBenchTest {
             val launcher = checkNotNull(content.control("展开快捷导航"))
             tap(content, launcher)
             host.awaitNavigation()
-            val search = checkNotNull(content.control("搜索"))
+            val header = (content as ViewGroup).homeHeader()
+            val search = checkNotNull(content.control("搜索", exclude = header))
             assertEquals(launcher.qqWindowY() - fixture.dp(80), search.qqWindowY())
             tap(content, search)
             assertEquals("搜索", fixture.lastClickedHostControl)
@@ -667,7 +673,7 @@ class QqRenderBenchTest {
         }
     }
 
-    private fun tap(root: View, target: View, hold: Boolean = false) {
+    private fun tap(root: View, target: View, hold: Boolean = false, verifyPress: Boolean = false) {
         val position = IntArray(2).also(target::getLocationInWindow)
         val origin = IntArray(2).also(root::getLocationInWindow)
         val x = position[0] - origin[0] + target.width / 2f
@@ -682,7 +688,16 @@ class QqRenderBenchTest {
             }
         }
         dispatch(MotionEvent.ACTION_DOWN)
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(if (hold) 650 else 32))
+        val main = shadowOf(Looper.getMainLooper())
+        if (verifyPress) {
+            val artwork = (target as ViewGroup).getChildAt(0)
+            main.idleFor(Duration.ofMillis(120))
+            assertTrue("The coordinate reached the press target", target.isPressed)
+            assertEquals(200L, artwork.animate().duration)
+            repeat(16) { main.idleFor(Duration.ofMillis(16)) }
+            assertEquals(.8f, artwork.scaleX, .025f)
+            assertEquals(.8f, artwork.scaleY, .025f)
+        } else main.idleFor(Duration.ofMillis(if (hold) 650 else 32))
         dispatch(MotionEvent.ACTION_UP)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(48))
     }
@@ -948,6 +963,187 @@ class QqRenderBenchTest {
         }
     }
 
+    @Test fun homeHeaderCoordinatesReachTheNativeAvatarSearchBoxAndAdd() = withThemes { loaded ->
+        val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
+        val modules = n3bModules.map { resolver.resolve("kmeer.compat.$it") }
+        Host(temp.root, modules.first()).use { host ->
+            for (theme in modules) {
+                host.publish(theme)
+                val fixture = host.show("home-header-native", false)
+                host.awaitArtwork(650)
+                val content = host.activity.findViewById<ViewGroup>(android.R.id.content)
+                val header = content.homeHeader()
+                val module = theme.view(HostTarget.QQ).model.layout["main"]?.kmeerModule
+                val list = checkNotNull(fixture.list)
+                val inlineSearch = checkNotNull(list.tree().firstOrNull { it.isType(QqFinders.SEARCH_BAR) })
+                assertEquals("$module retains the search listener", true, inlineSearch.hasOnClickListeners())
+                assertEquals("$module collapses the original list search", 0, inlineSearch.height)
+                assertEquals(View.INVISIBLE, inlineSearch.visibility)
+                val nativeTitle = checkNotNull(QqViewSignals(host.activity).homeTitle)
+                assertEquals(View.INVISIBLE, nativeTitle.visibility)
+                assertTrue("The native title retains its popup anchor", nativeTitle.isAttachedToWindow && nativeTitle.height > 0)
+                val actions = listOf("头像" to "QQ侧栏", "搜索" to "搜索",
+                    "消息盒子，5条未读" to "QQ消息盒子", "添加" to "QQ加号菜单")
+                for ((caption, destination) in actions) {
+                    val target = checkNotNull(header.control(caption)) { "No clickable $caption in ${theme.sources.last().id}" }
+                    if (caption.startsWith("消息盒子")) {
+                        val artwork = (target as ViewGroup).getChildAt(0) as ViewGroup
+                        val glyph = artwork.getChildAt(0) as android.widget.ImageView
+                        assertTrue("$module resolves its Kmeer message box icon", glyph.drawable is BitmapDrawable)
+                    }
+                    val sideDp = when {
+                        module == "usagi" && caption != "添加" -> 60
+                        module == "rrine" && caption == "头像" -> 80
+                        module == "rrine" && caption.startsWith("消息盒子") -> 110
+                        module == "ocha" && caption == "头像" -> 60
+                        module == "breeze" && caption == "头像" -> 80
+                        module == "scarlet" && caption == "头像" ->
+                            44
+                        else -> 50
+                    }
+                    val size = if (module == "scarlet" && caption == "头像" && host.homeLayout?.preset != 1)
+                        (content.width / 4.9655f).toInt() else fixture.dp(sideDp)
+                    assertEquals("$module $caption", size, target.height)
+                    if (!(module == "usagi" && caption == "搜索")) {
+                        assertEquals("$module $caption", size, target.width)
+                    }
+                    fixture.lastClickedHostControl = null
+                    tap(content, target, verifyPress = caption == "添加")
+                    assertEquals(caption, destination, fixture.lastClickedHostControl)
+                    assertEquals(View.INVISIBLE, nativeTitle.visibility)
+                }
+                if (module == "usagi") {
+                    val fold = checkNotNull(content.control("展开会话列表"))
+                    val collapsed = list.height
+                    tap(content, fold)
+                    host.awaitNavigation()
+                    assertTrue("Rabbit fold stays reachable with the header mounted", list.height > collapsed)
+                }
+                fixture.tabButtons[0].contentDescription = null
+                val badge = View(host.activity).apply { contentDescription = "12" }
+                (fixture.tabButtons[0] as ViewGroup).addView(badge, 1, 1)
+                host.awaitArtwork()
+                assertNotNull(header.control("消息盒子，12条未读"))
+                badge.contentDescription = ""
+                host.awaitArtwork()
+                assertNotNull(header.control("消息盒子，99+条未读"))
+            }
+        }
+    }
+
+    @Test fun homeHeaderMessageChooserHandsFriendMessagesBackToQQ() = withThemes { loaded ->
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.hana")
+        Host(temp.root, theme).use { host ->
+            val fixture = host.show("home", false)
+            host.awaitArtwork(650)
+            val content = host.activity.findViewById<ViewGroup>(android.R.id.content)
+            tap(content, checkNotNull(content.homeHeader().control("消息盒子，5条未读")))
+            shadowOf(Looper.getMainLooper()).idle()
+            val dialog = checkNotNull(org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog())
+            val list = dialog.listView
+            host.layout(dialog.window!!.decorView, fixture.dp(411), fixture.dp(520))
+            shadowOf(Looper.getMainLooper()).idle()
+            val first = checkNotNull(list.getChildAt(0))
+            assertTrue(list.performItemClick(first, 0, list.adapter.getItemId(0)))
+            assertEquals("conversation", fixture.lastClickedTab)
+        }
+    }
+
+    @Test fun homeHeaderRestoresQQWhenAnActionDisappearsAndLogsOnce() = withThemes { loaded ->
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.hana")
+        Host(temp.root, theme).use { host ->
+            val fixture = host.show("home", false)
+            host.awaitArtwork(650)
+            val content = host.activity.findViewById<ViewGroup>(android.R.id.content)
+            content.homeHeader()
+            val title = checkNotNull(QqViewSignals(host.activity).homeTitle)
+            val add = checkNotNull(fixture.nativeHomeAdd)
+            add.setOnClickListener(null)
+            repeat(3) { host.awaitArtwork() }
+            assertEquals(View.VISIBLE, title.visibility)
+            assertEquals(fixture.dp(46), checkNotNull(QqViewSignals(host.activity).homeSearch).height)
+            assertFalse((0 until content.childCount).any { content.getChildAt(it) is QqHomeHeaderView })
+            assertEquals(1, host.headerFallbacks)
+            add.setOnClickListener { fixture.lastClickedHostControl = "QQ加号菜单" }
+            host.awaitArtwork()
+            tap(content, checkNotNull(content.homeHeader().control("添加")))
+            assertEquals("QQ加号菜单", fixture.lastClickedHostControl)
+        }
+    }
+
+    private val n3bModules = listOf("hana", "usagi", "scarlet", "amai", "rrine", "ocha", "breeze")
+
+    @Test fun homeHeaderGeometryMatchesReferenceForAllSevenBases() = compareHomeHeaders()
+
+    @Test fun captureN3bHomeHeaders() {
+        assumeTrue("Run the N3b header captures", phase == "after" && suffix == "qqnav")
+        val originals = KmeerReferenceAssets(File(checkNotNull(System.getProperty("kmeext.qq.referenceDir"))))
+        val output = File(checkNotNull(System.getProperty("kmeext.qq.shotDirectory")))
+        compareHomeHeaders(originals, output)
+    }
+
+    private fun compareHomeHeaders(originals: KmeerReferenceAssets? = null, output: File? = null) = withThemes { loaded ->
+        val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
+        val audits = output?.resolve("audit")?.apply { mkdirs() }
+        val differences = mutableListOf<String>()
+        Host(temp.root, resolver.resolve("kmeer.compat.hana")).use { host ->
+            for (module in n3bModules) {
+                val theme = resolver.resolve("kmeer.compat.$module")
+                val source = originals?.source(module, "Kmeer $module", qhd = true)
+                val modes = if (module in setOf("hana", "scarlet", "rrine")) listOf(false, true) else listOf(false)
+                val measurements = mutableListOf<String>()
+                val lightPositions = mutableMapOf<String, Int>()
+                for (dark in modes) {
+                    RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
+                    host.publish(theme, KmeerLab(fold = KmeerLab.Fold(initialFold = true)))
+                    val fixture = host.show("home", dark)
+                    host.awaitArtwork(650)
+                    val content = host.activity.findViewById<ViewGroup>(android.R.id.content)
+                    val header = content.homeHeader()
+                    val list = checkNotNull(fixture.list)
+                    val reference = host.newFixture("home", dark)
+                    val key = "home-header-$module-${if (dark) "dark" else "light"}"
+                    val view = theme.view(HostTarget.QQ, dark)
+                    KmeerRenderReference(theme, view, reference, source, mapOf("h_fold" to "true")).assemble("home")
+                    host.layout(reference.root, content.width, content.height)
+                    val headerContents = (0 until header.childCount).flatMap { header.getChildAt(it).tree().toList() }
+                    val box = headerContents.single { it.isClickable && it.contentDescription?.startsWith("消息盒子") == true }
+                    val referenceBox = reference.root.tree().single { it.contentDescription == "消息盒子" }
+                    val referenceFirst = reference.rows.first().row
+                    val liveFirst = fixture.rows.first().row
+                    fun checkY(label: String, live: View, peer: View) {
+                        val liveY = live.qqWindowY() - content.qqWindowY()
+                        val refY = peer.parents().takeWhile { it !== reference.root }.sumOf { it.top }
+                        val delta = kotlin.math.abs(liveY - refY)
+                        measurements += "$key	$label	$liveY	$refY	$delta"
+                        if (delta > fixture.dp(4)) differences += "$key $label y: $liveY vs $refY"
+                        if (!dark) lightPositions[label] = liveY
+                        else if (kotlin.math.abs(lightPositions.getValue(label) - liveY) > fixture.dp(1)) {
+                            differences += "$key $label moved between light and dark"
+                        }
+                    }
+                    checkY("message box", box, referenceBox)
+                    checkY("first row", liveFirst, referenceFirst)
+                    if (output != null && audits != null) {
+                        save(output.resolve("$key.png"), content, reference.root)
+                        val rows = fixture.rows.filter { insideAuditViewport(it.row, list, theme, dark) }
+                            .flatMap { it.row.tree().toList() }
+                        auditQqText(audits.resolve("$key.tsv"), content, 540, headerContents + rows)
+                    }
+                    host.assertNoHostErrors(key)
+                }
+                audits?.resolve("$module-geometry.tsv")?.writeText(
+                    (listOf("scene\telement\tKmeextPx\tKmeerPx\tdeltaPx") + measurements).joinToString("\n", postfix = "\n"))
+            }
+        }
+        assertTrue(differences.joinToString("\n"), differences.isEmpty())
+    }
+
+    private fun ViewGroup.homeHeader(): QqHomeHeaderView = checkNotNull(
+        (0 until childCount).map(::getChildAt).filterIsInstance<QqHomeHeaderView>().singleOrNull()) {
+        "Expected the installed Kmeer header"
+    }
+
     private fun withThemes(block: (List<LoadedTheme>) -> Unit) {
         val loaded = (bases.map { "kmeer.compat.$it" } + listOf("kmeext.base.glass", "kmeext.sub.sakura"))
             .map { LoadedTheme.load(themes.resolve(it).toPath()) }
@@ -1072,8 +1268,7 @@ class QqRenderBenchTest {
                     val open = content.control("展开会话列表")
                     if (folds) {
                         checkNotNull(open)
-                        val nativeSearch = checkNotNull(QqViewSignals(host.activity).homeSearch)
-                        assertEquals("$module cut $count", fixture.dp(7 + count * 80), list.height - nativeSearch.height)
+                        assertEquals("$module cut $count", fixture.dp(7 + count * 80), list.height)
                         val collapsed = list.height
                         tap(content, open)
                         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(140))
@@ -1434,6 +1629,7 @@ class QqRenderBenchTest {
         val activity: Activity get() = controller.get()
         var heightDp = 891
         val labOverrides: KmeerLab get() = ctx.kmeerLab.overrides
+        val headerFallbacks get() = backend.headerFallbacks
         val homeLayout get() = ctx.theme(activity)?.model?.layout?.get("main")
 
         init {
@@ -1582,6 +1778,7 @@ class QqRenderBenchTest {
         inner class Backend : HookBackend {
             val hooks = mutableMapOf<Executable, HookCallbacks>()
             val errors = java.util.concurrent.ConcurrentLinkedQueue<Throwable>()
+            var headerFallbacks = 0
             var settings = EngineSettings()
             override val config = object : ConfigSource {
                 override fun settings() = this@Backend.settings
@@ -1600,6 +1797,7 @@ class QqRenderBenchTest {
                 (member as Method).invoke(receiver, *args)
 
             override fun log(message: String, error: Throwable?) {
+                if ("QQ home header fell back" in message) headerFallbacks++
                 if (error != null) errors += AssertionError(message, error)
             }
         }

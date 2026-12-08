@@ -80,7 +80,9 @@ sealed interface IconSpec {
 object IconKeys {
     val STANDARD: Set<String> = setOf(
         "titleBar.back", "titleBar.backUnread", "titleBar.menu", "titleBar.search", "titleBar.add",
-        "titleBar.logo", "titleBar.avatarFrame",
+        "titleBar.logo", "titleBar.avatarFrame", "titleBar.user",
+        "homeHeader.avatarFrame", "homeHeader.avatarForeground", "homeHeader.controlsCard",
+        "homeHeader.messageBox", "homeHeader.messageBoxCard", "homeHeader.messageBoxUnread", "homeHeader.profileCard",
         "tab.message", "tab.contacts", "tab.discover", "tab.me", "tab.channel", "tab.video", "tab.search",
         "tab.expandFlan", "tab.flanMessage", "tab.flanContacts", "tab.flanDiscover",
         "tab.flanModule", "tab.flanSettings", "tab.sweetBackground",

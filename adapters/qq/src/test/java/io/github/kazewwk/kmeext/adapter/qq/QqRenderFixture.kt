@@ -65,6 +65,7 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
     val tabButtons = mutableListOf<View>()
     var lastClickedTab: String? = null
     var lastClickedHostControl: String? = null
+    var nativeHomeAdd: View? = null
     val rows = mutableListOf<HomeRow>()
     val messages = mutableListOf<MessageRow>()
     var list: ViewGroup? = null
@@ -111,6 +112,7 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
             }
             item.addView(glyph(label, index, if (item.isSelected) accent else muted), LinearLayout.LayoutParams(dp(22), dp(22)))
             item.addView(text(label, 11f, if (item.isSelected) accent else muted), LinearLayout.LayoutParams(-2, dp(17)))
+            if (key == "conversation") item.contentDescription = "消息，5条未读"
             columns.addView(item, LinearLayout.LayoutParams(0, -1, 1f))
             tabButtons += item
         }
@@ -130,9 +132,27 @@ internal class QqRenderFixture(val activity: Activity, val dark: Boolean) {
         val heading = text("消息", 22f).apply { gravity = Gravity.CENTER }
         title = heading
         page.put(area, height = 60)
-        area.put(avatar(0), 38, 38, start = 15, top = 11)
+        area.put(avatar(0).apply {
+            contentDescription = "头像，南星"
+        }, 38, 38, start = 15, top = 11)
+        area.put(View(activity).apply {
+            contentDescription = "账户及设置"
+            setOnClickListener { lastClickedHostControl = "QQ侧栏" }
+        }, 54, 60)
         area.put(heading, height = 60)
-        area.put(glyph("添加", 5, ink), 24, 24, gravity = Gravity.END, end = 17, top = 18)
+        val add = glyph("快捷入口", 5, ink).apply {
+            setOnClickListener {
+                check(isShown && width > 0 && height > 0 && getGlobalVisibleRect(android.graphics.Rect()))
+                lastClickedHostControl = "QQ加号菜单"
+            }
+        }
+        nativeHomeAdd = add
+        area.put(add, 24, 24, gravity = Gravity.END, end = 17, top = 18)
+        if (screen == "home-header-native") {
+            area.put(glyph("消息盒子", 3, ink).apply {
+                setOnClickListener { lastClickedHostControl = "QQ消息盒子" }
+            }, 24, 24, gravity = Gravity.END, end = 52, top = 18)
+        }
 
         val body = ClipSkinnableRecycleView(activity).apply { setBackgroundColor(paper) }
         list = body

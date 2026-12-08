@@ -255,6 +255,8 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         )
     }
 
+    fun hasHomeFold(activity: Activity) = kmeerLayout.hasHomeFold(activity)
+
     fun signals(activity: Activity) = watches[activity]?.signals ?: QqViewSignals(activity)
 
     fun styleNavigationPage(activity: Activity, page: String) {
@@ -313,7 +315,10 @@ internal class QqRuntime(private val adapter: QqAdapter) {
             // Glass installation finishes asynchronously after its first capture.
             watches[activity]?.let { watch ->
                 watch.signals?.let { signals ->
-                    ctx.hooks.run(Feature.ADAPTATION) { colorHooks.syncBlur(activity, signals) }
+                    ctx.hooks.run(Feature.ADAPTATION) {
+                        colorHooks.syncBlur(activity, signals)
+                        bootstrap.syncHomeHeader(activity)
+                    }
                     if (watch.twoLevelOpen != signals.twoLevelOpen) schedule(activity)
                 }
             }

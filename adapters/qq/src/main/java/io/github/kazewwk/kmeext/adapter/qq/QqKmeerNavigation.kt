@@ -53,7 +53,7 @@ internal enum class QqFlanShortcut(val label: String, val slot: String, val icon
     }
 }
 
-internal class QqHomeShortcuts(private val runtime: QqRuntime) {
+internal class QqHomeShortcuts(private val runtime: QqRuntime, private val header: QqHomeHeader) {
     private data class NativeVisibility(
         val view: View, val visibility: Int = view.visibility,
         val accessibility: Int = view.importantForAccessibility,
@@ -73,7 +73,7 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime) {
     private data class Plan(
         val host: FrameLayout, val bar: ViewGroup, val theme: ThemeView, val module: String, val page: String,
         val targets: Map<QqTabDestination, View>, val width: Int, val height: Int,
-        val search: View?, val canOpenSearch: Boolean,
+        val search: View?, val usesHeaderSearch: Boolean, val canOpenSearch: Boolean,
     )
 
     private inner class Binding(
@@ -135,10 +135,12 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime) {
             return failOpen(activity, "four QQ destinations")
         }
 
-        val search = signals.homeSearch?.qqNativeAction { it === signals.homeSearch || it.label() == "搜索" }
-        val searchRoute = if (module == "rrine" && search == null) activity.qqSearchRoute() else null
+        val headerSearch = module == "rrine" && header.hasSearch(activity)
+        val search = signals.homeSearch?.takeIf { module == "rrine" && !headerSearch }
+            ?.qqNativeAction { it === signals.homeSearch || it.label() == "搜索" }
+        val searchRoute = if (module == "rrine" && !headerSearch && search == null) activity.qqSearchRoute() else null
         val plan = Plan(host, bar, theme, module, page, targets, host.width, host.height,
-            search, search != null || searchRoute != null)
+            search, headerSearch, headerSearch || search != null || searchRoute != null)
         val existing = bindings[activity]
         if (existing?.plan == plan) {
             existing.native.filter { it.view.visibility == View.VISIBLE }.forEach(NativeVisibility::hide)
@@ -159,6 +161,7 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime) {
                         } else failOpen(activity, "QQ tab click")
                     }
                 }, openSearch = {
+                    if (headerSearch && header.openSearch(activity)) return@QqKmeerNavigationView
                     if (search != null) QqNavigationAction.Native(search).open(activity)
                     else searchRoute?.open(activity)
                 })
@@ -223,7 +226,7 @@ private fun View.nativeDestination(destination: QqTabDestination): View? {
 
 private val qqTabNumber = Regex("""(\d+)(\+)?""")
 
-private fun View.retainedTabUnread(bar: View, destination: QqTabDestination): Int {
+internal fun View.retainedTabUnread(bar: View, destination: QqTabDestination): Int {
     fun read(label: CharSequence?): Int {
         val number = label?.let(qqTabNumber::find) ?: return 0
         return if (number.groups[2] != null) 100 else (number.groupValues[1].toIntOrNull() ?: 100).coerceAtMost(100)

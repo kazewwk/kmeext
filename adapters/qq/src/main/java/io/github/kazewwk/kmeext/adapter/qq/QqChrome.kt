@@ -193,7 +193,8 @@ internal class QqChrome(private val runtime: QqRuntime) {
         }))
     }
 
-    private val shortcuts = QqHomeShortcuts(runtime)
+    private val header = QqHomeHeader(runtime)
+    private val shortcuts = QqHomeShortcuts(runtime, header)
 
     private fun kmeerHomeEnabled(activity: Activity) =
         runtime.allowsWallpaper(activity) && ctx.features.allows(Feature.LAYOUT) &&
@@ -203,10 +204,14 @@ internal class QqChrome(private val runtime: QqRuntime) {
         homeMisc.apply(activity, signals.content, signals.homeList, page == "main" && !signals.twoLevelOpen &&
             kmeerHomeEnabled(activity))
         val theme = runtime.theme(activity).takeIf { ctx.features.allows(Feature.ICONS) }
+        header.bind(activity, page, signals, theme, homeTitleArea(activity))
         shortcuts.bind(activity, page, signals, theme)
     }
 
+    fun syncHomeHeader(activity: Activity) = header.syncUnread(activity)
+
     fun restoreNavigation(activity: Activity) {
+        header.remove(activity)
         shortcuts.remove(activity)
         homeMisc.apply(activity, null, null, false)
     }
