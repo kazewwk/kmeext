@@ -740,7 +740,7 @@ class WindowDecorator internal constructor(
             if (specs == decorationSpecs[layer]) continue
             val view = decorations[layer]?.also { it.setDecorations(specs) }
                 ?: DecorationLayerView(activity, renderAssets) {
-                    if (!wechat && page.key == "chat" && layer == ParticleLayer.BACK) styles?.refreshTextContrast()
+                    if (page.key == "chat" && layer == ParticleLayer.BACK) styles?.paintedBackdropChanged()
                 }.also {
                     it.setDecorations(specs)
                     it.setTag(0x76656c0a, true) // Theme decoration layer

@@ -106,9 +106,16 @@ internal class VisualStyles(
     fun bubbleColors(view: View, requested: StateValue<ThemeColor>, original: ColorStateList, siblingSkin: View?): PaintedBubbleInk? =
         contrast.bubbleColors(view, requested, original, siblingSkin)
 
+    private var paintedBackdropRevision = 0L
+
+    fun paintedBackdropChanged() {
+        paintedBackdropRevision++
+        refreshTextContrast()
+    }
+
     fun bubbleBackdropStamp(): Pair<BackgroundLayerView?, Long> {
         val layer = wallpaper()
-        return layer to (layer?.revision ?: 0L)
+        return layer to ((layer?.revision ?: 0L) + paintedBackdropRevision)
     }
 
     fun text(view: TextView?, color: StateValue<ThemeColor>?, tintedBackground: Int? = null) {
