@@ -130,10 +130,8 @@ internal class QqContactsChrome(private val runtime: QqRuntime) {
                 else if (theme.dark) Color.WHITE else 0xff555555.toInt()
             val color = style?.textColor ?: StateValue(ThemeColor(comfortable))
             caption.setTextColor(qqReadableStates(color, comfortable, pigment).stateColors(comfortable))
-            val arrow = icon(card, theme, "contacts.arrow")
-            val neutral = if (theme.dark) 0xffded7df.toInt() else 0xff67636a.toInt()
-            arrow.setColorFilter(qqReadableColor(neutral, pigment))
-            card.addView(arrow, LinearLayout.LayoutParams(card.dp(40), card.dp(40)))
+            // LxrTopCard.java:133,188 loads the #AAAAAA Kmeer arrow artwork without tinting it.
+            card.addView(icon(card, theme, "contacts.arrow"), LinearLayout.LayoutParams(card.dp(40), card.dp(40)))
         }
         parent.addView(cards, parent.indexOfChild(native), LinearLayout.LayoutParams(-1, -2))
         // Retain unrelated QQ header actions and the original callbacks for the two replaced entries.

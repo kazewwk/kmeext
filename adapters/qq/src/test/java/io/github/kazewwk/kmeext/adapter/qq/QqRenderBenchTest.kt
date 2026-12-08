@@ -90,6 +90,8 @@ import javax.imageio.IIOImage
 import javax.imageio.ImageIO
 import javax.imageio.ImageWriteParam
 import kotlin.math.roundToInt
+import kotlin.math.abs
+import kotlin.math.cbrt
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = QqLiveChatTest.QqApplication::class, qualifiers = "w411dp-h891dp-xxhdpi",
@@ -2596,6 +2598,52 @@ class QqRenderBenchTest {
             drawable.bounds = oldBounds
             bitmap.recycle()
         }
+    }
+
+    @Test fun contactsHaveUniformListBackingAndKmeerArrows() = withThemes { loaded ->
+        val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
+        Host(temp.root, resolver.resolve("kmeer.compat.hana")).use { host ->
+            for (module in bases) {
+                host.publish(resolver.resolve("kmeer.compat.$module"))
+                val fixture = host.show("contacts", false)
+                host.awaitArtwork()
+                assertContactRendering(host.activity, fixture, module)
+            }
+        }
+    }
+
+    private fun assertContactRendering(activity: Activity, fixture: QqRenderFixture, name: String) {
+        val pager = checkNotNull(QqViewSignals(activity).contactsPager)
+        val backing = Bitmap.createBitmap(pager.width, pager.height, Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = Canvas(backing)
+            canvas.drawColor(0xffaaaaaa.toInt())
+            // Isolate the list backing from the authored wallpaper, row artwork, text and avatars.
+            pager.background?.draw(canvas)
+            for (row in fixture.contactRows.filter { it.view.visibleOnScreen() }) {
+                val y = (row.view.qqWindowY() - pager.qqWindowY() + row.view.height / 2).coerceIn(0, backing.height - 1)
+                val center = backing.width / 2
+                val left = (0 until center).map { x -> labLightness(backing.getPixel(x, y)) }.average()
+                val right = (center until backing.width).map { x -> labLightness(backing.getPixel(x, y)) }.average()
+                assertTrue("$name ${row.name.text} list backing ΔL*=${abs(left - right)}", abs(left - right) <= 3.0)
+            }
+        } finally { backing.recycle() }
+        val content = activity.findViewById<View>(android.R.id.content)
+        for (entry in listOf("friends", "groups")) {
+            val card = checkNotNull(content.findViewWithTag<ViewGroup>("kmeext-contact-entry-$entry"))
+            val arrow = card.getChildAt(card.childCount - 1) as ImageView
+            assertNull("$name $entry preserves the artwork pigment", arrow.colorFilter)
+            val bitmap = (arrow.drawable as BitmapDrawable).bitmap
+            val opaque = (0 until bitmap.height).flatMap { y -> (0 until bitmap.width).map { x -> bitmap.getPixel(x, y) } }
+                .filter { Color.alpha(it) == 255 }
+            assertTrue("$name $entry has opaque arrow pixels", opaque.isNotEmpty())
+            assertEquals("$name $entry arrow pigment", setOf(0xffaaaaaa.toInt()), opaque.toSet())
+        }
+    }
+
+    private fun labLightness(pixel: Int): Double {
+        val luminance = ColorContrast.luminance(ThemeColor(pixel))
+        return if (luminance <= .008856) 903.3 * luminance else 116 * cbrt(luminance) - 16
     }
 
     @Test fun contactsKeepNativeSwitchingAndMatchRowGeometryN6() = withThemes { loaded ->
