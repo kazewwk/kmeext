@@ -215,7 +215,6 @@ internal data class QqDrawerTargets(
             "favorites" to setOf("我的收藏", "消息收藏", "收藏"),
             "settings" to setOf("设置", "QQ设置", "Settings"),
             "close" to setOf("关闭侧栏", "收起侧栏", "返回", "关闭"),
-            "mod" to setOf("个性装扮", "装扮"),
             "help" to setOf("帮助", "QQ 帮助", "帮助与反馈", "查看帮助"),
             "lab" to setOf("QQ实验室", "实验室"),
         )

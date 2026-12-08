@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import io.github.kazewwk.kmeext.manager.api.KmeextManagerProvider
+import io.github.kazewwk.kmeext.manager.api.KmeerModule
 import io.github.kazewwk.kmeext.ui.theme.KmeextTheme
 
 class MainActivity : ComponentActivity() {
@@ -15,11 +16,14 @@ class MainActivity : ComponentActivity() {
         val destination = when (intent.getStringExtra("io.github.kazewwk.kmeext.drawer.destination")) {
             "help" -> Routes.DRAWER_HELP
             "lab" -> Routes.LAB
+            "module" -> KmeerModule.entries
+                .firstOrNull { it.host == intent.getStringExtra("io.github.kazewwk.kmeext.drawer.module") }
+                ?.let { Routes.module(it) } ?: TopDestination.Home.route
             else -> TopDestination.Home.route
         }
         setContent {
             KmeextTheme {
-                KmeextApp(manager, startDestination = destination)
+                KmeextApp(manager, startDestination = destination, onCloseStartDestination = ::finish)
             }
         }
     }

@@ -2,6 +2,7 @@
 package io.github.kazewwk.kmeext.adapter.qq
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
@@ -28,6 +29,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import io.github.kazewwk.kmeext.engine.WindowStylers
 import io.github.kazewwk.kmeext.render.BackgroundColorSample
 import io.github.kazewwk.kmeext.render.NinePatchFactory
@@ -58,12 +60,10 @@ internal class QqKmeerDrawerView(
     private val statusBar = qqStatusBarHeight()
     private val dark = theme.dark
     private val darkSurface = theme.qqDarkPanelColor()
-    private val appearance = if (targets.has("mod")) MOD.copy(caption = "装扮", title = "Style")
-        else MOD.copy(caption = "账号", title = "Account", destination = "account")
     private val help = if (targets.has("help")) HELP else HELP.copy(caption = "设置", destination = "settings")
     private val lab = if (targets.has("lab")) LAB.copy(caption = "QQ实验室")
         else LAB.copy(caption = "切换账号", destination = "account")
-    private fun appearanceLong() = appearance.copy(caption = if (appearance.destination == "mod") "个性装扮" else "账号管理")
+    private fun moduleManagement() = MOD.copy(caption = "模块管理")
 
     private val panelSample by lazy(::BackgroundColorSample)
     private val ink = if (dark) {
@@ -153,7 +153,7 @@ internal class QqKmeerDrawerView(
         lower.place(strip, height = 228, start = 30, end = 30, top = menuTop)
         val left = column()
         strip.addView(left, LinearLayout.LayoutParams(0, -1, 8f).apply { marginEnd = dp(15) })
-        val groups = listOf(listOf(appearance, SCAN), listOf(SETTINGS, help), SHORTCUTS)
+        val groups = listOf(listOf(MOD, SCAN), listOf(SETTINGS, help), SHORTCUTS)
         groups.forEachIndexed { index, items ->
             val group = column().apply {
                 tag = "kmeext-drawer-group-$index"
@@ -189,7 +189,7 @@ internal class QqKmeerDrawerView(
         val cards = column()
         val scroll = scroll(cards)
         controls.place(scroll, topPx = statusBar + dp(80), bottom = 105)
-        val items = listOf(WALLET, FILES, CREATE, FAVORITES, appearanceLong(), SCAN.copy(caption = "扫二维码")) +
+        val items = listOf(WALLET, FILES, CREATE, FAVORITES, moduleManagement(), SCAN.copy(caption = "扫二维码")) +
             listOf(MORE).filter { overflowEntries().isNotEmpty() }
         items.chunked(2).forEachIndexed { index, rowItems ->
             if (preset == 0 && index in setOf(0, 2)) {
@@ -242,7 +242,7 @@ internal class QqKmeerDrawerView(
         }
         val pair = LinearLayout(context).apply { tag = "kmeext-drawer-footer" }
         controls.place(pair, height = 100, start = 15, end = 15, bottom = 15, gravity = Gravity.BOTTOM)
-        pair.addView(rabbitTile(appearanceLong(), true), LinearLayout.LayoutParams(0, -1, 1f))
+        pair.addView(rabbitTile(moduleManagement(), true), LinearLayout.LayoutParams(0, -1, 1f))
         pair.addView(rabbitTile(SCAN.copy(caption = "扫一扫"), false), LinearLayout.LayoutParams(0, -1, 1f))
 
     }
@@ -282,7 +282,7 @@ internal class QqKmeerDrawerView(
 
         val cards = LinearLayout(context)
         controls.place(cards, height = 165, start = 15, end = 15, topPx = statusBar + dp(105))
-        listOf(appearance.copy(caption = "模块管理", slot = "top_ico_mod"),
+        listOf(moduleManagement().copy(slot = "top_ico_mod"),
             SETTINGS.copy(caption = "功能设置", slot = "top_ico_set"))
             .forEachIndexed { index, item ->
                 val card = FrameLayout(context).apply {
@@ -340,7 +340,7 @@ internal class QqKmeerDrawerView(
             tag = "kmeext-drawer-group-0"
             gravity = Gravity.CENTER_HORIZONTAL
             val groupings = listOf(
-                listOf(appearance, SCAN),
+                listOf(MOD, SCAN),
                 listOf(CREATE.copy(caption = "建群"), WALLET.copy(caption = "钱包"), FILES.copy(caption = "文件"),
                     FAVORITES.copy(caption = "收藏")),
                 listOf(SETTINGS, help) + listOf(MORE).filter { overflowEntries().isNotEmpty() },
@@ -394,7 +394,7 @@ internal class QqKmeerDrawerView(
         val cards = FrameLayout(context).apply { fill(skin.menuBacking, "menu_assist_bg") }
         if (preset == 0) controls.place(cards, start = -35, topPx = statusBar + dp(205), bottom = -25)
         else controls.place(cards, topPx = statusBar + dp(230))
-        val groups = listOf(listOf(CREATE, appearanceLong(), SCAN.copy(caption = "扫二维码")),
+        val groups = listOf(listOf(CREATE, moduleManagement(), SCAN.copy(caption = "扫二维码")),
             listOf(WALLET, FILES, FAVORITES), listOf(SETTINGS, help))
         val placements = if (preset == 1) TEA_INSET else TEA_OFFSET
         groups.forEachIndexed { index, items ->
@@ -456,7 +456,7 @@ internal class QqKmeerDrawerView(
         val rail = column()
         val inset = (viewportWidth / 20.5).toInt()
         header.addView(rail, LinearLayout.LayoutParams((viewportWidth / 4.5).toInt(), -2).apply { leftMargin = inset })
-        listOf(CHECK_IN, lab, appearance, SCAN, SETTINGS).forEach { item ->
+        listOf(CHECK_IN, lab, MOD, SCAN, SETTINGS).forEach { item ->
             val button = FrameLayout(context).apply {
                 // The five default rail plates and side_bottom_bg_help share the same Kmeer asset.
                 fill(skin.actions[item.role]?.background, "bottom_bg_help")
@@ -779,6 +779,15 @@ internal class QqKmeerDrawerView(
     }
 
     private fun invoke(role: String) {
+        if (role == MOD.role) {
+            val intent = Intent().setClassName("io.github.kazewwk.kmeext", "io.github.kazewwk.kmeext.ui.MainActivity")
+                .putExtra("io.github.kazewwk.kmeext.drawer.destination", "module")
+                .putExtra("io.github.kazewwk.kmeext.drawer.module", module)
+            if (!QqNavigationAction.Route(intent).tryOpen(targets.activity)) {
+                Toast.makeText(context, "请安装或打开 Kmeext 管理器", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
         if (!targets.open(role)) onFailure(role)
     }
 
@@ -793,6 +802,7 @@ internal class QqKmeerDrawerView(
 
     private fun icon(item: Item): ImageView {
         if (item == MORE) {
+            if (module == "rrine" && !dark) raw("top_ico_more")?.let { return image(it) }
             val paths = qqFilledSvgPaths("/kmeext-qq-drawer/$module/side_more.svg")
             return image(navigationGlyph(dp(50), false, paths))
         }
@@ -917,7 +927,7 @@ internal class QqKmeerDrawerView(
         val WALLET = Item("wallet", "我的钱包", "bottom_ico_qb", "Wallet")
         val FILES = Item("files", "文件管理", "bottom_ico_wj", "Files")
         val FAVORITES = Item("favorites", "消息收藏", "bottom_ico_sc", "Collect")
-        val MOD = Item("mod", "装扮", "bottom_ico_mod", "Style")
+        val MOD = Item("mod", "模块", "bottom_ico_mod", "Mod")
         val SCAN = Item("scan", "扫码", "bottom_ico_scan", "Scan")
         val SETTINGS = Item("settings", "设置", "bottom_ico_set")
         val HELP = Item("help", "帮助", "bottom_ico_help")

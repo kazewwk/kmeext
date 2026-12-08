@@ -114,6 +114,7 @@ object Routes {
     const val OPEN_THEME_PICKER = "openThemePicker"
     const val DRAWER_HELP = "drawer-help"
     const val OPEN_KMEER_IMPORT = "openKmeerImport"
+    fun module(module: KmeerModule) = "module/${module.host}"
     fun themeDetail(id: String) = "theme/$id"
 }
 
@@ -126,6 +127,7 @@ fun KmeextApp(
     startDestination: String = TopDestination.Home.route,
     animateBackground: Boolean = true,
     navController: NavHostController = rememberNavController(),
+    onCloseStartDestination: () -> Unit = {},
 ) {
     val snackbar = remember { SnackbarHostState() }
     val labResetMessage = stringResource(R.string.theme_switch_lab_defaults_restored)
@@ -165,7 +167,7 @@ fun KmeextApp(
                         onKmeerImportOpened = { entry.savedStateHandle[Routes.OPEN_KMEER_IMPORT] = false },
                         openThemePicker = openPicker,
                         onThemePickerOpened = { entry.savedStateHandle[Routes.OPEN_THEME_PICKER] = false },
-                        onOpenModule = { navController.navigate("module/${it.host}") },
+                        onOpenModule = { navController.navigate(Routes.module(it)) },
                         onOpenScan = { navController.navigate(Routes.SCAN) },
                         onOpenDiy = { navController.navigate(Routes.DIY) },
                     )
@@ -181,7 +183,9 @@ fun KmeextApp(
                 composable(Routes.MODULE) { entry ->
                     val module = KmeerModule.entries.firstOrNull { it.host == entry.arguments?.getString("host") }
                     if (module != null) KmeerModuleScreen(
-                        module, onBack = { navController.popBackStack() },
+                        module, onBack = {
+                            if (!navController.popBackStack()) onCloseStartDestination()
+                        },
                         onTheme = { navController.navigate(Routes.themeDetail(it)) },
                         onImport = {
                             if (!navController.popBackStack(TopDestination.Library.route, inclusive = false)) {

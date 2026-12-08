@@ -1254,13 +1254,17 @@ class QqRenderBenchTest {
                 assertEquals("qq.fixture.drawer.$label", next.action)
                 assertEquals(host.activity.packageName, next.`package`)
             }
-            for ((role, destination) in mapOf("mod" to "个性装扮", "help" to "帮助", "lab" to "切换账号")) {
+            for ((role, destination) in mapOf("help" to "帮助", "lab" to "切换账号")) {
                 click(role)
                 assertEquals("qq.fixture.drawer.$destination", intents.nextStartedActivity.action)
             }
             tap(content, checkNotNull(layer.control("头像")), hold = true)
             assertEquals("qq.fixture.drawer.切换账号", intents.nextStartedActivity.action)
-            for (item in listOf("我的会员", "群聊")) {
+            click("mod")
+            val moduleIntent = checkNotNull(intents.nextStartedActivity)
+            assertEquals("io.github.kazewwk.kmeext.ui.MainActivity", moduleIntent.component?.className)
+            assertEquals("hana", moduleIntent.getStringExtra("io.github.kazewwk.kmeext.drawer.module"))
+            for (item in listOf("我的会员", "群聊", "个性装扮")) {
                 click("more")
                 tap(content, checkNotNull(layer.findViewWithTag<View>("kmeext-drawer-extra:$item")))
                 assertEquals("qq.fixture.drawer.${item.removePrefix("QQ ")}", intents.nextStartedActivity.action)
@@ -1330,7 +1334,7 @@ class QqRenderBenchTest {
                     val next = checkNotNull(intents.nextStartedActivity) { "$module $role" }
                     assertEquals("$module $role", "qq.fixture.drawer.$label", next.action)
                 }
-                for ((role, destination) in mapOf("mod" to "个性装扮", "help" to "帮助", "lab" to "切换账号")) {
+                for ((role, destination) in mapOf("help" to "帮助", "lab" to "切换账号")) {
                     val direct = drawer.findViewWithTag<View>("kmeext-drawer:$role")
                     if (direct != null) press(direct)
                     else if (role == "help") pressExtra(appendixTitles.getValue(role))
@@ -1349,7 +1353,11 @@ class QqRenderBenchTest {
                 avatar.requestRectangleOnScreen(Rect(0, 0, avatar.width, avatar.height), true)
                 tap(root, avatar, hold = true)
                 assertEquals("qq.fixture.drawer.切换账号", intents.nextStartedActivity.action)
-                for (item in listOf("我的会员", "群聊")) {
+                click("mod")
+            val moduleIntent = checkNotNull(intents.nextStartedActivity)
+            assertEquals("io.github.kazewwk.kmeext.ui.MainActivity", moduleIntent.component?.className)
+            assertEquals("hana", moduleIntent.getStringExtra("io.github.kazewwk.kmeext.drawer.module"))
+            for (item in listOf("我的会员", "群聊", "个性装扮")) {
                     pressExtra(item)
                     assertEquals("qq.fixture.drawer.${item.removePrefix("QQ ")}", intents.nextStartedActivity.action)
                 }
