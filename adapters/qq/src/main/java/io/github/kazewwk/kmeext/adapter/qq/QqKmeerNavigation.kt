@@ -160,7 +160,7 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime, private val heade
         val contactPage = signals.contactsPager?.takeIf { page == "contacts" }?.parents()?.firstOrNull {
             it.parent === bar.parent
         }
-        val underlay = if (signals.twoLevelOpen) listOfNotNull(signals.homeTitle, signals.homeList).filter { candidate ->
+        val underlay = if (signals.twoLevelCoversList) listOfNotNull(signals.homeTitle, signals.homeList).filter { candidate ->
             signals.twoLevel?.parents()?.none { it === candidate } == true
         } else emptyList()
         val plan = Plan(host, bar, theme, module, page, targets, host.width, host.height,
@@ -171,6 +171,10 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime, private val heade
             refreshUnread(existing)
             return
         }
+        val reopen = existing?.let {
+            it.layer.menuExpanded && it.plan.host === host && it.plan.bar === bar && it.plan.page == page &&
+                it.plan.module == module && it.plan.miniAppsUnderlay == underlay
+        } == true
         removeKmeer(activity)
 
         var pending: QqKmeerNavigationView? = null
@@ -216,6 +220,7 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime, private val heade
             originals.forEach(NativeVisibility::hide)
             contactSpace?.reclaim()
             binding.watchUnread()
+            if (reopen) view.setExpanded(true, animate = false)
         }.onFailure {
             pending?.takeIf { it.parent === host }?.let(host::removeView)
             failOpen(activity, "navigation layout")

@@ -78,6 +78,7 @@ internal class QqKmeerNavigationView(
     private var flanBackdrop: View? = null
     private val flanItems = mutableListOf<View>()
     private var expanded = false
+    val menuExpanded get() = expanded
     private var unread = emptyMap<QqTabDestination, Int>()
 
     init {
@@ -412,12 +413,12 @@ internal class QqKmeerNavigationView(
         }
     }
 
-    private fun setExpanded(open: Boolean) {
+    fun setExpanded(open: Boolean, animate: Boolean = true) {
         if (launcher == null || expanded == open) return
         expanded = open
         launcher?.contentDescription = if (open) "收起快捷导航" else "展开快捷导航"
         if (module == "scarlet") {
-            showFlanMenu(open)
+            showFlanMenu(open, animate)
             return
         }
         val source = launcher ?: return
@@ -435,7 +436,7 @@ internal class QqKmeerNavigationView(
             }
             entry.isClickable = open
             entry.isFocusable = open
-            if (!ValueAnimator.areAnimatorsEnabled()) {
+            if (!animate || !ValueAnimator.areAnimatorsEnabled()) {
                 entry.alpha = if (open) 1f else 0f
                 entry.translationX = 0f
                 entry.translationY = 0f
@@ -455,7 +456,7 @@ internal class QqKmeerNavigationView(
         }
     }
 
-    private fun showFlanMenu(open: Boolean) {
+    private fun showFlanMenu(open: Boolean, animate: Boolean) {
         if (open && flanSheet == null) {
             flanSheet = flanMenu().apply { visibility = INVISIBLE }.also { addView(it, 0, LayoutParams(-1, -1)) }
         }
@@ -477,7 +478,7 @@ internal class QqKmeerNavigationView(
                 else (if (open) 350L else 250L) + 50L * index
             val destination = dp(if (open) 45 else 100).toFloat()
             val opacity = if (open) 1f else 0f
-            if (ValueAnimator.areAnimatorsEnabled()) {
+            if (animate && ValueAnimator.areAnimatorsEnabled()) {
                 item.animate().alpha(opacity).translationY(destination).setDuration(duration)
                     .setInterpolator(if (open) OvershootInterpolator() else AccelerateDecelerateInterpolator())
                     .withEndAction {
@@ -488,8 +489,9 @@ internal class QqKmeerNavigationView(
                 item.translationY = destination
             }
         }
-        if (ValueAnimator.areAnimatorsEnabled()) backdrop.animate().alpha(if (open) 1f else 0f).setDuration(300).start()
-        else {
+        if (animate && ValueAnimator.areAnimatorsEnabled()) {
+            backdrop.animate().alpha(if (open) 1f else 0f).setDuration(300).start()
+        } else {
             backdrop.alpha = if (open) 1f else 0f
             if (!open) sheet.visibility = INVISIBLE
         }

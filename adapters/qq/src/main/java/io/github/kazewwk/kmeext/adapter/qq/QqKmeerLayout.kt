@@ -351,6 +351,7 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
             return
         }
         var kmeerHeight: Int? = null
+        var miniAppsListBottom: Int? = null
         if (home != null) {
             val root = signals.content ?: activity.window.decorView
             val geometry = QqKmeerHomeGeometry(home, root.width.takeIf { it > 0 } ?: list.width, density,
@@ -365,8 +366,10 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
                     geometry.viewportTop, bottom)
             } else controls.removeFold(activity)
             val teaStrip = if (module == "ocha" && kmeerHeight != null) (40f * density).roundToInt() else 0
-            if (signals.twoLevelOpen) binding.restoreViewport(list)
-            else if (binding.viewport(list, root.qqWindowY() + geometry.viewportTop + teaStrip,
+            if (signals.twoLevelOpen) {
+                binding.restoreViewport(list)
+                if (!signals.twoLevelCoversList) miniAppsListBottom = root.qqWindowY() + bottom
+            } else if (binding.viewport(list, root.qqWindowY() + geometry.viewportTop + teaStrip,
                     root.qqWindowY() + bottom,
                     ((home.listInset ?: 0f) * density).roundToInt())) {
                 homeOffsets.apply(list, geometry.firstItem, geometry.lastItem)
@@ -374,8 +377,8 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
             }
             if (header != null) {
                 val headerGeometry = layouts.getOrPut(header) { QqViewGeometry(header) }
-                headerGeometry.shiftHeader(header, geometry.headerShift)
-                headerGeometry.clipTop(header, layout.clipTop.roundToInt())
+                headerGeometry.shiftHeader(header, if (signals.twoLevelOpen) 0 else geometry.headerShift)
+                headerGeometry.clipTop(header, if (signals.twoLevelOpen) 0 else layout.clipTop.roundToInt())
             }
         } else if (page == "main" && spacer != null && typed != null && spacer.width > 0) {
             val view = checkNotNull(theme)
@@ -494,18 +497,23 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
             page == "contacts" || secondary -> fade?.homeBottom?.toFloat() ?: secondaryLayout.bottomFade ?: 0f
             else -> layout.bottomFade ?: 0f
         }
-        val hasFade = (top > 0f || bottom > 0f) && !(home != null && signals.twoLevelOpen)
+        val miniAppsOpen = home != null && signals.twoLevelOpen
+        val trimsExposedRows = miniAppsListBottom != null
+        val fadeTop = if (miniAppsOpen) 0f else top
+        val fadeBottom = if (miniAppsOpen) 0f else bottom
+        val hasFade = fadeTop > 0f || fadeBottom > 0f || trimsExposedRows
         val current = fades[list]
         val protectText = page == "main" || page == "contacts" || page == "secondary"
-        if (hasFade && (current?.effect?.top != top || current.effect.bottom != bottom ||
+        if (hasFade && (current?.effect?.top != fadeTop || current.effect.bottom != fadeBottom ||
                 current.effect.kmeer != kmeerChat || (current.edges != null) != protectText)) {
             current?.edges?.restore(list)
-            fades[list] = FadeBinding(QqListFade(top, bottom, kmeerChat),
+            fades[list] = FadeBinding(QqListFade(fadeTop, fadeBottom, kmeerChat),
                 current?.originalWillNotDraw ?: list.willNotDraw(), QqNavFadeEdges().takeIf { protectText })
             // A transparent QQ list can skip View.draw and go straight to dispatchDraw.
             list.setWillNotDraw(false)
             list.invalidate()
         } else if (!hasFade) restoreFade(list)
+        fades[list]?.edges?.visibleBottom = miniAppsListBottom
     }
 
     fun restore(activity: Activity, releaseControls: Boolean = false) {
@@ -520,6 +528,7 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
 
     private fun restoreFade(view: View) {
         val binding = fades.remove(view) ?: return
+        binding.edges?.restore(view)
         view.setWillNotDraw(binding.originalWillNotDraw)
         view.invalidate()
     }
@@ -632,10 +641,10 @@ internal class QqViewGeometry(view: View) {
         Rect(it.leftMargin, it.topMargin, it.rightMargin, it.bottomMargin)
     }
     private var viewportOffsets: Pair<Int, Int>? = null
-    private val nativeTranslation = view.translationY
+    private var nativeTranslation = view.translationY
     private val nativeAlpha = view.alpha
     private var ownedMargins: Rect? = null
-    private var shifted = false
+    private var shiftedTo: Float? = null
     private var entered = false
     private var animating = false
     private var ownedHeight: Int? = null
@@ -724,10 +733,11 @@ internal class QqViewGeometry(view: View) {
     }
 
     fun shiftHeader(view: View, pixels: Int) {
-        if (pixels == 0 && !shifted) return
+        if (pixels == 0 && shiftedTo == null) return
+        if (view.translationY != shiftedTo) nativeTranslation = view.translationY
         val target = nativeTranslation + pixels
         if (view.translationY != target) view.translationY = target
-        shifted = pixels != 0
+        shiftedTo = target.takeIf { pixels != 0 }
     }
 
     fun fadeIn(view: View) {
@@ -799,12 +809,19 @@ internal class QqViewGeometry(view: View) {
 private class QqNavFadeEdges {
     private var originalClip: Rect? = null
     private var appliedClip: Rect? = null
+    var visibleBottom: Int? = null
 
     fun <T> draw(view: View, canvas: Canvas, fade: QqListFade, content: () -> T): T {
         val clip = view.clipBounds
         if (appliedClip == null || clip != appliedClip) originalClip = clip
         val extent = originalClip?.let(::Rect) ?: Rect(0, 0, view.width, view.height)
+        val visible = Rect()
+        val offset = android.graphics.Point()
+        if (!view.getGlobalVisibleRect(visible, offset)) return content()
+        visible.offset(-offset.x, -offset.y)
+        if (!extent.intersect(visible)) return content()
         val origin = view.qqWindowY()
+        visibleBottom?.let { extent.bottom = minOf(extent.bottom, it - origin) }
         var firstLine = extent.bottom
         var lastLine = extent.top
         var clipTop = extent.top

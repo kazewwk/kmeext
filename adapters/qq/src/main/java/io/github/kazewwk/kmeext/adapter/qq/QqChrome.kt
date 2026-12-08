@@ -547,7 +547,10 @@ internal class QqChrome(private val runtime: QqRuntime) {
                 styler.onVisualRestore(button, "qq:login-glyph") { (it as TextView).setTextColor(original) }
                 button.setTextColor(Color.TRANSPARENT)
             } else if (darkPanel != null) {
-                styler.qqReadableText(button, theme.model.tokens.colors["textPrimary"], darkPanel)
+                val ink = theme.model.tokens.colors["textPrimary"] ?: StateValue(ThemeColor(button.textColors.defaultColor))
+                val disabled = ink.disabled ?: theme.model.color("textSecondary")
+                    ?: ThemeColor(button.textColors.getColorForState(intArrayOf(-android.R.attr.state_enabled), button.currentTextColor))
+                styler.qqReadableText(button, ink.copy(disabled = disabled), darkPanel)
             } else if (spec.background != null && spec.background != Background.None) {
                 styler.qqReadableText(button, null, runtime.qqTitleSurfaceColor(button, spec.background, theme.dark))
             }

@@ -357,11 +357,6 @@ internal class QqRows(private val runtime: QqRuntime) {
                 label(highlight, item?.extraColor ?: secondary)
                 label(time?.takeUnless { themedTimeBackground || flan }, timeInk ?: secondary)
             }
-            if (kmeer) {
-                badge?.takeIf { it.text.isNotBlank() && it.background != null }?.let { label ->
-                    styler.kmeerText(label, StateValue(ThemeColor(label.currentTextColor)), minimumRatio = 4.7)
-                }
-            }
             if (ling && rowTitle != null) {
                 val key = if (isPinned) "list.pinned" else "list.unpinned"
                 val mark = rowIcon(rowTitle, model, key)
@@ -416,7 +411,7 @@ internal class QqRows(private val runtime: QqRuntime) {
                     badgeIsQuiet(badge), kmeer = true)
                 if (badgeSurface != null && badgeText != null) {
                     styler.background(badge, Background.Color(ThemeColor(badgeSurface)), 9f)
-                    styler.qqReadableText(badge, StateValue(ThemeColor(badgeText)), badgeSurface)
+                    styler.kmeerText(badge, StateValue(ThemeColor(badgeText)), minimumRatio = 4.7)
                 }
             }
             if (time != null && themedTimeBackground) slots.bind(styler, time, "time-divider", styler.drawable(time, item?.timeDivider), QqSlotEdge.TEXT_START)

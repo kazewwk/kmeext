@@ -139,7 +139,8 @@ class QqAdapter : HostAdapter, PageAvatarSource {
     override fun stylePage(activity: Activity, page: String, stylers: WindowStylers, features: FeatureGate) {
         when (page) {
             "chat" -> runtime?.styleChatPage(activity)
-            "main", "drawer", "secondary" -> runtime?.styleNavigationPage(activity, page)
+            "main", "contacts", "discover", "channel", "drawer", "secondary", "login" ->
+                runtime?.styleNavigationPage(activity, page)
         }
     }
 
@@ -184,6 +185,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         var pending = false
         var forced = false
         var twoLevelOpen = false
+        var twoLevelCoversList = false
     }
 
     fun install(context: EngineContext, results: FinderResults) {
@@ -298,7 +300,14 @@ internal class QqRuntime(private val adapter: QqAdapter) {
     fun signals(activity: Activity) = watches[activity]?.signals ?: QqViewSignals(activity)
 
     fun styleNavigationPage(activity: Activity, page: String) {
-        bootstrap.apply(activity, page, QqViewSignals(activity))
+        val signals = QqViewSignals(activity)
+        bootstrap.apply(activity, page, signals)
+        if (page == "main") applyHomeRows(signals)
+    }
+
+    private fun applyHomeRows(signals: QqViewSignals) {
+        signals.homeList?.tree { it.isType(QqFinders.SWIPE) }
+            ?.filter { it.isType(QqFinders.SWIPE) }?.forEach(rows::apply)
     }
 
     fun styleChatPage(activity: Activity) {
@@ -367,7 +376,8 @@ internal class QqRuntime(private val adapter: QqAdapter) {
                             schedule(activity)
                         }
                     } else watch.imeVisible = false
-                    if (watch.twoLevelOpen != signals.twoLevelOpen) schedule(activity)
+                    if (watch.twoLevelOpen != signals.twoLevelOpen ||
+                        watch.twoLevelCoversList != signals.twoLevelCoversList) schedule(activity)
                 }
             }
             true
@@ -393,8 +403,11 @@ internal class QqRuntime(private val adapter: QqAdapter) {
     private fun update(activity: Activity, watch: Watch) {
         val signals = QqViewSignals(activity)
         watch.signals = signals
-        val twoLevelChanged = watch.twoLevelOpen != signals.twoLevelOpen
-        watch.twoLevelOpen = signals.twoLevelOpen
+        val twoLevelOpen = signals.twoLevelOpen
+        val twoLevelCoversList = signals.twoLevelCoversList
+        val twoLevelChanged = watch.twoLevelOpen != twoLevelOpen || watch.twoLevelCoversList != twoLevelCoversList
+        watch.twoLevelOpen = twoLevelOpen
+        watch.twoLevelCoversList = twoLevelCoversList
         val fragments = visibleFragments(activity)
         val fragment = fragments.firstOrNull()
         val fragmentName = fragment?.javaClass?.name
@@ -439,9 +452,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         if (changed || tracked != previous) {
             if (tracked.key != "chat") bootstrap.apply(activity, tracked.key, signals)
             else bootstrap.restoreContacts(activity)
-            signals.homeList?.takeIf { tracked.key == "main" }?.tree {
-                it.isType(QqFinders.SWIPE)
-            }?.filter { it.isType(QqFinders.SWIPE) }?.forEach(rows::apply)
+            if (tracked.key == "main") applyHomeRows(signals)
         }
     }
 

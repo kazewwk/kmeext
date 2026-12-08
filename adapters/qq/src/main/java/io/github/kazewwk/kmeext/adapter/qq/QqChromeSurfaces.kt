@@ -87,12 +87,15 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
         val fallback = Background.Color(ThemeColor(qqChromeTint(theme)))
         val fill = skin?.center ?: fallback
         val base = runtime.qqTitleSurfaceColor(field, fill, theme.dark)
-        if (field !== search && search.background != null) {
+        if (center != null && field !== search && search.background != null) {
             // Some native search layouts draw both an outer shell and a center fill.
             styler.background(search, Background.None)
         }
         styler.searchBar(search, SearchBarStyle(skin?.left, fill, skin?.right))
-        if (center == null) styler.background(field, fill, radius = 12f)
+        if (center == null) {
+            if (field !== search && field.background != null) styler.background(field, Background.None)
+            styler.background(search, fill, radius = 12f)
+        }
         if (left != null && skin?.left == null && left.background != null) styler.background(left, Background.None)
         if (right != null && skin?.right == null && right.background != null) styler.background(right, Background.None)
 
@@ -133,8 +136,9 @@ internal class QqChromeSurfaces(private val runtime: QqRuntime) {
             }
         }
         val panel = signals.twoLevel ?: return
-        if (theme.dark && signals.twoLevelOpen) {
-            val scrim = theme.darkPanelColor(runtime.ctx.themes.current?.light, alpha = 200)
+        if (signals.twoLevelOpen) {
+            val scrim = if (theme.dark) theme.darkPanelColor(runtime.ctx.themes.current?.light, alpha = 200)
+            else (theme.model.color("surface")?.argb ?: Color.WHITE) and 0xffffff or 0x91000000.toInt()
             styler.background(panel, Background.Color(ThemeColor(scrim)))
         }
         val labels = panel.tree().filterIsInstance<TextView>().filter { it.text.isNotBlank() &&
