@@ -24,7 +24,7 @@ internal class KmeerStickerLayout(private val styles: VisualStyles) {
 
     fun avoid(bubble: View, labels: List<View>, owner: View, keepInkOverArtwork: Boolean): Boolean {
         val skin = bubble.background as? KmeerBubbleDrawable ?: return false
-        val limit = skin.stickerPaddingLimit() ?: return false
+        val limit = skin.bodyPaddingLimit() ?: return false
         if (bubble.width <= 0 || bubble.height <= 0 || bubble.isLayoutRequested) return false
         if (skin.bounds.width() != bubble.width || skin.bounds.height() != bubble.height) {
             skin.setBounds(0, 0, bubble.width, bubble.height)

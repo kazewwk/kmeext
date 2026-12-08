@@ -59,7 +59,9 @@ internal class TextContrast(private val wallpaper: () -> BackgroundLayerView?) {
         protect(ThemeColor(requested), background(view, false, pendingGlass), minimum(view))?.argb ?: original
 
     /** Kmeer paint bounds can cross the label, so choose ink using the composed pixel range. */
-    fun bubbleColors(view: View, requested: StateValue<ThemeColor>, original: ColorStateList): PaintedBubbleInk? {
+    fun bubbleColors(
+        view: View, requested: StateValue<ThemeColor>, original: ColorStateList, siblingSkin: View? = null,
+    ): PaintedBubbleInk? {
         if (view.width <= 0 || view.height <= 0) return null
         val position = IntArray(2).also(view::getLocationInWindow)
         val text = view as? TextView
@@ -120,6 +122,7 @@ internal class TextContrast(private val wallpaper: () -> BackgroundLayerView?) {
         val range = sample.composedRange(area, { canvas ->
             canvas.drawColor(fallback)
             for (host in layers) {
+                if (host === view && siblingSkin != null) drawBackground(canvas, siblingSkin)
                 drawBackground(canvas, host)
                 if (host === anchor) {
                     drawBackground(canvas, sceneHost)

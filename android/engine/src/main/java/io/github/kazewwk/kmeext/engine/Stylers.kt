@@ -141,8 +141,8 @@ class BubbleStyler internal constructor(
         bubble: View, labels: List<View>, paddingOwner: View = bubble, keepInkOverArtwork: Boolean = false,
     ): Boolean = stickerLayout.avoid(bubble, labels, paddingOwner, keepInkOverArtwork)
 
-    fun paintedBubbleColors(view: View, requested: StateValue<ThemeColor>, original: ColorStateList) =
-        styles.bubbleColors(view, requested, original)
+    fun paintedBubbleColors(view: View, requested: StateValue<ThemeColor>, original: ColorStateList, siblingSkin: View? = null) =
+        styles.bubbleColors(view, requested, original, siblingSkin)
 
     fun bubbleBackdropStamp() = styles.bubbleBackdropStamp()
 

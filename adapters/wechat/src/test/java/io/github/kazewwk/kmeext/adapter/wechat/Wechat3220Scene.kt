@@ -1,5 +1,6 @@
 package io.github.kazewwk.kmeext.adapter.wechat
 
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.text.TextUtils
 import android.view.ViewGroup
@@ -9,6 +10,7 @@ import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
@@ -44,6 +46,8 @@ import com.tencent.mm.ui.widget.MMNeat7extView
 import com.tencent.mm.ui.widget.AvatarImageView
 import com.tencent.mm.ui.widget.pulldown.NestedBounceView
 import com.tencent.mm.ui.widget.pulldown.WeUIBounceViewV2
+import io.github.kazewwk.kmeext.render.NinePatchFactory
+import java.io.File
 
 /**
  * Synthetic content in the 3220 layout. See WECHAT-3220.md for the APK facts and approximations.
@@ -71,6 +75,7 @@ internal class Wechat3220Scene(
     val frosted = FrostedContentView(activity)
     val messages = mutableListOf<Pair<View, Boolean>>()
     val messageLabels = mutableListOf<MMNeat7extView>()
+    val apkVoiceAssets = System.getenv("KMEEXT_WECHAT_VOICE_ASSETS")?.let(::File)
     val avatars = mutableListOf<ImageView>()
     private var panelGesture: PullDown? = null
     val root = object : FrameLayout(activity) {
@@ -418,7 +423,7 @@ internal class Wechat3220Scene(
             if (audit) {
                 chatRow(log, true, "0:12", 170, voice = true)
                 time(PressureContent.system)
-                chatRow(log, false, PressureContent.emoji, 180)
+                chatRow(log, false, PressureContent.emoji, -2)
                 chatRow(log, true, PressureContent.longMessage, 272)
             }
         } else {
@@ -442,7 +447,19 @@ internal class Wechat3220Scene(
             setBackgroundColor(color(if (dark) 0x1e1e1e else 0xf7f7f7))
         }
         auditFooter = footer
-        footer.addView(icon("Voice", "voice", ink), sized(44, -1))
+        val voiceToggle = icon("Voice", "voice", ink)
+        apkVoiceAssets?.let {
+            voiceToggle.setImageDrawable(apkIcon("icons_outlined_voice"))
+            val voice = voiceToggle.drawable
+            val keyboard = apkIcon("icons_outlined_keyboard")
+                var showKeyboard = false
+            voiceToggle.setOnClickListener {
+                    showKeyboard = !showKeyboard
+                voiceToggle.setImageDrawable(if (showKeyboard) keyboard else voice)
+                voiceToggle.contentDescription = if (showKeyboard) "Keyboard" else "Voice"
+            }
+        }
+        footer.addView(voiceToggle, sized(44, -1))
         footer.addView(EditText(activity).apply {
             textSize = 15f
             setTextColor(ink)
@@ -476,11 +493,32 @@ internal class Wechat3220Scene(
             fileSize = label("128 KB", 12f, secondary).apply { id = 0x7f0a65da }
             addView(fileSize, LinearLayout.LayoutParams(-1, dp(24)))
             setPadding(dp(12), dp(8), dp(12), dp(8))
-        } else if (voice) LinearLayout(activity).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            addView(icon("Play voice message", "voice", ink).apply { setOnClickListener {} }, LinearLayout.LayoutParams(dp(25), dp(25)))
-            addView(label(text, 14f, ink))
+        } else if (voice) FrameLayout(activity).apply {
+            val duration = label(text, 14f, ink).apply {
+                id = 0x7f0a0f7e
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+            }
+            val control = label("", 14f, ink).apply {
+                id = 0x7f0a10d2
+                minHeight = dp(40)
+                setOnClickListener {}
+                contentDescription = "Play voice message"
+                val skin = if (self) "bzu" else "bzp"
+                background = apkVoiceAssets?.let { directory ->
+                    val path = directory.resolve("$skin.9.png")
+                    val bytes = path.readBytes()
+                    val image = requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+                    requireNotNull(NinePatchFactory.create(image))
+                } ?: fill(panel, 5f)
+                setPadding(dp(if (self) 12 else 17), dp(8), dp(if (self) 17 else 12), dp(8))
+                val wave = if (apkVoiceAssets != null) {
+                    apkIcon(if (self) "chatto_voice_playing" else "chatfrom_voice_playing_f3")
+                } else Glyph("wave", ink)
+                setCompoundDrawablesWithIntrinsicBounds(if (self) null else wave, null, if (self) wave else null, null)
+            }
+            addView(control, sized(height = -2))
+            addView(duration, sized(-2, -2, Gravity.CENTER_VERTICAL or side,
+                left = if (self) 0 else 25, right = if (self) 24 else 0))
         } else LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             val body = MMNeat7extView(activity).apply {
@@ -503,7 +541,7 @@ internal class Wechat3220Scene(
             } else setPadding(dp(12), dp(2), dp(12), dp(2))
         }
         bubble.contentDescription = when { file -> "file"; voice -> "voice"; reply != null -> "quote"; else -> "text" }
-        bubble.background = fill(if ((file || voice) && geometryChat) panel else bubbleColor, 5f)
+        if (!voice) bubble.background = fill(if (file && geometryChat) panel else bubbleColor, 5f)
         row.addView(bubble, sized(width, if (height > 0) height else -2, side,
             left = if (self) 0 else 62, right = if (self) 62 else 0))
         row.tag = BubbleHolder(bubble)
@@ -512,6 +550,13 @@ internal class Wechat3220Scene(
     }
 
     class BubbleHolder(private val bubble: View) { fun getMainContainerView(): View = bubble }
+
+    private fun apkIcon(name: String): Drawable {
+        val path = checkNotNull(apkVoiceAssets).resolve("$name.png")
+        val bitmap = requireNotNull(BitmapFactory.decodeFile(path.path)) { "Missing extracted APK icon $path" }
+        bitmap.density = 480
+        return BitmapDrawable(activity.resources, bitmap)
+    }
 
     private fun label(text: String, sp: Float, color: Int) = TextView(activity).apply {
         this.text = text
@@ -581,8 +626,10 @@ internal class Wechat3220Scene(
                 "more" -> for (x in listOf(5f, 12f, 19f)) canvas.drawCircle(x, 12f, .8f, paint)
                 "chat" -> { canvas.drawRoundRect(3f, 4f, 21f, 17f, 5f, 5f, paint); line(8, 17, 7, 21); line(7, 21, 12, 17) }
                 "compass" -> { canvas.drawCircle(12f, 12f, 9f, paint); line(8, 16, 16, 8) }
-                "voice" -> { canvas.drawCircle(12f, 12f, 10f, paint); canvas.drawArc(5f, 6f, 16f, 18f, -60f, 120f, false, paint)
-                    canvas.drawArc(8f, 3f, 20f, 21f, -60f, 120f, false, paint) }
+                "voice", "wave" -> {
+                    if (symbol == "voice") canvas.drawCircle(12f, 12f, 10f, paint)
+                    line(7, 11, 7, 13); line(10, 9, 10, 15); line(13, 6, 13, 18); line(16, 9, 16, 15)
+                }
                 "emoji" -> { canvas.drawCircle(12f, 12f, 10f, paint); canvas.drawCircle(8.5f, 9f, .65f, paint)
                     canvas.drawCircle(15.5f, 9f, .65f, paint); canvas.drawArc(7f, 9f, 17f, 17f, 15f, 150f, false, paint) }
                 "qr" -> { for ((x, y) in listOf(4f to 4f, 14f to 4f, 4f to 14f, 14f to 14f)) {

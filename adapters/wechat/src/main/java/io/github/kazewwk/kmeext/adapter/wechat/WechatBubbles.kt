@@ -58,6 +58,7 @@ internal class WechatBubbles(
         var quote: WeakReference<View>? = null
         var nativeContainer: WeakReference<View>? = null
         var text = emptyList<WeakReference<View>>()
+        var voiceWave = emptyList<WeakReference<TextView>>()
         var installed: Drawable? = null
         var attempted = false
         var press: AutoCloseable? = null
@@ -137,17 +138,26 @@ internal class WechatBubbles(
         val body = visible.firstOrNull { it.id == 0x7f0a168b && it.isHostType(NEAT_TEXT) }
         val alternative = visible.firstOrNull { it.id == 0x7f0a1659 && it is TextView }
         val file = visible.firstOrNull { it.id == 0x7f0a1677 }
-        val primary = body ?: alternative ?: file?.tree()?.firstOrNull { it.id == 0x7f0a69bd && it.isShownWithin(file) }
+        val voice = visible.filterIsInstance<TextView>().firstOrNull {
+            it.id in VOICE_SKINS && it.background?.isNativePatch() == true &&
+                (it.id == VOICE_BUBBLE || it.isHostType("com.tencent.mm.ui.base.AnimImageView"))
+        }
+        val voiceGroup = voice?.parent as? ViewGroup
+        val duration = voiceGroup?.findViewById<TextView>(VOICE_DURATION)?.takeIf { it.isShownWithin(row) }
+        val primary = body ?: alternative ?: duration
+            ?: file?.tree()?.firstOrNull { it.id == 0x7f0a69bd && it.isShownWithin(file) }
         if (primary == null) {
             diagnose("no visible 3220 message body or file title in bound row")
             return null
         }
-        val fileCard = body == null && alternative == null
+        val voiceRow = primary === duration
+        val fileCard = body == null && alternative == null && !voiceRow
         fun hasSkin(view: View): Boolean {
             val background = view.background ?: return false
             return !fileCard || background.isNativePatch()
         }
-        val native = container?.takeIf { it.isShownWithin(row) && primary.isShownWithin(it) && hasSkin(it) }
+        val native = voice.takeIf { voiceRow }
+            ?: container?.takeIf { it.isShownWithin(row) && primary.isShownWithin(it) && hasSkin(it) }
             ?: generateSequence(primary) { it.parent as? View }.takeWhile { it !== row }.firstOrNull(::hasSkin)
         val shared = native?.takeIf { it !== primary && !fileCard && quoteLabel?.isShownWithin(it) == true }
         val bubble = if (shared != null) primary else native
@@ -161,6 +171,8 @@ internal class WechatBubbles(
                 (label.isHostType(NEAT_TEXT) || label is TextView && label.id in MESSAGE_DETAILS)
         }.orEmpty().toList()
         binding.text = (listOf(primary) + detail).map(::WeakReference)
+        binding.voiceWave = if (voiceRow) voiceGroup.tree().filterIsInstance<TextView>()
+            .filter { it.id in VOICE_SKINS }.map(::WeakReference).toList() else emptyList()
         binding.bubble = bubble?.let(::WeakReference)
         binding.sharedBackground = shared?.let(::WeakReference)
         binding.quote = quote?.let(::WeakReference)
@@ -169,7 +181,9 @@ internal class WechatBubbles(
     }
 
     fun messageText(row: View): CharSequence? {
-        val view = bindings[row]?.text?.firstOrNull()?.get() ?: return null
+        val binding = bindings[row] ?: return null
+        if (binding.voiceWave.isNotEmpty()) return null
+        val view = binding.text.firstOrNull()?.get() ?: return null
         return (view as? TextView)?.text
             ?: renderedText?.takeIf { it.declaringClass.isInstance(view) }?.invoke(view) as? CharSequence
     }
@@ -201,10 +215,11 @@ internal class WechatBubbles(
         val binding = bindings[row] ?: return diagnose("row has no message binding")
         val bubble = binding.bubble?.get()?.takeIf { it.isShownWithin(row) } ?: locate(row, binding) ?: return
         val labels = binding.text.mapNotNull(WeakReference<View>::get)
+        val voice = binding.voiceWave.mapNotNull(WeakReference<TextView>::get)
         val shared = binding.sharedBackground?.get()
         val quote = binding.quote?.get()
         binding.attempted = true
-        styler.restore(bubble, shared, quote, *labels.toTypedArray())
+        styler.restore(bubble, shared, quote, *(labels + voice).toTypedArray())
 
         val bubbles = theme.model.components.bubble ?: return diagnose("snapshot has no bubble component")
         val spec = (if (binding.self) bubbles.self else bubbles.peer) ?: return diagnose("snapshot has no bubble for direction")
@@ -225,6 +240,8 @@ internal class WechatBubbles(
             } else if (fill !is Background.MaterialFill) diagnose("bubble drawable unavailable")
             return
         }
+        val duration = (labels.firstOrNull() as? TextView)?.takeIf { voice.isNotEmpty() }
+        val syncWave = duration?.let { voiceInk(bubble, voice, it, styler) }
         val padding = styler.symmetricKmeerPadding(shared ?: bubble, binding.self)
         if (shared != null) {
             styler.symmetricKmeerPadding(bubble, binding.self)
@@ -262,12 +279,34 @@ internal class WechatBubbles(
         val targets = bubbles.applyTo ?: setOf("text", "reply", "link")
         val guard = labels.mapIndexedNotNull { index, label ->
             val target = if (index == 0 || label.id == 0x7f0a65da) "text" else "reply"
-            if (target in targets) recolor(label, background, spec.textColor, styler) else null
-        }
+            if (target in targets || label === duration) {
+                recolor(label, background, spec.textColor, styler, bubble.takeIf { label === duration })
+            } else null
+        } + listOfNotNull(syncWave)
+        syncWave?.invoke()
         if (guard.isNotEmpty() || align != null) {
-            protectPaintedText(row, bubble, drawable, labels, guard, align, styler, keepInkOverArtwork = margin == null)
+            protectPaintedText(row, bubble, drawable, labels + voice, guard, align, styler, keepInkOverArtwork = margin == null)
         }
         if ("link" in targets) labels.firstOrNull()?.let { links(it, spec.linkColor, styler) }
+    }
+
+    private fun voiceInk(
+        bubble: View, waveforms: List<TextView>, duration: TextView, styler: BubbleStyler,
+    ): () -> Unit {
+        for (wave in waveforms) {
+            val originalTint = wave.compoundDrawableTintList
+            val backgroundTint = wave.backgroundTintList
+            styler.rememberTextColor(wave) {
+                (it as TextView).compoundDrawableTintList = originalTint
+                it.backgroundTintList = backgroundTint
+            }
+            if (wave === bubble) wave.backgroundTintList = null
+            else if (wave.background?.isNativePatch() == true) styler.releaseSharedBubbleFill(wave)
+        }
+        return {
+            val colors = duration.textColors
+            waveforms.forEach { if (it.compoundDrawableTintList != colors) it.compoundDrawableTintList = colors }
+        }
     }
 
     private fun alignQuote(row: View, bubble: View, quote: View, self: Boolean, styler: BubbleStyler): () -> Unit {
@@ -376,13 +415,14 @@ internal class WechatBubbles(
         val binding = bindings.remove(row) ?: return
         binding.detach?.let(row::removeOnAttachStateChangeListener)
         (binding.owner?.get() ?: styler)?.restore(binding.bubble?.get(), binding.sharedBackground?.get(),
-            binding.quote?.get(), *binding.text.mapNotNull(WeakReference<View>::get).toTypedArray())
+            binding.quote?.get(), *(binding.text.mapNotNull(WeakReference<View>::get) +
+                binding.voiceWave.mapNotNull(WeakReference<TextView>::get)).toTypedArray())
         binding.press?.close()
         binding.press = null
     }
 
     private fun recolor(
-        view: View, background: Int, preferred: StateValue<ThemeColor>?, styler: BubbleStyler,
+        view: View, background: Int, preferred: StateValue<ThemeColor>?, styler: BubbleStyler, siblingSkin: View? = null,
     ): (() -> Unit)? {
         val native = when (view) {
             is TextView -> view.currentTextColor
@@ -422,7 +462,7 @@ internal class WechatBubbles(
         styler.rememberTextColor(view) { host -> set(host, before) }
         requested.copy(normal = ThemeColor(initial)).colorList(before)?.let { set(view, it) }
         return {
-            val ink = runCatching { styler.paintedBubbleColors(view, requested, before) }.getOrNull()
+            val ink = runCatching { styler.paintedBubbleColors(view, requested, before, siblingSkin) }.getOrNull()
             ink?.let { set(view, it.colors) }
         }
     }
@@ -461,6 +501,10 @@ internal class WechatBubbles(
     }
 
     private companion object {
+        // 3220 xe/vv place the duration beside the idle and animated waveform TextViews.
+        const val VOICE_BUBBLE = 0x7f0a10d2
+        const val VOICE_DURATION = 0x7f0a0f7e
+        val VOICE_SKINS = setOf(VOICE_BUBBLE, 0x7f0a10cc)
         // 3220 quote text, reply labels and file metadata within the message container.
         val QUOTE_LABELS = setOf(0x7f0a12c4, 0x7f0a12c3)
         val MESSAGE_DETAILS = QUOTE_LABELS + 0x7f0a65da

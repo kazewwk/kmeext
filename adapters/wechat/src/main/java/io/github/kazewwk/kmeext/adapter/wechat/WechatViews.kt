@@ -242,6 +242,7 @@ internal class WechatViews(private val sourceName: (View) -> String?) {
             val control = if (footer.isHostType(CHAT_FOOTER)) when (view.id to view.entryName()) {
                 0x7f0a0f5f to "bjz" -> "input.more"
                 0x7f0a10a5 to "bqr" -> "input.emoji"
+                0x7f0a1066 to "bpe" -> "input.voice"
                 else -> null
             } else null
             val role = control ?: identifiedRole(listOfNotNull(view.entryName(), sourceName(view)), ::inputResource) {
@@ -251,7 +252,7 @@ internal class WechatViews(private val sourceName: (View) -> String?) {
                     "红包", "紅包", "red packet" -> "input.redPacket"
                     "文件", "file" -> "panel.file"
                     "表情", "emoji", "smiley" -> "input.emoji"
-                    "语音", "語音", "voice" -> "input.voice"
+                    "语音", "語音", "voice", "keyboard" -> "input.voice"
                     "更多", "加号", "加號", "more", "add" -> "input.more"
                     "发送", "傳送", "send" -> "input.send"
                     else -> null

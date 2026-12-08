@@ -85,7 +85,8 @@ class WechatScreenshotTest {
         val phase = System.getenv("KMEEXT_WECHAT_SHOT_PHASE")
         assumeNotNull(phase)
         return requireNotNull(phase).also {
-            require(it in setOf("before", "after", "after-r2", "after-r3", "after-r4", "after-r6", "after-r7", "after-r8", "after-r9"))
+            require(it in setOf("before", "after", "after-r2", "after-r3", "after-r4", "after-r6", "after-r7", "after-r8",
+                "after-r9", "after-r10"))
         }
     }
 
@@ -552,6 +553,57 @@ class WechatScreenshotTest {
                 val at = windowTop(label)
                 assertTrue("Show the entire message in the screenshot", at >= titleBottom && at + label.height <= footerTop)
                 WechatChatRenderCheck.lastLineFits(label, label.parent as View)
+            }
+        }
+    }
+
+    @Config(qualifiers = "w411dp-h960dp-xxhdpi", shadows = [VisualNinePatchShadow::class, WechatWallpaperFdShadow::class])
+    @Test fun r10BubbleClearance() {
+        assumeTrue(phase() == "after-r10")
+        val directory = mikuDirectory()
+        val miku = bundle(directory.fileName.toString(), "miku-r10-chat", directory, pressure = true)
+        val sakura = bundle("kmeext.sub.sakura", "sakura-r10-chat", pressure = true)
+        for ((name, dark) in listOf("miku" to false, "miku" to true, "sakura" to false)) {
+            scene("chat", dark, geometryChat = true, audit = true) { scene, window, decor ->
+                checkNotNull(scene.apkVoiceAssets) { "Point KMEEXT_WECHAT_VOICE_ASSETS at the local 3220 extractions" }
+                val footer = requireNotNull(scene.auditFooter)
+                val toggle = footer.tree().filterIsInstance<ImageView>().single { it.contentDescription == "Voice" }
+                val nativeVoice = toggle.drawable
+                val multiline = scene.messageLabels.last()
+                multiline.sampleText = multiline.sampleText.lineSequence().take(3).joinToString("\n")
+                multiline.requestLayout()
+                val numberedBubble = multiline.parent as View
+                numberedBubble.layoutParams = numberedBubble.layoutParams.apply { width += scene.dp(24) }
+                val voiceRow = scene.messages.single { (row, _) ->
+                    (row.tag as Wechat3220Scene.BubbleHolder).getMainContainerView().contentDescription == "voice"
+                }.first
+                val voice = (voiceRow.tag as Wechat3220Scene.BubbleHolder).getMainContainerView()
+                voice.layoutParams = voice.layoutParams.apply { width = scene.dp(120) }
+                window.publish(if (name == "miku") miku else sakura)
+                settleArtwork(decor)
+                val face = window.pressureTypeface()
+                scene.root.tree().filterIsInstance<TextView>().forEach { it.setTypeface(face, it.typeface?.style ?: 0) }
+                scene.messageLabels.forEach { it.setPressureTypeface(face) }
+                window.refresh()
+                settleArtwork(decor)
+                val lastRow = scene.messages.last().first
+                val scroll = (windowTop(lastRow) + lastRow.height + scene.dp(9) - windowTop(footer)).coerceAtLeast(0)
+                requireNotNull(scene.auditViewport).scrollTo(0, scroll)
+                snapshot(decor, "chat-$name-${mode(dark)}", subdirectory = "r10")
+                WechatR4Assertions.assertBodyClearance(scene)
+                val paragraph = scene.messageLabels.single { it.sampleText.startsWith("The gallery opens on Friday.") }
+                for (label in listOf(scene.messageLabels[1], paragraph, multiline)) {
+                    val top = windowTop(label)
+                    assertTrue("The whole paragraph must be visible in r10",
+                        top >= windowTop(scene.title) + scene.title.height && top + label.height <= windowTop(footer))
+                    WechatChatRenderCheck.lastLineFits(label, label.parent as View)
+                }
+                assertSame(nativeVoice, toggle.drawable)
+                tap(decor, toggle)
+                assertEquals("Keyboard", toggle.contentDescription)
+                assertNotSame(nativeVoice, toggle.drawable)
+                tap(decor, toggle)
+                assertSame(nativeVoice, toggle.drawable)
             }
         }
     }
@@ -1230,7 +1282,7 @@ class WechatScreenshotTest {
         val density = decor.resources.displayMetrics.density
         fun measure(dp: Int) = View.MeasureSpec.makeMeasureSpec((density * dp).toInt(), View.MeasureSpec.EXACTLY)
         repeat(12) { retries ->
-            decor.measure(measure(411), measure(891))
+            decor.measure(measure(411), measure(decor.resources.configuration.screenHeightDp))
             decor.layout(0, 0, decor.measuredWidth, decor.measuredHeight)
             decor.viewTreeObserver.dispatchOnGlobalLayout()
             // Match ViewRootImpl when a listener cancels drawing to request a new layout.

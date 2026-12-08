@@ -805,8 +805,8 @@ internal class WechatHooks(
             if (page == "chat") views.footer(root)?.let { footer ->
                 views.edit(footer)?.let { activeInputs[activity] = WeakReference(it) }
                 val slots = views.inputIcons(footer).filter { it.key in WechatIconSets.composer || it.key == "input.send" }
-                val artwork = WechatIconSets.apply(stylers.icons, slots, WechatIconSets.composer, mapping)
-                if (features.allows(Feature.BAR) && stylers.hasScene) styleInputColors(footer, slots, artwork, stylers, theme)
+                // The host swaps the voice and keyboard drawable on a single native control.
+                if (features.allows(Feature.BAR) && stylers.hasScene) styleInputColors(footer, slots, stylers, theme)
             }
         }
         if (page == "chat") {
@@ -936,7 +936,7 @@ internal class WechatHooks(
     }
 
     private fun styleInputColors(
-        footer: ViewGroup, slots: List<IconTarget>, artwork: Boolean, stylers: WindowStylers, theme: ThemeView,
+        footer: ViewGroup, slots: List<IconTarget>, stylers: WindowStylers, theme: ThemeView,
     ) {
         val targets = mutableListOf<WechatChromeTarget>()
         val input = theme.model.components.inputBar
@@ -956,14 +956,10 @@ internal class WechatHooks(
         for (slot in slots) {
             val icon = slot.view as? ImageView ?: continue
             val state = if (icon.isEnabled) VisualState.NORMAL else VisualState.DISABLED
-            val requested = inputTint?.get(state)?.argb ?: WechatIconContrast.authoredTone(icon.drawable).takeIf { artwork }
-                ?: theme.model.color("icon")?.argb ?: palette.text.defaultColor
-            fun applyInk(color: Int) {
-                if (artwork) stylers.applyIcon(icon, color) else stylers.chromeForeground(icon, color)
-            }
+            val requested = inputTint?.get(state)?.argb ?: theme.model.color("icon")?.argb ?: palette.text.defaultColor
             val ink = inkOnTranslucentSurface(palette.surface, requested, 4.0)
-            applyInk(ink)
-            targets += WechatChromeTarget(icon, ink, 3.6) { applyInk(it) }
+            stylers.chromeForeground(icon, ink)
+            targets += WechatChromeTarget(icon, ink, 3.6) { stylers.chromeForeground(icon, it) }
         }
         stylers.bindChromeColors(footer, theme.dark, targets)
     }

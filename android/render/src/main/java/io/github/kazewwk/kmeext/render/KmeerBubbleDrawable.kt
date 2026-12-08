@@ -19,6 +19,7 @@ internal class AuthoredBubblePatch(
     drawable: Drawable, private val sticker: Drawable?, private val body: Drawable?, val paddingLimit: Rect?,
     private val fixedWidth: Int, private val fixedHeight: Int,
 ) : DrawableWrapper(drawable) {
+    val hasSticker: Boolean get() = sticker != null
     override fun draw(canvas: Canvas) {
         drawable?.let { drawArtwork(canvas, it, bounds) }
     }
@@ -102,7 +103,9 @@ class KmeerBubbleDrawable(artwork: Drawable, private val density: Float, private
     private fun authoredPatch(): AuthoredBubblePatch? =
         (drawable?.current as? AuthoredBubblePatch) ?: (drawable as? AuthoredBubblePatch)
 
-    fun stickerPaddingLimit(): Rect? = authoredPatch()?.paddingLimit?.let(::Rect)
+    fun bodyPaddingLimit(): Rect? = authoredPatch()?.paddingLimit?.let(::Rect)
+
+    fun stickerPaddingLimit(): Rect? = authoredPatch()?.takeIf { it.hasSticker }?.paddingLimit?.let(::Rect)
 
     /** Draw only the author ornament, with the same NinePatch geometry as the installed skin. */
     fun drawStickerMask(canvas: Canvas, destination: Rect = paintBounds) {

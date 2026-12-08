@@ -182,6 +182,49 @@ class WechatBubbleTest {
         assertSame(original, bubble.background)
     }
 
+    @Test fun voiceStylesTheNativeSkinAndRestoresTheCompoundWaveformTint() {
+        val json = Json.parseToJsonElement("""{"components":{"bubble":{"self":{
+            "background":"#ffffff","textColor":"#112233"
+        }}}}""").jsonObject
+        val model = ThemeModel.parse(json)
+        val theme = ThemeView(HostTarget.WECHAT, false, json, model, emptyList(), emptyList())
+        val styler = BubbleFixture.styler(context, temporary.root, model)
+        val adapter = WechatBubbles(BubbleFixture.found(mapOf(
+            "chat.direction" to Message::class.java.getDeclaredField("sender"),
+        )))
+        val image = Bitmap.createBitmap(12, 12, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.GREEN) }
+        val guide = intArrayOf(4, 8)
+        val npPadding = Rect(2, 2, 2, 2)
+        val chunk = NinePatchFactory.buildChunk(12, 12, NinePatchGuides(guide, guide, npPadding))
+        val nativeSkin = NinePatchDrawable(context.resources, image, chunk, npPadding, null)
+        val ink = ColorDrawable(Color.BLACK).apply { setBounds(0, 0, 12, 12) }
+        val originalTint = android.content.res.ColorStateList.valueOf(Color.CYAN)
+        val waveform = android.widget.TextView(context).apply {
+            id = 0x7f0a10d2
+            background = nativeSkin
+            setCompoundDrawables(null, null, ink, null)
+            compoundDrawableTintList = originalTint
+        }
+        val duration = android.widget.TextView(context).apply {
+            id = 0x7f0a0f7e
+            text = "0:12"
+        }
+        val holder = FrameLayout(context).apply { addView(waveform); addView(duration) }
+        val row = FrameLayout(context).apply { addView(holder); tag = RowTag(holder) }
+        adapter.bind(row, Message(1))
+        adapter.apply(row, styler, theme)
+        assertTrue(waveform.background is KmeerBubbleDrawable)
+        assertNull(holder.background)
+        assertSame(ink, waveform.compoundDrawables[2])
+        assertEquals(0xff112233.toInt(), duration.currentTextColor)
+        assertEquals(duration.textColors, waveform.compoundDrawableTintList)
+        assertNull(adapter.messageText(row))
+        adapter.restore(row, styler)
+        assertSame(nativeSkin, waveform.background)
+        assertEquals(originalTint, waveform.compoundDrawableTintList)
+        image.recycle()
+    }
+
     @Test fun rowPressReachesTheBubbleAndIsReleasedBeforeReuse() {
         val json = Json.parseToJsonElement("""{"components":{"bubble":{"self":{
             "background":{"normal":"#ffffff","pressed":"#ff0000"}
