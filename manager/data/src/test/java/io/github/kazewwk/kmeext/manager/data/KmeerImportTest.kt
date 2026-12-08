@@ -10,6 +10,7 @@ import io.github.kazewwk.kmeext.theme.HostTarget
 import io.github.kazewwk.kmeext.theme.LoadedTheme
 import io.github.kazewwk.kmeext.theme.ThemeJson
 import io.github.kazewwk.kmeext.theme.ThemeResolver
+import io.github.kazewwk.kmeext.theme.source.DirectoryThemeSource
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -19,6 +20,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.*
@@ -282,6 +284,26 @@ class KmeerImportTest : ManagerTest() {
         assertTrue(library.import(uri) is ImportResult.Failure)
         assertEquals(before, library.themes.value)
         assertNull(library.details(result.theme.id))
+    }
+
+    @Test fun existingKmeerBaseReceivesNewDrawerAndAvatarSlots() = runTest {
+        val f = fixture(backgroundScope)
+        val id = "kmeer.compat.hana"
+        val packaged = checkNotNull(f.library.repository().find(id))
+        val directory = (packaged.source as DirectoryThemeSource).root.toFile()
+        val manifest = directory.resolve(LoadedTheme.MANIFEST)
+        val parsed = ThemeJson.parseObject(manifest.readBytes(), LoadedTheme.MANIFEST)
+        manifest.writeText(JsonObject(parsed + ("versionCode" to JsonPrimitive(6))).toString())
+
+        val library = DefaultThemeLibrary(context, f.root.resolve("themes"), f.userAssets)
+        val repo = library.repository()
+        val installed = checkNotNull(repo.find(id))
+        assertEquals(packaged.version, installed.version)
+        assertTrue(checkNotNull(installed.manifest.versionCode) > 6)
+        val model = ThemeResolver(repo).resolve(id).view(HostTarget.QQ).model
+        assertNotNull(model.components.drawerPanel?.lowerPanelBackground)
+        assertNotNull(model.icons["drawer.footerAvatarFrame"])
+        assertNotNull(model.icons["settings.avatarFrame"])
     }
 
     @Test fun importsActualAdaptationAndThemeZipsThroughManager() = runTest(timeout = 3.minutes) {

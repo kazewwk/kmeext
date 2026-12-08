@@ -3,10 +3,10 @@
   "authorizationSkipped": 0,
   "hostModule": "ocha",
   "counts": {
-    "mapped": 86,
+    "mapped": 90,
     "base": 0,
-    "ignored": 10,
-    "unmapped": 21
+    "ignored": 8,
+    "unmapped": 19
   },
   "entries": [
     {
@@ -266,7 +266,7 @@
       "source": "resource",
       "status": "mapped",
       "reason": "Wrote embedded media",
-      "target": "components.avatar.frame"
+      "target": "icons.homeHeader.avatarFrame"
     },
     {
       "id": "home_item_bg_top",
@@ -566,10 +566,9 @@
     {
       "id": "setting_top_ico_headbg",
       "source": "resource",
-      "status": "ignored",
-      "reason": "同一槽位已有更高优先级的 Kmeer 素材或设置; original retained in kmeer-resources.json",
-      "reasonCode": "slot_priority",
-      "target": "components.avatar.frame"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.settings.avatarFrame"
     },
     {
       "id": "setting_top_ico_left",
@@ -610,23 +609,23 @@
     {
       "id": "side_bottom_bg_downleft",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "官方 QQ 抽屉与微信设置列表没有 Kmeer 抽屉底部左右双面板装饰区; original retained in kmeer-resources.json",
-      "reasonCode": "no_host_surface"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "components.drawerPanel.footerLeftBackground"
     },
     {
       "id": "side_bottom_bg_downright",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "官方 QQ 抽屉与微信设置列表没有 Kmeer 抽屉底部左右双面板装饰区; original retained in kmeer-resources.json",
-      "reasonCode": "no_host_surface"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "components.drawerPanel.footerRightBackground"
     },
     {
       "id": "side_bottom_bg_up",
       "source": "resource",
       "status": "mapped",
       "reason": "Wrote embedded media",
-      "target": "components.drawerPanel.menuBackgrounds.2"
+      "target": "components.drawerPanel.lowerPanelBackground"
     },
     {
       "id": "side_bottom_ico_help",
@@ -722,10 +721,9 @@
     {
       "id": "side_top_ico_headbg",
       "source": "resource",
-      "status": "ignored",
-      "reason": "同一槽位已有更高优先级的 Kmeer 素材或设置; original retained in kmeer-resources.json",
-      "reasonCode": "slot_priority",
-      "target": "components.avatar.frame"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.drawer.avatarFrame"
     },
     {
       "id": "side_top_ico_lab",

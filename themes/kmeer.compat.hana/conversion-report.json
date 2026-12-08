@@ -3,10 +3,10 @@
   "authorizationSkipped": 0,
   "hostModule": "hana",
   "counts": {
-    "mapped": 76,
+    "mapped": 78,
     "base": 0,
     "ignored": 9,
-    "unmapped": 19
+    "unmapped": 17
   },
   "entries": [
     {
@@ -507,10 +507,9 @@
     {
       "id": "setting_top_ico_headbg",
       "source": "resource",
-      "status": "ignored",
-      "reason": "同一槽位已有更高优先级的 Kmeer 素材或设置; original retained in kmeer-resources.json",
-      "reasonCode": "slot_priority",
-      "target": "components.avatar.frame"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.settings.avatarFrame"
     },
     {
       "id": "setting_top_ico_left",
@@ -522,30 +521,30 @@
     {
       "id": "side_bottom_bg_downleft",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "官方 QQ 抽屉与微信设置列表没有 Kmeer 抽屉底部左右双面板装饰区; original retained in kmeer-resources.json",
-      "reasonCode": "no_host_surface"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "components.drawerPanel.footerLeftBackground"
     },
     {
       "id": "side_bottom_bg_downright",
       "source": "resource",
-      "status": "unmapped",
-      "reason": "官方 QQ 抽屉与微信设置列表没有 Kmeer 抽屉底部左右双面板装饰区; original retained in kmeer-resources.json",
-      "reasonCode": "no_host_surface"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "components.drawerPanel.footerRightBackground"
     },
     {
       "id": "side_bottom_bg_up",
       "source": "resource",
       "status": "mapped",
       "reason": "Wrote embedded media",
-      "target": "components.drawerPanel.menuBackgrounds.2"
+      "target": "components.drawerPanel.lowerPanelBackground"
     },
     {
       "id": "side_bottom_ico_headbg",
       "source": "resource",
       "status": "mapped",
       "reason": "Wrote embedded media",
-      "target": "components.avatar.frame"
+      "target": "icons.drawer.footerAvatarFrame"
     },
     {
       "id": "side_bottom_ico_help",
@@ -613,9 +612,9 @@
     {
       "id": "side_top_bg_card",
       "source": "resource",
-      "status": "mapped",
-      "reason": "Wrote embedded media",
-      "target": "decorations.drawer"
+      "status": "ignored",
+      "reason": "原始素材存于 kmeer-resources.json，花翼侧栏的资料底使用 side_menu_bg_top",
+      "reasonCode": "kmeer_preserved"
     },
     {
       "id": "side_top_ico_back",
