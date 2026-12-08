@@ -302,7 +302,7 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
                 val canvas = call.args.firstOrNull() as? Canvas
                 val fade = fades[view]?.effect
                 if (view == null || canvas == null || fade == null) next()
-                else fade.draw(canvas, view.width, view.height, next)
+                else fade.draw(canvas, view.width, view.height, view.paddingTop, view.paddingBottom, next)
             }))
         }
     }
@@ -795,14 +795,24 @@ internal class QqListFade(val top: Float, val bottom: Float, val kmeer: Boolean 
     private val mask = PorterDuffXfermode(if (kmeer) PorterDuff.Mode.DST_IN else PorterDuff.Mode.DST_OUT)
     private val topPaint = Paint().apply { xfermode = mask }
     private val bottomPaint = Paint().apply { xfermode = mask }
+    private var topHeight = -1f
+    private var bottomHeight = -1f
     private var size = -1
 
-    fun <T> draw(canvas: Canvas, width: Int, height: Int, content: () -> T): T {
+    fun <T> draw(
+        canvas: Canvas, width: Int, height: Int, topPadding: Int = height, bottomPadding: Int = height,
+        content: () -> T,
+    ): T {
         if (width <= 0 || height <= 0 || top <= 0f && bottom <= 0f) return content()
-        val topHeight = top.coerceIn(0f, height.toFloat())
-        val bottomHeight = bottom.coerceIn(0f, height.toFloat())
+        // The chat viewport's insets are the space reserved around its messages.
+        // In particular the group-todo overlay can move the start of that space.
+        val topLimit = if (kmeer) topPadding else height
+        val bottomLimit = if (kmeer) bottomPadding else height
+        val topHeight = top.coerceIn(0f, minOf(topLimit, height).toFloat())
+        val bottomHeight = bottom.coerceIn(0f, minOf(bottomLimit, height - topHeight.toInt()).toFloat())
+        if (topHeight == 0f && bottomHeight == 0f) return content()
         val edge = height - bottomHeight
-        if (height != size) {
+        if (height != size || topHeight != this.topHeight || bottomHeight != this.bottomHeight) {
             val outside = if (kmeer) Color.TRANSPARENT else Color.BLACK
             val inside = if (kmeer) Color.WHITE else Color.TRANSPARENT
             if (topHeight > 0f) topPaint.shader =
@@ -810,6 +820,8 @@ internal class QqListFade(val top: Float, val bottom: Float, val kmeer: Boolean 
             if (bottomHeight > 0f) bottomPaint.shader =
                 LinearGradient(0f, edge, 0f, height.toFloat(), inside, outside, Shader.TileMode.CLAMP)
             size = height
+            this.topHeight = topHeight
+            this.bottomHeight = bottomHeight
         }
         val saved = canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
         return try {

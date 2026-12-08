@@ -271,12 +271,15 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         val surfaces = if (tab == null) binding.transparentViews
             else binding.transparentViews + listOfNotNull(tab, tab.qqNativeTabBacking())
         // The Kmeer preset defines an absolute spacer. Keep the engine from also adding headerHeight.
+        val kmeerChat = page == "chat" &&
+            (theme?.model?.layout?.get("chat")?.kmeerModule ?: theme?.model?.layout?.get("main")?.kmeerModule) != null
         val list = binding.listContainer.takeUnless { page == "main" || theme?.qqLayoutPreset(page) != null }
         val kmeerHome = page == "main" && theme?.model?.layout?.get("main")?.kmeerModule != null
         val drawerMount = if (page == "drawer" && theme?.qqDrawerModule() in QQ_REPLACEMENT_DRAWERS &&
             ctx.features.allows(Feature.LAYOUT) && allowsWallpaper(activity)) signal.drawer?.qqDrawerMount()?.findViewWithTag<QqKmeerDrawerView>("kmeext-drawer")?.wallpaperHost else null
         return binding.copy(
             listContainer = list.takeIf { drawerMount == null },
+            ownsListFade = kmeerChat,
             headerContainer = binding.headerContainer.takeUnless { kmeerHome || drawerMount != null },
             backgroundContainer = drawerMount ?: binding.backgroundContainer,
             transparentViews = if (drawerMount != null) emptyList() else surfaces,

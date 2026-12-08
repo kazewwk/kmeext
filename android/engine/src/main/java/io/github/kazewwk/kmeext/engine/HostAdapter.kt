@@ -62,6 +62,7 @@ data class PageBindings(
     /** Provide measured bounds for a host-positioned decoration. Null leaves that slot empty. */
     val positionDecoration: ((View, io.github.kazewwk.kmeext.theme.model.Decoration) ->
         io.github.kazewwk.kmeext.theme.model.Decoration?)? = null,
+    val ownsListFade: Boolean = false,
 )
 
 fun interface ScrollSource {

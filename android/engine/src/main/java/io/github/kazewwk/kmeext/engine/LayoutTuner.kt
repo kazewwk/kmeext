@@ -57,7 +57,7 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
         val fade = value.listTopFade ?: 0f
         val bottom = if (includeBottomFade) value.listBottomFade?.takeIf(Float::isFinite)
             ?.coerceIn(LayoutSpec.TOP_EFFECT_HEIGHT) ?: 0f else 0f
-        val nextList = list?.takeIf { fade > 0f || bottom > 0f }
+        val nextList = list?.takeUnless { bindings.ownsListFade }?.takeIf { fade > 0f || bottom > 0f }
         if (fadedList !== nextList) {
             fadedList?.setFade(null)
             fadedList = nextList
