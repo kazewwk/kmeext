@@ -21,7 +21,7 @@ internal fun WindowStylers.styleWechatNotice(label: TextView, theme: ThemeView) 
     val surface = theme.model.color("surface") ?: theme.model.color("background") ?: ThemeColor.WHITE
     val request = preferred.normal ?: ThemeColor(label.currentTextColor)
     val opaque = ThemeColor(request.argb or (0xff shl 24))
-    val ink = ColorContrast.adjust(opaque, surface, 6.0) ?: ThemeColor.BLACK
+    val ink = ColorContrast.adjust(opaque, surface, 6.8) ?: ThemeColor.BLACK
     chromeForeground(label, ink.argb)
     if (ColorContrast.ratio(ink, paintedColor(label)) < 4.7) {
         val radius = label.shadowRadius

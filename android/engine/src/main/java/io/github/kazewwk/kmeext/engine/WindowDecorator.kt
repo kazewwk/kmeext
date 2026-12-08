@@ -177,7 +177,10 @@ class WindowStylers internal constructor(
                 surface.layout(0, 0, host.width, height)
             }
         }
-        host.addView(surface, params)
+        // Rebinding can retain the decoration views while replacing the chrome.
+        // Keep the same order used when the window mounts both for the first time.
+        val artwork = (0 until host.childCount).firstOrNull { host.getChildAt(it) is DecorationLayerView }
+        host.addView(surface, artwork ?: host.childCount, params)
         observer.addOnGlobalLayoutListener(listener)
         listener.onGlobalLayout()
         onVisualRestore(title, "wechatTitleBacking") {
