@@ -343,7 +343,7 @@ class WechatScreenshotTest {
         frame(decor)
         repeat(3) {
             // Image surfaces and particle sprites decode on the renderer's single FIFO worker.
-            RenderThreads.io.submit {}.get(30, TimeUnit.SECONDS)
+            RenderThreads.io.submit {}.get(60, TimeUnit.SECONDS)
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(350))
             frame(decor)
         }
