@@ -232,7 +232,7 @@ internal class WechatViews(private val sourceName: (View) -> String?) {
                 "menu" -> "titleBar.menu".takeIf { page in WechatRules.tabPages || page == "chat" }
                 else -> null
             }
-            key?.let { IconTarget(it, view) }
+            key?.let { IconTarget(it, view, fitOriginal = true) }
         }.toList()
 
     fun inputIcons(footer: ViewGroup): List<IconTarget> = footer.tree().filterIsInstance<ImageView>()
@@ -257,7 +257,7 @@ internal class WechatViews(private val sourceName: (View) -> String?) {
                     else -> null
                 }
             }
-            role?.let { IconTarget(it, view) }
+            role?.let { IconTarget(it, view, fitOriginal = true) }
         }.toList()
 
     private fun identifiedRole(names: List<String>, resource: (String) -> String?, fallback: () -> String?): String? {
@@ -355,7 +355,7 @@ internal class WechatViews(private val sourceName: (View) -> String?) {
             "settings" -> if (name.matchesAny("arrow", "chevron")) "settings.arrow" else null
             else -> null
         }
-        key?.let { IconTarget(it, view) }
+        key?.let { IconTarget(it, view, fitOriginal = true) }
     }.toList()
 
     fun contactLabels(row: View): List<TextView> = row.tree().filterIsInstance<TextView>()

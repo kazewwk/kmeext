@@ -25,7 +25,8 @@ internal object WechatIconContrast {
         .2126f * Color.red(color) + .7152f * Color.green(color) + .0722f * Color.blue(color)
 
     private fun colors(drawable: Drawable?): Colors? {
-        val bitmap = (drawable?.current as? BitmapDrawable)?.bitmap ?: return null
+        val bitmap = generateSequence(drawable) { current -> current.current.takeUnless { it === current } }
+            .filterIsInstance<BitmapDrawable>().firstOrNull()?.bitmap ?: return null
         if (bitmap.config == Bitmap.Config.HARDWARE || bitmap.isRecycled) return null
         return cache.getOrPut(bitmap) {
             val pixels = IntArray(64)

@@ -235,7 +235,10 @@ internal class WechatPullDown(private val dynamicContainer: Class<*>?, bounceBac
             for ((cell, original) in revealedItems) {
                 cell.getLocationInWindow(point)
                 val allowance = visible.bottom - (point[1] + cell.height)
-                val alpha = original.alpha * (allowance / feather).coerceIn(0f, 1f)
+                val progress = if (cell is TextView) {
+                    if (allowance >= 0) 1f else 0f
+                } else (allowance / feather).coerceIn(0f, 1f)
+                val alpha = original.alpha * progress
                 if (cell.alpha != alpha) cell.alpha = alpha
                 val visibility = if (alpha == 0f && original.visibility == View.VISIBLE) View.INVISIBLE else original.visibility
                 if (cell.visibility != visibility) cell.visibility = visibility
