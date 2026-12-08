@@ -49,7 +49,7 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
     }
 
     fun inspect(): Frame {
-        val placements = rendererPlacements(order, g)
+        val placements = rendererPlacements(scene, order, g)
         text()
         icons()
         val decoration = decorations()
@@ -199,7 +199,7 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
     }
 
     private fun icons() {
-        for (control in scene.controls) {
+        for (control in scene.controls.filter { it.operationIcon }) {
             val icon = control.icon ?: continue
             val box = Rect(g.visible(icon))
             if (box.isEmpty) continue
@@ -504,8 +504,12 @@ class VisualLint(private val scene: VisualScene, screenshot: Bitmap, private val
     }
 
     private fun images(placements: List<Placement>) {
+        val simpleShapes = mutableMapOf<Bitmap, Boolean>()
         for (placement in placements) {
-            if (placement.failsQuality()) {
+            val bitmap = placement.shapeBitmap
+            val distorted = placement.distortion > .01 && (bitmap == null ||
+                !simpleShapes.getOrPut(bitmap, bitmap::isSimpleShape))
+            if (distorted || placement.failsResolution()) {
                 val ratioNote = placement.resolutionExemption?.let { " (exempt: $it)" }.orEmpty()
                 fail(Rule.V11, placement.view, "source/display ${number(placement.resolution)}$ratioNote, " +
                     "aspect error ${number(placement.distortion * 100)}%; source ${placement.width}×${placement.height}px, " +

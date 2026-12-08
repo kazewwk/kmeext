@@ -25,15 +25,23 @@ import kotlin.math.abs
 internal data class Placement(
     val view: View, val source: Any, val width: Float, val height: Float, val drawn: RectF,
     val resolutionExemption: String? = null,
+    val minimumCoverScale: Double? = null,
+    val shapeBitmap: Bitmap? = source as? Bitmap,
 ) {
     val resolution: Double get() = minOf(width / drawn.width(), height / drawn.height()).toDouble()
     val distortion: Double get() = abs(drawn.width() * height / (drawn.height() * width) - 1).toDouble()
-    fun failsQuality() = distortion > .01 || resolutionExemption == null && resolution < .75
+    fun failsResolution() = resolutionExemption == null && resolution < .75 &&
+        (minimumCoverScale == null || 1.0 / resolution > minimumCoverScale + 0.0001)
 }
 
 // The adapter bench runs against the actual renderer. Read the destination written by ImagePlacement
 // on the final draw, plus the decode's original source dimensions. No production observer is needed.
-internal fun rendererPlacements(views: List<View>, geometry: ViewGeometry): List<Placement> = buildList {
+internal fun rendererPlacements(scene: VisualScene, views: List<View>, geometry: ViewGeometry): List<Placement> = buildList {
+    fun coverScale(view: View, width: Float, height: Float): Double =
+        RectF(0f, 0f, view.width.toFloat(), view.height.toFloat()).let { viewport ->
+            geometry.matrix(view).mapRect(viewport)
+            maxOf(viewport.width() / width, viewport.height() / height).toDouble()
+        }
     for (wallpaper in views.filterIsInstance<BackgroundLayerView>()) {
         for (layer in wallpaper.walk()) {
             if (geometry.visible(layer).isEmpty || !layer.javaClass.name.endsWith("\$Layer")) continue
@@ -60,7 +68,13 @@ internal fun rendererPlacements(views: List<View>, geometry: ViewGeometry): List
                 blur >= 8f -> "display blur ≥ 8px"
                 else -> null
             }
-            if (!destination.isEmpty) add(Placement(layer, source, size.first, size.second, destination, exemption))
+            if (!destination.isEmpty) {
+                val original = (picture?.field("bitmap") as? Bitmap)?.takeIf {
+                    blur == 0f && animated == null && it.width.toFloat() == size.first && it.height.toFloat() == size.second
+                }
+                add(Placement(layer, source, size.first, size.second, destination, exemption,
+                    coverScale(layer, size.first, size.second), original))
+            }
         }
     }
     for (view in views) {
@@ -68,21 +82,72 @@ internal fun rendererPlacements(views: List<View>, geometry: ViewGeometry): List
         var image = view.background as? BitmapDrawable
         if (image == null && view is ImageView && (view.width >= geometry.box(views.first()).width() / 2 ||
                 view.javaClass.simpleName.contains("BGView"))) image = view.drawable as? BitmapDrawable
+        if (image == null && view === scene.wallpaper?.backdrop && view is ImageView) {
+            image = view.drawable?.chain()?.filterIsInstance<BitmapDrawable>()?.firstOrNull()
+        }
         if (image == null) continue
         val pattern = listOf(image.tileModeX, image.tileModeY).any { it == Shader.TileMode.REPEAT || it == Shader.TileMode.MIRROR }
+        val imageDrawable = (view as? ImageView)?.drawable
+        val drawsImage = imageDrawable?.chain()?.any { it === image } == true
         val drawn = if (pattern) RectF(0f, 0f, image.intrinsicWidth.toFloat(), image.intrinsicHeight.toFloat())
             else RectF(image.bounds)
-        if (view is ImageView && image === view.drawable) {
+        if (view is ImageView && drawsImage) {
             view.imageMatrix.mapRect(drawn)
             drawn.offset(view.paddingLeft.toFloat(), view.paddingTop.toFloat())
         }
         geometry.matrix(view).mapRect(drawn)
         if (!drawn.isEmpty) {
             val bitmap = image.bitmap
-            add(Placement(view, bitmap, bitmap.width.toFloat(), bitmap.height.toFloat(), drawn,
-                if (pattern) "bitmap pattern" else null))
+            val width = bitmap.width.toFloat()
+            val height = bitmap.height.toFloat()
+            val cover = if (view === scene.wallpaper?.backdrop) coverScale(view, width, height) else null
+            add(Placement(view, bitmap, width, height, drawn, if (pattern) "bitmap pattern" else null, cover))
         }
     }
+}
+
+/** A solid or monotonic gradient fill with a rectangular or rounded outline. */
+internal fun Bitmap.isSimpleShape(): Boolean {
+    if (config == Bitmap.Config.HARDWARE) return false
+    val pixels = IntArray(width * height)
+    getPixels(pixels, 0, width, 0, 0, width, height)
+    fun isFill(horizontal: Boolean): Boolean {
+        val across = if (horizontal) width else height
+        val along = if (horizontal) height else width
+        val middle = across / 2
+        fun pixel(x: Int, y: Int) = pixels[if (horizontal) y * width + x else x * width + y]
+        val colors = (0 until along).map { pixel(middle, it) }
+        val first = colors.indexOfFirst { Color.alpha(it) > 0 }
+        val last = colors.indexOfLast { Color.alpha(it) > 0 }
+        val channels = intArrayOf(16, 8, 0)
+        for (y in 0 until along) {
+            val center = colors[y]
+            val opacity = Color.alpha(center)
+            if (opacity == 0 && y in first..last) return false
+            for (x in 0 until across) {
+                val value = pixel(x, y)
+                val alpha = Color.alpha(value)
+                val next = if (x < middle) pixel(x + 1, y) else if (x > middle) pixel(x - 1, y) else center
+                // The only cross-axis variation allowed is antialiasing at the outline.
+                if (alpha > Color.alpha(next)) return false
+                if (alpha == 0) continue
+                if (channels.any { shift ->
+                    abs((value shr shift and 255) - (center shr shift and 255)) * alpha > 3 * 255
+                }) return false
+            }
+        }
+        if (first < 0) return true
+        // Stripes and other repeating artwork must still be checked for stretch.
+        val alpha = (first..last).map { Color.alpha(colors[it]) }
+        val peak = alpha.indexOf(alpha.max())
+        if (alpha.take(peak + 1).zipWithNext().any { (a, b) -> b < a } ||
+            alpha.drop(peak).zipWithNext().any { (a, b) -> b > a }) return false
+        return channels.all { shift ->
+            val profile = (first..last).map { colors[it] shr shift and 255 }
+            profile.zipWithNext().all { (a, b) -> b >= a - 1 } || profile.zipWithNext().all { (a, b) -> b <= a + 1 }
+        }
+    }
+    return isFill(true) || isFill(false)
 }
 
 private fun sourceSize(source: Any, width: String, height: String): Pair<Float, Float> =
@@ -203,26 +268,25 @@ internal fun NinePatchDrawable.stretchCrossesArtwork(): Boolean {
 }
 
 internal fun imageCoverage(scene: VisualScene, order: List<View>, g: ViewGeometry, final: Pixels, placements: List<Placement>): BooleanArray {
-    val imageViews = order.filter { (it is ImageView && it.drawable != null || it is BackgroundLayerView &&
-            placements.any { placement -> placement.view.isInside(it) } ||
-        it.background is BitmapDrawable) && !g.visible(it).isEmpty }
-    if (imageViews.isEmpty()) return BooleanArray(final.data.size)
-    // Use a second composition solely to locate visible image contributions under translucent/opaque surfaces.
-    val hidden = imageViews.map { view ->
-        val drawable = if (view is ImageView) view.drawable else view.background
-        val alpha = drawable?.alpha
-        val viewAlpha = view.alpha
-        if (view is BackgroundLayerView) view.alpha = 0f else drawable?.alpha = 0
-        Triple(viewAlpha, drawable, alpha)
-    }
+    val hiddenViews = order.filter { view ->
+        !g.visible(view).isEmpty && (view in scene.avatars ||
+            view is BackgroundLayerView && placements.any { it.view.isInside(view) })
+    }.associateWith { it.alpha }
+    val hiddenDrawables = order.asSequence().filter { it !in hiddenViews && !g.visible(it).isEmpty }.flatMap { view ->
+        sequenceOf(view.background, (view as? ImageView)?.drawable).filterNotNull()
+            .filter { drawable -> drawable.chain().any { it is BitmapDrawable } }
+    }.distinct().associateWith { it.alpha }
+    if (hiddenViews.isEmpty() && hiddenDrawables.isEmpty()) return BooleanArray(final.data.size)
+
+    // Isolate the image contribution while retaining any chrome painted in front of it.
     val backing = try {
+        hiddenViews.keys.forEach { it.alpha = 0f }
+        hiddenDrawables.keys.forEach { it.alpha = 0 }
         val bitmap = screenshot(scene.root)
         try { Pixels(bitmap) } finally { bitmap.recycle() }
     } finally {
-        imageViews.zip(hidden).forEach { (view, state) ->
-            val (viewAlpha, drawable, alpha) = state
-            if (view is BackgroundLayerView) view.alpha = viewAlpha else if (alpha != null) drawable?.alpha = alpha
-        }
+        hiddenViews.forEach { (view, alpha) -> view.alpha = alpha }
+        hiddenDrawables.forEach { (drawable, alpha) -> drawable.alpha = alpha }
     }
     return BooleanArray(final.data.size) { final.data[it] != backing.data[it] }
 }

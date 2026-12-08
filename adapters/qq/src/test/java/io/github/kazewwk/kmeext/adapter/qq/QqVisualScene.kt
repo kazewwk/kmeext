@@ -17,44 +17,50 @@ internal fun QqRenderFixture.visualScene(finalRoot: View, page: String, night: B
     val themedDrawer = root.tree().firstOrNull { it.tag == "kmeext-drawer" }
     val visibleHost = themedDrawer ?: drawer ?: root
     val headers = root.tree().filter { it.javaClass.simpleName in setOf("TitleAreaHeadLayout", "AIOTitleRelativeLayout") }.toSet()
-    val actions = listOf("返回", "聊天设置", "添加", "表情", "更多")
+    val operations = setOf("返回", "聊天设置", "添加", "更多", "搜索", "发送", "设置")
+    val actions = operations + "表情"
+    val tabLabels = QqTabDestination.entries.map { it.label }.toSet()
     val navigation = finalRoot.renderedTree().filterIsInstance<QqKmeerNavigationView>().firstOrNull { it.isShown }
     val replacementHeader = finalRoot.renderedTree().filterIsInstance<QqHomeHeaderView>().firstOrNull { it.isShown }
     val assistantHeader = finalRoot.findViewWithTag<View>("kmeext-qzs-header")
     val assistantBack = assistantHeader?.renderedTree()?.filterIsInstance<ImageView>()
         ?.firstOrNull { it.contentDescription == "返回" }
-    fun artworkControl(action: View, role: String, includeIcon: Boolean = true): Control {
+    fun artworkControl(action: View, role: String, includeIcon: Boolean = true, tab: Boolean = false): Control {
         val icon = if (includeIcon) action.renderedTree().filterIsInstance<ImageView>().firstOrNull { it.isShown } else null
-        return Control(action, role, icon, authorArtwork = icon?.drawable is BitmapDrawable)
+        val label = action.contentDescription?.toString()?.substringBefore('，')?.removePrefix("QQ 标签：")
+            ?.removePrefix("QQ ")
+        return Control(action, role, icon, authorArtwork = icon?.drawable is BitmapDrawable,
+            operationIcon = label in operations || tab && label in tabLabels)
     }
     val controls = buildList {
         if (navigation != null && themedDrawer == null) {
             navigation.renderedTree().filter { it.isShown && it.isClickable && !it.contentDescription.isNullOrBlank() }
-                .forEachIndexed { index, action -> add(artworkControl(action, "kmeer-navigation-$index")) }
+                .forEachIndexed { index, action -> add(artworkControl(action, "kmeer-navigation-$index", tab = true)) }
         }
         tabButtons.forEachIndexed { i, tab ->
             if (drawer == null && themedDrawer == null && navigation == null) {
-                add(Control(tab, "tab-$i", tab.tree().filterIsInstance<ImageView>().firstOrNull()))
+                add(Control(tab, "tab-$i", tab.tree().filterIsInstance<ImageView>().firstOrNull(), operationIcon = true))
             }
         }
         if (drawer == null) {
             for (image in root.tree().filterIsInstance<ImageView>()) {
                 val name = image.contentDescription?.toString()
                 if (name in actions && (name != "返回" || assistantBack == null)) {
-                    add(Control(image, checkNotNull(name), image))
+                    add(Control(image, checkNotNull(name), image, operationIcon = name in operations))
                 }
             }
             assistantBack?.let { add(artworkControl(it, "返回")) }
             if (replacementHeader == null) {
                 root.tree().firstOrNull { it.javaClass.simpleName == "QUISearchBar" }?.let { search ->
-                    add(Control(search, "search", search.tree().filterIsInstance<TextView>().firstOrNull(), iconTextLength = 1))
+                    add(Control(search, "search", search.tree().filterIsInstance<TextView>().firstOrNull(), iconTextLength = 1,
+                        operationIcon = true))
                 }
             } else {
                 replacementHeader.renderedTree().filter { it.isClickable && it.isShown && !it.contentDescription.isNullOrBlank() }
                     .forEachIndexed { i, entry -> add(artworkControl(entry, "kmeer-title-$i", entry.contentDescription != "头像")) }
             }
             editor?.let { add(Control(it, "editor")) }
-            send?.let { add(Control(it, "send", it, it.background is QqGlyphDrawable)) }
+            send?.let { add(Control(it, "send", it, it.background is QqGlyphDrawable, operationIcon = true)) }
         }
     }
     val columns = buildList {
@@ -107,9 +113,9 @@ internal fun QqRenderFixture.visualScene(finalRoot: View, page: String, night: B
         textBackingComponents = (rows.map { it.fill } + contactRows.map { it.view } + bubbles.map { it.view } +
             text.filter { it.contentDescription == "unread" } +
             columns.filter { it.role == "time" }.map { it.view } +
-            text.filter { it.tag?.toString() == "qq-kmeer-conversation-clock" } +
             listOfNotNull(list, panel, editor, send) +
             root.tree().filter { it.javaClass.simpleName in setOf("Cards", "HeaderScrollView", "GuildMainFrameLayout") }).toSet(),
+        avatars = visibleHost.tree().filterIsInstance<QqRenderFixture.FixtureAvatarImageView>().toSet(),
         shapes = (rows.map { it.fill } + contactRows.map { it.view } + listOfNotNull(editor, send) +
             themedDrawer?.tree().orEmpty().filter { it.tag?.toString()?.startsWith("kmeext-drawer-group-") == true }).toList())
 }

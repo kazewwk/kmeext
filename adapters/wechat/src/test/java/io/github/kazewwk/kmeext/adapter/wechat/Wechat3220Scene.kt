@@ -398,6 +398,9 @@ internal class Wechat3220Scene(
         addView(icon(name, "next", secondary), sized(28, 28, Gravity.END or Gravity.CENTER_VERTICAL, right = 12))
     }
 
+    var profileRow: View? = null
+        private set
+
     private fun profile() = ProfileDispatchTouchEventLayout(activity).apply {
         setBackgroundColor(chrome)
         val card = FrameLayout(activity).apply {
@@ -408,6 +411,7 @@ internal class Wechat3220Scene(
             addView(icon("My QR code", "qr", secondary), sized(30, 30, Gravity.END, right = 42, top = 64))
             addView(icon("Profile details", "next", secondary), sized(26, 30, Gravity.END, right = 12, top = 64))
         }
+        profileRow = card
         val preferences = LinearLayout(activity).apply {
             id = android.R.id.list
             orientation = LinearLayout.VERTICAL

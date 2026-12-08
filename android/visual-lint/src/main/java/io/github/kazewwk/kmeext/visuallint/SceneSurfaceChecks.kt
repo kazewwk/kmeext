@@ -5,8 +5,9 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.Drawable
 import android.view.View
+import android.widget.AbsListView
+import android.widget.ScrollView
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.ImageView
@@ -21,7 +22,7 @@ object SceneSurfaceChecks {
     private val componentIds = setOf("read_item", "top_tag", "time_capsule", "search_bar", "chat_input_area")
     // WeChat 3220 message containers retain their native quote and file-card artwork.
     private val wechatComponentIds = setOf(0x7f0a12c4, 0x7f0a1677)
-    private val componentTags = setOf("kmeer-time", "kmeext-time", "kmeext-drawer-profile", "kmeext-drawer-illustration",
+    private val componentTags = setOf("qq-kmeer-conversation-clock", "kmeer-time", "kmeext-time", "kmeext-drawer-profile", "kmeext-drawer-illustration",
         "kmeext-contact-entry-friends", "kmeext-contact-entry-groups")
     private val regionTypes = setOf(
         "QQTabLayout", "TitleAreaHeadLayout", "AIOTitleRelativeLayout", "AIOInputPanel", "AIOInputRoot", "MMTabView",
@@ -45,7 +46,9 @@ object SceneSurfaceChecks {
     private fun isQqSegment(view: View) = generateSequence(view) { it.parent as? View }
         .any { it.javaClass.simpleName == "QUIPageTabBar" }
 
-    private fun isRegion(view: View, root: View): Boolean = view === root ||
+    private fun isRegion(view: View, scene: VisualScene): Boolean =
+        view === scene.root || view === scene.host || view === scene.viewport || view in scene.chrome ||
+        view is AbsListView || view is ScrollView ||
         view.javaClass.simpleName in regionTypes || view.tag == "kmeext-drawer" ||
         view is ViewGroup && (0 until view.childCount).any { view.getChildAt(it) is EditText } &&
             (0 until view.childCount).any { view.getChildAt(it).javaClass.simpleName == "AIOInputSendBtn" }
@@ -62,14 +65,26 @@ object SceneSurfaceChecks {
         val runs = text.filter { !it.layout.text.isBlank() }
         val views = visibleViews(scene.root).toList()
         val violations = mutableListOf<Finding>()
-        val inspected = mutableMapOf<View, Boolean>()
+        val backgrounds = mutableMapOf<View, Rect>()
+        val allowance = kotlin.math.ceil(12 * scene.root.resources.displayMetrics.density).toInt()
         val reported = mutableSetOf<View>()
-        for ((label, layout) in runs) {
+        for (run in runs) {
+            val (label, layout) = run
+            val textBox = Rect()
+            for (line in 0 until layout.lineCount) textBox.union(run.localLineBox(line))
+            if (textBox.isEmpty) continue
+            val nearText = geometry.box(label, textBox).apply { inset(-allowance, -allowance) }
             for (view in generateSequence(label) { it.parent as? View }) {
-                if (view in scene.textBackingComponents || isComponent(view) ||
-                    isRegion(view, scene.host) || view in scene.chrome) break
+                if (view in scene.textBackingComponents || isComponent(view) || isRegion(view, scene)) break
                 val background = view.background ?: continue
-                if (inspected.getOrPut(view) { paints(background) } && reported.add(view)) {
+                val painted = backgrounds.getOrPut(view) {
+                    if (background is ColorDrawable) {
+                        if (Color.alpha(background.color) == 0) Rect() else geometry.box(view)
+                    } else {
+                        paintedBackground(view)?.let { geometry.box(view, it) } ?: Rect()
+                    }
+                }
+                if (!painted.isEmpty && nearText.contains(painted) && reported.add(view)) {
                     violations += Finding(Rule.V15, view.path(), geometry.visible(view),
                         "background under «${layout.text}» on ${view.javaClass.simpleName}" +
                             "[${id(view) ?: view.tag ?: ""}]/${background.javaClass.simpleName}")
@@ -92,24 +107,6 @@ object SceneSurfaceChecks {
         if (view.visibility != View.VISIBLE || view.alpha < .01f || !view.getGlobalVisibleRect(Rect())) return@sequence
         yield(view)
         if (view is ViewGroup) for (index in 0 until view.childCount) yieldAll(visibleViews(view.getChildAt(index)))
-    }
-
-    private fun paints(drawable: Drawable): Boolean {
-        if (drawable is ColorDrawable) return Color.alpha(drawable.color) != 0
-        val bounds = drawable.bounds
-        if (bounds.isEmpty) return false
-        val frame = Bitmap.createBitmap(96, 24, Bitmap.Config.ARGB_8888)
-        try {
-            val canvas = Canvas(frame)
-            canvas.scale(frame.width.toFloat() / bounds.width(), frame.height.toFloat() / bounds.height())
-            canvas.translate(-bounds.left.toFloat(), -bounds.top.toFloat())
-            drawable.draw(canvas)
-            return IntArray(frame.width * frame.height).also {
-                frame.getPixels(it, 0, frame.width, 0, 0, frame.width, frame.height)
-            }.any { Color.alpha(it) > 0 }
-        } finally {
-            frame.recycle()
-        }
     }
 
     private fun darkViolations(root: View, views: List<View>, runs: List<HostText>): List<String> {

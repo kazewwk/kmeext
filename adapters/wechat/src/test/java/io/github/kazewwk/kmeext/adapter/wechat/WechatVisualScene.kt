@@ -13,20 +13,24 @@ import io.github.kazewwk.kmeext.visuallint.Seam
 import io.github.kazewwk.kmeext.visuallint.IconGroup
 import io.github.kazewwk.kmeext.visuallint.VisualScene
 
+internal fun ImageView.isWechatOperationIcon() =
+    contentDescription?.toString() in setOf("Back", "Chat info", "More", "Search", "Add", "Send", "Settings")
+
 internal fun Wechat3220Scene.visualScene(decor: View, night: Boolean = dark): VisualScene {
     val controls = buildList {
         for (icon in title.tree().filterIsInstance<ImageView>()) {
-            add(Control(icon, "title-${icon.contentDescription}", icon))
+            add(Control(icon, "title-${icon.contentDescription}", icon, operationIcon = icon.isWechatOperationIcon()))
         }
         if (page != "chat") {
             WechatViews { null }.tabItems(tabs).forEach {
-                add(Control(it.container, "tab-${it.index}", it.container.tree().filterIsInstance<ImageView>().firstOrNull()))
+                add(Control(it.container, "tab-${it.index}", it.container.tree().filterIsInstance<ImageView>().firstOrNull(),
+                    operationIcon = true))
             }
         }
         footerView?.let { footer ->
             for (editor in footer.tree().filterIsInstance<EditText>()) add(Control(editor, "editor"))
             for (icon in footer.tree().filterIsInstance<ImageView>()) {
-                add(Control(icon, "footer-${icon.contentDescription}", icon))
+                add(Control(icon, "footer-${icon.contentDescription}", icon, operationIcon = icon.isWechatOperationIcon()))
             }
         }
     }
@@ -70,6 +74,7 @@ internal fun Wechat3220Scene.visualScene(decor: View, night: Boolean = dark): Vi
         occluders = setOfNotNull(pullPanel, if (page == "chat") footerView else tabs),
         iconGroups = iconGroups,
         textBackingComponents = (conversationRows + menuRows + bubbles.map { it.view } +
-            listOfNotNull(viewport, pullPanel, footerView) + protected.filter { it.contentDescription == "unread" }).toSet(),
+            listOfNotNull(viewport, pullPanel, footerView, profileRow) + protected.filter { it.contentDescription == "unread" }).toSet(),
+        avatars = avatars.toSet(),
         shapes = conversationRows + menuRows + listOfNotNull(footerView, timestamp))
 }

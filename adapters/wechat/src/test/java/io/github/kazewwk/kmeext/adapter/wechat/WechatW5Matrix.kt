@@ -142,14 +142,20 @@ private fun Wechat3220Scene.qaScene(decor: View, panel: Wechat3220Scene.PullDown
     decor.tree().filter { it.javaClass.simpleName in setOf("DecorationLayerView", "ParticleLayerView", "TouchEffectLayer") }
         .forEach { it.setTag(DECORATION_TAG, true) }
     val controls = buildList {
-        if (panel == null) title.tree().filterIsInstance<ImageView>().forEach { add(Control(it, "title-${it.contentDescription}", it)) }
-        if (page != "chat") WechatViews { null }.tabItems(tabs).forEach { add(Control(it.container, "tab-${it.index}", it.icon)) }
+        if (panel == null) title.tree().filterIsInstance<ImageView>().forEach {
+            add(Control(it, "title-${it.contentDescription}", it, operationIcon = it.isWechatOperationIcon()))
+        }
+        if (page != "chat") WechatViews { null }.tabItems(tabs).forEach {
+            add(Control(it.container, "tab-${it.index}", it.icon, operationIcon = true))
+        }
         auditFooter?.let { footer ->
             footer.tree().filterIsInstance<EditText>().forEach { add(Control(it, "editor")) }
-            footer.tree().filterIsInstance<ImageView>().forEach { add(Control(it, "footer-${it.contentDescription}", it)) }
+            footer.tree().filterIsInstance<ImageView>().forEach {
+                add(Control(it, "footer-${it.contentDescription}", it, operationIcon = it.isWechatOperationIcon()))
+            }
         }
         if (panel != null) {
-            add(Control(panel.back, "panel-back", panel.back))
+            add(Control(panel.back, "panel-back", panel.back, operationIcon = true))
             val visible = Rect()
             panel.container.getGlobalVisibleRect(visible)
             val point = IntArray(2)
@@ -194,5 +200,6 @@ private fun Wechat3220Scene.qaScene(decor: View, panel: Wechat3220Scene.PullDown
     return VisualScene(decor, root, controls, columns, bubbles, seams, ellipsis.toSet(), protected.toSet(),
         setOfNotNull(title, tabs, auditFooter, panel?.container), viewport, dark,
         { messageLabels.filter { it.parent != null }.mapNotNull(MMNeat7extView::layoutForLint) },
-        checkNativePadding = true, occluders = setOfNotNull(panel?.container))
+        checkNativePadding = true, occluders = setOfNotNull(panel?.container),
+        textBackingComponents = (conversationRows + menuRows + listOfNotNull(profileRow)).toSet(), avatars = avatars.toSet())
 }

@@ -166,8 +166,23 @@ class VisualLintTest {
                 }
             }
             root.place(icon, 16, 16, 32, 32)
-            inspect(VisualScene(root, controls = listOf(Control(icon, "return", icon)))).expect(Rule.V2, bad)
+            inspect(VisualScene(root, controls = listOf(Control(icon, "return", icon, operationIcon = true)))).expect(Rule.V2, bad)
         }
+    }
+
+    @Test fun v2IgnoresTheGroupAssistantMarkerButChecksTheBackIcon() {
+        val root = root(Color.WHITE)
+        val marker = android.widget.ImageView(context).apply {
+            setImageDrawable(ColorDrawable(0xffffe1ec.toInt()))
+            isClickable = true
+        }
+        root.place(marker, 8, 20, 6, 42)
+        val control = Control(marker, "group-assistant marker", marker)
+        val scene = VisualScene(root, controls = listOf(control))
+        val decorative = inspect(scene)
+        decorative.expect(Rule.V2, false)
+        assertFalse(decorative.measurements.any { it.rule == Rule.V2 })
+        inspect(scene.copy(controls = listOf(control.copy(role = "return", operationIcon = true)))).expect(Rule.V2, true)
     }
 
     @Test fun v2MeasuresChromaticEdgesOfAuthorArtwork() {
@@ -179,7 +194,7 @@ class VisualLintTest {
         val art = android.graphics.drawable.BitmapDrawable(root.resources, bits)
         val icon = android.widget.ImageView(context).apply { setImageDrawable(art) }
         root.place(icon, 50, 40, 46, 46)
-        val scene = VisualScene(root, controls = listOf(Control(icon, "return", icon)))
+        val scene = VisualScene(root, controls = listOf(Control(icon, "return", icon, operationIcon = true)))
         assertTrue(ratio(ink, backdrop) < 3.0)
         inspect(scene).expect(Rule.V2, true)
         icon.setImageDrawable(io.github.kazewwk.kmeext.render.ArtworkDrawable(art))
@@ -192,7 +207,7 @@ class VisualLintTest {
         val root = root(Color.BLACK)
         val icon = android.widget.ImageView(context)
         root.place(icon, 12, 12, 130, 130)
-        val scene = VisualScene(root, controls = listOf(Control(icon, "add", icon)))
+        val scene = VisualScene(root, controls = listOf(Control(icon, "add", icon, operationIcon = true)))
         for ((mark, bad) in listOf(Color.BLACK to false, 0xffdddddd.toInt() to true)) {
             val source = Bitmap.createBitmap(130, 130, Bitmap.Config.ARGB_8888).apply {
                 eraseColor(Color.WHITE)
@@ -367,7 +382,7 @@ class VisualLintTest {
     @Test fun captionBackingAndDarkGrayFailWhileAllowedSurfacesPass() {
         val root = root(0xff1b1b1b.toInt())
         val caption = label("Caption", Color.WHITE)
-        root.place(caption, 0, 10, 190, 38)
+        root.place(caption, 50, 10, 58, 38)
         val scene = VisualScene(root, dark = true)
         caption.setBackgroundColor(0xff686868.toInt())
         inspect(scene).apply { expect(Rule.V15, true); expect(Rule.V16, true) }
@@ -379,6 +394,31 @@ class VisualLintTest {
         caption.text = "TOP"
         caption.layoutParams.width = 65
         caption.setBackgroundColor(0xff202020.toInt())
+        inspect(scene).expect(Rule.V15, false)
+    }
+
+    @Test fun v15ChecksTightPaintedBackingWithinListBoundaries() {
+        val root = root(Color.BLACK)
+        val panel = box(0xff303030.toInt())
+        val row = FrameLayout(context).apply {
+            isClickable = true
+            background = android.graphics.drawable.StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_pressed), ColorDrawable(Color.DKGRAY))
+                addState(intArrayOf(), ColorDrawable(0xff202020.toInt()))
+            }
+        }
+        val plate = box(Color.GRAY)
+        val caption = label("Mira Chen", Color.WHITE)
+        root.place(panel, 0, 0, 200, 200)
+        panel.place(row, 0, 0, 200, 56)
+        row.place(plate, 12, 8, 75, 32)
+        plate.place(caption, 0, 0, 75, 32)
+        val scene = VisualScene(root, viewport = panel, textBackingComponents = setOf(row))
+        inspect(scene).expect(Rule.V15, true)
+        plate.tag = "qq-kmeer-conversation-clock"
+        inspect(scene).expect(Rule.V15, false)
+        plate.tag = null
+        plate.layoutParams.width = 150
         inspect(scene).expect(Rule.V15, false)
     }
 
@@ -535,6 +575,26 @@ class VisualLintTest {
         frame(true, 10, Color.WHITE).expect(Rule.V10, true)
     }
 
+    @Test fun v10ExcludesBitmapPhotosAndAvatarsButFindsALightButton() {
+        val root = root(Color.BLACK)
+        val photo = android.widget.ImageView(context).apply {
+            setImageDrawable(io.github.kazewwk.kmeext.render.ArtworkDrawable(
+                android.graphics.drawable.BitmapDrawable(resources, Bitmap.createBitmap(60, 60, Bitmap.Config.ARGB_8888).apply {
+                    eraseColor(Color.WHITE)
+                }),
+            ))
+        }
+        val avatar = android.widget.ImageView(context).apply { setImageDrawable(ColorDrawable(Color.WHITE)) }
+        val button = android.widget.ImageView(context).apply { isClickable = true }
+        root.place(photo, 5, 5, 60, 60)
+        root.place(avatar, 80, 5, 60, 60)
+        root.place(button, 5, 80, 80, 45)
+        val scene = VisualScene(root, dark = true, avatars = setOf(avatar))
+        inspect(scene).expect(Rule.V10, false)
+        button.setImageDrawable(ColorDrawable(Color.WHITE))
+        inspect(scene).expect(Rule.V10, true)
+    }
+
     @Test fun v11RejectsTwoTimesWallpaperUpscaleAndArtworkInStretchBand() {
         for ((size, bad) in listOf(200 to false, 100 to true)) {
             val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -567,20 +627,40 @@ class VisualLintTest {
             root.place(wall, 0, 0, 200, 200)
             activity.setContentView(root)
             wall.onVisible()
-            fun capture(radius: Float, mode: ScaleMode, blurMode: BlurMode = BlurMode.DISPLAY): Frame {
+            fun capture(radius: Float, mode: ScaleMode, blurMode: BlurMode = BlurMode.DISPLAY, parallax: Float = 0f): Frame {
                 wall.setBackgroundSpec(BackgroundSpec.Image(AssetRef("wall.png"),
-                    io.github.kazewwk.kmeext.render.Placement(mode), blurDp = radius, blurMode = blurMode))
+                    io.github.kazewwk.kmeext.render.Placement(mode), blurDp = radius, blurMode = blurMode, parallax = parallax))
                 inspect(VisualScene(root))
                 RenderThreads.io.submit {}.get(5, TimeUnit.SECONDS)
                 shadowOf(Looper.getMainLooper()).idle()
                 return inspect(VisualScene(root)).also { assertEquals(Color.MAGENTA, it.pixels[100, 100]) }
             }
-            capture(7f, ScaleMode.CROP).expect(Rule.V11, true)
-            capture(8f, ScaleMode.CROP).expect(Rule.V11, false)
-            capture(0f, ScaleMode.CROP, BlurMode.KMEER).expect(Rule.V11, false)
+            capture(0f, ScaleMode.CROP).expect(Rule.V11, false)
+            capture(7f, ScaleMode.CROP, parallax = .1f).expect(Rule.V11, true)
+            capture(8f, ScaleMode.CROP, parallax = .1f).expect(Rule.V11, false)
+            capture(0f, ScaleMode.CROP, BlurMode.KMEER, parallax = .1f).expect(Rule.V11, false)
             capture(8f, ScaleMode.STRETCH).expect(Rule.V11, true)
             wall.release()
         }
+    }
+
+    @Test fun v11AllowsStretchedSimplePlatesButStillRejectsAnInternalPattern() {
+        val root = root()
+        val plate = View(context)
+        root.place(plate, 12, 12, 104, 10)
+        val source = Bitmap.createBitmap(88, 16, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(source)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            shader = android.graphics.LinearGradient(22f, 0f, 66f, 0f, Color.DKGRAY, Color.LTGRAY, Shader.TileMode.CLAMP)
+        }
+        canvas.drawRoundRect(22f, 2f, 66f, 14f, 6f, 6f, paint)
+        plate.background = android.graphics.drawable.BitmapDrawable(root.resources, source)
+        val scene = VisualScene(root)
+        inspect(scene).expect(Rule.V11, false)
+        paint.shader = null
+        paint.color = Color.MAGENTA
+        canvas.drawRect(42f, 5f, 46f, 11f, paint)
+        inspect(scene).expect(Rule.V11, true)
     }
 
     @Test fun v11MeasuresOnlyFixedPatchArtwork() {
