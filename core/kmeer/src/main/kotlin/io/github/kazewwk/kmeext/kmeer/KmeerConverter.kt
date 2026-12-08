@@ -33,8 +33,8 @@ class KmeerConverter(private val pngReader: KmeerPngReader) {
 
     companion object {
         // The origin version stays the adaptation version; this orders revisions of the conversion.
-        const val CONVERSION_REVISION = 4L
-        private const val LIBRARY_CONVERSION_REVISION = 6L
+        const val CONVERSION_REVISION = 5L
+        private const val LIBRARY_CONVERSION_REVISION = 7L
 
         fun compatibilityBase(host: String): String? =
             KmeerSlots.module(host)?.let { "kmeer.compat.$it" }
