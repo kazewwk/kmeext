@@ -14,6 +14,9 @@ import android.graphics.drawable.DrawableWrapper
 import android.graphics.drawable.NinePatchDrawable
 import io.github.kazewwk.kmeext.render.asset.AssetTier
 
+internal data class StickerPatch(val mask: Drawable, val paddingLimit: Rect)
+internal class AuthoredBubblePatch(drawable: Drawable, val sticker: StickerPatch) : DrawableWrapper(drawable)
+
 /** C1917 draws the skin independently of the host's text layout. */
 class KmeerBubbleDrawable(artwork: Drawable, private val density: Float, private val margin: Insets) :
     DrawableWrapper(artwork) {
@@ -59,6 +62,18 @@ class KmeerBubbleDrawable(artwork: Drawable, private val density: Float, private
         drawable?.takeUnless { it.bounds.isEmpty }?.draw(canvas)
     }
 
+    private fun sticker(): StickerPatch? = (drawable?.current as? AuthoredBubblePatch)?.sticker
+        ?: (drawable as? AuthoredBubblePatch)?.sticker
+
+    fun stickerPaddingLimit(): Rect? = sticker()?.paddingLimit?.let(::Rect)
+
+    /** Draw only the author ornament, with the same NinePatch geometry as the installed skin. */
+    fun drawStickerMask(canvas: Canvas, destination: Rect = paintBounds) {
+        val mask = sticker()?.mask ?: return
+        mask.bounds = destination
+        if (!mask.bounds.isEmpty) mask.draw(canvas)
+    }
+
     /** Return the first painted pixel and the exclusive right edge of the visible body. */
     fun paintedHorizontalEdges(): IntRange? {
         horizontalEdges?.let { return it }
@@ -91,10 +106,10 @@ internal fun kmeerBubbleTier(screenWidth: Int): AssetTier = when (screenWidth) {
     else -> AssetTier.FHD
 }
 
-internal fun kmeerSolidBubble(density: Float, color: Int, coverPaintBounds: Boolean = false): NinePatchDrawable {
+internal fun kmeerSolidBubble(density: Float, color: Int): NinePatchDrawable {
     val edge = (30f * density).toInt().coerceAtLeast(1)
-    val border = if (coverPaintBounds) 0 else (7f * density).toInt()
-    val radius = ((if (coverPaintBounds) 8f else 10f) * density).toInt().coerceAtMost(edge / 2).toFloat()
+    val border = (7f * density).toInt()
+    val radius = (10f * density).toInt().coerceAtMost(edge / 2).toFloat()
     val size = edge + border * 2
     val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)

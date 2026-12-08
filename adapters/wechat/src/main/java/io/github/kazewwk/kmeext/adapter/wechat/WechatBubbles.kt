@@ -246,17 +246,7 @@ internal class WechatBubbles(
             val target = if (index == 0 || label.id == 0x7f0a65da) "text" else "reply"
             if (target in targets) recolor(label, background, spec.textColor, styler) else null
         }
-        if (guard.isNotEmpty() || align != null) protectPaintedText(row, bubble, drawable, guard, align, styler) {
-            if (drawable is KmeerBubbleDrawable) {
-                val fallback = if (theme.dark) (theme.model.color("surface")?.argb ?: opaqueBase) else background
-                if (styler.applyKmeer(bubble, binding.self, margins, solidFallback = ColorUtils.setAlphaComponent(fallback, 255))) {
-                    (bubble.background as? KmeerBubbleDrawable)?.let(::includeNativePadding)
-                    binding.installed = bubble.background
-                    diagnose("message contrast uses the Kmeer solid skin fallback")
-                    bubble.background
-                } else null
-            } else null
-        }
+        if (guard.isNotEmpty() || align != null) protectPaintedText(row, bubble, drawable, labels, guard, align, styler)
         if ("link" in targets) labels.firstOrNull()?.let { links(it, spec.linkColor, styler) }
     }
 
@@ -284,33 +274,26 @@ internal class WechatBubbles(
     }
 
     private fun protectPaintedText(
-        row: View, bubble: View, drawable: Drawable, apply: List<() -> Boolean>, align: (() -> Unit)?, styler: BubbleStyler,
-        fallback: () -> Drawable?,
+        row: View, bubble: View, drawable: Drawable, labels: List<View>, apply: List<() -> Unit>,
+        align: (() -> Unit)?, styler: BubbleStyler,
     ) {
         val observer = row.viewTreeObserver
         val location = IntArray(2)
         var previous: Rect? = null
         var previousState = 0
         var previousBackdrop = styler.bubbleBackdropStamp()
-        var current = drawable
         val listener = ViewTreeObserver.OnPreDrawListener {
-            if (bubble.background === current && bubble.isLaidOut && bubble.isShownWithin(row)) {
+            if (bubble.background === drawable && bubble.isLaidOut && bubble.isShownWithin(row)) {
+                if (styler.avoidKmeerSticker(bubble, labels)) return@OnPreDrawListener false
                 bubble.getLocationInWindow(location)
                 val bounds = Rect(location[0], location[1], location[0] + bubble.width, location[1] + bubble.height)
-                val state = current.state.contentHashCode()
+                val state = drawable.state.contentHashCode()
                 val backdrop = styler.bubbleBackdropStamp()
                 if (bounds != previous || state != previousState || backdrop != previousBackdrop) {
                     previous = bounds
                     previousState = state
                     previousBackdrop = backdrop
-                    val readable = apply.map { it() }.all { it }
-                    if (!readable && current === drawable) fallback()?.let { next ->
-                        current = next
-                        next.setBounds(0, 0, bubble.width, bubble.height)
-                        apply.forEach { it() }
-                        // Recheck after the new drawable has been drawn at its final bounds.
-                        previous = null
-                    }
+                    apply.forEach { it() }
                 }
                 align?.invoke()
             }
@@ -373,7 +356,7 @@ internal class WechatBubbles(
 
     private fun recolor(
         view: View, background: Int, preferred: StateValue<ThemeColor>?, styler: BubbleStyler,
-    ): (() -> Boolean)? {
+    ): (() -> Unit)? {
         val native = when (view) {
             is TextView -> view.currentTextColor
             else -> runCatching { view.javaClass.getMethod("getCurrentTextColor").invoke(view) as? Int }.getOrNull()
@@ -414,7 +397,6 @@ internal class WechatBubbles(
         return {
             val ink = runCatching { styler.paintedBubbleColors(view, requested, before) }.getOrNull()
             ink?.let { set(view, it.colors) }
-            ink?.readable ?: true
         }
     }
 

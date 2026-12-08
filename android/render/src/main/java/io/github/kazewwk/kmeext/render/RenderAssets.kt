@@ -11,6 +11,7 @@ import io.github.kazewwk.kmeext.render.bitmap.DecodeMath
 import io.github.kazewwk.kmeext.render.bitmap.FitMode
 import io.github.kazewwk.kmeext.render.bitmap.StackBlur
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
 /** Share within a single theme generation. Create a new instance when its assets change. */
@@ -43,8 +44,15 @@ class RenderAssets(context: Context, val source: AssetSource, private val cache:
     internal fun patch(path: String): Bitmap? =
         cache.getOrPut("$namespace/patch/$path") { loader.decodePatch(path) }
 
+    private val bubbleArtwork = ConcurrentHashMap<String, BubbleArtwork>()
+
+    internal fun bubbleArtwork(path: String, image: Bitmap, guides: NinePatchGuides): BubbleArtwork =
+        bubbleArtwork.computeIfAbsent(path) { BubbleArtwork.analyze(image, guides) }
+
     internal fun darkPatch(path: String, image: Bitmap, guides: NinePatchGuides, color: Int): Bitmap =
-        checkNotNull(cache.getOrPut("$namespace/dark-patch/$color/$path") { darkBubblePatch(image, guides, color) })
+        checkNotNull(cache.getOrPut("$namespace/dark-patch/$color/$path") {
+            darkBubblePatch(image, guides, color, bubbleArtwork(path, image, guides))
+        })
 
     internal fun bitmap(
         path: String, width: Int, height: Int, mode: FitMode, blurPx: Float, blurMode: BlurMode = BlurMode.DISPLAY,

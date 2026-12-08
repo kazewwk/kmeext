@@ -22,31 +22,19 @@ object NinePatchFactory {
     fun createKmeer(
         bitmap: Bitmap, scale: Float = 1f, insets: Rect? = null,
         recolor: ((Bitmap, NinePatchGuides) -> Bitmap)? = null,
-    ): NinePatchDrawable? = createPatch(bitmap, false, insets, true, scale, true, recolor)
+        inspect: ((Bitmap, NinePatchGuides) -> Rect?)? = null,
+    ): NinePatchDrawable? = createPatch(bitmap, false, insets, true, scale, true, recolor, inspect)
 
     private fun createPatch(
         bitmap: Bitmap, uncompiled: Boolean, insets: Rect?, autoNinePatch: Boolean,
         scale: Float, hostPadding: Boolean, recolor: ((Bitmap, NinePatchGuides) -> Bitmap)?,
+        inspect: ((Bitmap, NinePatchGuides) -> Rect?)? = null,
     ): NinePatchDrawable? {
         fun painted(original: Bitmap, chunk: ByteArray, guides: NinePatchGuides): NinePatchDrawable {
+            val crop = inspect?.invoke(original, guides)
             val image = recolor?.invoke(original, guides) ?: original
             val colors = if (image === original) chunk else buildChunk(image.width, image.height, guides)
-            val padding = if (hostPadding) Rect() else guides.padding
-            if (scale == 1f) return make(image, colors, padding)
-            val width = (image.width * scale).toInt().coerceAtLeast(1)
-            val height = (image.height * scale).toInt().coerceAtLeast(1)
-            fun scaled(divs: IntArray, limit: Int) = divs.mapIndexed { index, value ->
-                val coordinate = (value * scale).toInt()
-                if (index % 2 == 1) maxOf(coordinate, (divs[index - 1] * scale).toInt() + 1).coerceAtMost(limit)
-                else coordinate
-            }.toIntArray()
-            return try {
-                val next = NinePatchGuides(scaled(guides.xDivs, width), scaled(guides.yDivs, height), padding)
-                val scaledChunk = buildChunk(width, height, next)
-                make(Bitmap.createScaledBitmap(image, width, height, true), scaledChunk, padding)
-            } catch (_: IllegalArgumentException) {
-                make(image, colors, padding)
-            }
+            return makeScaled(image, colors, guides, if (hostPadding) Rect() else guides.padding, scale, crop)
         }
         val compiled = bitmap.ninePatchChunk
         if (compiled != null && NinePatch.isNinePatchChunk(compiled)) {
@@ -80,6 +68,35 @@ object NinePatchFactory {
         } catch (e: IllegalArgumentException) {
             RenderLog.w("Invalid NinePatch guides", e)
             null
+        }
+    }
+
+    internal fun stickerMask(image: Bitmap, guides: NinePatchGuides, scale: Float, crop: Rect?): NinePatchDrawable =
+        makeScaled(image, buildChunk(image.width, image.height, guides), guides, Rect(), scale, crop)
+
+    private fun makeScaled(
+        image: Bitmap, chunk: ByteArray, guides: NinePatchGuides, padding: Rect, scale: Float, crop: Rect?,
+    ): NinePatchDrawable {
+        if (crop != null) {
+            val cropped = Bitmap.createBitmap(image, crop.left, crop.top, crop.width(), crop.height())
+            val bounds = NinePatchGuides(guides.xDivs.map { it - crop.left }.toIntArray(),
+                guides.yDivs.map { it - crop.top }.toIntArray(), Rect())
+            return makeScaled(cropped, buildChunk(cropped.width, cropped.height, bounds), bounds, padding, scale, null)
+        }
+        if (scale == 1f) return make(image, chunk, padding)
+        val width = (image.width * scale).toInt().coerceAtLeast(1)
+        val height = (image.height * scale).toInt().coerceAtLeast(1)
+        fun scaled(divs: IntArray, limit: Int) = divs.mapIndexed { index, value ->
+            val coordinate = (value * scale).toInt()
+            if (index % 2 == 1) maxOf(coordinate, (divs[index - 1] * scale).toInt() + 1).coerceAtMost(limit)
+            else coordinate
+        }.toIntArray()
+        return try {
+            val next = NinePatchGuides(scaled(guides.xDivs, width), scaled(guides.yDivs, height), padding)
+            val scaledChunk = buildChunk(width, height, next)
+            make(Bitmap.createScaledBitmap(image, width, height, true), scaledChunk, padding)
+        } catch (_: IllegalArgumentException) {
+            make(image, chunk, padding)
         }
     }
 

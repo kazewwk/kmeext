@@ -750,7 +750,10 @@ class WindowDecorator internal constructor(
         if (mapped.spec == BackgroundSpec.None) return null
         val layer = mapped.withWallpaperDim(dim)
         val previous = scenes[key]
-        if (previous != null && previous.spec == layer && previous.overlay == overlay) return previous
+        if (previous != null && previous.spec == layer && previous.overlay == overlay) {
+            if (layer.adaptiveDarkening && key == "main") previous.view.setDarkeningList(signals.listContainer)
+            return previous
+        }
         previous?.let(::dispose)
         val new = Scene(layer, overlay)
         scenes[key] = new

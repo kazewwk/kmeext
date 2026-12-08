@@ -1,0 +1,166 @@
+package io.github.kazewwk.kmeext.engine
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Rect
+import android.view.View
+import android.widget.TextView
+import io.github.kazewwk.kmeext.render.KmeerBubbleDrawable
+import java.util.WeakHashMap
+import kotlin.math.abs
+
+/** Uses the native glyphs and fixed-corner art drawn at the current row size. */
+internal class KmeerStickerLayout(private val styles: VisualStyles) {
+    private data class Padding(val original: Rect, val added: Rect = Rect(), var measured: Rect? = null)
+    private val padding = WeakHashMap<View, Padding>()
+    private val ornament = PixelBuffer()
+    private val glyph = PixelBuffer()
+    private val backdrop = PixelBuffer()
+    private val origin = IntArray(2)
+    private val position = IntArray(2)
+
+    fun avoid(bubble: View, labels: List<View>, owner: View): Boolean {
+        val skin = bubble.background as? KmeerBubbleDrawable ?: return false
+        val limit = skin.stickerPaddingLimit() ?: return false
+        if (bubble.width <= 0 || bubble.height <= 0 || bubble.isLayoutRequested) return false
+        if (skin.bounds.width() != bubble.width || skin.bounds.height() != bubble.height) {
+            skin.setBounds(0, 0, bubble.width, bubble.height)
+        }
+        val area = skin.paintBounds.takeUnless(Rect::isEmpty) ?: return false
+        val pad = padding.getOrPut(owner) {
+            val original = Rect(owner.paddingLeft, owner.paddingTop, owner.paddingRight, owner.paddingBottom)
+            val relative = if (owner.isPaddingRelative) owner.paddingStart to owner.paddingEnd else null
+            styles.remember(owner, "kmeerStickerPadding") {
+                padding.remove(it)
+                if (relative == null) it.setPadding(original.left, original.top, original.right, original.bottom)
+                else it.setPaddingRelative(relative.first, original.top, relative.second, original.bottom)
+            }
+            Padding(original)
+        }
+        if (pad.measured == area) return false
+        pad.measured = area
+        bubble.getLocationInWindow(origin)
+        val text = labels.filter { it.isShown && it.width > 0 && it.height > 0 }.flatMap { label ->
+            label.getLocationInWindow(position)
+            glyphBounds(label).onEach { it.offset(position[0] - origin[0], position[1] - origin[1]) }
+        }
+        val maxTop = (limit.top - pad.added.top).coerceAtLeast(0)
+        val maxBottom = (limit.bottom - pad.added.bottom).coerceAtLeast(0)
+        val canGrow = (bubble.layoutParams?.height ?: -2) < 0
+        var top = 0
+        var bottom = 0
+        // A short NinePatch expands its compressed fixed corners along with the padding.
+        // Measure that growth here before asking the host for a single new layout pass.
+        while (top < maxTop || bottom < maxBottom) {
+            val grown = Rect(area)
+            if (canGrow) grown.bottom += top + bottom
+            val art = ornament.read(grown.width(), grown.height()) { canvas ->
+                canvas.translate(-grown.left.toFloat(), -grown.top.toFloat())
+                skin.drawStickerMask(canvas, grown)
+            }
+            val extra = clearance(text, grown, art, top)
+            val nextTop = minOf(maxTop, top + extra.first)
+            val nextBottom = minOf(maxBottom, bottom + extra.second)
+            if (nextTop == top && nextBottom == bottom) break
+            top = nextTop
+            bottom = nextBottom
+        }
+        if (top == 0 && bottom == 0) return false
+        pad.added.top += top
+        pad.added.bottom += bottom
+        pad.measured = null
+        owner.setPadding(pad.original.left, pad.original.top + pad.added.top,
+            pad.original.right, pad.original.bottom + pad.added.bottom)
+        return true
+    }
+
+    private fun clearance(text: List<Rect>, area: Rect, art: IntArray, shift: Int): Pair<Int, Int> {
+        var top = 0
+        var bottom = 0
+        for (line in text) {
+            val x1 = (line.left - area.left).coerceIn(0, area.width())
+            val x2 = (line.right - area.left).coerceIn(x1, area.width())
+            val y1 = line.top + shift - area.top
+            val y2 = line.bottom + shift - area.top
+            val start = y1.coerceIn(0, area.height())
+            val end = y2.coerceIn(start, area.height())
+            if (x1 == x2 || start == end) continue
+            fun hasInk(row: Int, upper: Boolean) = (x1 until x2).any { col ->
+                val pixel = art[row * area.width() + col]
+                Color.alpha(pixel) >= 96 && (if (upper) Color.red(pixel) else Color.blue(pixel)) >= 128
+            }
+            if ((start until end).any { hasInk(it, upper = true) }) {
+                val edge = (area.height() - 1 downTo start).first { hasInk(it, upper = true) } + 1
+                top = maxOf(top, edge - y1)
+            }
+            if ((start until end).any { hasInk(it, upper = false) }) {
+                val edge = (0 until end).first { hasInk(it, upper = false) }
+                bottom = maxOf(bottom, y2 - edge)
+            }
+        }
+        return top to bottom
+    }
+
+    private fun glyphBounds(view: View): List<Rect> {
+        val textView = view as? TextView
+        val layout = textView?.layout
+        val width = view.width
+        val height = view.height
+        val ink = glyph.read(width, height) { canvas ->
+            if (layout == null) {
+                view.draw(canvas)
+            } else {
+                val prior = layout.paint.color
+                try {
+                    layout.paint.color = Color.WHITE
+                    canvas.translate((textView.compoundPaddingLeft - view.scrollX).toFloat(),
+                        (textView.totalPaddingTop - view.scrollY).toFloat())
+                    layout.draw(canvas)
+                } finally {
+                    layout.paint.color = prior
+                }
+            }
+        }
+        val fill = if (layout == null) view.background?.let { drawable -> backdrop.read(width, height, drawable::draw) }
+            else null
+        val regions = ArrayList<Rect>()
+        var line: Rect? = null
+        for (y in 0 until height) {
+            var start = width
+            var end = 0
+            for (x in 0 until width) {
+                val i = y * width + x
+                if (if (fill == null) Color.alpha(ink[i]) >= 96 else differs(ink[i], fill[i])) {
+                    start = minOf(start, x)
+                    end = x + 1
+                }
+            }
+            if (start == width) {
+                line = null
+            } else if (line == null) {
+                line = Rect(start, y, end, y + 1).also { regions += it }
+            } else line.union(start, y, end, y + 1)
+        }
+        return regions
+    }
+
+    private fun differs(a: Int, b: Int): Boolean = maxOf(abs(Color.alpha(a) - Color.alpha(b)),
+        abs(Color.red(a) - Color.red(b)), abs(Color.green(a) - Color.green(b)), abs(Color.blue(a) - Color.blue(b))) > 24
+
+    private class PixelBuffer {
+        private var bitmap: Bitmap? = null
+        private var pixels = IntArray(0)
+        fun read(width: Int, height: Int, draw: (Canvas) -> Unit): IntArray {
+            val image = bitmap?.takeIf { it.width >= width && it.height >= height }
+                ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap = it }
+            image.eraseColor(Color.TRANSPARENT)
+            val canvas = Canvas(image)
+            canvas.clipRect(0, 0, width, height)
+            draw(canvas)
+            if (pixels.size < width * height) pixels = IntArray(width * height)
+            image.getPixels(pixels, 0, width, 0, 0, width, height)
+            return pixels
+        }
+    }
+}

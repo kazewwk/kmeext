@@ -195,6 +195,35 @@ class WechatScreenshotTest {
         }
     }
 
+    @Test fun r4AuthorBubbles() {
+        assumeTrue(phase() == "after-r4")
+        val directory = mikuDirectory()
+        val theme = bundle(directory.fileName.toString(), "miku-r4-bubbles", directory,
+            lab = KmeerLab(fade = KmeerLab.Fade(chatTop = 0, chatBottom = 0), bubbleMargin = KmeerLab.BubbleMargin(0, 0, 0, 0)))
+        for (dark in listOf(false, true)) scene("chat", dark, geometryChat = true) { scene, window, decor ->
+            val file = requireNotNull(scene.fileSize).parent as View
+            val nativeCard = file.background
+            window.publish(theme)
+            snapshot(decor, "chat-miku-${mode(dark)}", r4 = true)
+            assertSame(nativeCard, file.background)
+            assertEquals(listOf("好", "嗯"), scene.messageLabels.take(2).map { it.sampleText })
+            assertTrue(scene.messageLabels.any { (it.lines?.lineCount ?: 0) >= 4 })
+            WechatR4Assertions.assertStickerClearance(scene, dark)
+            assertEquals(setOf(false, true), WechatChatRenderCheck.bubbles(scene, decor, checkContrast = true))
+        }
+    }
+
+    @Test fun r4SakuraDark() {
+        assumeTrue(phase() == "after-r4")
+        val theme = bundle("kmeext.sub.sakura", "sakura-r4-dark",
+            lab = KmeerLab(fade = KmeerLab.Fade(chatTop = 0, chatBottom = 0)))
+        scene("chat", dark = true, geometryChat = true) { scene, window, decor ->
+            window.publish(theme)
+            snapshot(decor, "chat-sakura-dark", r4 = true)
+            WechatChatRenderCheck.bubbles(scene, decor, checkContrast = true)
+        }
+    }
+
     @Test fun r3BubbleGeometry() {
         val phase = phase()
         assumeTrue(phase == "after-r3")
@@ -208,7 +237,7 @@ class WechatScreenshotTest {
             val file = requireNotNull(scene.fileSize).parent as View
             val nativeCard = file.background
             val originalHeights = scene.messageLabels.take(2).map { (it.parent as View).height }
-            val coordinates = mutableListOf<List<Rect>>()
+            val coordinates = mutableListOf<List<IntRange>>()
             for ((margin, selected) in themes) {
                 window.publish(selected)
                 val tag = if (margin > 0) "plus-$margin" else if (margin < 0) "minus-${-margin}" else "zero"
@@ -221,17 +250,18 @@ class WechatScreenshotTest {
                     val bubble = label.parent as View
                     val expected = requireNotNull(label.lines).height + bubble.paddingTop + bubble.paddingBottom
                     assertTrue(kotlin.math.abs(bubble.height - expected) <= scene.dp(1))
-                    assertTrue(kotlin.math.abs(bubble.height - originalHeights[i]) <= scene.dp(1))
+                    val limit = (bubble.background as? io.github.kazewwk.kmeext.render.KmeerBubbleDrawable)
+                        ?.stickerPaddingLimit() ?: Rect()
+                    assertTrue(bubble.height - originalHeights[i] in 0..(limit.top + limit.bottom + scene.dp(1)))
                     assertEquals(bubble.paddingLeft, bubble.paddingRight)
                 }
                 coordinates += labels.map { label ->
                     val at = IntArray(2).also(label::getLocationInWindow)
-                    Rect(at[0] + label.paddingLeft, at[1] + label.paddingTop,
-                        at[0] + label.width - label.paddingRight, at[1] + label.height - label.paddingBottom)
+                    at[0] + label.paddingLeft until at[0] + label.width - label.paddingRight
                 }
                 assertEquals(setOf(false, true), WechatChatRenderCheck.bubbles(scene, decor, checkContrast = true))
             }
-            assertEquals("Lab margins moved the message text", 1, coordinates.distinct().size)
+            assertEquals("Lab margins changed horizontal message geometry", 1, coordinates.distinct().size)
         }
     }
 

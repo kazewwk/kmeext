@@ -32,10 +32,13 @@ import kotlin.math.roundToInt
 class BubbleStyler internal constructor(
     private val styles: VisualStyles, private val theme: ThemeModel, private val dark: Boolean = false,
 ) {
+    private val stickerLayout = KmeerStickerLayout(styles)
+
     // Both adapters use the same compiled NinePatch and preserve its foreground art.
     private fun withDarkPatch(spec: BubbleSpec): BubbleSpec {
-        if (!dark || !theme.usesKmeerWechatLayout()) return spec
-        val tone = theme.color("surface")?.argb ?: 0xff242934.toInt()
+        if (!dark) return spec
+        val hue = theme.color("primary") ?: theme.color("surface") ?: theme.color("accent") ?: ThemeColor(0xff242934.toInt())
+        val tone = ColorContrast.withHsl(hue, .18, .16).argb or 0xff000000.toInt()
         fun shade(fill: BubbleFill?) =
             if (fill is BubbleFill.Patch) fill.copy(darkBody = tone) else fill
         return spec.copy(fill = checkNotNull(shade(spec.fill)), pressed = shade(spec.pressed))
@@ -78,15 +81,13 @@ class BubbleStyler internal constructor(
 
     /** Shared entry point for a Kmeer skin drawn inside the host's existing message layout. */
     fun applyKmeer(
-        view: View, self: Boolean, margins: Insets, solidFallback: Int? = null, usePressed: Boolean = false,
+        view: View, self: Boolean, margins: Insets, usePressed: Boolean = false,
     ): Boolean {
         val set = theme.components.bubble ?: return false
         val skin = (if (self) set.self else set.peer) ?: return false
         val budget = styles.budget ?: return false
         val spec = styles.mapper.bubble(skin, budget) ?: return false
-        val fill = solidFallback?.let { BubbleFill.Color(it, coverPaintBounds = true) } ?: spec.fill
-        val pressed = spec.pressed.takeIf { usePressed && solidFallback == null }
-        val mapped = withDarkPatch(spec.copy(fill = fill, pressed = pressed, kmeerMargin = styles.mapper.insets(margins)))
+        val mapped = withDarkPatch(spec.copy(pressed = spec.pressed.takeIf { usePressed }, kmeerMargin = styles.mapper.insets(margins)))
         return styles.bubble(view, mapped, imageDim = skin.imageDim, preserveHostPadding = true)
     }
 
@@ -131,6 +132,10 @@ class BubbleStyler internal constructor(
             }
         }
     }
+
+    /** Call after layout, before sampling the text backdrop. True requests another layout pass. */
+    fun avoidKmeerSticker(bubble: View, labels: List<View>, paddingOwner: View = bubble): Boolean =
+        stickerLayout.avoid(bubble, labels, paddingOwner)
 
     fun paintedBubbleColors(view: View, requested: StateValue<ThemeColor>, original: ColorStateList) =
         styles.bubbleColors(view, requested, original)

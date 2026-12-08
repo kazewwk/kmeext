@@ -43,20 +43,6 @@ class KmeerBubbleGeometryTest {
         bitmap.recycle()
     }
 
-    @Test fun solidContrastFallbackSupportsTheTextAtThePaintBounds() {
-        val patch = kmeerSolidBubble(2f, Color.RED, coverPaintBounds = true)
-        val bitmap = Bitmap.createBitmap(100, 40, Bitmap.Config.ARGB_8888)
-        try {
-            patch.setBounds(0, 0, 100, 40)
-            patch.draw(Canvas(bitmap))
-            assertEquals(Color.RED, bitmap.getPixel(50, 0))
-            assertEquals(Color.RED, bitmap.getPixel(50, 39))
-            assertFalse(patch.getPadding(Rect()))
-        } finally {
-            bitmap.recycle()
-        }
-    }
-
     @Test fun densityUsesTheKmeerWidthRanges() {
         assertEquals(AssetTier.HD, kmeerBubbleTier(720))
         assertEquals(AssetTier.HD, kmeerBubbleTier(800))

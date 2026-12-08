@@ -21,7 +21,7 @@ sealed interface BubbleFill {
         val asset: AssetRef, val insetsPx: Rect? = null, val uncompiled: Boolean? = null,
         val autoNinePatch: Boolean = false, val darkBody: Int? = null,
     ) : BubbleFill
-    data class Color(val color: Int, val coverPaintBounds: Boolean = false) : BubbleFill
+    data class Color(val color: Int) : BubbleFill
     data class Gradient(val spec: BackgroundSpec.Gradient) : BubbleFill
     data class Glass(val material: MaterialSpec) : BubbleFill
 }
@@ -54,7 +54,7 @@ class BubbleDrawableFactory(private val assets: RenderAssets) {
                     colorFilter = LightingColorFilter(Color.rgb(channel, channel, channel), 0)
                 }
             }
-            is BubbleFill.Color -> if (margins != null) kmeerSolidBubble(density, fill.color, fill.coverPaintBounds)
+            is BubbleFill.Color -> if (margins != null) kmeerSolidBubble(density, fill.color)
                 else GradientDrawable().apply { setColor(fill.color); cornerRadius = spec.radiusDp * density }
             is BubbleFill.Gradient -> GradientBubble(fill.spec, spec.radiusDp * density)
             is BubbleFill.Glass -> GlassDrawable(target, wallpaper, fill.material, tier, CornerRadii(spec.radiusDp)).also { glass.add(it) }
@@ -85,7 +85,22 @@ class BubbleDrawableFactory(private val assets: RenderAssets) {
                     AssetTier.FHD -> .75f
                     AssetTier.QHD -> 1f
                 } else 1f
-                NinePatchFactory.createKmeer(bitmap, scale, fill.insetsPx, recolor)
+                var sticker: StickerPatch? = null
+                val drawable = NinePatchFactory.createKmeer(bitmap, scale, fill.insetsPx, recolor) { image, guides ->
+                    val authored = assets.bubbleArtwork(path, image, guides)
+                    val crop = authored.transparentCrop
+                    authored.stickerMask?.let { mask ->
+                        val rendered = NinePatchFactory.stickerMask(mask, guides, scale, crop)
+                        val densityScale = rendered.intrinsicWidth.toFloat() / (crop?.width() ?: image.width)
+                        val padding = guides.padding
+                        sticker = StickerPatch(rendered, Rect((padding.left * densityScale).roundToInt(),
+                            (padding.top * densityScale).roundToInt(), (padding.right * densityScale).roundToInt(),
+                            (padding.bottom * densityScale).roundToInt()))
+                    }
+                    crop
+                }
+                val decoration = sticker
+                if (drawable != null && decoration != null) AuthoredBubblePatch(drawable, decoration) else drawable
             }
         }
     }
