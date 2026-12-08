@@ -4,6 +4,10 @@ package io.github.kazewwk.kmeext.adapter.qq
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PorterDuff
@@ -23,6 +27,9 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.kazewwk.kmeext.render.NinePatchFactory
+import io.github.kazewwk.kmeext.render.NinePatchGuides
+import io.github.kazewwk.kmeext.render.bitmap.StackBlur
+import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.ResolvedTheme
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Alignment
@@ -46,6 +53,7 @@ internal class KmeerRenderReference(
     private val view: ThemeView,
     private val page: QqRenderFixture,
     private val original: KmeerReferenceAssets.Source?,
+    private val lab: KmeerLab = KmeerLab(),
 ) {
     private val model = view.model
     private val density = page.activity.resources.displayMetrics.density
@@ -73,17 +81,30 @@ internal class KmeerRenderReference(
                 .forEach { it.setTextColor(0xff202124.toInt()) }
         }
         if (screen != "drawer" && page.tab.parent != null) homeBottom()
-        val backdrop = model.surface(key).background
-            ?: model.surface("main").background.takeIf { key in setOf("contacts", "discover") }
+        val surface = model.surface(key)
+        val regular = surface.background ?: model.surface("main").background.takeIf { key in setOf("contacts", "discover") }
+        val secret = surface.special.firstOrNull()?.background
+        val entered = page.editor?.text?.toString().orEmpty()
+        val keys = lab.egg?.keywords.orEmpty().flatMap { it.split('/') }.filter(String::isNotEmpty)
+            .ifEmpty { original?.setting("chat_sp_bg_key").orEmpty().split('/').filter(String::isNotEmpty) }
+            .ifEmpty { KmeerLab.DEFAULT_EGG_KEYWORDS }
+        val egg = key == "chat" && lab.egg?.enabled != false && keys.any { entered.contains(it) }
+        val useSecret = key == "chat" && secret != null && ((lab.egg?.reverse == true) xor egg)
+        val backdrop = if (useSecret) secret else regular
         val keyPrefix = when (key) {
             "main" -> "home"
             "chat" -> "chat"
             "drawer" -> "side"
             else -> null
         }
-        val media = if (keyPrefix != null && !hasVideo(backdrop)) rawWall("${keyPrefix}_main_bg_1", backdrop) else null
-        val child = media ?: wall(backdrop) ?: return
+        val media = if (keyPrefix != null && !hasVideo(backdrop)) rawWall(
+            if (useSecret) "chat_main_bg_sp" else "${keyPrefix}_main_bg_1", backdrop,
+        ) else null
+        val child = if (key == "chat" && lab.display?.chatBackground == false) {
+            View(page.activity).apply { setBackgroundColor(Color.WHITE) }
+        } else media ?: wall(backdrop) ?: return
         page.root.addView(child, 0, FrameLayout.LayoutParams(-1, -1))
+        if (key == "chat") chatCards()
     }
 
     private fun home() {
@@ -243,7 +264,9 @@ internal class KmeerRenderReference(
         }?.forEach { it.background = null }
         (page.title?.parent as? View)?.background = rawDrawable("chat_titlebar_bg")
             ?: drawable(model.components.titleBar?.background)
-        model.components.chatTitle?.textColor?.normal?.argb?.let { page.title?.setTextColor(it) }
+        val titleInk = original?.setting("chat_title_text_color")?.let { runCatching { Color.parseColor(it) }.getOrNull() }
+            ?: 0xff666666.toInt()
+        page.title?.setTextColor(titleInk)
         val input = model.components.inputBar
         page.composer?.background = drawable(input?.background)
         val editor = page.editor
@@ -278,29 +301,162 @@ internal class KmeerRenderReference(
                 send.setTextColor(android.graphics.Color.TRANSPARENT)
             }
         }
+        val module = model.layout["chat"]?.kmeerModule ?: model.layout["main"]?.kmeerModule
+        val pair = original?.let { it.hasSampleBubble("bubble") && it.hasSampleBubble("bubble_my") } == true
+        val scale = when (page.activity.resources.displayMetrics.widthPixels) {
+            in 720..800 -> .5f
+            in 1440..2400 -> 1f
+            else -> .75f
+        }
+        val autoPatch = original?.setting("auto_9_patch")?.let { it.isNotEmpty() && it != "0" } == true
         for (row in page.messages) {
-            if (row.member) continue
-            val spec = if (row.self) model.components.bubble?.self else model.components.bubble?.peer
-            if (spec == null) continue
-            val keyName = if (row.self) "bubble_my" else "bubble"
-            val color = original?.setting(keyName)?.let { runCatching { android.graphics.Color.parseColor(it) }.getOrNull() }
-            val artwork = if (color != null) page.rounded(color, 20)
-                else rawDrawable(keyName) ?: bitmap(spec.imageFor(VisualState.NORMAL))?.let(::bitmapDrawable)
-                    ?: drawable(spec.background, spec.radius ?: 16f)
-            val padding = android.graphics.Rect()
-            val inset = spec.drawableInset
-            val background = if (artwork != null && inset != null) {
-                InsetDrawable(artwork, (inset.left * density).toInt(), (inset.top * density).toInt(),
-                    (inset.right * density).toInt(), (inset.bottom * density).toInt())
-            } else artwork
-            if (artwork?.getPadding(padding) == true && padding != android.graphics.Rect()) {
-                background?.getPadding(padding)
-            } else {
-                padding.set(row.bubble.paddingLeft, row.bubble.paddingTop, row.bubble.paddingRight, row.bubble.paddingBottom)
+            if (if (row.self) lab.chat?.hideSelfAvatar == true else lab.chat?.hidePeerAvatar == true) {
+                row.avatarSlot?.apply {
+                    alpha = 0f
+                    visibility = View.GONE
+                }
             }
-            row.bubble.background = background
-            row.bubble.setPadding(padding.left, padding.top, padding.right, padding.bottom)
-            spec.textColor?.normal?.argb?.let(row.text::setTextColor)
+            if (row.member || !row.nativeSkin) continue
+            val spec = if (row.self) model.components.bubble?.self else model.components.bubble?.peer
+            val keyName = if (row.self) "bubble_my" else "bubble"
+            val color = original?.setting(keyName)?.takeIf { pair }?.let { runCatching { Color.parseColor(it) }.getOrNull() }
+            val image = if (autoPatch) original?.image(keyName, preferred = "qhd", baseOnly = !pair)
+                else original?.image(keyName, baseOnly = !pair)
+            val artwork = if (color != null) referenceSolid(color)
+                else image?.let { NinePatchFactory.createKmeer(it, if (autoPatch) scale else 1f) }
+                    ?: referenceSolid(if (module == "ocha") 0xefffffff.toInt() else 0xe6ffebeb.toInt())
+            val margin = lab.bubbleMargin
+            fun edge(labValue: Int?, edge: String) = (labValue ?: original?.setting("bubble_margin_$edge")
+                ?.toIntOrNull()?.takeIf { it in -5..5 } ?: 3).coerceIn(-5, 5)
+            val bounds = Rect(edge(margin?.left, "left"), edge(margin?.top, "top"),
+                edge(margin?.right, "right"), edge(margin?.bottom, "bottom"))
+            val bubble = row.bubble
+            val horizontal = if (row.self) bubble.paddingLeft else bubble.paddingRight
+            val top = bubble.paddingTop
+            val bottom = bubble.paddingBottom
+            bubble.background = ReferenceBubble(artwork, bounds)
+            bubble.setPadding(horizontal, top, horizontal, bottom)
+            val fallback = when (module) {
+                "scarlet" -> Color.WHITE
+                "breeze", "rrine" -> 0xe6444444.toInt()
+                else -> 0xe6666666.toInt()
+            }
+            row.text.setTextColor(spec?.textColor?.normal?.argb ?: fallback)
+        }
+        page.chatViewport?.let { list ->
+            list.setPadding(list.paddingLeft, list.paddingTop + page.dp(20),
+                list.paddingRight, list.paddingBottom + page.dp(10))
+            list.clipToPadding = false
+            (list as? androidx.recyclerview.widget.RecyclerView)?.let { viewport ->
+                val top = lab.fade?.chatTop ?: original?.setting("fad_chat_top")?.toIntOrNull() ?: 160
+                val bottom = lab.fade?.chatBottom ?: original?.setting("fad_chat_bottom")?.toIntOrNull() ?: 120
+                viewport.drawing = { canvas, draw -> drawChatFade(canvas, viewport, top, bottom, draw) }
+            }
+        }
+        page.systemTip?.let { label ->
+            val ink = original?.setting("nick_text_color")?.let {
+                runCatching { Color.parseColor(it) }.getOrNull()
+            } ?: 0xe6666666.toInt()
+            label.setTextColor(ink)
+            val params = label.layoutParams as? ViewGroup.MarginLayoutParams
+            if (params != null) {
+                params.leftMargin += page.dp(20)
+                params.rightMargin += page.dp(20)
+                label.layoutParams = params
+            }
+        }
+        page.editor?.let { editor ->
+            editor.hint = lab.chat?.inputHint?.takeIf(String::isNotEmpty)
+                ?: original?.setting("chat_edit_hint_text") ?: "请输入消息内容…"
+            editor.setTextColor(original?.setting("chat_edit_text_color")?.let {
+                runCatching { Color.parseColor(it) }.getOrNull()
+            } ?: 0xff444444.toInt())
+            editor.setHintTextColor(original?.setting("chat_edit_hint_text_color")?.let {
+                runCatching { Color.parseColor(it) }.getOrNull()
+            } ?: 0x88444444.toInt())
+            editor.highlightColor = 0x66f57882
+        }
+        if (lab.display?.cameraEntry == false) page.shortcuts?.tree()?.firstOrNull {
+            it.contentDescription == "拍摄"
+        }?.let { (it.parent as? View)?.visibility = View.INVISIBLE }
+    }
+
+    private fun drawChatFade(canvas: Canvas, viewport: View, top: Int, bottom: Int, draw: () -> Unit) {
+        val width = viewport.width.toFloat()
+        val height = viewport.height.toFloat()
+        if (width <= 0f || height <= 0f) {
+            draw()
+            return
+        }
+        val mask = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
+        val layer = canvas.saveLayer(0f, 0f, width, height, null)
+        draw()
+        if (top > 0) {
+            mask.shader = LinearGradient(0f, 0f, 0f, top.toFloat(), Color.TRANSPARENT, Color.WHITE, Shader.TileMode.CLAMP)
+            canvas.drawRect(0f, 0f, width, height, mask)
+        }
+        if (bottom > 0) {
+            mask.shader = LinearGradient(0f, height - bottom, 0f, height, Color.WHITE, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            canvas.drawRect(0f, 0f, width, height, mask)
+        }
+        canvas.restoreToCount(layer)
+    }
+
+    private fun referenceSolid(color: Int): Drawable {
+        val size = (30f * density).toInt()
+        val padding = (7f * density).toInt()
+        val radius = (10f * density).toInt().toFloat()
+        val edge = size + padding * 2
+        val bitmap = Bitmap.createBitmap(edge, edge, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.translate(padding.toFloat(), padding.toFloat())
+        val last = size.toFloat()
+        val path = android.graphics.Path().apply {
+            moveTo(radius, 0f)
+            lineTo(last - radius, 0f)
+            quadTo(last, 0f, last, radius)
+            lineTo(last, last - radius)
+            quadTo(last, last, last - radius, last)
+            lineTo(radius, last)
+            quadTo(0f, last, 0f, last - radius)
+            lineTo(0f, radius)
+            quadTo(0f, 0f, radius, 0f)
+            close()
+        }
+        canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color })
+        val start = (edge - 10) / 2
+        val divisions = intArrayOf(start, start + 10)
+        val chunk = NinePatchFactory.buildChunk(edge, edge, NinePatchGuides(divisions, divisions, Rect()))
+        return android.graphics.drawable.NinePatchDrawable(null, bitmap, chunk, Rect(), null)
+    }
+
+    private inner class ReferenceBubble(private val art: Drawable, private val margins: Rect) : Drawable() {
+        override fun draw(canvas: Canvas) {
+            fun dp(value: Float) = (value * density).toInt()
+            art.setBounds(bounds.left + dp(margins.left.toFloat()) - dp(.5f),
+                bounds.top + dp(margins.top.toFloat()) + dp(1.6f),
+                bounds.right - dp(margins.right.toFloat()) + dp(.5f),
+                bounds.bottom - dp(margins.bottom.toFloat()) - dp(1.6f))
+            art.draw(canvas)
+        }
+
+        override fun setAlpha(alpha: Int) {}
+        override fun setColorFilter(colorFilter: ColorFilter?) {}
+        @Deprecated("Translucent drawable")
+        override fun getOpacity() = PixelFormat.TRANSLUCENT
+    }
+
+    private fun chatCards() {
+        val module = model.layout["chat"]?.kmeerModule ?: model.layout["main"]?.kmeerModule
+        for ((index, name) in listOf("chat_card_bg", "chat_card_fg").withIndex()) {
+            val art = rawDrawable(name) ?: continue
+            val top = if (index == 1 && module in setOf("amai", "rrine")) 66 else 0
+            val horizontal = when (module) { "amai" -> 5; "ocha" -> 17; "breeze" -> 7; else -> 0 }
+            val bottom = when (module) { "amai" -> 5; "ocha" -> 60; "breeze" -> 70; else -> 0 }
+            val config = FrameLayout.LayoutParams(-1, -1).apply {
+                setMargins(page.dp(horizontal), page.dp(top), page.dp(horizontal), page.dp(bottom))
+            }
+            page.root.addView(View(page.activity).apply { background = art }, minOf(index + 1, page.root.childCount), config)
         }
     }
 
@@ -309,7 +465,10 @@ internal class KmeerRenderReference(
 
     private fun rawWall(key: String, backup: Background?): View? {
         val source = original ?: return null
-        val bitmap = source.image(key) ?: return null
+        val image = source.image(key) ?: return null
+        val blur = key.startsWith("chat_") && (lab.blur?.chat ?: (source.setting("blur_bg_chat") == "1"))
+        val bitmap = if (blur) Bitmap.createScaledBitmap(image, maxOf(1, image.width / 8), maxOf(1, image.height / 8), true)
+            .copy(Bitmap.Config.ARGB_8888, true).also { StackBlur().blurKmeer(it) } else image
         val layer = ((backup as? Background.Layers)?.layers?.firstOrNull() ?: backup) as? Background.Image
         val mode = source.setting("$key.mode")?.toIntOrNull()
         return when (mode) {

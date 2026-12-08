@@ -41,6 +41,7 @@ internal class QqBubbles(private val runtime: QqRuntime) {
     private val memberVoice = WeakHashMap<View, Boolean>()
     private val formatted = WeakHashMap<View, Rendered>()
     private val typing = WeakHashMap<View, Boolean>()
+    private val systemMargins = WeakHashMap<View, ViewGroup.MarginLayoutParams>()
     private val voiceSide = WeakHashMap<View, Boolean>()
 
     fun install() {
@@ -141,7 +142,15 @@ internal class QqBubbles(private val runtime: QqRuntime) {
             val text = value as? SpannableString ?: return@HookCallbacks value
             val input = call.args.getOrNull(5) as? TextView ?: return@HookCallbacks value
             val theme = runtime.theme(input.context) ?: return@HookCallbacks value
-            recolorMention(text) { theme.qqMentionColor(it) ?: it }
+            val activity = input.context.activity()
+            recolorMention(text) { original ->
+                val target = theme.qqMentionColor(original) ?: return@recolorMention original
+                var readable = target
+                if (activity != null) ctx.style(activity, Feature.COMPONENTS) {
+                    readable = it.bubble.readableColor(input, target, original)
+                }
+                readable
+            }
         }))
         val messageText = "${QqFinders.NT}.aio.widget.AIOMsgTextView"
         runtime.hook(runtime.named(messageText, "setText", CharSequence::class.java, TextView.BufferType::class.java),
@@ -209,7 +218,9 @@ internal class QqBubbles(private val runtime: QqRuntime) {
         val views = root.tree().toList()
         val bubble = views.firstOrNull { it.javaClass.simpleName == "BubbleLayoutCompatPress" }
         val message = views.filterIsInstance<TextView>().firstOrNull { it.javaClass.simpleName == "AIOMsgTextView" }
-        val reply = views.filterIsInstance<TextView>().firstOrNull { it.idName()?.contains("reply") == true }
+        val reply = views.filterIsInstance<TextView>().firstOrNull {
+            it.idName()?.contains("reply") == true || it.javaClass.simpleName.contains("ReplyTextView")
+        }
         if (bubble != null) applyBubble(activity, root, bubble, self, message, reply)
         val nickname = views.filterIsInstance<TextView>().firstOrNull { it.javaClass.simpleName == "AIONickTextView" }
         val extra = views.filterIsInstance<TextView>().firstOrNull { it.idName()?.let { id -> "level" in id || "honor" in id } == true }
@@ -333,16 +344,18 @@ internal class QqBubbles(private val runtime: QqRuntime) {
             styler.text(label, style?.nickname ?: kmeerNickname)
             styler.linkSpans(label, style?.linkColor?.normal?.argb ?: 0xfff57882.toInt())
             val params = view.layoutParams as? ViewGroup.MarginLayoutParams ?: return@style
+            if (systemMargins[view] === params) return@style
             val original = Rect(params.leftMargin, params.topMargin, params.rightMargin, params.bottomMargin)
             val inset = (20f * view.resources.displayMetrics.density).toInt()
-            if (params.leftMargin == inset && params.rightMargin == inset) return@style
+            systemMargins[view] = params
             styler.onVisualRestore(view, "qq:grayTipMargins") {
+                systemMargins.remove(it)
                 if (it.layoutParams === params) {
                     params.setMargins(original.left, original.top, original.right, original.bottom)
                     it.layoutParams = params
                 }
             }
-            params.setMargins(inset, original.top, inset, original.bottom)
+            params.setMargins(original.left + inset, original.top, original.right + inset, original.bottom)
             view.layoutParams = params
         }
     }

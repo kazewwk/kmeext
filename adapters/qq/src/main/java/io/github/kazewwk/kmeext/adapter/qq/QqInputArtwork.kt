@@ -20,6 +20,8 @@ import io.github.kazewwk.kmeext.engine.WindowStylers
 import io.github.kazewwk.kmeext.render.StateDrawableFactory
 import io.github.kazewwk.kmeext.render.VisualStates
 import io.github.kazewwk.kmeext.theme.model.Background
+import io.github.kazewwk.kmeext.theme.model.ColorContrast
+import io.github.kazewwk.kmeext.theme.model.ThemeColor
 import io.github.kazewwk.kmeext.theme.model.IconSpec
 import io.github.kazewwk.kmeext.theme.model.Tint
 import io.github.kazewwk.kmeext.theme.model.VisualState
@@ -29,6 +31,7 @@ import kotlin.math.roundToInt
 internal class QqInputArtwork(private val runtime: QqRuntime) {
     private val images = QqDrawableOverrides()
     private val defaults = mutableMapOf<Pair<String, String>, Bitmap?>()
+    private val iconTile by lazy { Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888) }
     private val shortcuts = mapOf(
         "input.voice" to "yy", "input.album" to "xc", "input.camera" to "xj",
         "input.redPacket" to "hb", "input.emoji" to "bq", "input.more" to "gd",
@@ -58,7 +61,7 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
                 val artwork = if (legacyFlowerStrip || themeIcon == null) {
                     module?.let { builtIn(view, it, key) } ?: themeIcon
                 } else themeIcon
-                if (artwork == null) return@mapNotNull null
+                if (artwork == null || module != null && !readableIcon(view, artwork, styler)) return@mapNotNull null
                 val bounds = nativeGlyphBounds(view)
                 Triple(view, artwork, minOf(bounds.width(), bounds.height()).takeIf { it > 0 }
                     ?: minOf(view.width, view.height))
@@ -89,6 +92,7 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
         val contentDescription = send.contentDescription
         val density = send.resources.displayMetrics.density
         val kmeer = runtime.theme(send.context)?.model?.layout?.get("main")?.kmeerModule
+        if (kmeer != null && !readableIcon(send, artwork, styler)) return
         val padding = if (kmeer == "hana") 0 else (density * 3).roundToInt()
         val graphic = QqGlyphDrawable(artwork, 0, padding, square = kmeer == "hana")
         styler.backgroundDrawable(send, graphic)
@@ -135,6 +139,30 @@ internal class QqInputArtwork(private val runtime: QqRuntime) {
         styler.layerOnBackground(row, InsetDrawable(artwork, capsule.left, capsule.top,
             row.width - capsule.right, row.height - capsule.bottom))
         styler.background(editor, Background.None)
+    }
+
+    private fun readableIcon(view: View, drawable: Drawable, styler: WindowStylers): Boolean {
+        val background = styler.paintedColor(view)
+        val originalBounds = drawable.copyBounds()
+        val originalState = drawable.state
+        iconTile.eraseColor(Color.TRANSPARENT)
+        try {
+            drawable.state = view.drawableState
+            drawable.setBounds(0, 0, iconTile.width, iconTile.height)
+            drawable.draw(Canvas(iconTile))
+        } finally {
+            drawable.bounds = originalBounds
+            drawable.state = originalState
+        }
+        var painted = 0
+        var readable = 0
+        for (y in 0 until iconTile.height) for (x in 0 until iconTile.width) {
+            val ink = ThemeColor(iconTile.getPixel(x, y))
+            if (ink.alpha < 128) continue
+            painted++
+            if (ColorContrast.ratio(ink, background) >= 3.0) readable++
+        }
+        return painted > 0 && readable * 2 >= painted
     }
 
     private fun builtIn(view: View, module: String, key: String): Drawable? {

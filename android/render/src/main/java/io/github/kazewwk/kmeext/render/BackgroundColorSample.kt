@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
+import android.view.View
 import java.util.WeakHashMap
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -87,6 +88,9 @@ class BackgroundColorSample {
             if (original.isEmpty) drawable.bounds = original
         }
     }
+
+    fun view(view: View, region: RectF): Int? =
+        if (region.isEmpty || view.width <= 0 || view.height <= 0) null else sample(region, view::draw)
 
     fun scene(scene: BackgroundLayerView, region: RectF): Int? {
         if (scene.width == 0 || scene.height == 0 || scene.alpha == 0f || region.isEmpty) return null

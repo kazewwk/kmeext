@@ -188,6 +188,8 @@ class WindowStylers internal constructor(
     fun readableIconTint(view: android.widget.ImageView, colors: io.github.kazewwk.kmeext.theme.model.StateValue<io.github.kazewwk.kmeext.theme.model.ThemeColor>) =
         visuals.readableIconTint(view, colors)
 
+    fun paintedColor(view: View) = visuals.paintedColor(view)
+
     fun onVisualRestore(view: View, key: String, action: (View) -> Unit) =
         visuals.remember(view, key, action)
 
@@ -467,7 +469,11 @@ class WindowDecorator internal constructor(
         }
 
         val backdrop = { specialScene?.view ?: activeScene?.view }
-        val visual = VisualStyles(renderAssets, mapper, backdrop, { safe.failed(Feature.GLASS.key, it) })
+        val kmeerQqChat = !wechat && page.key == "chat" &&
+            (model.layout["chat"]?.kmeerModule ?: model.layout["main"]?.kmeerModule) != null
+        val visual = VisualStyles(renderAssets, mapper, backdrop, { safe.failed(Feature.GLASS.key, it) }) {
+            back.takeIf { kmeerQqChat && mode != TransparencyController.Mode.OVERLAY }
+        }
         styles = visual
         visual.budget = gatedBudget()
         stylers = WindowStylers(BubbleStyler(visual, model), AvatarStyler(io.github.kazewwk.kmeext.render.AvatarStyler(renderAssets),
@@ -608,7 +614,9 @@ class WindowDecorator internal constructor(
         for ((layer, specs) in next) {
             if (specs == decorationSpecs[layer]) continue
             val view = decorations[layer]?.also { it.setDecorations(specs) }
-                ?: DecorationLayerView(activity, renderAssets).also {
+                ?: DecorationLayerView(activity, renderAssets) {
+                    if (!wechat && page.key == "chat" && layer == ParticleLayer.BACK) styles?.refreshTextContrast()
+                }.also {
                     it.setDecorations(specs)
                     (if (layer == ParticleLayer.FRONT) front else back).addView(it, full())
                     decorations[layer] = it
@@ -878,6 +886,10 @@ class WindowDecorator internal constructor(
             }
         }
         updateVisibility()
+        val current = styles
+        delay(820) {
+            if (styles === current) current?.refreshTextContrast()
+        }
     }
 
     fun message(text: CharSequence, received: Boolean): Boolean =

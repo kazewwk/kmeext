@@ -29,7 +29,11 @@ data class DecorationSpec(
 )
 
 /** The engine places this View behind or in front of its content according to the decoration slot. */
-class DecorationLayerView(context: Context, private val assets: RenderAssets) : VisualView(context) {
+class DecorationLayerView(
+    context: Context,
+    private val assets: RenderAssets,
+    private val onPictureReady: () -> Unit = {},
+) : VisualView(context) {
     private var layers = emptyList<Decoration>()
     private var visibleByHost = true
     private var progress = 0f
@@ -148,6 +152,7 @@ class DecorationLayerView(context: Context, private val assets: RenderAssets) : 
                         }
                     } else null
                     invalidate()
+                    onPictureReady()
                 }
             }
         }

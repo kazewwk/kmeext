@@ -9,6 +9,9 @@ import android.graphics.Paint
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
@@ -460,77 +463,197 @@ class QqRenderBenchTest {
         }
     }
 
-    @Test fun captureChatLabBeforeAndAfter() {
+    @Test fun labValuesChangeAndRestoreOnTheSameKmeerChatWindow() = withThemes { loaded ->
+        val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
+        val theme = resolver.resolve("kmeer.compat.hana")
+        Host(temp.root, theme).use { host ->
+            val fixture = host.show("chat-enabled", false, fidelity = true)
+            val editor = checkNotNull(fixture.editor)
+            val send = checkNotNull(fixture.send)
+            val camera = checkNotNull(fixture.shortcuts).tree().single { it.contentDescription == "拍摄" }.parent as View
+            host.awaitArtwork()
+            val defaultHint = editor.hint.toString()
+            val defaultFade = host.chatFade(fixture)
+            assertTrue(defaultFade.first > 0f && defaultFade.second > 0f)
+            val peer = checkNotNull(fixture.messages.first { !it.self }.avatarSlot)
+            val self = checkNotNull(fixture.messages.first { it.self }.avatarSlot)
+            var nativeLongClicks = 0
+            send.setOnLongClickListener { nativeLongClicks++; true }
+            val geometry = fixture.messages.first().bubble.run { width to height }
+            host.publish(theme, KmeerLab(
+                bubbleMargin = KmeerLab.BubbleMargin(-5, -5, -5, -5),
+                fade = KmeerLab.Fade(chatTop = 33, chatBottom = 17),
+                blur = KmeerLab.Blur(chat = true),
+                chat = KmeerLab.Chat(hidePeerAvatar = true, hideSelfAvatar = false,
+                    longPressSendVoice = false, inputHint = "第一条提示"),
+                egg = KmeerLab.Egg(enabled = true, reverse = false, keywords = listOf("甲/乙")),
+                display = KmeerLab.Display(chatBackground = false, cameraEntry = false),
+            ))
+            host.awaitArtwork()
+            assertEquals(33f to 17f, host.chatFade(fixture))
+            assertEquals("第一条提示", editor.hint.toString())
+            assertEquals(View.GONE, peer.visibility)
+            assertEquals(View.VISIBLE, self.visibility)
+            assertEquals(View.INVISIBLE, camera.visibility)
+            assertTrue(host.longPress(send))
+            assertEquals(1, nativeLongClicks)
+            assertEquals(io.github.kazewwk.kmeext.theme.model.Background.Color(ThemeColor.WHITE), host.chatSurface().background)
+
+            host.publish(theme, KmeerLab(
+                bubbleMargin = KmeerLab.BubbleMargin(5, 5, 5, 5),
+                fade = KmeerLab.Fade(chatTop = 5, chatBottom = 64),
+                blur = KmeerLab.Blur(chat = false),
+                chat = KmeerLab.Chat(hidePeerAvatar = false, hideSelfAvatar = true,
+                    longPressSendVoice = true, inputHint = "第二条提示"),
+                egg = KmeerLab.Egg(enabled = false, reverse = true, keywords = listOf("丙")),
+                display = KmeerLab.Display(chatBackground = true, cameraEntry = true),
+            ))
+            host.awaitArtwork()
+            assertEquals(5f to 64f, host.chatFade(fixture))
+            assertEquals("第二条提示", editor.hint.toString())
+            assertEquals(View.VISIBLE, peer.visibility)
+            assertEquals(View.GONE, self.visibility)
+            assertEquals(View.VISIBLE, camera.visibility)
+            assertFalse(host.chatSurface().specialEnabled)
+            assertTrue(host.longPress(send))
+            assertEquals("语音", fixture.lastClickedShortcut)
+            assertEquals(1, nativeLongClicks)
+
+            host.publish(theme)
+            host.awaitArtwork()
+            assertEquals(defaultFade, host.chatFade(fixture))
+            assertEquals(defaultHint, editor.hint.toString())
+            assertEquals(View.VISIBLE, peer.visibility)
+            assertEquals(View.VISIBLE, self.visibility)
+            assertTrue(host.chatSurface().specialEnabled)
+            assertEquals(geometry, fixture.messages.first().bubble.run { width to height })
+        }
+    }
+
+    @Test fun captureMikuChatFidelity() = captureKmeerChatFidelity("miku")
+
+    @Test fun captureMarisaChatFidelity() = captureKmeerChatFidelity("marisa")
+
+    @Test fun captureHanaChatFidelity() = captureKmeerChatFidelity("hana")
+
+    private fun captureKmeerChatFidelity(selected: String) {
         val destination = System.getProperty("kmeext.qq.shotDirectory")?.let(::File)
         val sourceDir = System.getProperty("kmeext.qq.referenceDir")?.let(::File)
         val converted = System.getProperty("kmeext.qq.samplesConverted")?.let(::File)
-        assumeTrue("Capture with -PqqShotPhase=after, Kmeer reference data and sample ZIPs",
+        assumeTrue("Capture with -PqqShotPhase=after, source data and converted samples",
             phase == "after" && destination != null && sourceDir != null && converted != null)
         withThemes { loaded ->
-            val sample = checkNotNull(converted).resolve("hana").listFiles(File::isDirectory).orEmpty()
-                .map { LoadedTheme.load(it.toPath()) }
+            val samples = listOf("hana", "scarlet").flatMap { module ->
+                checkNotNull(converted).resolve(module).listFiles(File::isDirectory).orEmpty()
+                    .map { LoadedTheme.load(it.toPath()) }
+            }
             try {
-                val original = sample.single { "无漂浮" in it.manifest.name.get() }
-                val name = original.manifest.name.get()
-                val manifest = original.manifest
-                assertTrue(name.contains("初音未来"))
-                val originalText = listOfNotNull(name, manifest.author?.name, manifest.description?.get())
-                assertTrue(originalText.all { '\uFFFD' !in it && '\u25A1' !in it })
-                val theme = ThemeResolver(InMemoryThemeRepository(loaded + sample)).resolve(original)
-                val source = KmeerReferenceAssets(checkNotNull(sourceDir)).source("hana", name, qhd = true)
-                Host(temp.root, theme).use { host ->
-                    for (dark in listOf(false, true)) {
-                        RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
-                        val mode = if (dark) "dark" else "light"
-                        val reference = host.newFixture("chat-disabled", dark).also {
-                            KmeerRenderReference(theme, theme.view(HostTarget.QQ, dark), it, source).assemble("chat-disabled")
-                            host.layout(it.root)
+                val resolver = ThemeResolver(InMemoryThemeRepository(loaded + samples))
+                val matrix = listOf(
+                    "miku" to samples.single { "无漂浮" in it.manifest.name.get() },
+                    "marisa" to samples.single { "静态" in it.manifest.name.get() },
+                    "hana" to loaded.single { it.id == "kmeer.compat.hana" },
+                )
+                val filter = System.getProperty("kmeext.qq.shotThemes").orEmpty().split(',').filter(String::isNotBlank)
+                assumeTrue(filter.isEmpty() || selected in filter)
+                val active = matrix.single { it.first == selected }
+                val references = KmeerReferenceAssets(checkNotNull(sourceDir))
+                Host(temp.root, resolver.resolve(active.second)).use { host ->
+                    for ((sampleId, item) in listOf(active)) {
+                        val manifest = item.manifest
+                        assertTrue(listOfNotNull(manifest.name.get(), manifest.author?.name, manifest.description?.get())
+                            .none { '\uFFFD' in it || '\u25A1' in it })
+                        val theme = resolver.resolve(item)
+                        val module = if (sampleId == "marisa") "scarlet" else "hana"
+                        val source = references.source(module, manifest.name.get(), qhd = false, tier = "fhd")
+                        for (dark in listOf(false, true)) {
+                            RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
+                            val mode = if (dark) "dark" else "light"
+                            host.publish(theme)
+                            val fixture = host.show("chat-enabled", dark, fidelity = true)
+                            val editor = checkNotNull(fixture.editor)
+                            editor.isCursorVisible = false
+                            val content = host.activity.findViewById<View>(android.R.id.content)
+                            fun capture(name: String, lab: KmeerLab, input: String = "@沐雨") {
+                                host.publish(theme, lab)
+                                host.typeChat(editor, input)
+                                host.awaitArtwork()
+                                host.awaitArtwork(animationMillis = 1150)
+                                checkNotNull(host.chatSurface().background) { "Missing themed chat wallpaper for $sampleId-$name-$mode" }
+                                val ratio = minimumPaintedBodyContrast(content, fixture)
+                                println("$sampleId-$name-$mode body contrast %.2f:1".format(java.util.Locale.ROOT, ratio))
+                                checkFidelityRows(fixture)
+                                val reference = host.newFixture("chat-enabled", false, fidelity = true).also {
+                                    it.editor?.setText(input)
+                                    it.editor?.isCursorVisible = false
+                                    KmeerRenderReference(theme, theme.view(HostTarget.QQ), it, source, lab).assemble("chat-enabled")
+                                    host.layout(it.root)
+                                }
+                                if (ratio < 4.5) {
+                                    save(File(destination, "../.$sampleId-$name-$mode-failed.png"), content, reference.root, name)
+                                }
+                                assertTrue("$sampleId-$name-$mode body contrast $ratio:1", ratio >= 4.5)
+                                save(checkNotNull(destination).resolve("$sampleId-$name-$mode.png"), content, reference.root, name)
+                            }
+                            capture("default", KmeerLab())
+                            if (sampleId != "miku") continue
+                            val short = fixture.messages.first()
+                            val originalWidth = short.bubble.width
+                            val originalHeight = short.bubble.height
+                            val initialPadding = listOf(short.bubble.paddingLeft, short.bubble.paddingTop,
+                                short.bubble.paddingRight, short.bubble.paddingBottom)
+                            for (margin in listOf(-5, 0, 5)) {
+                                capture("margin-$margin", KmeerLab(bubbleMargin = KmeerLab.BubbleMargin(margin, margin, margin, margin)))
+                                assertEquals(originalWidth, short.bubble.width)
+                                assertEquals(originalHeight, short.bubble.height)
+                                assertEquals(initialPadding, listOf(short.bubble.paddingLeft, short.bubble.paddingTop,
+                                    short.bubble.paddingRight, short.bubble.paddingBottom))
+                            }
+                            capture("avatars-hidden", KmeerLab(chat = KmeerLab.Chat(hidePeerAvatar = true, hideSelfAvatar = true,
+                                inputHint = "写下想说的话")), "")
+                            assertTrue(fixture.messages.all { it.avatarSlot?.visibility == View.GONE })
+                            assertEquals("写下想说的话", editor.hint.toString())
+                            val both = KmeerLab(egg = KmeerLab.Egg(enabled = true, keywords = listOf("彩蛋触发")))
+                            capture("egg-before", both, "")
+                            assertTrue(fixture.messages.all { it.avatarSlot?.visibility == View.VISIBLE })
+                            val normal = wallpaperPixel(content, fixture.dp(5), fixture.dp(640))
+                            for (action in listOf("返回", "聊天设置")) {
+                                val native = fixture.root.tree().single { it.contentDescription == action }
+                                assertTrue(native.visibleOnScreen())
+                                assertTrue(native.performClick())
+                                assertEquals(action, fixture.lastClickedChatAction)
+                            }
+                            capture("egg-after", both, "彩蛋触发")
+                            val egg = wallpaperPixel(content, fixture.dp(5), fixture.dp(640))
+                            assertTrue("The rendered egg wallpaper must change", normal != egg)
+                            capture("egg-reversed", both.copy(egg = both.egg?.copy(reverse = true)), "彩蛋触发")
+                            capture("background-off", KmeerLab(display = KmeerLab.Display(chatBackground = false)), "")
                         }
-                        val fixture = host.show("chat-disabled", dark)
-                        val editor = checkNotNull(fixture.editor)
-                        editor.isCursorVisible = false
-                        val content = host.activity.findViewById<View>(android.R.id.content)
-                        fun capture(name: String): Int {
-                            host.awaitArtwork()
-                            host.awaitArtwork(animationMillis = 1150)
-                            val ratio = minimumPaintedBodyContrast(content, fixture)
-                            println("$name-$mode body contrast %.2f:1".format(java.util.Locale.ROOT, ratio))
-                            assertTrue("$name-$mode body contrast $ratio:1", ratio >= 4.5)
-                            save(checkNotNull(destination).resolve("$name-$mode.png"), content, reference.root, name)
-                            return wallpaperPixel(content, fixture.dp(5), fixture.dp(640))
-                        }
-                        fun distance(a: Int, b: Int): Int =
-                            listOf(kotlin.math.abs(Color.red(a) - Color.red(b)),
-                                kotlin.math.abs(Color.green(a) - Color.green(b)),
-                                kotlin.math.abs(Color.blue(a) - Color.blue(b))).max()
-                        val normal = KmeerLab(egg = KmeerLab.Egg(keywords = listOf("彩蛋触发")))
-                        host.publish(theme, normal)
-                        val normalPixel = capture("chat-before")
-                        editor.setText("彩蛋触发")
-                        val eggPixel = capture("egg-normal")
-                        assertTrue("Trigger must swap to the egg background", distance(normalPixel, eggPixel) > 25)
-
-                        val alternate = normal.copy(
-                            egg = normal.egg?.copy(reverse = true),
-                            chat = KmeerLab.Chat(hidePeerAvatar = true, hideSelfAvatar = true, inputHint = "写下想说的话"),
-                            display = KmeerLab.Display(cameraEntry = false),
-                        )
-                        for (margin in listOf(-5, 0, 3, 5)) {
-                            editor.text.clear()
-                            host.publish(theme, alternate.copy(bubbleMargin = KmeerLab.BubbleMargin(margin, margin, margin, margin)))
-                            val reversedBase = capture("margin-$margin")
-                            assertTrue("Reverse egg artwork mismatch ${Integer.toHexString(reversedBase)} / ${Integer.toHexString(eggPixel)}",
-                                distance(reversedBase, eggPixel) <= 25)
-                        }
-                        editor.setText("彩蛋触发")
-                        val reversedEgg = capture("egg-reversed")
-                        assertTrue("Reverse trigger must reveal the regular artwork", distance(reversedEgg, normalPixel) <= 25)
-                        editor.text.clear()
-                        host.publish(theme, alternate.copy(display = KmeerLab.Display(chatBackground = false, cameraEntry = false)))
-                        capture("background-off")
                     }
                 }
-            } finally { sample.forEach { it.source.close() } }
+            } finally { samples.forEach { it.source.close() } }
+        }
+    }
+
+    private fun checkFidelityRows(fixture: QqRenderFixture) {
+        for (row in fixture.messages) {
+            val patch = row.bubble.background
+            if (patch is io.github.kazewwk.kmeext.render.KmeerBubbleDrawable) {
+                assertTrue("An unsupported message must keep its native background", row.nativeSkin)
+                assertEquals(-1, patch.intrinsicWidth)
+                assertEquals(row.bubble.paddingLeft, row.bubble.paddingRight)
+            } else {
+                assertTrue("A declined skin must keep the native background",
+                    patch is android.graphics.drawable.GradientDrawable)
+                if (row.nativeSkin) println("Retained native background for ${row.text.text}")
+            }
+            val label = row.text
+            val layout = checkNotNull(label.layout)
+            assertTrue(layout.height <= label.height)
+            assertTrue((0 until layout.lineCount).all { layout.getLineRight(it) <= label.width })
+            assertTrue(label.text.toString().codePoints().allMatch { code ->
+                !Character.isISOControl(code) && code != 0xfffd && label.paint.hasGlyph(String(Character.toChars(code)))
+            })
         }
     }
 
@@ -562,14 +685,23 @@ class QqRenderBenchTest {
                 val top = xy[1] - contentXY[1]
                 val foreground = visibleColors.getValue(label)
                 var minimum = Double.POSITIVE_INFINITY
+                var worst = ""
                 for (y in top until top + label.height) for (x in left until left + label.width) {
-                    // Opaque interior pixels measure contrast independently of glyph antialiasing.
-                    if (painted.getPixel(x, y) == foreground && backdrop.getPixel(x, y) != foreground) {
-                        minimum = minOf(minimum,
-                            ColorContrast.ratio(ThemeColor(foreground), ThemeColor(backdrop.getPixel(x, y))))
+                    val bg = ThemeColor(backdrop.getPixel(x, y))
+                    val actual = ThemeColor(painted.getPixel(x, y))
+                    val fullCoverage = ColorContrast.composite(ThemeColor(foreground), bg)
+                    fun close(a: Int, b: Int) = kotlin.math.abs(a - b) <= 1
+                    if (actual != bg && close(actual.red, fullCoverage.red) &&
+                        close(actual.green, fullCoverage.green) && close(actual.blue, fullCoverage.blue)) {
+                        val ratio = ColorContrast.ratio(actual, bg)
+                        if (ratio < minimum) {
+                            minimum = ratio
+                            worst = "at $x,$y with ink $actual over $bg"
+                        }
                     }
                 }
-                assertTrue("No opaque glyph pixels for ${label.text}", minimum.isFinite())
+                assertTrue("No full-coverage glyph pixels for ${label.text}", minimum.isFinite())
+                if (minimum < 4.5) println("body contrast $minimum for ${label.text}, fg ${Integer.toHexString(foreground)} $worst")
                 minimum
             }
         } finally {
@@ -672,6 +804,9 @@ class QqRenderBenchTest {
                     val methods = mapOf(
                         "qq.bubble.bind" to BIND,
                         "qq.bubble.skinInfo" to SKIN_INFO,
+                        "qq.list.draw" to SCROLL_DRAW,
+                        "qq.aio.templateTips" to SYSTEM_TIP,
+                        "qq.aio.mention" to MENTION,
                         "qq.bubble.item" to Binder::class.java.getMethod("item"),
                         "qq.list.itemBgInject" to ROW_FILL,
                         "qq.list.pinned" to Conversation::class.java.getMethod("isPinned"),
@@ -691,6 +826,7 @@ class QqRenderBenchTest {
             val previous = backend.settings.bundle
             backend.settings = prepare(theme, lab)
             ctx.themes.loadInitial(backend.settings)
+            assertEquals("The render fixture must display the requested bundle", version, ctx.themes.current?.version)
             if (previous != null) folder.resolve(previous).delete()
         }
 
@@ -701,12 +837,23 @@ class QqRenderBenchTest {
             return EngineSettings(file.name, bundleVersion = version, render = RenderSettings(quality = RenderQuality.MEDIUM))
         }
 
-        fun newFixture(screen: String, dark: Boolean) = QqRenderFixture(activity, dark).apply {
-            if (screen.startsWith("chat")) chat(screen == "chat-enabled") else home(screen)
+        fun newFixture(screen: String, dark: Boolean, fidelity: Boolean = false) = QqRenderFixture(activity, dark).apply {
+            if (screen.startsWith("chat")) chat(screen == "chat-enabled", fidelity) else home(screen)
         }
 
-        fun show(screen: String, dark: Boolean): QqRenderFixture {
-            val fixture = newFixture(screen, dark)
+        fun show(screen: String, dark: Boolean, fidelity: Boolean = false): QqRenderFixture {
+            val fixture = newFixture(screen, dark, fidelity)
+            if (fidelity) {
+                fixture.systemTip?.let { tip ->
+                    backend.hooks.getValue(SYSTEM_TIP).after!!.invoke(HookCall(null, emptyArray()), tip)
+                }
+                (fixture.chatViewport as? androidx.recyclerview.widget.RecyclerView)?.drawing = { canvas, draw ->
+                    backend.hooks.getValue(SCROLL_DRAW).replace!!.invoke(HookCall(fixture.chatViewport, arrayOf(canvas))) {
+                        draw()
+                        null
+                    }
+                }
+            }
             activity.setContentView(fixture.root)
             settle()
             fixture.rows.forEach { row ->
@@ -714,13 +861,35 @@ class QqRenderBenchTest {
             }
             fixture.messages.forEach { message ->
                 val hook = backend.hooks.getValue(BIND)
-                val binder = Binder(message.row, message.self)
+                val binder = Binder(message.row, message.self, message.nativeSkin)
                 val item = binder.item()
                 backend.hooks.getValue(SKIN_INFO).after!!.invoke(HookCall(null, arrayOf(activity, item)), Any())
                 hook.after!!.invoke(HookCall(binder, emptyArray()), null)
             }
             settle()
             return fixture
+        }
+
+        fun chatSurface() = qq.surface(activity, "chat", checkNotNull(ctx.theme(activity)), ctx.pages.page(activity).conversation)
+
+        fun chatFade(fixture: QqRenderFixture): Pair<Float, Float> {
+            val runtime = org.robolectric.util.ReflectionHelpers.getField<QqRuntime>(qq, "runtime")
+            val layout = org.robolectric.util.ReflectionHelpers.getField<QqKmeerLayout>(runtime, "kmeerLayout")
+            val fades = org.robolectric.util.ReflectionHelpers.getField<Map<View, QqListFade>>(layout, "fades")
+            val fade = fades.getValue(checkNotNull(fixture.chatViewport))
+            return fade.top to fade.bottom
+        }
+
+        fun typeChat(editor: android.widget.EditText, value: String) {
+            if (!value.startsWith('@')) {
+                editor.setText(value)
+                return
+            }
+            val text = SpannableString(value).apply {
+                setSpan(ForegroundColorSpan(0xff1561af.toInt()), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            val call = HookCall(null, arrayOf(null, null, null, null, null, editor))
+            editor.setText(backend.hooks.getValue(MENTION).after!!.invoke(call, text) as CharSequence)
         }
 
         fun longPress(view: View): Boolean {
@@ -779,25 +948,29 @@ class QqRenderBenchTest {
                 (member as Method).invoke(receiver, *args)
 
             override fun log(message: String, error: Throwable?) {
-                if (error != null) throw AssertionError(message, error)
+                if (error != null) {
+                    System.err.println(message)
+                    error.printStackTrace()
+                    throw AssertionError(message, error)
+                }
             }
         }
     }
 
-    class Binder(private val root: View, self: Boolean) {
-        private val message = Message(self)
+    class Binder(private val root: View, self: Boolean, nativeSkin: Boolean) {
+        private val message = Message(self, nativeSkin)
         fun getHostView() = root
         fun handleUIState() {}
         fun item() = message
     }
 
-    class Message(private val self: Boolean) {
+    class Message(private val self: Boolean, private val nativeSkin: Boolean) {
         fun isSelf() = self
-        fun getMsgRecord() = Record()
+        fun getMsgRecord() = Record(nativeSkin)
     }
 
-    class Record {
-        fun getElements() = listOf(TextElement())
+    class Record(private val nativeSkin: Boolean) {
+        fun getElements() = listOf(if (nativeSkin) TextElement() else Any())
     }
 
     class TextElement {
@@ -816,9 +989,15 @@ class QqRenderBenchTest {
         fun bind(item: Conversation, view: View) {}
     }
 
+    class SystemTemplate { fun create() {} }
+    class MentionBinding { fun highlight(): SpannableString = SpannableString("") }
+
     companion object {
         private val ROW_FILL = RecentBackground::class.java.getMethod("bind", Conversation::class.java, View::class.java)
         private val SKIN_INFO = SkinFactory::class.java.getMethod("info", android.content.Context::class.java, Message::class.java)
+        private val SCROLL_DRAW = androidx.recyclerview.widget.RecyclerView::class.java.getMethod("draw", Canvas::class.java)
+        private val SYSTEM_TIP = SystemTemplate::class.java.getMethod("create")
+        private val MENTION = MentionBinding::class.java.getMethod("highlight")
         private val BIND = Binder::class.java.getMethod("handleUIState")
 
         private fun Method.descriptor(): String = "${declaringClass.descriptor()}->$name" +

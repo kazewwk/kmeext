@@ -103,7 +103,7 @@ class QqLiveChatTest {
         }
         val template = host.backend.hooks.getValue(MAKE_TIPS).after!!
         template(HookCall(null, emptyArray()), tips)
-        host.list.addView(tips, FrameLayout.LayoutParams(-1, 55))
+        host.list.addView(tips, FrameLayout.LayoutParams(-1, 55).apply { setMargins(3, 0, 5, 0) })
         host.layout()
         fun colorOf(view: View): Int {
             val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
@@ -119,8 +119,8 @@ class QqLiveChatTest {
         assertEquals(Color.parseColor("#112233"), (tips.background as android.graphics.drawable.ColorDrawable).color)
         val tipMargins = tips.layoutParams as ViewGroup.MarginLayoutParams
         val inset = (20f * tips.resources.displayMetrics.density).toInt()
-        assertEquals(inset, tipMargins.leftMargin)
-        assertEquals(inset, tipMargins.rightMargin)
+        assertEquals(inset + 3, tipMargins.leftMargin)
+        assertEquals(inset + 5, tipMargins.rightMargin)
     }
 
     @Test fun longPressUsesTheRealNinePatchAndRecyclingClearsForwardedState() {

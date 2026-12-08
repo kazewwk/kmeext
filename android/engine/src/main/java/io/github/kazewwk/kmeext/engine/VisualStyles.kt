@@ -60,9 +60,10 @@ internal class VisualStyles(
     val mapper: SpecMapper,
     private val wallpaper: () -> BackgroundLayerView?,
     private val failed: (Throwable) -> Unit,
+    paintedBackdrop: () -> View? = { null },
 ) {
     private val changes = WeakHashMap<View, MutableMap<String, (View) -> Unit>>()
-    private val contrast = TextContrast(wallpaper)
+    private val contrast = TextContrast(wallpaper, paintedBackdrop)
     private val textUpdates = WeakHashMap<View, MutableMap<String, (View) -> Unit>>()
     private var pictureListener: AutoCloseable? = null
     private val pendingGlass = WeakHashMap<View, GlassDrawable>()
@@ -96,6 +97,8 @@ internal class VisualStyles(
     fun surfaceColor(color: ThemeColor?) {
         contrast.themeSurface = color
     }
+
+    fun paintedColor(view: View): ThemeColor = contrast.paintedColor(view)
 
     fun readableColor(view: View, color: Int, original: Int): Int =
         contrast.color(view, color, original, pendingGlass::get)
@@ -149,11 +152,7 @@ internal class VisualStyles(
         setter(view, resolve(view))
         wallpaper()?.let { scene ->
             textUpdates.getOrPut(view, ::linkedMapOf)[key] = { host -> setter(host, resolve(host)) }
-            if (pictureListener == null) pictureListener = scene.onPictureReady {
-                textUpdates.entries.toList().forEach { (host, updates) ->
-                    if (host.isAttachedToWindow) updates.values.toList().forEach { it(host) }
-                }
-            }
+            if (pictureListener == null) pictureListener = scene.onPictureReady(::refreshTextContrast)
         }
         if (!view.isLaidOut) {
             val listener = object : View.OnLayoutChangeListener {
@@ -166,6 +165,12 @@ internal class VisualStyles(
             }
             remember(view, "$key.layout") { it.removeOnLayoutChangeListener(listener) }
             view.addOnLayoutChangeListener(listener)
+        }
+    }
+
+    fun refreshTextContrast() {
+        textUpdates.entries.toList().forEach { (view, updates) ->
+            if (view.isAttachedToWindow) updates.values.toList().forEach { it(view) }
         }
     }
 

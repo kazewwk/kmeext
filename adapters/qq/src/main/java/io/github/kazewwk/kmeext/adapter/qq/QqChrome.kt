@@ -198,8 +198,15 @@ internal class QqChrome(private val runtime: QqRuntime) {
                         val theme = runtime.theme(activity) ?: return@style
                         styler.components.chatTitle(label, null, null)
                         val title = theme.model.components.titleBar
-                        val base = runtime.qqTitleSurfaceColor(bar, title?.background, theme.dark)
                         val kmeer = (theme.model.layout["chat"]?.kmeerModule ?: theme.model.layout["main"]?.kmeerModule) != null
+                        if (kmeer && theme.dark) {
+                            val light = ctx.themes.current?.view(false)?.model?.components?.titleBar?.background
+                            if (light is Background.Image) styler.drawable(bar, light)?.let { original ->
+                                original.colorFilter = android.graphics.LightingColorFilter(0xff606060.toInt(), 0)
+                                styler.backgroundDrawable(bar, original)
+                            }
+                        }
+                        val base = runtime.qqTitleSurfaceColor(bar, title?.background, theme.dark)
                         val color = theme.model.components.chatTitle?.textColor
                             ?: if (kmeer && !theme.dark) StateValue(ThemeColor(0xff666666.toInt())) else title?.textColor
                         styler.qqReadableText(label, color, base)
