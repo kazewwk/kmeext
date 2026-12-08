@@ -5,12 +5,21 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
 import android.view.View
+import android.view.ViewGroup
 import android.widget.TextView
 import io.github.kazewwk.kmeext.theme.model.ColorContrast
 import io.github.kazewwk.kmeext.theme.model.ThemeColor
 import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
+
+internal fun View.qqRenderedViews(): Sequence<View> = sequence {
+    if (visibility != View.VISIBLE || alpha <= 0f) return@sequence
+    yield(this@qqRenderedViews)
+    if (this@qqRenderedViews is ViewGroup) {
+        for (index in 0 until childCount) yieldAll(getChildAt(index).qqRenderedViews())
+    }
+}
 
 /** Compares the photographed pane with the same frame drawn with only its text ink suppressed. */
 internal fun auditQqText(file: File, pane: View, width: Int, scope: Iterable<View>) {
@@ -22,7 +31,12 @@ internal fun auditQqText(file: File, pane: View, width: Int, scope: Iterable<Vie
     if (targets.isEmpty()) return
     val original = screenshotPixels(pane, width, height, scale)
     val textColors = targets.map { it.textColors to it.hintTextColors }
-    val labelInk = targets.map(TextView::current)
+    val labelInk = targets.map { label ->
+        val (value, color) = label.current()
+        val opacity = label.parents().fold(1f) { alpha, parent -> alpha * parent.alpha }
+        val alpha = (Color.alpha(color) * opacity).roundToInt().coerceIn(0, 255)
+        value to ((color and 0xffffff) or (alpha shl 24))
+    }
     val background = try {
         targets.forEach { label ->
             label.setTextColor(Color.TRANSPARENT)

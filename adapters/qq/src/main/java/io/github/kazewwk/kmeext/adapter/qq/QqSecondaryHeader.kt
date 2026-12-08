@@ -80,8 +80,13 @@ internal class QqSecondaryHeader(private val runtime: QqRuntime) {
                 setSingleLine()
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                val surface = theme.model.color("surface")?.argb ?: if (theme.dark) 0xff202126.toInt() else Color.WHITE
-                setTextColor(qqReadableColor(if (theme.dark) 0xfff3f1f6.toInt() else 0xff666666.toInt(), surface))
+                if (theme.dark) {
+                    val plate = qqChromeTint(theme) or Color.BLACK
+                    background = QqCaptionSurface(this, plate)
+                    setTextColor(qqReadableColor(0xfff3f1f6.toInt(), plate))
+                } else {
+                    setTextColor(0xff444444.toInt())
+                }
             }
             header.addView(title, FrameLayout.LayoutParams(-1, root.dp(60), Gravity.TOP or Gravity.START).apply {
                 marginStart = root.dp(75)

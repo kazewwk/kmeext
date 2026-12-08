@@ -1414,6 +1414,170 @@ class QqRenderBenchTest {
         return ThemeResolver(repository).resolve(id)
     }
 
+    @Test fun capturePageMatrixN10() {
+        assumeTrue("Run the N10 page matrix", phase == "after" && suffix == "qqnav-n10")
+        val originals = KmeerReferenceAssets(File(checkNotNull(System.getProperty("kmeext.qq.referenceDir"))))
+        val output = File(checkNotNull(System.getProperty("kmeext.qq.shotDirectory"))).apply { mkdirs() }
+        val audit = output.resolve("audit").apply { mkdirs() }
+        val pages = System.getProperty("kmeext.qq.shotPages").orEmpty().split(',').filter(String::isNotBlank)
+        val requested = System.getProperty("kmeext.qq.shotThemes").orEmpty().split(',').filter(String::isNotBlank)
+        val prepared = System.getProperty("kmeext.qq.samplesConverted")?.let(::File)
+        val samples = listOf("hana" to "无漂浮", "scarlet" to "静态").mapNotNull { (module, marker) ->
+            prepared?.resolve(module)?.listFiles(File::isDirectory)?.map { LoadedTheme.load(it.toPath()) }
+                ?.let { variants ->
+                    val selected = variants.single { marker in it.manifest.name.get() }
+                    variants.filterNot { it === selected }.forEach { it.source.close() }
+                    (if (module == "hana") "miku" else "marisa") to selected
+                }
+        }.toMap()
+        if (requested.isEmpty()) assertEquals("Both converted sample themes are required", setOf("miku", "marisa"), samples.keys)
+        val tracked = mutableListOf<String>()
+        val issues = mutableListOf<String>()
+        try {
+            withThemes { loaded ->
+                val resolver = ThemeResolver(InMemoryThemeRepository(loaded + samples.values))
+                val cases = (bases + samples.keys).filter { requested.isEmpty() || it in requested }
+                val allPages = listOf("contacts", "drawer", "assistant", "forward", "channel", "miniapps-on", "miniapps-off")
+                Host(temp.root, resolver.resolve("kmeer.compat.hana")).use { host ->
+                    for (name in cases) {
+                        val sample = samples[name]
+                        val theme = if (sample == null) resolver.resolve("kmeer.compat.$name") else resolver.resolve(sample)
+                        val module = theme.view(HostTarget.QQ).model.layout.getValue("main").kmeerModule!!
+                        val modes = if (module in setOf("hana", "scarlet", "rrine")) listOf(false, true) else listOf(false)
+                        val source = originals.source(module, sample?.manifest?.name?.get(), qhd = true)
+                        for (dark in modes) {
+                            RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
+                            for (page in allPages.filter { pages.isEmpty() || it in pages }) {
+                                val key = "$page-$name-${if (dark) "dark" else "light"}"
+                                val open = page == "miniapps-on"
+                                host.publish(theme, KmeerLab(display = KmeerLab.Display(pullDownMiniApps = open)))
+                                val fixture = host.show(if (page.startsWith("miniapps")) "home-n8" else page, dark)
+                                if (page.startsWith("miniapps")) pullMiniApps(fixture)
+                                host.awaitArtwork(480)
+                                if (page == "drawer") host.awaitNavigation()
+                                val content = host.activity.findViewById<ViewGroup>(android.R.id.content)
+                                val refScreen = when (page) {
+                                    "miniapps-on" -> "home-open"
+                                    "miniapps-off" -> "home"
+                                    else -> page
+                                }
+                                // Kmeer keeps its authored colors in QQ night mode. Its untouched channel follows QQ.
+                                val reference = host.newFixture(refScreen, dark && page == "channel")
+                                val renderer = KmeerRenderReference(theme, theme.view(HostTarget.QQ, dark), reference, source)
+                                if (open) renderer.assembleOpenMiniApps() else renderer.assemble(refScreen)
+                                host.layout(reference.root, content.width, content.height)
+                                val bars = if (page in setOf("assistant", "forward")) {
+                                    val window = host.activity.window
+                                    val bit = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                                    val liveInk = if (window.decorView.systemUiVisibility and bit != 0) Color.BLACK else Color.WHITE
+                                    val setting = source.setting("other_bar_font_color")
+                                    val sourceInk = if (setting == "1") Color.WHITE else Color.BLACK
+                                    if (setting in setOf("0", "1")) assertEquals("$key bar icon setting", sourceInk, liveInk)
+                                    val color = window.statusBarColor
+                                    assertTrue("$key status bar contrast", ColorContrast.ratio(ThemeColor(color), ThemeColor(liveInk)) >= 4.5)
+                                    val sourceColor = if (sourceInk == Color.BLACK) Color.WHITE else Color.BLACK
+                                    CapturedStatusBar(color, liveInk) to CapturedStatusBar(sourceColor, sourceInk)
+                                } else null
+                                save(output.resolve("$key.png"), content, reference.root, statusBars = bars)
+                                val geometry = QqPageAcceptance(content, reference.root)
+                                when (page) {
+                                    "contacts" -> geometry.contacts(fixture, clearFlanLauncher = module == "scarlet")
+                                    "assistant", "forward" -> geometry.secondary(fixture, reference, page == "assistant")
+                                    "channel" -> geometry.channel(fixture, reference)
+                                    "drawer" -> {
+                                        val live = content.findViewWithTag<View>("kmeext-drawer")
+                                        val peer = reference.root.findViewWithTag<View>("kmeer-drawer")
+                                        geometry.compare("drawer.panel", live, peer)
+                                        if (live != null && peer != null) {
+                                            val current = drawerBounds(live, "kmeext-drawer")
+                                            drawerBounds(peer, "kmeer-drawer").forEach { (role, box) ->
+                                                val more = live.findViewWithTag<View>("kmeext-drawer:more")
+                                                if (module == "amai" && role == "-group-0" && more != null) {
+                                                    assertTrue(more.isShown && more.isClickable)
+                                                    assertEquals(fixture.dp(44), more.height)
+                                                    geometry.compare("drawer$role", current[role].orEmpty(), box,
+                                                        listOf(0, 0, 0, more.height), "Sweet More row for reachable QQ destinations")
+                                                } else geometry.compare("drawer$role", current[role].orEmpty(), box)
+                                            }
+                                        }
+                                    }
+                                    else -> {
+                                        assertEquals(if (open) View.VISIBLE else View.INVISIBLE, fixture.panel?.visibility)
+                                        geometry.miniApps(fixture, reference, open)
+                                        assertEquals(View.INVISIBLE, fixture.tab.visibility)
+                                        assertEquals(if (open) 0 else 1, fixture.miniApps?.refreshes)
+                                    }
+                                }
+                                val labelled = when (page) {
+                                    "contacts" -> fixture.contactRows.asSequence().map { it.name } +
+                                        listOfNotNull(content.findViewWithTag<View>("kmeext-contacts-top-cards"),
+                                            fixture.contactTabs, fixture.title).asSequence().flatMap { it.qqRenderedViews() }
+                                    "drawer" -> content.findViewWithTag<View>("kmeext-drawer")?.qqRenderedViews()?.filter { label ->
+                                        // A scroll edge can show part of a card while all of its text is still outside the viewport.
+                                        if (label.parents().none { it is android.widget.ScrollView }) true
+                                        else android.graphics.Rect().let { label.getGlobalVisibleRect(it) && it.height() >= label.height }
+                                    } ?: emptySequence()
+                                    "miniapps-on" -> checkNotNull(fixture.panel).tree()
+                                    "miniapps-off" -> fixture.rows.asSequence().filter {
+                                        insideAuditViewport(it.row, checkNotNull(fixture.list), theme, dark)
+                                    }.flatMap { it.row.tree() }
+                                    "assistant" -> content.qqRenderedViews().filter { view ->
+                                        val list = checkNotNull(fixture.list)
+                                        !view.parents().any { it === list } || insideAuditViewport(view, list, theme, dark)
+                                    }
+                                    else -> fixture.root.tree()
+                                }.filter { view -> view.parents().all { it.alpha > 0f } }
+                                val report = audit.resolve("$key.tsv")
+                                report.delete()
+                                auditQqText(report, content, 540, labelled.toList())
+                                fun invalidText(file: File) = if (file.exists()) file.readLines().drop(1).filter { line ->
+                                    val fields = line.split('\t')
+                                    (fields[3].toDoubleOrNull() ?: 0.0) < 4.5 || fields[4] == "true" || fields[5] == "true"
+                                } else listOf("No visible text sampled")
+                                val invalid = invalidText(report).toMutableList()
+                                if (page == "contacts") {
+                                    val bar = checkNotNull(fixture.contactTabs)
+                                    tap(content, bar.tabRow.getChildAt(1))
+                                    host.awaitArtwork()
+                                    assertTrue(fixture.contactGroups)
+                                    val groupReference = host.newFixture("contacts", false).apply { showContactGroups(true) }
+                                    KmeerRenderReference(theme, theme.view(HostTarget.QQ), groupReference, source).assemble("contacts")
+                                    host.layout(groupReference.root, content.width, content.height)
+                                    val groupGeometry = QqPageAcceptance(content, groupReference.root)
+                                    groupGeometry.contacts(fixture)
+                                    geometry.points += groupGeometry.points.filter { it.name.startsWith("groups.") }
+                                    val groupReport = audit.resolve("$key-groups.tsv")
+                                    auditQqText(groupReport, content, 540, fixture.contactRows.filter { it.view.isShown }.map { it.name })
+                                    invalid += invalidText(groupReport)
+                                    val inactive = fixture.contactRows.single { it.kind == QqContactRowKind.INACTIVE }.name
+                                    if (inactive.visibleOnScreen()) {
+                                        tap(content, inactive)
+                                        assertEquals("展示最近不活跃的群", fixture.lastClickedHostControl)
+                                    }
+                                    tap(content, bar.tabRow.getChildAt(0))
+                                    assertFalse(fixture.contactGroups)
+                                }
+                                audit.resolve("$key-bounds.tsv").writeText(geometry.report())
+                                val diff = geometry.points.filter { it.acceptedDeltaDp == null || it.acceptedDeltaDp > 4f }
+                                tracked += listOf(key, geometry.points.size, geometry.points.mapNotNull { it.deltaDp }.maxOrNull(),
+                                    geometry.points.mapNotNull { it.acceptedDeltaDp }.maxOrNull(), diff.size, invalid.size)
+                                    .joinToString("\t")
+                                issues += diff.map { "$key ${it.name}: ${it.actual} / ${it.reference} Δ ${it.deltaDp}dp" }
+                                issues += invalid.map { "$key $it" }
+                                host.assertNoHostErrors(key)
+                            }
+                        }
+                    }
+                }
+            }
+        } finally { samples.values.forEach { it.source.close() } }
+        val batch = (pages + requested).joinToString("-").ifBlank { "all" }
+        output.resolve("matrix-$batch.tsv").writeText(
+            (listOf("scene\tmeasurements\tmaxDp\tresidualDp\toutOfTolerance\ttextIssues") + tracked).joinToString("\n", postfix = "\n"))
+        output.resolve("differences-$batch.txt").writeText(issues.joinToString("\n", postfix = "\n"))
+        assertTrue(issues.joinToString("\n"), issues.isEmpty())
+    }
+
     @Test fun captureMiniAppsChannelAndQzsStatusN8() {
         assumeTrue("Run only the N8 captures", phase == "after" && suffix == "qqnav" &&
             System.getProperty("kmeext.qq.shotCases") == "n8")
@@ -2785,13 +2949,14 @@ class QqRenderBenchTest {
         val columns = if (reference == null) 1 else 2
         val cleanContacts = suffix == "qqnav-n6b"
         val width = if (cleanContacts || suffix in setOf(
-                "r3", "dark", "qq4", "qqnav", "qqnav-n4b", "qqnav-n4c", "qqnav-n7b", "qqnav-n7c", "qqnav-n9",
+                "r3", "dark", "qq4", "qqnav", "qqnav-n4b", "qqnav-n4c", "qqnav-n7b", "qqnav-n7c", "qqnav-n9", "qqnav-n10",
             )) 1080 / columns
             else if (reference == null) 620 else 600
         val scale = width.toFloat() / kmeext.width
         val height = ((bottom - top) * scale).toInt()
         val captionHeight = if (cleanContacts) 0 else 32
-        val statusHeight = if (statusBars == null) 0 else 32
+        val statusInContent = suffix == "qqnav-n10"
+        val statusHeight = if (statusBars == null || statusInContent) 0 else 32
         val bitmap = Bitmap.createBitmap(width * columns, height + captionHeight + statusHeight, Bitmap.Config.ARGB_8888)
         try {
             val canvas = Canvas(bitmap)
@@ -2800,7 +2965,7 @@ class QqRenderBenchTest {
             for ((index, content) in listOfNotNull(kmeext, reference).withIndex()) {
                 if (captionHeight > 0) canvas.drawText(if (index == 0) "Kmeext · $phase" else "Kmeer · reference",
                     (width * index + 12).toFloat(), 22f, paint)
-                if (statusBars != null) drawCapturedStatusBar(canvas, width, index, captionHeight,
+                if (statusBars != null && !statusInContent) drawCapturedStatusBar(canvas, width, index, captionHeight,
                     if (index == 0) statusBars.first else statusBars.second)
                 canvas.save()
                 canvas.translate((width * index).toFloat(), (captionHeight + statusHeight).toFloat())
@@ -2809,8 +2974,10 @@ class QqRenderBenchTest {
                 canvas.translate(0f, -top.toFloat())
                 content.draw(canvas)
                 canvas.restore()
+                if (statusBars != null && statusInContent) drawCapturedStatusBar(canvas, width, index, captionHeight,
+                    if (index == 0) statusBars.first else statusBars.second)
             }
-            if (cleanContacts || suffix in setOf("qqnav-n7c", "qqnav-n9")) saveComparisonPng(file, bitmap)
+            if (cleanContacts || suffix in setOf("qqnav-n7c", "qqnav-n9", "qqnav-n10")) saveComparisonPng(file, bitmap)
             else file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         } finally { bitmap.recycle() }
     }

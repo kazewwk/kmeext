@@ -170,7 +170,8 @@ internal class QqKmeerNavigationView(
 
     private fun flan(): Boolean {
         val size = dp(80)
-        val bottom = dp(30)
+        // The source's raised launcher covers the centered inactive-groups label in Contacts.
+        val bottom = if (page == "contacts") 0 else dp(30)
         val opener = asset("tab.expandFlan") ?: asset("tab.expand") ?: return false
         launcher = icon(opener).apply {
             contentDescription = "展开快捷导航"

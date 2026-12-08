@@ -177,6 +177,7 @@ internal class QqKmeerDrawerView(
     }
 
     private fun flan() {
+        if (dark) captionBacking(heading)
         val profile = profile(62, 42, 25, 97, 100, "avatarFrame", "top_ico_headbg", showSignature = false,
             centerBelowStatus = true)
         profile.fill(skin.profileCard, "top_bg_card")
@@ -193,8 +194,13 @@ internal class QqKmeerDrawerView(
             if (preset == 0 && index in setOf(0, 2)) {
                 val title = label(if (index == 0) "Account" else "Auxfun", 24f,
                     if (dark) ink else qqReadableColor(ink, 0xff898587.toInt()))
+                val inset = if (dark) dp(6) else 0
+                if (dark) {
+                    title.setPadding(inset, 0, inset, 0)
+                    captionBacking(title)
+                }
                 cards.addView(title, LinearLayout.LayoutParams(-2, -2).apply {
-                    setMargins(dp(30), dp(20), 0, dp(10))
+                    setMargins(dp(30) - inset, dp(20), 0, dp(10))
                 })
             }
             val row = LinearLayout(context)
@@ -584,12 +590,16 @@ internal class QqKmeerDrawerView(
         addView(signature, LinearLayout.LayoutParams(width, -2).apply { topMargin = dp(gap) })
         if (module == "amai") {
             signature.setPadding(dp(6), 0, dp(6), 0)
-            val fill = qqChromeTint(theme) or Color.BLACK
-            signature.background = QqCaptionSurface(signature, fill)
-            signature.setTextColor(qqReadableColor(signature.currentTextColor, fill))
+            captionBacking(signature)
         }
         longClickAccount(heading.action(PROFILE))
         if (targets.has("signature")) signature.action(SIGNATURE)
+    }
+
+    private fun captionBacking(label: TextView) {
+        val plate = qqChromeTint(theme) or Color.BLACK
+        label.background = QqCaptionSurface(label, plate)
+        label.setTextColor(qqReadableColor(label.currentTextColor, plate))
     }
 
     private fun avatarFrame(

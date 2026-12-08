@@ -81,14 +81,20 @@ internal fun QqRuntime.styleKmeerContactRow(
     val defaultInk = if (theme.dark) 0xfff3f1f6.toInt() else 0xff444444.toInt()
     val itemInk = theme.model.components.contacts?.itemTextColor ?: StateValue(ThemeColor(defaultInk))
     for (view in row.tree()) {
-        val ink = if (inactive && view.label() == "展示最近不活跃的群") {
+        val inactiveLabel = inactive && view.label() == "展示最近不活跃的群"
+        val ink = if (inactiveLabel) {
             // Keep the source pink hue where it clears the text contrast target.
             val requested = 0xfff57882.toInt()
-            val readable = if (theme.dark) 0xffffced7.toInt()
+            val readable = if (theme.dark) 0xffffebf1.toInt()
                 else if (qqReadableColor(requested, surface) == requested) requested else 0xff83253d.toInt()
             StateValue(ThemeColor(readable))
         } else itemInk
         when {
+            view is TextView && inactiveLabel -> {
+                val plate = ThemeColor(qqChromeTint(theme) or Color.BLACK)
+                styler.background(view, Background.Color(plate), 14f)
+                styler.qqReadableText(view, ink, plate.argb)
+            }
             view is TextView -> styler.qqReadableText(view, ink, surface)
             view.isType(QqFinders.SINGLE_LINE) -> {
                 val current = QqReflect.call(view, "getTextColor") as? android.content.res.ColorStateList ?: continue
@@ -158,14 +164,18 @@ private fun moveGroupAvatar(row: ViewGroup, styler: WindowStylers) {
 }
 
 private fun centerInactiveLabel(label: TextView, styler: WindowStylers) {
-    val params = label.layoutParams
+    val params = label.layoutParams ?: return
+    val height = params.height
     val gravity = label.gravity
+    val geometry = QqViewGeometry(label)
     val originalGravity = (params as? FrameLayout.LayoutParams)?.gravity
     val originalRules = (params as? RelativeLayout.LayoutParams)?.rules?.clone()
     val left = (params as? ViewGroup.MarginLayoutParams)?.leftMargin
     styler.onVisualRestore(label, "qq:contactCenterInactive") {
         (it as TextView).gravity = gravity
+        geometry.restorePadding(it)
         if (it.layoutParams === params) {
+            params.height = height
             if (params is FrameLayout.LayoutParams && originalGravity != null) params.gravity = originalGravity
             if (params is RelativeLayout.LayoutParams) originalRules?.forEachIndexed { rule, value -> params.addRule(rule, value) }
             if (left != null && params is ViewGroup.MarginLayoutParams) params.leftMargin = left
@@ -173,6 +183,11 @@ private fun centerInactiveLabel(label: TextView, styler: WindowStylers) {
         }
     }
     label.gravity = Gravity.CENTER
+    val extra = label.dp(6)
+    val vertical = label.dp(3)
+    geometry.padding(label, Rect(label.paddingLeft + extra, label.paddingTop + vertical,
+        label.paddingRight + extra, label.paddingBottom + vertical))
+    params.height = ViewGroup.LayoutParams.WRAP_CONTENT
     if (params is FrameLayout.LayoutParams) {
         params.gravity = Gravity.CENTER
         params.leftMargin = 0
