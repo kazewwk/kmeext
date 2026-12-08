@@ -23,7 +23,6 @@ internal class WechatChromeTarget(
     val requested: Int,
     val minimum: Double,
     val read: (() -> Int?)? = null,
-    val selectedTab: Boolean? = null,
     val apply: (Int) -> Unit,
 ) {
     var applied: Int? = null
@@ -115,7 +114,6 @@ internal class WechatChromeColors(
             if (bounds.isEmpty) drawable.bounds = bounds
         }
         bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-        val tabSamples = mutableListOf<Pair<WechatChromeTarget, ChromeLuminance>>()
         for (target in targets) {
             val view = target.view
             if (view.width <= 0 || view.height <= 0 || !view.isShownWithin(bar)) continue
@@ -170,19 +168,7 @@ internal class WechatChromeColors(
                 lightest = lightLimit
             }
             // Retain headroom for antialiasing and the reduced-resolution backdrop sample.
-            if (target.selectedTab != null) {
-                tabSamples += target to ChromeLuminance(darkest, lightest)
-            } else {
-                apply(target, readableChromeColor(target.requested, darkest, lightest, target.minimum + .2))
-            }
-        }
-        val selected = tabSamples.filter { it.first.selectedTab == true }
-        val inactive = tabSamples.filter { it.first.selectedTab == false }
-        if (selected.isNotEmpty() && inactive.isNotEmpty()) {
-            fun range(samples: List<Pair<WechatChromeTarget, ChromeLuminance>>) =
-                ChromeLuminance(samples.minOf { it.second.low }, samples.maxOf { it.second.high })
-            val colors = wechatTabColors(selected.first().first.requested, dark, range(selected), range(inactive))
-            for (target in targets) target.selectedTab?.let { apply(target, colors.color(it)) }
+            apply(target, readableChromeColor(target.requested, darkest, lightest, target.minimum + .2))
         }
         return true
     }
@@ -236,10 +222,11 @@ internal data class WechatTabColors(val selected: Int, val inactive: Int) {
 /** Pick both inks together so the active tab remains strongest across the painted bar. */
 internal fun wechatTabColors(
     primary: Int, dark: Boolean, selected: ChromeLuminance, inactive: ChromeLuminance = selected,
+    inactiveInk: Int? = null,
 ): WechatTabColors {
-    val gray = if (dark) 0xffa8a6b4.toInt() else 0xff6f6f78.toInt()
+    val secondaryInk = inactiveInk ?: if (dark) 0xffa8a6b4.toInt() else 0xff6f6f78.toInt()
     // Reserve enough contrast for antialiased tab labels and for the stronger active role.
-    val secondary = tabInk(gray, inactive, 5.2, dark)
+    val secondary = tabInk(secondaryInk, inactive, 5.2, dark)
     val accent = tabInk(primary, selected, maxOf(5.2, inactive.highestContrast(secondary) + .65), dark)
     return WechatTabColors(accent, secondary)
 }

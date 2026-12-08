@@ -177,7 +177,10 @@ class WindowStylers internal constructor(
                 surface.layout(0, 0, host.width, height)
             }
         }
-        host.addView(surface, params)
+        // Rebinding can retain the decoration views while replacing the chrome.
+        // Keep the same order used when the window mounts both for the first time.
+        val artwork = (0 until host.childCount).firstOrNull { host.getChildAt(it) is DecorationLayerView }
+        host.addView(surface, artwork ?: host.childCount, params)
         observer.addOnGlobalLayoutListener(listener)
         listener.onGlobalLayout()
         onVisualRestore(title, "wechatTitleBacking") {
@@ -191,7 +194,7 @@ class WindowStylers internal constructor(
 
     fun wechatGestureBacking(bar: View) {
         val host = wechatBackdrop?.takeIf { hasScene } ?: return
-        val color = bars.wechatTabSurfaceColor() ?: return
+        val color = bars.wechatTabSurfaceTint()?.or(0xff000000.toInt()) ?: return
         val surface = WechatGestureSurface(bar.context, color)
         val root = bar.rootView
         val observer = root.viewTreeObserver
@@ -579,7 +582,8 @@ class WindowDecorator internal constructor(
         if (activeScene != null) visual.paintedBackdrop = { back.takeUnless { mode == TransparencyController.Mode.OVERLAY } }
         styles = visual
         visual.budget = gatedBudget()
-        stylers = WindowStylers(BubbleStyler(visual, model, dark = theme?.dark == true), AvatarStyler(io.github.kazewwk.kmeext.render.AvatarStyler(renderAssets),
+        stylers = WindowStylers(BubbleStyler(visual, model, dark = theme?.dark == true,
+            wechatGeometry = generation?.light?.model.takeIf { wechat && theme?.dark == true }), AvatarStyler(io.github.kazewwk.kmeext.render.AvatarStyler(renderAssets),
             model.components.avatar, mapper), BarStyler(visual, model, backdrop.takeIf { wechat }),
             ComponentStyler(visual, model), IconStyler(renderAssets), visual)
             .also {
@@ -739,7 +743,7 @@ class WindowDecorator internal constructor(
             if (specs == decorationSpecs[layer]) continue
             val view = decorations[layer]?.also { it.setDecorations(specs) }
                 ?: DecorationLayerView(activity, renderAssets) {
-                    if (!wechat && page.key == "chat" && layer == ParticleLayer.BACK) styles?.refreshTextContrast()
+                    if (page.key == "chat" && layer == ParticleLayer.BACK) styles?.paintedBackdropChanged()
                 }.also {
                     it.setDecorations(specs)
                     it.setTag(0x76656c0a, true) // Theme decoration layer
@@ -1329,9 +1333,12 @@ private class WechatWallpaperAssets(
         }
         var first = height
         val pixels = IntArray(width)
+        // Ignore the narrow export gutter, which can carry a transparent edge even
+        // when the matte extends across the entire illustrated region.
+        val gutter = (width / 100).coerceAtLeast(1).coerceAtMost((width - 1) / 2)
         while (first > 0) {
             bitmap.getPixels(pixels, 0, width, 0, first - 1, width, 1)
-            if (pixels.any { !same(it) }) break
+            if ((gutter until width - gutter).any { !same(pixels[it]) }) break
             first--
         }
         // Require a substantial, uniform terminal region and a substantial illustrated area.

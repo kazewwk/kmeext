@@ -143,15 +143,16 @@ internal class TextContrast(
             }
         } ?: { canvas ->
             drawAt(canvas, view) {
-                if (hostPainter != null) hostPainter.paint(view, it) else view.draw(it)
+                if (hostPainter != null) hostPainter.paintOpaque(view, it) else view.draw(it)
             }
         }
         val withoutInk: ((Canvas) -> Unit)? = if (layout == null && hostPainter == null && view.background != null) {
             { canvas -> drawBackground(canvas, view) }
         } else null
+        val backdrop = paintedBackdrop()?.takeIf { it.isShown && it.width > 0 && it.height > 0 }
         val scene = wallpaper()?.takeIf { it.isShown && it.width > 0 && it.height > 0 }
         val sceneHost = scene?.parent as? View
-        val anchor = sceneHost?.parent as? View
+        val anchor = (backdrop ?: sceneHost)?.parent as? View
         val layers = generateSequence(view) { it.parent as? View }.toList().asReversed()
         val fallback = if (view.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
             Configuration.UI_MODE_NIGHT_YES) Color.BLACK else Color.WHITE
@@ -161,26 +162,32 @@ internal class TextContrast(
                 if (host === view && siblingSkin != null) drawBackground(canvas, siblingSkin)
                 drawBackground(canvas, host)
                 if (host === anchor) {
-                    drawBackground(canvas, sceneHost)
-                    drawAt(canvas, scene, scene::drawForContrast)
+                    if (backdrop != null) drawAt(canvas, backdrop, backdrop::draw)
+                    else if (scene != null) {
+                        sceneHost?.let { drawBackground(canvas, it) }
+                        drawAt(canvas, scene, scene::drawForContrast)
+                    }
                 }
             }
         }, mask, withoutInk) ?: return null
         val low = ThemeColor(range.first)
         val high = ThemeColor(range.second)
         fun ratio(color: ThemeColor): Double {
-            val light = ColorContrast.luminance(color)
+            val painted = ThemeColor.argb((color.alpha * .9).toInt(), color.red, color.green, color.blue)
+            val light = ColorContrast.luminance(painted)
             return when {
-                light <= ColorContrast.luminance(low) -> ColorContrast.ratio(color, low)
-                light >= ColorContrast.luminance(high) -> ColorContrast.ratio(color, high)
+                light <= ColorContrast.luminance(low) -> ColorContrast.ratio(painted, low)
+                light >= ColorContrast.luminance(high) -> ColorContrast.ratio(painted, high)
                 else -> 1.0
             }
         }
         fun protect(value: ThemeColor?): ThemeColor? = value?.let { preferred ->
-            if (ratio(preferred) >= 4.7) return@let preferred
-            val candidates = listOfNotNull(ColorContrast.adjust(preferred, low, 4.7),
-                ColorContrast.adjust(preferred, high, 4.7), ThemeColor.BLACK, ThemeColor.WHITE)
-            candidates.firstOrNull { ratio(it) >= 4.7 }
+            val minimum = 5.3
+            if (ratio(preferred) >= minimum) return@let preferred
+            val opaque = ThemeColor(preferred.argb or 0xff000000.toInt())
+            val candidates = listOfNotNull(opaque, ColorContrast.adjust(opaque, low, minimum),
+                ColorContrast.adjust(opaque, high, minimum), ThemeColor.BLACK, ThemeColor.WHITE)
+            candidates.firstOrNull { ratio(it) >= minimum }
                 ?: preferred.takeIf { ratio(it) >= 4.5 } ?: candidates.maxByOrNull(::ratio)
         }
         val normal = protect(requested.normal ?: ThemeColor(original.defaultColor)) ?: return null

@@ -31,6 +31,7 @@ import kotlin.math.roundToInt
 
 class BubbleStyler @JvmOverloads internal constructor(
     private val styles: VisualStyles, private val theme: ThemeModel, private val dark: Boolean = false,
+    private val wechatGeometry: ThemeModel? = null,
 ) {
     private val stickerLayout = KmeerStickerLayout(styles)
 
@@ -89,7 +90,19 @@ class BubbleStyler @JvmOverloads internal constructor(
         val skin = (if (self) set.self else set.peer) ?: return false
         val budget = styles.budget ?: return false
         val spec = styles.mapper.bubble(skin, budget) ?: return false
-        val mapped = withDarkPatch(spec.copy(pressed = spec.pressed.takeIf { usePressed }, kmeerMargin = styles.mapper.insets(margins)))
+        val reference = wechatGeometry?.components?.bubble?.let { if (self) it.self else it.peer }
+            ?.let { styles.mapper.bubble(it, budget) }
+        fun matchGeometry(fill: BubbleFill?, original: BubbleFill?): BubbleFill? = when {
+            fill is BubbleFill.Color && original is BubbleFill.Color ->
+                fill.copy(color = fill.color and 0xffffff or (original.color and 0xff000000.toInt()))
+            fill is BubbleFill.Patch && original is BubbleFill.Patch ->
+                original.copy(darkBody = fill.darkBody)
+            else -> fill
+        }
+        val normal = checkNotNull(matchGeometry(spec.fill, reference?.fill))
+        val pressed = matchGeometry(spec.pressed, reference?.pressed).takeIf { usePressed }
+        val mapped = withDarkPatch(spec.copy(fill = normal, pressed = pressed,
+            radiusDp = reference?.radiusDp ?: spec.radiusDp, kmeerMargin = styles.mapper.insets(margins)))
         return styles.bubble(view, mapped, imageDim = skin.imageDim, preserveHostPadding = true)
     }
 
@@ -270,14 +283,14 @@ class BarStyler internal constructor(
         return glass.copy(material = glass.material.copy(tint = glass.material.tint.copy(normal = tint)))
     }
 
-    internal fun wechatTabSurfaceColor(): Int? {
+    fun wechatTabSurfaceTint(): Int? {
         val background = wechatBarBackground(theme.components.tabBar?.background, bottom = true)
         val color = when (background) {
             is Background.Color -> background.color
             is Background.MaterialFill -> background.material.tint.normal
             else -> null
         } ?: wechatBottomSurface?.color
-        return color?.argb?.or(0xff000000.toInt())
+        return color?.argb
     }
 
     private fun nativeBackground(view: View, background: Background?, radius: Float = 0f, soften: Boolean = false) {

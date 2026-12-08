@@ -47,7 +47,7 @@ private fun WechatScreenshotTest.stillMatrix(name: String, id: String, directory
                 val back = scene.title.tree().firstOrNull { it.contentDescription == "Back" }
                 val nativeBack = back?.let { receivesBackTap(decor, scene, it) } == true
                 window.publish(normal)
-                fun capture() = snapshot(decor, null, native) {
+                fun capture() = snapshot(decor, null, native, warmSoftware = true) {
                     scene.visualScene(decor, dark).copy(
                         wallpaper = scene.exposedWallpaper(decor, window.selected().model.surface(hostPage).background, window.wallpaper()),
                     )
@@ -96,7 +96,7 @@ private fun WechatScreenshotTest.stillMatrix(name: String, id: String, directory
                 val native = VisualLint.controlGeometry(scene.visualScene(decor))
                 window.publish(stress)
                 scene.applyPressureFont(window.pressureTypeface())
-                record("long", snapshot(decor, null, native) {
+                record("long", snapshot(decor, null, native, warmSoftware = true) {
                     scene.visualScene(decor).copy(
                         wallpaper = scene.exposedWallpaper(decor, window.selected().model.surface(hostPage).background, window.wallpaper()),
                     )

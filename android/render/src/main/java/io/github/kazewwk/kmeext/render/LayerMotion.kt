@@ -17,7 +17,7 @@ internal class LayerMotion(private val view: View, private val changed: () -> Un
             return
         }
         started = true
-        if (timing.enter == LayerEnter.NONE) {
+        if (timing.enter == LayerEnter.NONE || !ValueAnimator.areAnimatorsEnabled()) {
             view.alpha = 1f
             changed()
             return
@@ -53,7 +53,7 @@ internal class LayerMotion(private val view: View, private val changed: () -> Un
     private fun fade(to: Float, millis: Long, curve: TimeInterpolator? = null) {
         opacity?.cancel()
         val from = view.alpha
-        if (millis <= 0 || from == to) {
+        if (millis <= 0 || from == to || !ValueAnimator.areAnimatorsEnabled()) {
             view.alpha = to
             if (to == 0f) view.visibility = View.INVISIBLE
             changed()

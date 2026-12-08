@@ -324,6 +324,7 @@ internal class WechatBubbles(
         val original = quote.translationX
         val patchPosition = IntArray(2)
         val quotePosition = IntArray(2)
+        val parentPosition = IntArray(2)
         styler.restoreWechatBubbleGeometry(quote) { it.translationX = original }
         return {
             if (bubble.isLaidOut && quote.isLaidOut && quote.isShownWithin(row)) {
@@ -334,9 +335,17 @@ internal class WechatBubbles(
                     skin.paintedHorizontalEdges()?.let { edge ->
                         bubble.getLocationInWindow(patchPosition)
                         quote.getLocationInWindow(quotePosition)
-                        val target = patchPosition[0] + if (self) edge.last else edge.first
-                        val present = quotePosition[0] + if (self) quote.width else 0
-                        if (target != present) quote.translationX += target - present
+                        val target = patchPosition[0] + if (self) edge.last - quote.width else edge.first
+                        // A split reply may sit inside the original shared bubble. Keep its
+                        // native content column even if the themed patch overhangs that column.
+                        val parent = quote.parent as? View
+                        val left = if (parent != null && bubble.isShownWithin(parent) && parent !== row) {
+                            parent.getLocationInWindow(parentPosition)
+                            val start = parentPosition[0] - parent.scrollX + parent.paddingLeft
+                            val end = parentPosition[0] - parent.scrollX + parent.width - parent.paddingRight - quote.width
+                            target.coerceIn(start, maxOf(start, end))
+                        } else target
+                        if (left != quotePosition[0]) quote.translationX += left - quotePosition[0]
                     }
                 }
             }
@@ -362,16 +371,17 @@ internal class WechatBubbles(
                 val bounds = Rect(location[0], location[1], location[0] + bubble.width, location[1] + bubble.height)
                 val state = drawable.state.contentHashCode()
                 val backdrop = styler.bubbleBackdropStamp()
-                val changed = inkLayoutChanged || bounds != previous || state != previousState || backdrop != previousBackdrop
-                if (changed) {
+                val geometryChanged = inkLayoutChanged || bounds.width() != previous?.width() ||
+                    bounds.height() != previous?.height() || state != previousState
+                if (styler.avoidKmeerSticker(bubble, labels, remeasureInk = geometryChanged)) return@OnPreDrawListener false
+                align?.invoke()
+                if (geometryChanged || bounds != previous || backdrop != previousBackdrop) {
                     inkLayoutChanged = false
                     previous = bounds
                     previousState = state
                     previousBackdrop = backdrop
                     apply.forEach { it() }
                 }
-                if (styler.avoidKmeerSticker(bubble, labels, remeasureInk = changed)) return@OnPreDrawListener false
-                align?.invoke()
             }
             true
         }

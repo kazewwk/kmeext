@@ -604,6 +604,11 @@ class WechatScreenshotTest {
             val footer = requireNotNull(scene.auditFooter)
             val toggle = footer.tree().filterIsInstance<ImageView>().single { it.contentDescription == "Voice" }
             val nativeVoice = toggle.drawable
+            // Keep one genuinely short message independent of how the authored
+            // quote skin wraps the other reply under the pressure font.
+            val shortReply = scene.messageLabels.first { it.sampleText == "I will bring the printouts." }
+            shortReply.sampleText = "Got it."
+            shortReply.requestLayout()
             val multiline = scene.messageLabels.last()
             multiline.sampleText = multiline.sampleText.lineSequence().take(3).joinToString("\n")
             multiline.requestLayout()
@@ -1476,9 +1481,10 @@ class WechatScreenshotTest {
     internal fun snapshot(
         decor: ViewGroup, name: String?,
         native: Map<String, io.github.kazewwk.kmeext.visuallint.NativeControl> = emptyMap(),
+        warmSoftware: Boolean = false,
         scene: () -> VisualScene,
     ): Frame {
-        settleArtwork(decor)
+        settleArtwork(decor, warmSoftware)
         val finalScene = scene()
         val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
         try {
@@ -1490,9 +1496,19 @@ class WechatScreenshotTest {
         }
     }
 
-    internal fun settleArtwork(decor: ViewGroup): Int {
+    internal fun settleArtwork(decor: ViewGroup, warmSoftware: Boolean = false): Int {
         var retries = frame(decor)
-        repeat(3) {
+        repeat(if (warmSoftware) 6 else 3) { pass ->
+            if (warmSoftware && pass == 3) {
+                // Prime the bitmap Canvas path after the hardware-accelerated
+                // fixture has installed the wallpaper and its native glass.
+                val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+                try {
+                    decor.draw(Canvas(bitmap))
+                } finally {
+                    bitmap.recycle()
+                }
+            }
             // Image surfaces and particle sprites decode on the renderer's single FIFO worker.
             RenderThreads.io.submit {}.get(60, TimeUnit.SECONDS)
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(350))
