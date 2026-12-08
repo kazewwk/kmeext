@@ -201,6 +201,7 @@ class KmeerLabDeliveryTest : ManagerTest() {
                 fade = KmeerLab.Fade(chatTop = 400),
                 chat = KmeerLab.Chat(inputHint = "user-assets/prompt.txt"),
                 egg = KmeerLab.Egg(keywords = listOf("a/keyword")),
+                display = KmeerLab.Display(pullDownMiniApps = true),
             )
             val saved = lab.update { requested }.getOrThrow()
             assertEquals(requested.normalized(), saved)
@@ -231,9 +232,11 @@ class KmeerLabDeliveryTest : ManagerTest() {
             val effective = snapshot.kmeerLabView.resolve(KmeerLab(fade = KmeerLab.Fade(homeTop = 71)))
             assertEquals(KmeerLab.Fade(71, 120, 300, 120), effective.fade)
             assertEquals("user-assets/prompt.txt", effective.chat?.inputHint)
+            assertEquals(true, effective.display?.pullDownMiniApps)
 
             assertEquals(published.bundleVersion, config.settings().bundleVersion)
             assertFalse(lab.pendingPublish.value)
+            assertNull(lab.reset(KmeerLabItem.DISPLAY_PULL_DOWN_MINI_APPS).getOrThrow().display?.pullDownMiniApps)
         }
     }
 

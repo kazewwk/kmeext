@@ -40,9 +40,13 @@ object NinePatchFactory {
         if (compiled != null && NinePatch.isNinePatchChunk(compiled)) {
             val guides = parseChunk(compiled)
             if (guides != null && validDivs(guides.xDivs, bitmap.width) && validDivs(guides.yDivs, bitmap.height) &&
-                validPadding(guides.padding, bitmap.width, bitmap.height) &&
-                (hostPadding || compiled[3].toInt() == segments(guides.xDivs, bitmap.width) * segments(guides.yDivs, bitmap.height))) {
-                return painted(bitmap, compiled, guides)
+                validPadding(guides.padding, bitmap.width, bitmap.height)) {
+                val count = segments(guides.xDivs, bitmap.width) * segments(guides.yDivs, bitmap.height)
+                if (hostPadding || compiled[3].toInt() == count) return painted(bitmap, compiled, guides)
+                // Kmeer can include a redundant color cell at a stretch guide on the edge.
+                if (autoNinePatch && count in 1..127) {
+                    return painted(bitmap, buildChunk(bitmap.width, bitmap.height, guides), guides)
+                }
             }
             // The platform may accept artwork whose metadata cannot be used for clearance.
             if (hostPadding) return make(bitmap, compiled, Rect())

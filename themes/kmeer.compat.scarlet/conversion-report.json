@@ -3,9 +3,9 @@
   "authorizationSkipped": 0,
   "hostModule": "scarlet",
   "counts": {
-    "mapped": 65,
+    "mapped": 70,
     "base": 0,
-    "ignored": 13,
+    "ignored": 8,
     "unmapped": 0
   },
   "entries": [
@@ -229,10 +229,9 @@
     {
       "id": "home_head_ico_frame",
       "source": "resource",
-      "status": "ignored",
-      "reason": "中心区域有不透明像素或缺少有效外圈，避免遮盖宿主头像; original retained in kmeer-resources.json",
-      "reasonCode": "unsafe_avatar_frame",
-      "target": "components.avatar.frame"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.homeHeader.avatarFrame"
     },
     {
       "id": "home_item_ico_top",
@@ -282,10 +281,9 @@
     {
       "id": "home_popmenu_ico_mod",
       "source": "resource",
-      "status": "ignored",
-      "reason": "Kmeer 管理器模块选择入口; original retained in kmeer-resources.json",
-      "reasonCode": "kmeer_management",
-      "target": "icons.popup.*"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.tab.flanModule"
     },
     {
       "id": "home_popmenu_ico_open",
@@ -305,10 +303,9 @@
     {
       "id": "home_popmenu_ico_set",
       "source": "resource",
-      "status": "ignored",
-      "reason": "官方 QQ 与微信首页加号菜单没有 Kmeer 自绘菜单的设置入口; original retained in kmeer-resources.json",
-      "reasonCode": "no_host_surface",
-      "target": "icons.popup.*"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.tab.flanSettings"
     },
     {
       "id": "home_popmenu_ico_xx",
@@ -447,10 +444,9 @@
     {
       "id": "setting_top_ico_headbg",
       "source": "resource",
-      "status": "ignored",
-      "reason": "中心区域有不透明像素或缺少有效外圈，避免遮盖宿主头像; original retained in kmeer-resources.json",
-      "reasonCode": "unsafe_avatar_frame",
-      "target": "components.avatar.frame"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.settings.avatarFrame"
     },
     {
       "id": "setting_top_ico_left",
@@ -527,7 +523,7 @@
       "source": "resource",
       "status": "mapped",
       "reason": "Wrote embedded media",
-      "target": "components.drawerPanel.menuBackgrounds.1"
+      "target": "components.drawerPanel.menuCardBackground"
     },
     {
       "id": "side_main_bg_1",
@@ -541,7 +537,7 @@
       "source": "resource",
       "status": "mapped",
       "reason": "Wrote embedded media",
-      "target": "decorations.drawer"
+      "target": "components.drawerPanel.profileCard"
     },
     {
       "id": "side_top_ico_clockin",
@@ -560,10 +556,9 @@
     {
       "id": "side_top_ico_headbg",
       "source": "resource",
-      "status": "ignored",
-      "reason": "中心区域有不透明像素或缺少有效外圈，避免遮盖宿主头像; original retained in kmeer-resources.json",
-      "reasonCode": "unsafe_avatar_frame",
-      "target": "components.avatar.frame"
+      "status": "mapped",
+      "reason": "Wrote embedded media",
+      "target": "icons.drawer.avatarFrame"
     }
   ]
 }

@@ -6,7 +6,7 @@ import org.luckypray.dexkit.query.matchers.MethodMatcher
 
 /** Shared by the host, manager and desktop verifier. Keys form the adaptation cache schema. */
 object QqFinders {
-    const val VERSION = 3
+    const val VERSION = 5
     const val PACKAGE = "com.tencent.mobileqq"
     const val MOBILE = PACKAGE
     const val NT = "com.tencent.qqnt"
@@ -14,6 +14,7 @@ object QqFinders {
     const val SKIN_INFO = "$AIO.msglist.holder.skin.AIOBubbleSkinInfo"
     const val MSG = "$AIO.msg.AIOMsgItem"
     const val CONVERSATION = "$MOBILE.activity.home.Conversation"
+    const val HONG_BAO_REFRESH = "$MOBILE.springhb.widget.HongBaoSmartRefreshLayout"
     const val TWO_LEVEL_HEADER = "$NT.chats.view.QQChatListTwoLevelHeader"
     const val SEARCH_BAR = "$MOBILE.widget.search.QUISearchBar"
     const val CONTACTS_PAGER = "$MOBILE.activity.contacts.base.tabs.ContactsViewPager"
@@ -114,7 +115,16 @@ object QqFinders {
             method("list.littleEar", "会话列表小耳朵", null, VIEW, CTX, "java.util.Map", pkg = "$NT.chats.main.func.littleear") {
                 usingStrings("MainChatOldEarCreator", "recentTabNotificationBarTv")
             }
+            val canvas = "android.graphics.Canvas"
+            method("list.hongBaoDraw", "红包刷新容器绘制", HONG_BAO_REFRESH, "void", canvas, name = "draw")
+            method("list.hongBaoGuide", "红包刷新引导绘制", "$MOBILE.springhb.widget.HongBaoPendantHolder",
+                "boolean", canvas, name = "draw")
             val twoLevel = TWO_LEVEL_HEADER
+            val miniApps = "$MOBILE.activity.home.chats.biz.MiniAppRefreshPart"
+            method("list.miniAppsInit", "小程序刷新容器绑定", miniApps, "void", VIEW, name = "onInitView")
+            method("list.miniAppsSwitch", "切换原生二楼刷新头", miniApps, "void", "boolean") {
+                usingStrings("MiniApp|switchTwoLevel: enableTwoLevel=")
+            }
             method("list.twoLevelCreate", "会话列表二层页头", twoLevel, "void", CTX, "android.util.AttributeSet", name = "<init>")
             method("list.twoLevel", "会话列表二层页头绑定", "$MOBILE.activity.home.chats.biz.MiniAppRefreshPart", "void", twoLevel) {
                 modifiers(java.lang.reflect.Modifier.PRIVATE)

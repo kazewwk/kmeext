@@ -76,6 +76,17 @@ class HostQueryTest {
         assertTrue(logs.first().getString("message")!!.startsWith("entry-69"))
     }
 
+    @Test fun reportsHostTransparencyPolicyWithTheCurrentPage() {
+        val status = reporter()
+        for (mode in listOf(HostMode.SIMPLE, HostMode.ELDERLY, HostMode.DYNAMIC_THEME, HostMode.DEFAULT)) {
+            val disabled = mode != HostMode.DEFAULT
+            status.setPage(StatusReporter.DiagnosticPage("main", false, 21, mode, disabled))
+            val diagnostic = status.snapshot().getBundle("diagnostic")!!
+            assertEquals(mode.name, diagnostic.getString("hostMode"))
+            assertEquals(disabled, diagnostic.getBoolean("transparencyDisabled"))
+        }
+    }
+
     private fun reporter() = StatusReporter(HostProvider({ false }, { null }, { 0 }), app.packageName, Executor(Runnable::run))
 
     private fun query(): Pair<Int, Bundle?> {

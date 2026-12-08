@@ -87,7 +87,7 @@ internal object QqIcons {
             signals.homeTitle?.let { title ->
                 find(title, "titleBar", labels("logo" to "QQ",
                     "search" to "搜索|search", "add" to "添加|更多功能|add"))
-                    .filterNot { it.key == "titleBar.add" && kmeerModule == "rrine" }.let(::addAll)
+                    .filterNot { it.key == "titleBar.add" && kmeerModule != null }.let(::addAll)
             }
         }
         when (page) {
@@ -121,9 +121,12 @@ internal object QqIcons {
                 }
             }
             "settings" -> signals.content?.let {
-                addAll(find(it, "settings", settings, prefixKey = { key ->
+                val targets = find(it, "settings", settings, prefixKey = { key ->
                     if (key == "arrow") key else "item.$key"
-                }))
+                })
+                // The setting_top_ico_left artwork can be a decorative pill without a return glyph.
+                val keepNativeBack = kmeerModule != null && "settings.avatarFrame" in configured
+                addAll(targets.filterNot { keepNativeBack && it.key == "settings.arrow" })
                 for (row in signals.views.filter(::settingRow)) {
                     val arrow = row.tree().filterIsInstance<ImageView>().lastOrNull { image ->
                         image.label() in setOf("详情", "进入", "前往", "More") ||

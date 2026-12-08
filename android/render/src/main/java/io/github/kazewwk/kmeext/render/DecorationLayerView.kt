@@ -26,6 +26,8 @@ data class DecorationSpec(
     val timing: LayerTiming = LayerTiming(),
     val fillBounds: Boolean = false,
     val imageDim: Float = 0f,
+    val ninePatch: Boolean = false,
+    val colorMultiplier: Int? = null,
 )
 
 /** The engine places this View behind or in front of its content according to the decoration slot. */
@@ -95,11 +97,13 @@ class DecorationLayerView(
 
     private inner class Decoration(val spec: DecorationSpec) : VisualView(context) {
         val motion = LayerMotion(this)
-        private val tint = spec.imageDim.takeIf { it > 0f }?.let {
-            val light = ((1f - it) * 255).roundToInt().coerceIn(0, 255)
-            LightingColorFilter(Color.rgb(light, light, light), 0)
-        }
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { colorFilter = tint }
+        private val filter = if (spec.imageDim > 0f || spec.colorMultiplier != null) {
+            val light = 1f - spec.imageDim.coerceIn(0f, 1f)
+            val color = spec.colorMultiplier ?: Color.WHITE
+            LightingColorFilter(Color.rgb((Color.red(color) * light).roundToInt(),
+                (Color.green(color) * light).roundToInt(), (Color.blue(color) * light).roundToInt()), 0)
+        } else null
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { colorFilter = filter }
         private val dest = RectF()
         private val region = RectF()
         private val inset = spec.insetDp.px(density)
@@ -124,12 +128,16 @@ class DecorationLayerView(
                     val sourceWidth = DecodeMath.width(size).toFloat()
                     val sourceHeight = DecodeMath.height(size).toFloat()
                     val ratio = sourceWidth / sourceHeight
-                    val boxWidth = spec.widthDp?.let { it * density }
-                        ?: spec.heightDp?.let { it * density * ratio } ?: availableWidth.toFloat()
+                    val boxWidth = spec.widthDp?.let { it * density } ?: if (spec.ninePatch) {
+                        availableWidth.toFloat()
+                    } else spec.heightDp?.let { it * density * ratio } ?: availableWidth.toFloat()
                     val boxHeight = spec.heightDp?.let { it * density }
                         ?: if (spec.fillBounds) availableHeight.toFloat() else boxWidth / ratio
-                    val raw = if (spec.fillBounds && path.endsWith(".9.png", ignoreCase = true)) assets.patch(path) else null
-                    val patch = raw?.let { NinePatchFactory.createKmeer(it) }
+                    val raw = if (spec.ninePatch || spec.fillBounds && path.endsWith(".9.png", ignoreCase = true)) assets.patch(path) else null
+                    val patch = raw?.let {
+                        if (spec.fillBounds) NinePatchFactory.createKmeer(it)
+                        else NinePatchFactory.create(it, autoNinePatch = true)
+                    }
                     val image = raw?.takeIf { patch != null } ?: assets.bitmap(path, boxWidth.roundToInt(), boxHeight.roundToInt(),
                         decodeMode(spec.placement.scale), 0f) ?: return@firstUsable null
                     Picture(image, patch, sourceWidth, sourceHeight, boxWidth, boxHeight)
@@ -137,7 +145,7 @@ class DecorationLayerView(
                 RenderThreads.main.post {
                     if (token != generation) return@post
                     bitmap = image
-                    patch = ninePatch?.apply { colorFilter = tint }
+                    patch = ninePatch?.apply { colorFilter = filter }
                     val x = inset.left + (availableWidth - boxWidth) * spec.anchor.x
                     val y = inset.top + (availableHeight - boxHeight) * spec.anchor.y
                     region.set(x, y, x + boxWidth, y + boxHeight)
@@ -172,6 +180,6 @@ class DecorationLayerView(
             canvas.restoreToCount(save)
         }
 
-        fun close() { generation++; pending?.cancel(false); motion.stop(); bitmap = null; shader = null }
+        fun close() { generation++; pending?.cancel(false); motion.stop(); bitmap = null; shader = null; patch = null }
     }
 }

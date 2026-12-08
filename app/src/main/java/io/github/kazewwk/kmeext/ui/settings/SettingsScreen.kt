@@ -155,6 +155,12 @@ fun SettingsScreen(onOpenLogs: () -> Unit, onOpenLab: () -> Unit = {}, onOpenAbo
             }
         }
         item {
+            ControlGroup(modifier = Modifier.widthIn(max = 640.dp)) {
+                ListRow("Kmeer 实验室", onClick = onOpenLab, contentPadding = PaddingValues(vertical = Space.xs),
+                    trailing = { Icon(Icons.Rounded.ChevronRight, null, tint = Kmeext.colors.textTertiary) })
+            }
+        }
+        item {
             ControlGroup(stringResource(R.string.settings_adaptation), Modifier.widthIn(max = 640.dp)) {
                 ListRow(
                     stringResource(R.string.settings_clear_cache),

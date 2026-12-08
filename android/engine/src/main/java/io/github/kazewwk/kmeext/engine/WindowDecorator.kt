@@ -434,7 +434,10 @@ class WindowDecorator internal constructor(
             else -> reportWechat("selection", "bundle ${snapshot.version}, ${if (dark) "dark" else "light"}, page=${tracked.key}",
                 verbose = true)
         }
-        val next = selected.takeIf { !tracked.excluded && tracked.key !in adapter.transparency.excluded && gate.mode != SafeMode.Level.DISABLED }
+        val next = selected?.takeUnless {
+            tracked.excluded || tracked.key in adapter.transparency.excluded || gate.mode == SafeMode.Level.DISABLED ||
+                adapter.usesNativePage(tracked.key, it)
+        }
         val pageChanged = next !== theme || tracked.copy(visible = page.visible) != page
         val appearanceChanged = force || pageChanged
         page = tracked
@@ -697,26 +700,27 @@ class WindowDecorator internal constructor(
         val next = if (gate.allows(Feature.DECORATIONS)) {
             model.decorationsFor(page.key)
                 .filter { signals.showDecoration?.invoke(it) != false }
-                .groupBy({ decoration ->
-                    val fillsQqChat = qqChatModule != null && decoration.width == null && decoration.height == null
-                    if (behindWechatChat(decoration) || fillsQqChat) ParticleLayer.BACK else decoration.layer
-                }, { mapper.decoration(it) })
-                .mapValues { (layer, specs) ->
-                    val chatBack = qqChatModule != null && layer == ParticleLayer.BACK
-                    specs.filterNotNull().mapNotNull {
-                        if (chatBack && it.widthDp == null && it.heightDp == null) {
+                .mapNotNull { decoration ->
+                    val custom = signals.positionDecoration.takeIf { decoration.kmeerHomeCard != null }
+                    val placed = if (custom != null) custom(parent, decoration) ?: return@mapNotNull null else decoration
+                    val spec = mapper.decoration(placed) ?: return@mapNotNull null
+                    val fillsQqChat = qqChatModule != null && placed.width == null && placed.height == null
+                    val fitted = when {
+                        fillsQqChat -> {
                             val dim = if (theme?.dark == true) {
                                 maxOf(.40f, model.surface("chat").dim ?: 0f, activeScene?.spec?.wallpaperDim ?: 0f)
                             } else 0f
-                            // ChatFG:95. Older Breeze bundles omitted the parent margins.
-                            val inset = if (qqChatModule == "breeze" && it.insetDp == io.github.kazewwk.kmeext.render.Insets()) {
+                            val inset = if (qqChatModule == "breeze" && spec.insetDp == io.github.kazewwk.kmeext.render.Insets()) {
                                 io.github.kazewwk.kmeext.render.Insets(7f, 0f, 7f, 70f)
-                            } else it.insetDp
-                            it.copy(fillBounds = true, imageDim = dim, insetDp = inset)
+                            } else spec.insetDp
+                            spec.copy(fillBounds = true, imageDim = dim, insetDp = inset)
                         }
-                        else layout.headerDecoration(parent, header, it)
+                        custom != null -> spec
+                        else -> layout.headerDecoration(parent, header, spec) ?: return@mapNotNull null
                     }
-                }
+                    val layer = if (behindWechatChat(placed) || fillsQqChat) ParticleLayer.BACK else placed.layer
+                    Triple(layer, fitted, placed.paintOrder)
+                }.sortedBy { it.third }.groupBy({ it.first }, { it.second })
                 .filterValues { it.isNotEmpty() }
         } else emptyMap()
         val chatArtworkAlpha = if (wechat && page.key == "chat" && theme?.dark == true) 0.16f else 1f

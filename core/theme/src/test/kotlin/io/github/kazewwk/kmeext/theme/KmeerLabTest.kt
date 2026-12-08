@@ -20,7 +20,7 @@ class KmeerLabTest {
         assertEquals(KmeerLab.Fold(5, true, true), defaults.fold)
         assertEquals(KmeerLab.Chat(false, false, true, null), defaults.chat)
         assertEquals(KmeerLab.Egg(true, false, KmeerLab.DEFAULT_EGG_KEYWORDS), defaults.egg)
-        assertEquals(KmeerLab.Display(true, true), defaults.display)
+        assertEquals(KmeerLab.Display(true, true, false), defaults.display)
         assertEquals(KmeerLab.Experimental(false), defaults.experimental)
 
         val overrides = KmeerLab(fade = KmeerLab.Fade(homeTop = 0), egg = KmeerLab.Egg(enabled = false, keywords = emptyList()))
@@ -68,7 +68,7 @@ class KmeerLabTest {
             fold = KmeerLab.Fold(4, false, true),
             chat = KmeerLab.Chat(true, false, false, ""),
             egg = KmeerLab.Egg(true, true, listOf("assets/egg.png", "彩蛋")),
-            display = KmeerLab.Display(false, true),
+            display = KmeerLab.Display(false, true, pullDownMiniApps = true),
             experimental = KmeerLab.Experimental(true),
         )
         assertEquals(settings, KmeerLab.fromJson(Json.parseToJsonElement(settings.toJson().toString())))

@@ -173,8 +173,8 @@ class QqKmeerAssemblyTest {
             drag.place(ClipSkinnableRecycleView(activity), 570, 65)
             val title = TitleAreaHeadLayout(activity)
             drag.place(title, 65, 0)
-            val iconKey = if ("titleBar.search" in expected.model.icons) "titleBar.search" else "titleBar.add"
-            val homeIcon = title.makeIcon(if (iconKey == "titleBar.search") "搜索" else "添加")
+            val searchIcon = expected.model.icons["titleBar.search"]
+            val homeIcon = title.makeIcon("搜索")
             val tab = QQTabLayout(activity)
             drag.place(tab, 68, 700)
             val twoLevel = QQChatListTwoLevelHeader(activity).apply { visibility = View.INVISIBLE }
@@ -183,8 +183,10 @@ class QqKmeerAssemblyTest {
             activity.setContentView(home)
             settle("main")
             val homeScene = assertScene(name, "main", mapper, home, drag)
-            assertIcon(name, homeIcon, iconKey, expected.model.icons.getValue(iconKey), assets, resolver)
-            assertTrue(qq.pageBindings(activity, "main").headerContainer === title)
+            searchIcon?.let { assertIcon(name, homeIcon, "titleBar.search", it, assets, resolver) }
+            assertTrue(QqViewSignals(activity).homeTitle === title)
+            assertEquals(View.VISIBLE, title.visibility) // This fixture has no native avatar or add listener.
+            assertNull(qq.pageBindings(activity, "main").headerContainer)
             if (media) {
                 twoLevel.visibility = View.VISIBLE
                 settle("main")

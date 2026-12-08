@@ -333,6 +333,8 @@
     <string name="settings_logs">日志</string>
     <string name="settings_logs_summary">宿主进程写回的加载与适配记录</string>
     <string name="settings_verbose">详细日志</string>
+    <string name="drawer_help_about">帮助与关于</string>
+    <string name="drawer_help_installation">安装与使用说明</string>
     <string name="settings_about">关于</string>
     <string name="settings_version">版本 %1$s</string>
     <string name="settings_source">源代码</string>

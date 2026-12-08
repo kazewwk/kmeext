@@ -7,6 +7,12 @@
             "type": "layers",
             "layers": [
               {
+                "type": "color",
+                "color": "#FFFFFFFF",
+                "z": -1,
+                "visible": true
+              },
+              {
                 "type": "image",
                 "src": {
                   "qhd": "assets/kmeer/home_main_bg_1.qhd.webp",
@@ -15,22 +21,11 @@
                 "scale": "scroll",
                 "anchor": "top",
                 "shortImageAnchor": "top",
-                "follow": true,
+                "follow": false,
                 "z": 0,
-                "visible": true
-              },
-              {
-                "type": "image",
-                "src": {
-                  "hd": "assets/kmeer/chat_card_fg.hd.9.png",
-                  "fhd": "assets/kmeer/chat_card_fg.fhd.9.png",
-                  "qhd": "assets/kmeer/chat_card_fg.qhd.9.png",
-                  "preferred": "auto"
-                },
-                "scale": "stretch",
-                "foreground": true,
-                "z": 21,
-                "visible": true
+                "visible": true,
+                "enter": "fade",
+                "enterDuration": 222
               }
             ]
           },
@@ -175,14 +170,16 @@
           "fadeUnit": "px",
           "listTopFade": 40,
           "listBottomFade": 120,
-          "headerHeight": 56
+          "headerHeight": 190,
+          "kmeerTopHeight": 190
         },
         "chat": {
           "kmeerModule": "amai",
           "fadeUnit": "px",
           "listTopFade": 160,
           "listBottomFade": 120,
-          "headerHeight": 190
+          "headerHeight": 56,
+          "kmeerTopHeight": 190
         },
         "drawer": {
           "kmeerModule": "amai",
@@ -238,20 +235,36 @@
               5
             ]
           }
+        ],
+        "main": [
+          {
+            "src": {
+              "hd": "assets/kmeer/chat_card_bg.hd.9.png",
+              "fhd": "assets/kmeer/chat_card_bg.fhd.9.png",
+              "qhd": "assets/kmeer/chat_card_bg.qhd.9.png",
+              "preferred": "qhd"
+            },
+            "anchor": "top",
+            "scale": "stretch",
+            "layer": "back",
+            "kmeerHomeCard": "page"
+          },
+          {
+            "src": {
+              "hd": "assets/kmeer/chat_card_fg.hd.9.png",
+              "fhd": "assets/kmeer/chat_card_fg.fhd.9.png",
+              "qhd": "assets/kmeer/chat_card_fg.qhd.9.png",
+              "preferred": "qhd"
+            },
+            "anchor": "top",
+            "scale": "stretch",
+            "layer": "back",
+            "kmeerHomeCard": "foreground"
+          }
         ]
       },
       "components": {
         "drawerPanel": {
-          "menuBackgrounds": [
-            null,
-            null,
-            {
-              "hd": "assets/kmeer/side_bottom_bg_up.hd.9.png",
-              "fhd": "assets/kmeer/side_bottom_bg_up.fhd.9.png",
-              "qhd": "assets/kmeer/side_bottom_bg_up.qhd.9.png",
-              "preferred": "auto"
-            }
-          ],
           "foregroundStart": {
             "qhd": "assets/kmeer/side_bar_fg_left.qhd.9.png",
             "preferred": "qhd"
@@ -260,6 +273,22 @@
             "hd": "assets/kmeer/side_bar_fg_right.hd.9.png",
             "fhd": "assets/kmeer/side_bar_fg_right.fhd.9.png",
             "qhd": "assets/kmeer/side_bar_fg_right.qhd.9.png",
+            "preferred": "auto"
+          },
+          "lowerPanelBackground": {
+            "hd": "assets/kmeer/side_bottom_bg_up.hd.9.png",
+            "fhd": "assets/kmeer/side_bottom_bg_up.fhd.9.png",
+            "qhd": "assets/kmeer/side_bottom_bg_up.qhd.9.png",
+            "preferred": "auto"
+          },
+          "footerLeftBackground": {
+            "hd": "assets/kmeer/side_bottom_bg_downleft.hd.9.png",
+            "fhd": "assets/kmeer/side_bottom_bg_downleft.fhd.9.png",
+            "preferred": "auto"
+          },
+          "footerRightBackground": {
+            "hd": "assets/kmeer/side_bottom_bg_downright.hd.9.png",
+            "fhd": "assets/kmeer/side_bottom_bg_downright.fhd.9.png",
             "preferred": "auto"
           }
         },
@@ -276,6 +305,14 @@
           "frame": {
             "qhd": "assets/kmeer/side_bottom_ico_headbg.qhd.png",
             "preferred": "qhd"
+          }
+        },
+        "card": {
+          "background": {
+            "hd": "assets/kmeer/chat_card_bg.hd.9.png",
+            "fhd": "assets/kmeer/chat_card_bg.fhd.9.png",
+            "qhd": "assets/kmeer/chat_card_bg.qhd.9.png",
+            "preferred": "auto"
           }
         },
         "titleBar": {
@@ -453,6 +490,18 @@
         }
       },
       "icons": {
+        "drawer.footerAvatarFrame": {
+          "qhd": "assets/kmeer/side_bottom_ico_headbg.qhd.png",
+          "preferred": "qhd"
+        },
+        "drawer.avatarFrame": {
+          "qhd": "assets/kmeer/side_bottom_ico_headbg.qhd.png",
+          "preferred": "qhd"
+        },
+        "settings.avatarFrame": {
+          "qhd": "assets/kmeer/setting_top_ico_headbg.qhd.png",
+          "preferred": "qhd"
+        },
         "titleBar.logo": {
           "qhd": "assets/kmeer/home_top_ico_logo.qhd.png",
           "preferred": "qhd"
@@ -471,14 +520,6 @@
         },
         "tab.discover": {
           "qhd": "assets/kmeer/home_tab_ico_kj.qhd.png",
-          "preferred": "qhd"
-        },
-        "list.unreadDot": {
-          "qhd": "assets/kmeer/home_msgbox_ico.qhd.png",
-          "preferred": "qhd"
-        },
-        "list.unreadDotActive": {
-          "qhd": "assets/kmeer/home_msgbox_ico_unmsg.qhd.png",
           "preferred": "qhd"
         },
         "titleBar.back": {
@@ -646,6 +687,18 @@
         "dialog.close": {
           "qhd": "assets/kmeer/dialog_close.qhd.png",
           "preferred": "qhd"
+        },
+        "titleBar.user": {
+          "qhd": "assets/kmeer/home_top_ico_user.qhd.png",
+          "preferred": "qhd"
+        },
+        "homeHeader.messageBox": {
+          "qhd": "assets/kmeer/home_msgbox_ico.qhd.png",
+          "preferred": "qhd"
+        },
+        "homeHeader.messageBoxUnread": {
+          "qhd": "assets/kmeer/home_msgbox_ico_unmsg.qhd.png",
+          "preferred": "qhd"
         }
       },
       "dark": {
@@ -773,13 +826,6 @@
           }
         },
         "components": {
-          "drawerPanel": {
-            "menuBackgrounds": [
-              null,
-              null,
-              "@color/surface"
-            ]
-          },
           "listItem": {
             "card": {
               "background": "@color/surface"
@@ -978,12 +1024,6 @@
         }
       },
       "components": {
-        "avatar": {
-          "frame": {
-            "qhd": "assets/kmeer/side_bottom_ico_headbg.qhd.png",
-            "preferred": "qhd"
-          }
-        },
         "titleBar": {
           "background": {
             "hd": "assets/kmeer/chat_titlebar_bg.hd.9.png",

@@ -19,7 +19,10 @@ class StatusReporter(
     private val skips = ArrayDeque<String>()
     private var diagnosticPage: DiagnosticPage? = null
 
-    internal data class DiagnosticPage(val key: String, val dark: Boolean?, val version: Long?)
+    internal data class DiagnosticPage(
+        val key: String, val dark: Boolean?, val version: Long?,
+        val hostMode: HostMode = HostMode.DEFAULT, val transparencyDisabled: Boolean = false,
+    )
     internal data class Layer(val key: String, val mounted: Boolean, val width: Int, val height: Int)
 
     internal fun setPage(page: DiagnosticPage?) = synchronized(lock) {
@@ -127,6 +130,8 @@ class StatusReporter(
                 putBundle("diagnostic", Bundle().apply {
                     putString("page", page.key.take(128))
                     putBoolean("foreground", foreground)
+                    putString("hostMode", page.hostMode.name)
+                    putBoolean("transparencyDisabled", page.transparencyDisabled)
                     page.dark?.let { putString("view", if (it) "dark" else "light") }
                     putParcelableArrayList("layers", ArrayList(layers.map { layer ->
                         Bundle().apply {

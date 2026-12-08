@@ -404,7 +404,7 @@ class ThemeResolver(private val repository: ThemeRepository) {
         private val SECTION_PATHS = mapOf(
             "main" to listOf("components.listItem", "components.tabBar", "components.popupMenu", "components.searchBar",
                 "icons.tab", "icons.list", "icons.popup", "icons.titleBar.logo", "icons.titleBar.search",
-                "icons.titleBar.avatarFrame", "icons.titleBar.add", "components.avatar.frame",
+                "icons.titleBar.avatarFrame", "icons.titleBar.add", "icons.titleBar.user", "icons.homeHeader", "components.avatar.frame",
                 "tokens.color.accent", "tokens.color.textPrimary"),
             "chat" to listOf("components.bubble", "components.titleBar", "components.chatTitle", "components.chatTips",
                 "components.inputBar", "components.inputField", "components.messageMenu", "components.morePanel",

@@ -551,7 +551,9 @@ private class HostEngine(private val adapter: HostAdapter, private val framework
         val selected = snapshot?.takeIf {
             !page.excluded && page.key !in adapter.transparency.excluded && gate.mode != SafeMode.Level.DISABLED
         }?.view(adapter.isDark(activity))
-        return StatusReporter.DiagnosticPage(page.key, selected?.dark, snapshot?.version)
+        val mode = adapter.hostMode(activity)
+        return StatusReporter.DiagnosticPage(page.key, selected?.dark, snapshot?.version, mode,
+            adapter.transparencyPolicy(mode) == TransparencyPolicy.DISABLE)
     }
 
     private fun querySnapshot(): Bundle {

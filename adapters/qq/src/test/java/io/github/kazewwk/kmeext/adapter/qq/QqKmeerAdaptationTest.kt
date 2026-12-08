@@ -63,7 +63,7 @@ class QqKmeerAdaptationTest {
         assertEquals(1, view.qqLayoutPreset("main"))
         assertEquals(1, view.qqLayoutPreset("contacts"))
         assertNull(view.qqLayoutPreset("chat"))
-        assertEquals(1215, home.collapsedHeightPx)
+        assertEquals(1221, home.collapsedHeightPx)
         assertEquals(36f, home.topFade)
         assertEquals(120f, home.bottomFade)
         assertEquals(72f, home.clipTop)
@@ -71,7 +71,7 @@ class QqKmeerAdaptationTest {
         assertEquals(160f, chat.topFade)
         assertEquals(listOf(15f, 80f, 15f, 0f), chat.notificationInsets)
         assertNull(chat.collapsedHeightPx)
-        assertEquals(0f, QqKmeerLayoutSpec.from(null, "main", 3f).topFade)
+        assertNull(QqKmeerLayoutSpec.from(null, "main", 3f).topFade)
         assertNull(QqKmeerLayoutSpec.from(null, "main", 3f).collapsedHeightPx)
     }
 
@@ -103,7 +103,7 @@ class QqKmeerAdaptationTest {
         owned.hide(child)
         assertEquals(160, child.paddingTop)
         assertEquals(15, child.paddingLeft)
-        assertEquals(405, child.layoutParams.height)
+        assertEquals(407, child.layoutParams.height)
         assertEquals(Rect(0, 40, 400, 700), child.clipBounds)
         assertFalse(child.isVerticalScrollBarEnabled)
         assertEquals(View.INVISIBLE, child.visibility)
@@ -116,6 +116,91 @@ class QqKmeerAdaptationTest {
         assertNull(child.clipBounds)
         assertTrue(child.isVerticalScrollBarEnabled)
         assertEquals(View.VISIBLE, child.visibility)
+    }
+
+    @Test fun homeViewportAndPageCardsFollowTheSameTopSpacer() {
+        val density = 3f
+        val width = 1233
+        val status = 72
+        val card = io.github.kazewwk.kmeext.theme.model.Decoration(
+            io.github.kazewwk.kmeext.theme.model.StateValue(io.github.kazewwk.kmeext.theme.model.AssetRef("card.png")),
+            kmeerHomeCard = io.github.kazewwk.kmeext.theme.model.KmeerHomeCard.PAGE,
+        )
+        val hana = io.github.kazewwk.kmeext.theme.model.LayoutSpec(kmeerModule = "hana")
+        for ((percent, height) in listOf(0 to 0, 100 to 160, 150 to 240)) {
+            val geometry = QqKmeerHomeGeometry(hana, width, density, status, percent, false)
+            assertEquals((24 + 80 + height) * 3, geometry.viewportTop)
+            assertEquals((24 + 70 + height).toFloat(), geometry.card(card, 0, null, 2600)?.inset?.top)
+            assertEquals(30, geometry.firstItem)
+            assertEquals(360, geometry.lastItem)
+        }
+        val flan = hana.copy(kmeerModule = "scarlet", preset = 0)
+        val zero = QqKmeerHomeGeometry(flan, width, density, status, 0, false)
+        assertEquals(72 + 150 + (1233 / 2.5f).toInt(), zero.viewportTop)
+        assertEquals((119 * 3 + 1233 / 8) / density, zero.card(card, 0, null, 2600)?.inset?.top)
+        assertEquals(60, zero.firstItem)
+        val backing = card.copy(kmeerHomeCard = io.github.kazewwk.kmeext.theme.model.KmeerHomeCard.TOP)
+        val wideBacking = checkNotNull(zero.card(backing, 0, null, 2600))
+        assertEquals(120f, wideBacking.inset?.top)
+        assertEquals((1233 / 2.5f).toInt() / density, wideBacking.height)
+        assertTrue(checkNotNull(zero.card(card, 0, null, 2600)).paintOrder < wideBacking.paintOrder)
+        val modeOne = QqKmeerHomeGeometry(flan.copy(preset = 1), width, density, status, 100, false)
+        assertEquals(6, modeOne.firstItem)
+        val ime = QqKmeerHomeGeometry(hana, width, density, status, 150, true)
+        assertEquals(0, ime.spacer)
+    }
+
+    @Test fun sharedKmeerSpacerKeepsChatDefaultsAndHonorsTheIme() {
+        val examples = mapOf("hana" to 240, "amai" to 285, "breeze" to 0, "rrine" to 210, "scarlet" to 0)
+        for ((module, expected) in examples) {
+            val spec = io.github.kazewwk.kmeext.theme.model.LayoutSpec(kmeerModule = module)
+            assertEquals(expected, io.github.kazewwk.kmeext.theme.KmeerTopSpacer.heightDp(spec, "chat", 150))
+            assertEquals(0, io.github.kazewwk.kmeext.theme.KmeerTopSpacer.heightDp(spec, "chat", 150, imeVisible = true))
+        }
+    }
+
+    @Test fun kmeerViewportMovesByMarginAndRestoresTheHost() {
+        val child = placed(RecyclerView(activity), root, 500)
+        child.setPadding(3, 4, 5, 6)
+        root.layout(0, 0, 400, 700)
+        child.layout(0, 60, 400, 560)
+        val params = child.layoutParams as FrameLayout.LayoutParams
+        child.clipToPadding = false
+        val beforeTop = params.topMargin
+        val beforeBottom = params.bottomMargin
+        val binding = QqViewGeometry(child)
+        val parentY = root.qqWindowY()
+        assertTrue(binding.viewport(child, parentY + 200, parentY + 500, 8))
+        assertEquals(140 + beforeTop, params.topMargin)
+        assertEquals(60 + beforeBottom, params.bottomMargin)
+        assertEquals(8, params.leftMargin)
+        assertEquals(0, child.paddingTop)
+        assertTrue(child.clipToPadding)
+        binding.restore(child)
+        assertEquals(beforeTop, params.topMargin)
+        assertEquals(beforeBottom, params.bottomMargin)
+        assertEquals(4, child.paddingTop)
+        assertFalse(child.clipToPadding)
+    }
+
+    @Test fun homeWallpaperStaysFixedOnWhiteAndSkipsTeaOverlayBlur() {
+        val view = theme("""{"layout":{"main":{"kmeerModule":"ocha"}},"surfaces":{"main":{"background":{
+            "type":"layers","layers":[
+                {"type":"image","src":"assets/wall.png","scale":"scroll","anchor":"bottom","follow":true},
+                {"type":"image","src":"assets/overlay.png","foreground":true,"scale":"stretch",
+                 "blur":{"mode":"kmeer"}}]}}}}""")
+        val surface = view.qqWallpaperGeometry(view.model.surface("main"))
+            .qqLabBlur("main", io.github.kazewwk.kmeext.theme.KmeerLab.Blur(home = true))
+        val layers = (surface.background as Background.Layers).layers
+        assertEquals(Background.Color(ThemeColor.WHITE), layers[0])
+        val photo = layers[1] as Background.Image
+        val overlay = layers[2] as Background.Image
+        assertFalse(photo.follow)
+        assertEquals(io.github.kazewwk.kmeext.theme.model.ScrollAnchor.BOTTOM, photo.shortImageAnchor)
+        assertEquals(222L, photo.motion.enterDuration)
+        assertEquals(25f, photo.blur)
+        assertEquals(io.github.kazewwk.kmeext.theme.model.ScrollAnchor.TOP, overlay.anchor)
+        assertEquals(0f, overlay.blur)
     }
 
     @Test fun alphaFadeRevealsTheExistingWallpaperAtBothEdgesAndDrawsOnce() {

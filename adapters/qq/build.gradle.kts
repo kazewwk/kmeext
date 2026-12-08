@@ -26,6 +26,7 @@ val qqSampleConverter by configurations.creating
 dependencies {
     api(project(":android:engine"))
     implementation(project(":manager:data"))
+    implementation(libs.androidx.core.ktx)
     compileOnly(libs.libxposed.api)
     add(qqSampleConverter.name, project(":core:kmeer"))
     add(qqSampleConverter.name, libs.imageio.webp)
@@ -36,7 +37,7 @@ dependencies {
 
 
 // The module can restore Kmeer's default shortcuts even when an older converted bundle
-// replaced every inherited asset reference. The Flan launcher also lacks a published QQ slot.
+// replaced every inherited asset reference. Package the Flan menu's base artwork for the same reason.
 abstract class PackQqInputFallbacks : Sync() {
     @get:OutputDirectory abstract val resourceDirectory: DirectoryProperty
 }
@@ -55,8 +56,19 @@ val qqInputFallbacks = tasks.register<PackQqInputFallbacks>("packQqInputFallback
         include("chat_titlebar_ico_back.qhd.png", "chat_titlebar_ico_backun.qhd.png", "chat_titlebar_ico_menu.qhd.png")
         into("kmeext-qq-input/hana")
     }
+    // Some source slots predate the theme schema or were unused in earlier installed bundles.
+    for (module in listOf("hana", "scarlet", "usagi", "rrine", "amai", "ocha", "breeze")) {
+        from(rootProject.layout.projectDirectory.dir("themes/kmeer.compat.$module/assets/kmeer")) {
+            include("side_top_*.qhd.*", "side_bottom_*.qhd.*", "side_center_*.qhd.*",
+                "side_card_*.qhd.*", "side_head_fg.qhd.*", "side_slide_control_ico.qhd.*", "side_main_bg_2.qhd.*",
+                "side_bar_*.qhd.*", "side_name_bg.qhd.*", "side_top_re_ico.qhd.*", "side_menu_assist_bg.qhd.*", "side_more.svg")
+            into("kmeext-qq-drawer/$module")
+        }
+    }
     from(rootProject.layout.projectDirectory.dir("themes/kmeer.compat.scarlet/assets/kmeer")) {
-        include("home_popmenu_ico_open.qhd.png")
+        include("home_popmenu_ico_open.qhd.png", "home_popmenu_ico_scan.qhd.png",
+            "home_popmenu_ico_mod.qhd.png", "home_popmenu_ico_set.qhd.png",
+            "home_popmenu_ico_channel.svg")
         into("kmeext-qq-home")
     }
 }

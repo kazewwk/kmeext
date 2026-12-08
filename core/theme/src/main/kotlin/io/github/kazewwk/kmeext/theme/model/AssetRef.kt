@@ -80,8 +80,12 @@ sealed interface IconSpec {
 object IconKeys {
     val STANDARD: Set<String> = setOf(
         "titleBar.back", "titleBar.backUnread", "titleBar.menu", "titleBar.search", "titleBar.add",
-        "titleBar.logo", "titleBar.avatarFrame",
-        "tab.message", "tab.contacts", "tab.discover", "tab.me", "tab.channel", "tab.video",
+        "titleBar.logo", "titleBar.avatarFrame", "titleBar.user",
+        "homeHeader.avatarFrame", "homeHeader.avatarForeground", "homeHeader.controlsCard",
+        "homeHeader.messageBox", "homeHeader.messageBoxCard", "homeHeader.messageBoxUnread", "homeHeader.profileCard",
+        "tab.message", "tab.contacts", "tab.discover", "tab.me", "tab.channel", "tab.video", "tab.search",
+        "tab.expandFlan", "tab.flanMessage", "tab.flanContacts", "tab.flanDiscover",
+        "tab.flanModule", "tab.flanSettings", "tab.sweetBackground",
         "popup.groupChat", "popup.addFriend", "popup.scan", "popup.fileTransfer", "popup.pay",
         "list.pinned", "list.unreadDot", "list.muted",
         "chatStatus.online", "chatStatus.away", "chatStatus.busy", "chatStatus.dnd", "chatStatus.qme",
@@ -90,13 +94,13 @@ object IconKeys {
         "input.voice", "input.album", "input.camera", "input.redPacket", "input.emoji", "input.more",
         "input.send", "input.panel",
         "drawer.settings", "drawer.help", "drawer.groups", "drawer.wallet", "drawer.files", "drawer.favorites",
-        "drawer.scan", "drawer.checkIn", "drawer.checkedIn", "drawer.avatarFrame", "drawer.back",
-        "contacts.newFriend", "contacts.groupNotice", "contacts.arrow", "contacts.tag", "contacts.officialAccounts",
-        "discover.channels", "discover.live", "discover.shake", "discover.miniPrograms",
-        "profile.services", "profile.qr",
+        "drawer.scan", "drawer.checkIn", "drawer.checkedIn", "drawer.avatarFrame", "drawer.back", "contacts.newFriend",
+        "contacts.groupNotice", "contacts.arrow", "contacts.tag", "contacts.officialAccounts", "discover.channels",
+        "discover.live", "discover.shake", "discover.miniPrograms", "profile.services", "profile.qr",
+        "drawer.footerAvatarFrame", "drawer.lab", "drawer.mod", "drawer.modTop", "drawer.section",
         "settings.arrow", "settings.avatarFrame", "secondary.left", "secondary.right", "dialog.close",
         "list.unpinned", "list.expand", "list.collapse", "list.expandBottom", "list.unreadDotActive",
-        "tab.expand", "drawer.expand", "drawer.refresh",
+        "tab.expand", "drawer.expand", "drawer.refresh", "homeHeader.fold",
         "drawer.helpArrow", "drawer.walletArrow", "drawer.groupsArrow", "drawer.favoritesArrow", "drawer.filesArrow",
     )
 

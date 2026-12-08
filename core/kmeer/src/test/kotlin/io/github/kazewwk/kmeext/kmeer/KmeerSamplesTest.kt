@@ -7,6 +7,7 @@ import io.github.kazewwk.kmeext.theme.ThemeJson
 import io.github.kazewwk.kmeext.theme.HostTarget
 import io.github.kazewwk.kmeext.theme.ThemeResolver
 import io.github.kazewwk.kmeext.theme.model.Background
+import io.github.kazewwk.kmeext.theme.model.IconSpec
 import io.github.kazewwk.kmeext.theme.model.LayerEnter
 import io.github.kazewwk.kmeext.theme.model.ScrollAnchor
 import io.github.kazewwk.kmeext.theme.model.SurfaceStyle
@@ -137,6 +138,9 @@ class KmeerSamplesTest {
                 for (app in HostTarget.entries) {
                     val light = resolved.view(app)
                     val darkView = resolved.view(app, true)
+                    if (app == HostTarget.QQ && host == "flower") {
+                        assertTrue(light.model.icons["drawer.lab"] is IconSpec.Image, "$variant Lab artwork")
+                    }
                     val lightChat = light.model.surface("chat")
                     val darkChat = darkView.model.surface("chat")
                     assertEquals(lightChat.background, darkChat.background)
@@ -164,7 +168,8 @@ class KmeerSamplesTest {
                         val layers = (surface.background as? Background.Layers)?.layers.orEmpty()
                         assertTrue(layers.filterIsInstance<Background.Image>().filter { it.aboveWallpaperMask }.all { it.dim == 0f })
                     }
-                    assertNull(darkView.model.components.listItem?.pinnedBackground)
+                    val pinned = darkView.model.components.listItem?.pinnedBackground
+                    if (app == HostTarget.QQ && host == "flower") assertNotNull(pinned) else assertNull(pinned)
                     assertNull(darkView.model.components.listItem?.messageBoxBackground)
                     for (dark in listOf(false, true)) {
                         val rendered = resolved.view(app, dark).model
@@ -196,7 +201,7 @@ class KmeerSamplesTest {
             assertEquals(JsonPrimitive(true), special["caseSensitive"])
             assertEquals(JsonPrimitive(0), special["duration"])
             assertEquals(ConversionStatus.BASE, report.entries.single { it.id == "dialog_bg" }.status)
-            assertEquals(ConversionStatus.IGNORED, report.entries.single { it.id == "home_top_ico_user" }.status)
+            assertEquals(ConversionStatus.MAPPED, report.entries.single { it.id == "home_top_ico_user" }.status)
             assertTrue(report.entries.count {
                 it.source == "setting" && it.status == ConversionStatus.MAPPED && it.reason.startsWith("Imported loose ZIP")
             } >= 29)

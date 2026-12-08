@@ -177,6 +177,11 @@ internal fun KmeerLabScreen(onBack: () -> Unit) {
                 LabDivider()
                 SwitchRow("显示相机入口", display.cameraEntry == true,
                     { v -> update { it.copy(display = (it.display ?: KmeerLab.Display()).copy(cameraEntry = v)) } })
+                Divider()
+                SwitchRow("下拉进入小程序", display.pullDownMiniApps == true,
+                    { v -> update { it.copy(display = (it.display ?: KmeerLab.Display()).copy(pullDownMiniApps = v)) } },
+                    overridden = overrides.display?.pullDownMiniApps != null,
+                    onReset = { reset(KmeerLabItem.DISPLAY_PULL_DOWN_MINI_APPS) })
             }
             ControlGroup("实验") {
                 SwitchRow("防撤回（实验）", experimental.antiRevoke == true, onChange = { enabled ->

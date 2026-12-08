@@ -23,6 +23,13 @@ internal object QqPages {
     const val CHAT_TITLE = "$AIO.widget.AIOTitleRelativeLayout"
     const val INPUT_ICONS = "$NT.aio.shortcutbar.PanelIconLinearLayout"
     const val MORE_PANEL = "com.tencent.input.base.panelcontainer.PanelFrameLayout"
+    const val HONG_BAO_REFRESH = QqFinders.HONG_BAO_REFRESH
+    const val PULL_REFRESH_HEADER = "$NT.chats.view.ConversationPullRefreshHeaderView"
+    const val ANIM_REFRESH_HEADER = "$NT.chats.view.AnimRefreshHeaderView"
+    const val LOGIN_ROOT = "$MOBILE.widget.InputMethodRelativeLayout"
+    const val LOGIN_ACCOUNT_FIELD = "$MOBILE.widget.NewStyleDropdownView"
+    const val LOGIN_PASSWORD_FIELD = "$MOBILE.widget.PastablePwdEditText"
+    const val LOGIN_ANIM_BUTTON = "$MOBILE.activity.registerGuideLogin.LoginAnimBtnView"
     const val DRAWER = "$MOBILE.widget.QQSettingMeFloatingViewV3"
     const val DRAWER_LEGACY = "$MOBILE.qqsettingme.BaseQQSettingMeView"
     const val DRAWER_STATUS = "$MOBILE.activity.aio.drawer.DrawerOnlineStatusView"
@@ -34,6 +41,7 @@ internal object QqPages {
     const val STARTUP = "startupWidget"
     const val CHAT_VISIBLE = "chatVisible"
     const val GROUP_ASSISTANT = "groupAssistant"
+    const val FORWARD_HISTORY = "$MOBILE.activity.MultiForwardActivity"
 
     val rules = PageRules(
         buildList {
@@ -57,7 +65,7 @@ internal object QqPages {
             add(PageRule("excluded", PUBLIC, "*Gallery*Fragment"))
             add(PageRule("excluded", PUBLIC, "*Login*Fragment"))
             add(PageRule("other", PUBLIC))
-            add(PageRule("secondary", "$MOBILE.activity.MultiForwardActivity"))
+            add(PageRule("secondary", FORWARD_HISTORY))
             add(PageRule("secondary", "$MOBILE.activity.*AssistantActivity"))
             add(PageRule("chat", "$MOBILE.activity.ChatActivity"))
             add(PageRule("chat", "com.tencent.aio.main.activity.ChatActivity"))
@@ -65,7 +73,7 @@ internal object QqPages {
             add(PageRule("profile", "$MOBILE.profilecard.activity.FriendProfileCardActivity"))
             add(PageRule("other", "$MOBILE.activity.QQBrowserActivity"))
         },
-        excluded = setOf("login", "excluded", "com.tencent.av.ui.*", "$MOBILE.activity.*SplashLogin*",
+        excluded = setOf("excluded", "com.tencent.av.ui.*", "$MOBILE.activity.*SplashLogin*",
             "$MOBILE.activity.*Login*", "$MOBILE.qrscan.*", "*CaptureActivity", "*ScannerActivity",
             "*PhotoListActivity", "*PhotoPreviewActivity", "*GalleryActivity", "*ImagePreviewActivity", "*VideoPreviewActivity",
             "*AIOGalleryActivity", "*AVActivity", "*VideoPlayerActivity", "*MiniChatActivity"),
@@ -75,7 +83,7 @@ internal object QqPages {
         containers = mapOf(
             "main" to classes(TAB_FRAME, TAB_HOST, "androidx.viewpager2.widget.ViewPager2",
                 "$MOBILE.activity.recent.DrawerFrame", "$MOBILE.activity.recent.cur.DragFrameLayout",
-                QqFinders.LIST_BG, HOME_LIST, "$MOBILE.springhb.widget.HongBaoSmartRefreshLayout",
+                QqFinders.LIST_BG, HOME_LIST, HONG_BAO_REFRESH, PULL_REFRESH_HEADER, ANIM_REFRESH_HEADER,
                 QqFinders.TWO_LEVEL_HEADER, "$MOBILE.widget.CommonLoadingView") + ids("b9o", "r3d"),
             "chat" to classes("$CHAT_ROOT*", CHAT_LIST, CHAT_TITLE, MORE_PANEL,
                 NOTIFICATION_LIST, NOTIFICATION_LIST_LEGACY) + ids("mko", "mxt"),
@@ -88,6 +96,7 @@ internal object QqPages {
                 RuleMatch(srcName = "qui_common_bg_bottom_light_bg"),
             "secondary" to classes("com.tencent.aio.part.root.panel.mvx.widget.PanelContainer", SECONDARY_NAV) + ids("ckj"),
             "splash" to classes(QqFinders.SPLASH_WIDGET),
+            "login" to classes(LOGIN_ROOT),
         ),
         excluded = rules.excluded.filterNot { '*' in it }.toSet(),
     )
@@ -97,7 +106,7 @@ internal object QqPages {
         return when {
             value in setOf("contact", "contacts", "联系人") || pageClass?.contains("Contacts") == true -> "contacts"
             value in setOf("guild", "channel", "频道") || pageClass?.contains("GuildMainFrame") == true -> "channel"
-            value in setOf("leba", "qzone", "discover", "动态") || pageClass?.endsWith(".Leba") == true -> "discover"
+            value in setOf("leba", "qzone", "discover", "动态", "空间", "qq空间") || pageClass?.endsWith(".Leba") == true -> "discover"
             value in setOf("conversation", "message", "messages", "消息") ||
                 pageClass?.endsWith(".Conversation") == true -> "main"
             else -> null

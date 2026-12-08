@@ -135,6 +135,63 @@ class KmeerConversionTest {
     }
 
     @Test
+    fun importsOpaqueAvatarBackplatesInTheirOwnPageSlots() {
+        val slots = mapOf(
+            "home_head_ico_frame" to "homeHeader.avatarFrame",
+            "side_top_ico_headbg" to "drawer.avatarFrame",
+            "side_bottom_ico_headbg" to "drawer.footerAvatarFrame",
+            "setting_top_ico_headbg" to "settings.avatarFrame",
+        )
+        val source = samplePng()
+        val directory = temporary.resolve("avatar-backplates")
+        val theme = KmeerTheme(4, KmeerThemeInfo("头像底板", hostModule = "flower"),
+            slots.mapValues { image(source) }, emptyMap())
+        KmeerConverter().convert(theme, directory)
+        val style = ThemeJson.parseObject(Files.readAllBytes(directory.resolve("theme.json")), "theme.json")
+        val qq = style.at("apps", "qq").jsonObject
+        for (key in slots.values) assertNotNull(qq.at("icons", key, "qhd"))
+        assertNull((qq["components"] as? JsonObject)?.get("avatar"))
+    }
+
+    @Test
+    fun drawerCardPanelAndFootersHaveIndependentDestinations() {
+        val slots = mapOf(
+            "side_center_bg_menu" to "menuCardBackground",
+            "side_bottom_bg_up" to "lowerPanelBackground",
+            "side_bottom_bg_downleft" to "footerLeftBackground",
+            "side_bottom_bg_downright" to "footerRightBackground",
+        )
+        val theme = KmeerTheme(4, KmeerThemeInfo("侧栏", hostModule = "flower"),
+            slots.mapValues { image(samplePng(sourceNinePatch = true)) },
+            mapOf("side_layout_mode" to "1", "side_menu_bg_0" to "#ccfff1eb"))
+        val directory = temporary.resolve("drawer-surfaces")
+        KmeerConverter().convert(theme, directory)
+        val style = ThemeJson.parseObject(Files.readAllBytes(directory.resolve("theme.json")), "theme.json")
+        val qq = style.at("apps", "qq").jsonObject
+        assertEquals(JsonPrimitive(1), qq.at("layout", "drawer", "preset"))
+        val panel = qq.at("components", "drawerPanel").jsonObject
+        for (key in slots.values) assertNotNull(panel.at(key, "qhd"))
+        assertEquals(JsonArray(listOf(JsonPrimitive("#CCFFF1EB"))), panel.at("menuBackgrounds"))
+    }
+
+    @Test
+    fun otherBarIconsFollowKmeerAndAreCopiedToSecondary() {
+        for ((raw, mode) in listOf("1" to "light", "0" to "dark")) {
+            val directory = temporary.resolve("qzs-bar-$raw")
+            val theme = KmeerTheme(4, KmeerThemeInfo("二级页", hostModule = "flower"), emptyMap(),
+                mapOf("other_bar_font_color" to raw, "other_bar_color" to "#202124"))
+            KmeerConverter().convert(theme, directory)
+            val design = ThemeJson.parseObject(Files.readAllBytes(directory.resolve("theme.json")), "theme.json")
+            val qq = design.at("apps", "qq").jsonObject
+            val statusBar = qq.at("surfaces", "other", "statusBar").jsonObject
+            assertEquals(JsonPrimitive(mode), statusBar.at("icons"))
+            assertEquals(JsonPrimitive("#FF202124"), statusBar.at("color"))
+            assertEquals(statusBar, qq.at("surfaces", "secondary", "statusBar"))
+            assertEquals(JsonPrimitive(mode), qq.at("dark", "surfaces", "secondary", "statusBar", "icons"))
+        }
+    }
+
+    @Test
     fun convertsFeaturesAndWritesAnAuditableReport() {
         val png = samplePng(sourceNinePatch = true)
         val simple = samplePng()
@@ -147,6 +204,19 @@ class KmeerConversionTest {
             "ring_1" to image("RIFF".toByteArray() + ByteArray(4) + "WAVE".toByteArray()),
             "home_search_bg_left" to image(simple),
             "home_item_bg_top" to image(simple),
+            "home_msgbox_bg" to image(png),
+            "home_msgbox_ico" to image(simple),
+            "home_msgbox_ico_unmsg" to image(simple),
+            "home_top_ico_user" to image(simple),
+            "home_popmenu_ico_open" to image(simple),
+            "home_popmenu_ico_xx" to image(simple),
+            "home_popmenu_ico_lxr" to image(simple),
+            "home_popmenu_ico_kj" to image(simple),
+            "home_popmenu_ico_mod" to image(simple),
+            "home_popmenu_ico_set" to image(simple),
+            "home_tab_ico_search" to image(simple),
+            "home_item_bg_untop" to image(simple),
+            "home_card_bg" to image(png),
             "bubble" to image(png),
             "bubble_my" to image(png),
             "dialog_button_4" to image(simple),
@@ -168,17 +238,22 @@ class KmeerConversionTest {
         val full = ThemeJson.parseObject(Files.readAllBytes(directory.resolve("theme.json")), "theme.json")
         val style = full.at("apps", "qq").jsonObject
         val wechat = full.at("apps", "wechat").jsonObject
-        assertEquals(style.at("surfaces", "main", "background"), wechat.at("surfaces", "main", "background"))
+        val wechatWallpaper = wechat.at("surfaces", "main", "background", "layers").jsonArray.first().jsonObject
+        assertEquals(JsonPrimitive(true), wechatWallpaper["follow"])
+        assertEquals(JsonPrimitive("bottom"), wechatWallpaper["shortImageAnchor"])
         assertEquals(style.at("components", "bubble"), wechat.at("components", "bubble"))
         assertNull((wechat["effects"] as? JsonObject)?.get("particles"))
         assertEquals(JsonPrimitive(40), wechat.at("layout", "main", "listTopFade"))
         assertNull(wechat.at("layout", "main").jsonObject["headerHeight"])
         val layers = style.at("surfaces", "main", "background", "layers").jsonArray.map { it.jsonObject }
-        assertEquals(listOf(JsonPrimitive(0), JsonPrimitive(10)), layers.map { it["z"] })
-        assertEquals(listOf(JsonPrimitive(true), JsonPrimitive(true)), layers.map { it["visible"] })
-        assertEquals(JsonPrimitive("bottom"), layers[0]["shortImageAnchor"])
-        assertEquals(JsonPrimitive("kmeer"), layers[0].at("blur", "mode"))
-        val video = layers[1]
+        assertEquals(listOf(JsonPrimitive(-1), JsonPrimitive(0), JsonPrimitive(10)), layers.map { it["z"] })
+        assertEquals(listOf(JsonPrimitive(true), JsonPrimitive(true), JsonPrimitive(true)), layers.map { it["visible"] })
+        assertEquals(JsonPrimitive("#FFFFFFFF"), layers[0]["color"])
+        assertEquals(JsonPrimitive("bottom"), layers[1]["shortImageAnchor"])
+        assertEquals(JsonPrimitive(false), layers[1]["follow"])
+        assertEquals(JsonPrimitive(222), layers[1]["enterDuration"])
+        assertEquals(JsonPrimitive("kmeer"), layers[1].at("blur", "mode"))
+        val video = layers[2]
         assertEquals(JsonPrimitive("video"), video["type"])
         assertEquals(JsonPrimitive("bottom"), video["align"])
         assertEquals(JsonPrimitive(1), video["volumeSwitch"])
@@ -205,15 +280,31 @@ class KmeerConversionTest {
         assertEquals(JsonPrimitive(120), style.at("layout", "main", "listBottomFade"))
         assertEquals(JsonPrimitive(245), style.at("layout", "main", "collapsedListHeight"))
         assertEquals(JsonPrimitive(false), style.at("layout", "chat", "selfAvatarVisible"))
+        for (role in listOf("expandFlan", "flanMessage", "flanContacts", "flanDiscover", "flanModule", "flanSettings", "search")) {
+            assertNotNull(style.at("icons", "tab.$role"))
+        }
+        assertNull(style.at("icons").jsonObject["popup.mod"])
+        assertNotNull(style.at("icons", "titleBar.user"))
+        assertNotNull(style.at("icons", "homeHeader.messageBox"))
+        assertNotNull(style.at("icons", "homeHeader.messageBoxUnread"))
+        assertNull(style.at("icons").jsonObject["list.unreadDot"])
+        assertNull(style.at("icons").jsonObject["list.unreadDotActive"])
+        assertNull((style.at("components").jsonObject["avatar"] as? JsonObject)?.get("frame"))
         assertNotNull(style.at("components", "searchBar", "left"))
         assertNotNull(style.at("components", "listItem", "card", "background"))
-        assertNull(style.at("components", "listItem").jsonObject["pinnedBackground"])
+        assertNotNull(style.at("components", "listItem", "pinnedBackground"))
+        assertNotNull(style.at("components", "listItem", "messageBoxBackground"))
+        assertNotNull(style.at("icons", "homeHeader.messageBoxCard"))
+        val card = style.at("decorations", "main").jsonArray.single().jsonObject
+        assertEquals(JsonPrimitive("page"), card["kmeerHomeCard"])
+        assertEquals(JsonPrimitive("back"), card["layer"])
         assertNull(style.at("dark", "components", "bubble", "peer").jsonObject["imageDim"])
         assertNull(style.at("dark", "components", "bubble", "peer").jsonObject["image"])
         assertContains(style.at("effects", "audio", "ring.1", "qhd").jsonPrimitive.content, ".wav")
         assertEquals(4, style.at("components", "dialog", "buttons").jsonArray.size)
         assertNotNull(style.at("icons", "input.send", "disabled"))
-        assertEquals(JsonPrimitive(56), style.at("layout", "main", "headerHeight"))
+        assertEquals(JsonPrimitive(320), style.at("layout", "main", "headerHeight"))
+        assertEquals(JsonPrimitive(320), style.at("layout", "main", "kmeerTopHeight"))
         assertContains(Files.readString(directory.resolve("theme.json")), "// line two")
         assertContentEquals(simple, Files.readAllBytes(directory.resolve("preview/cover.png")))
 

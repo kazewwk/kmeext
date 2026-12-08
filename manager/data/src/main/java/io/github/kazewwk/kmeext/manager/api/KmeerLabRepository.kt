@@ -45,5 +45,6 @@ enum class KmeerLabItem(internal val clear: KmeerLab.() -> KmeerLab) {
     EGG_KEYWORDS({ copy(egg = egg?.copy(keywords = null)) }),
     DISPLAY_CHAT_BACKGROUND({ copy(display = display?.copy(chatBackground = null)) }),
     DISPLAY_CAMERA_ENTRY({ copy(display = display?.copy(cameraEntry = null)) }),
+    DISPLAY_PULL_DOWN_MINI_APPS({ copy(display = display?.copy(pullDownMiniApps = null)) }),
     ANTI_REVOKE({ copy(experimental = experimental?.copy(antiRevoke = null)) }),
 }

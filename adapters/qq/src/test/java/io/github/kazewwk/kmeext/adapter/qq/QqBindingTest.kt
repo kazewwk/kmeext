@@ -90,10 +90,8 @@ class QqBindingTest {
         assertTrue(ids.containsAll(listOf("b8c", "b8d", "x99")))
     }
 
-    @Test fun loginAndScannerCannotMountBackground() {
+    @Test fun scannerCannotMountBackground() {
         val controller = TransparencyController(QqPages.transparency) { null }
-        assertEquals(TransparencyController.Mode.OFF,
-            controller.mode(PageTracker.Page("login", true, true, true, null), true, TransparencyPolicy.ALLOW))
         assertEquals(TransparencyController.Mode.OFF,
             controller.mode(PageTracker.Page("excluded", true, true, true, null), true, TransparencyPolicy.PREFER_KMEEXT))
     }
@@ -144,6 +142,52 @@ class QqBindingTest {
         assertEquals(0x5a123456, mapper.resource("qui_common_border_light", old, model))
         assertEquals(old, mapper.resource("unknown", old, model))
         assertEquals(old, mapper.resource("qui_common_border_light", old, null))
+    }
+
+    @Test fun kmeerBorderClearsAlphaAndDrawerScaleLeavesTranslationIntactN5() {
+        val color = model("divider", 0x02123456)
+        val layout = io.github.kazewwk.kmeext.theme.model.LayoutSpec(kmeerModule = "hana")
+        val theme = color.copy(layout = mapOf("main" to layout))
+        val name = "qui_common_border_light"
+        val mapper = ColorMapper(QqColors.spec)
+        val original = 0xaabbccdd.toInt()
+        assertEquals(0, mapper.resource(name, original, theme))
+        assertEquals(original, mapper.resource("unknown", original, theme))
+        assertEquals("#00000000", QqColors.remapTokens(mapOf(name to "#FF112233"), theme)[name])
+
+        val page = View(org.robolectric.RuntimeEnvironment.getApplication()).apply {
+            translationX = 114f
+            scaleX = .85f
+            scaleY = .85f
+        }
+        QqHomeMisc.resetDrawerScale(page)
+        assertEquals(114f, page.translationX, 0f)
+        assertEquals(1f, page.scaleX, 0f)
+        assertEquals(1f, page.scaleY, 0f)
+    }
+
+    @Test fun homepageNoticeAndLittleEarUseTheViewportAndRestoreN5() {
+        val content = FrameLayout(host)
+        val notice = com.tencent.biz.qui.noticebar.view.VQUINoticeBarLayout(host)
+        val ear = View(host)
+        val viewport = View(host)
+        content.addView(notice, FrameLayout.LayoutParams(400, 48))
+        content.addView(ear, FrameLayout.LayoutParams(80, 30))
+        content.addView(viewport, FrameLayout.LayoutParams(400, 500).apply { topMargin = 220 })
+        host.setContentView(content)
+        content.measure(View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY))
+        content.layout(0, 0, 400, 800)
+
+        val misc = QqHomeMisc()
+        misc.rememberEar(ear)
+        misc.apply(host, content, viewport, enabled = true)
+        assertEquals(View.GONE, notice.visibility)
+        assertEquals(viewport.qqWindowY(), ear.qqWindowY())
+
+        misc.apply(host, content, viewport, enabled = false)
+        assertEquals(View.VISIBLE, notice.visibility)
+        assertEquals(0f, ear.translationY, 0f)
     }
 
     @Test fun tokenApiPreservesKeysTypesAndAlpha() {
