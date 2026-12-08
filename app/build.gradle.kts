@@ -57,6 +57,7 @@ android {
     packaging {
         jniLibs.useLegacyPackaging = false
         resources {
+            // These exclusions cover Java resources. Legal texts ship as Android assets under assets/licenses/.
             // libxposed reads its own entries under META-INF/xposed; keep them.
             excludes += setOf("META-INF/*.version", "META-INF/LICENSE*", "META-INF/NOTICE*")
         }

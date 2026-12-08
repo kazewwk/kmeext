@@ -19,7 +19,7 @@ Kmeext 以 GPL-3.0-or-later 发布。下表列出参考或引用的项目及其�
 | [cinit/QAuxiliary](https://github.com/cinit/QAuxiliary) | GPL-3.0 附加 EULA | 仅研究思路，不复制代码 |
 | Kmeer 主题系统 | 闭源，Kmeer 作者许可移植部分代码及分发指定素材 | 主题格式与效果兼容导入，以及兼容底包 |
 
-Realm Java SDK 的 [Apache-2.0 许可文本](manager/kmeer-export/LICENSE.realm) 随源码分发。
+Realm Java SDK 的 [Apache-2.0 许可文本](app/src/main/assets/licenses/realm-java-LICENSE.txt) 和 [Realm Core 13.26.0 上游第三方声明](app/src/main/assets/licenses/realm-core-THIRD-PARTY-NOTICES.txt) 随源码及 APK 的 `assets/licenses/` 目录分发。
 
 逐文件的引用记录在 `docs/research/provenance.md`。
 
