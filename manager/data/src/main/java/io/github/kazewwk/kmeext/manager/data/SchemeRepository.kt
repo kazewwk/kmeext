@@ -3,6 +3,7 @@ package io.github.kazewwk.kmeext.manager.data
 import android.content.Context
 import android.net.Uri
 import io.github.kazewwk.kmeext.manager.api.HostApp
+import io.github.kazewwk.kmeext.manager.api.KmeerLabItem
 import io.github.kazewwk.kmeext.manager.api.MixLayer
 import io.github.kazewwk.kmeext.manager.api.PreviewAssets
 import io.github.kazewwk.kmeext.manager.api.PublishState
@@ -31,7 +32,9 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
@@ -59,6 +62,8 @@ internal class DefaultSchemeRepository(
     private val stored = file.readJson()
     private val _active = MutableStateFlow(stored?.let(::decodeScheme) ?: defaultScheme())
     override val active = _active.asStateFlow()
+    private val _labOverridesReset = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    override val labOverridesReset = _labOverridesReset.asSharedFlow()
     private var publishBlocked = stored?.flag("publishBlocked") == true
     private val cleanupRequests = AtomicInteger()
     private val cleanupEpoch = AtomicLong()
@@ -153,10 +158,13 @@ internal class DefaultSchemeRepository(
         val repo = library.repository()
         val theme = repo.find(themeId) ?: error("找不到主题 $themeId")
         val base = baseOf(theme, repo)
-        val layers = if (theme != base) listOf(MixLayer(theme.id)) else emptyList()
-        val new = _active.value.copy(name = theme.manifest.name(), baseId = base.id, layers = layers,
+        val current = _active.value
+        val selection = theme.id.takeIf { theme != base }
+        val layers = if (selection == null) emptyList() else listOf(MixLayer(selection))
+        val new = current.copy(name = theme.manifest.name(), baseId = base.id, layers = layers,
             overrides = emptyJson, perConversation = emptyMap()).touched()
-        store(new, _liveSync.value, theme.id.takeIf { theme != base })
+        store(new, _liveSync.value, selection,
+            resetLab = new.baseId != current.baseId || selection != selectedFor(current))
     }
 
     override suspend fun update(transform: (Scheme) -> Scheme): Result<Scheme> = ioResult(io) {
@@ -168,7 +176,9 @@ internal class DefaultSchemeRepository(
             check(next.layers.all { repo.find(it.themeId) != null }) { "方案包含未安装的主题" }
             next.profile()
             if (next.copy(updatedAtMillis = current.updatedAtMillis) == current) current else {
-                next.copy(updatedAtMillis = current.updatedAtMillis).touched().also { store(it, _liveSync.value, selectedFor(it)) }
+                next.copy(updatedAtMillis = current.updatedAtMillis).touched().also {
+                    store(it, _liveSync.value, selectedFor(it), resetLab = it.baseId != current.baseId)
+                }
             }
         }
     }
@@ -330,13 +340,24 @@ internal class DefaultSchemeRepository(
 
     private fun store(
         scheme: Scheme, live: Boolean, selection: String? = selectedSubTheme, blocked: Boolean = publishBlocked,
+        resetLab: Boolean = false,
     ) {
+        val previous = if (resetLab) file.readJson() else null
         file.writeJson(encodeScheme(scheme, live, selection, blocked))
+        val labChanged = try {
+            resetLab && kmeerLab.reset(THEME_SWITCH_LAB_ITEMS)
+        } catch (failure: Exception) {
+            resultOf {
+                if (previous == null) Files.deleteIfExists(file.toPath()) else file.writeJson(previous)
+            }.exceptionOrNull()?.let(failure::addSuppressed)
+            throw failure
+        }
         publishBlocked = blocked
         if (scheme != _active.value || selection != selectedSubTheme) previews.clear()
         selectedSubTheme = selection
         _active.value = scheme
         _liveSync.value = live
+        if (labChanged) _labOverridesReset.tryEmit(Unit)
     }
 
     private class ResolvedAssets(private val entries: Map<String, AssetLocation>) : PreviewAssets {
@@ -350,6 +371,19 @@ internal class DefaultSchemeRepository(
         override fun editorReference(path: String): String? = entries[path]?.toString()
     }
 }
+
+// The nine preferences removed by Kmeer AbstractC1901.m3899.
+private val THEME_SWITCH_LAB_ITEMS = listOf(
+    KmeerLabItem.BUBBLE_MARGIN_TOP,
+    KmeerLabItem.BUBBLE_MARGIN_BOTTOM,
+    KmeerLabItem.BUBBLE_MARGIN_LEFT,
+    KmeerLabItem.BUBBLE_MARGIN_RIGHT,
+    KmeerLabItem.BLUR_CHAT,
+    KmeerLabItem.BLUR_HOME,
+    KmeerLabItem.BLUR_SIDE,
+    KmeerLabItem.BLUR_OTHER,
+    KmeerLabItem.EGG_KEYWORDS,
+)
 
 private fun Scheme.touched() = copy(updatedAtMillis = maxOf(System.currentTimeMillis(), updatedAtMillis + 1))
 private fun defaultScheme() = Scheme("棱镜玻璃", DEFAULT_THEME, emptyList(), emptyJson, emptyMap(), 0)

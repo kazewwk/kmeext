@@ -5,12 +5,20 @@ import io.github.kazewwk.kmeext.engine.ConfigSource
 import io.github.kazewwk.kmeext.engine.EngineSettings
 import io.github.kazewwk.kmeext.engine.ThemeRuntime
 import io.github.kazewwk.kmeext.manager.api.HostApp
+import io.github.kazewwk.kmeext.manager.api.ImportResult
 import io.github.kazewwk.kmeext.manager.api.KmeerLabItem
+import io.github.kazewwk.kmeext.manager.api.KmeerModule
+import io.github.kazewwk.kmeext.manager.api.MixLayer
 import io.github.kazewwk.kmeext.manager.api.PublishState
 import io.github.kazewwk.kmeext.theme.BundleReader
 import io.github.kazewwk.kmeext.theme.KmeerLab
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -25,10 +33,144 @@ import java.util.concurrent.Executor
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
+@OptIn(ExperimentalCoroutinesApi::class)
 class KmeerLabDeliveryTest : ManagerTest() {
     @Test fun qqReadsManualPublication() = runTest { roundTrip(HostApp.QQ, live = false) }
 
     @Test fun wechatReadsImmediateLivePublication() = runTest { roundTrip(HostApp.WECHAT, live = true) }
+
+    @Test fun switchingModulesPublishesTheNewThemeAndResetsOnlyThemeOverrides() = runTest {
+        val f = fixture(backgroundScope, legacy = false)
+        f.library.initialize()
+        val scheme = f.scheme
+        val lab = scheme.kmeerLab
+        scheme.useTheme(KmeerModule.HANA.baseId).getOrThrow()
+        lab.update { themeOverrides }.getOrThrow()
+        scheme.publishNow().getOrThrow()
+        scheme.setLiveSync(true)
+        runCurrent()
+        advanceTimeBy(401)
+        val before = f.service.prefs.getValue("bundleVersion") as Long
+        val beforeCommits = f.service.events.count { it.startsWith("commit:bundle,") }
+        val notifications = observeResets(scheme)
+
+        scheme.useTheme(KmeerModule.USAGI.baseId).getOrThrow()
+        runCurrent()
+
+        val expected = themeOverrides.copy(blur = null, bubbleMargin = null, egg = KmeerLab.Egg(enabled = false, reverse = true))
+        assertEquals(expected, lab.settings.value)
+        assertEquals(expected, KmeerLab.fromJson(File(f.root, "kmeer-lab.json").readJson()))
+        assertEquals(listOf(KmeerModule.USAGI.baseId), notifications)
+        assertTrue(lab.pendingPublish.value)
+        assertEquals(before, f.service.prefs["bundleVersion"])
+
+        advanceTimeBy(401)
+        assertTrue((f.service.prefs.getValue("bundleVersion") as Long) > before)
+        assertEquals(beforeCommits + 1, f.service.events.count { it.startsWith("commit:bundle,") })
+        assertFalse(lab.pendingPublish.value)
+        BundleReader.open(f.storage.delivery.currentFile("bundle")!!.toPath()).use { bundle ->
+            assertEquals(listOf(KmeerModule.USAGI.baseId), bundle.sources.map { it.id })
+            assertEquals(expected, bundle.kmeerLab(HostApp.QQ.target()))
+        }
+    }
+
+    @Test fun switchingSelectedSubThemesWithTheSameBaseResetsOverrides() = runTest {
+        val f = fixture(backgroundScope)
+        f.library.initialize()
+        val base = KmeerModule.HANA.baseId
+        val version = f.library.themes.value.single { it.id == base }.version
+        val next = "test.other-child"
+        for (id in listOf(CHILD_ID, next)) {
+            val imported = f.library.import(archive(id = id, parent = base, parentVersion = version))
+            assertTrue(imported.toString(), imported is ImportResult.Success)
+        }
+        val scheme = f.scheme
+        val lab = scheme.kmeerLab
+        scheme.useTheme(CHILD_ID).getOrThrow()
+        lab.update { KmeerLab(blur = KmeerLab.Blur(home = false), egg = KmeerLab.Egg(keywords = emptyList())) }.getOrThrow()
+        val notifications = observeResets(scheme)
+
+        scheme.useTheme(next).getOrThrow()
+        runCurrent()
+
+        assertEquals(base, scheme.active.value.baseId)
+        assertEquals(listOf(MixLayer(next)), scheme.active.value.layers)
+        assertEquals(KmeerLab(), lab.settings.value)
+        assertEquals(listOf(base), notifications)
+    }
+
+    @Test fun switchingWithoutOverridesEmitsNoResetNotification() = runTest {
+        val f = fixture(backgroundScope)
+        f.library.initialize()
+        val scheme = f.scheme
+        val notifications = observeResets(scheme)
+
+        scheme.useTheme(KmeerModule.HANA.baseId).getOrThrow()
+        runCurrent()
+
+        assertEquals(KmeerModule.HANA.baseId, scheme.active.value.baseId)
+        assertEquals(KmeerLab(), scheme.kmeerLab.settings.value)
+        assertFalse(File(f.root, "kmeer-lab.json").exists())
+        assertTrue(notifications.isEmpty())
+    }
+
+    @Test fun sameThemeSelectionAndStudioEditsKeepOverrides() = runTest {
+        val f = fixture(backgroundScope)
+        assertTrue(f.library.import(archive(id = CHILD_ID, parent = DEFAULT_THEME)) is ImportResult.Success)
+        val scheme = f.scheme
+        scheme.useTheme(CHILD_ID).getOrThrow()
+        scheme.kmeerLab.update { themeOverrides }.getOrThrow()
+        val notifications = observeResets(scheme)
+
+        scheme.useTheme(CHILD_ID).getOrThrow()
+        scheme.update { it.copy(layers = emptyList(), overrides = json(primary)) }.getOrThrow()
+        runCurrent()
+
+        assertEquals(themeOverrides, scheme.kmeerLab.settings.value)
+        assertTrue(notifications.isEmpty())
+    }
+
+    @Test fun failedOverrideWriteKeepsPreviousTheme() = runTest {
+        val f = fixture(backgroundScope)
+        f.library.initialize()
+        val scheme = f.scheme
+        scheme.useTheme(KmeerModule.HANA.baseId).getOrThrow()
+        scheme.kmeerLab.update { themeOverrides }.getOrThrow()
+        val previous = scheme.active.value
+        val file = File(f.root, "scheme.json")
+        val saved = file.readText()
+        val labFile = File(f.root, "kmeer-lab.json")
+        assertTrue(labFile.delete() && labFile.mkdir())
+        val notifications = observeResets(scheme)
+
+        assertTrue(scheme.useTheme(KmeerModule.USAGI.baseId).isFailure)
+        runCurrent()
+
+        assertEquals(previous, scheme.active.value)
+        assertEquals(saved, file.readText())
+        assertEquals(themeOverrides, scheme.kmeerLab.settings.value)
+        assertTrue(notifications.isEmpty())
+    }
+
+    private fun TestScope.observeResets(scheme: DefaultSchemeRepository): List<String> {
+        val notifications = mutableListOf<String>()
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            scheme.labOverridesReset.collect { notifications += scheme.active.value.baseId }
+        }
+        return notifications
+    }
+
+    private val themeOverrides = KmeerLab(
+        blur = KmeerLab.Blur(home = true, chat = false, side = true, other = false),
+        bubbleMargin = KmeerLab.BubbleMargin(top = 0, bottom = -2, left = 4, right = 5),
+        egg = KmeerLab.Egg(enabled = false, reverse = true, keywords = listOf("彩蛋")),
+        fade = KmeerLab.Fade(homeTop = 64),
+        topScale = 50,
+        fold = KmeerLab.Fold(cutSize = 6),
+        chat = KmeerLab.Chat(inputHint = "示例"),
+        display = KmeerLab.Display(cameraEntry = false),
+        experimental = KmeerLab.Experimental(antiRevoke = false),
+    )
 
     private suspend fun TestScope.roundTrip(app: HostApp, live: Boolean) {
         val f = fixture(backgroundScope, legacy = false)

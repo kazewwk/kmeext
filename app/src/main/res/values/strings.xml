@@ -122,7 +122,7 @@
     <string name="detail_builtin">内置</string>
     <string name="detail_byline">%1$s · v%2$s · %3$s</string>
     <string name="detail_edit_in_studio">在工作室中编辑</string>
-    <string name="detail_now_using">已切换到“%1$s”</string>
+    <string name="theme_switch_lab_defaults_restored">已切换主题，气泡边距等实验室设置已恢复为主题默认</string>
     <string name="detail_added_to_mix">已把“%1$s”加入混搭</string>
     <string name="detail_exported">已导出</string>
     <string name="detail_delete_failed">删除失败</string>

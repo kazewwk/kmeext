@@ -42,6 +42,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -84,6 +85,7 @@ import io.github.kazewwk.kmeext.ui.library.KmeerScanScreen
 import io.github.kazewwk.kmeext.ui.library.KmeerDiyScreen
 import io.github.kazewwk.kmeext.ui.settings.KmeerLabScreen
 import io.github.kazewwk.kmeext.ui.settings.AboutScreen
+import kotlinx.coroutines.flow.collectLatest
 
 val LocalManager = staticCompositionLocalOf<KmeextManager> { error("KmeextManager not provided") }
 val LocalSnackbar = staticCompositionLocalOf<SnackbarHostState> { error("SnackbarHostState not provided") }
@@ -124,6 +126,10 @@ fun KmeextApp(
     navController: NavHostController = rememberNavController(),
 ) {
     val snackbar = remember { SnackbarHostState() }
+    val labResetMessage = stringResource(R.string.theme_switch_lab_defaults_restored)
+    LaunchedEffect(manager.scheme, labResetMessage) {
+        manager.scheme.labOverridesReset.collectLatest { snackbar.showSnackbar(labResetMessage) }
+    }
     CompositionLocalProvider(LocalManager provides manager, LocalSnackbar provides snackbar) {
         AuroraBackground(Modifier.fillMaxSize(), animate = animateBackground) {
             val backStack by navController.currentBackStackEntryAsState()

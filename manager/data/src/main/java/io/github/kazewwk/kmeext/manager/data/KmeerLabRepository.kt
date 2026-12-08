@@ -1,5 +1,6 @@
 package io.github.kazewwk.kmeext.manager.data
 
+import io.github.kazewwk.kmeext.manager.api.KmeerLabItem
 import io.github.kazewwk.kmeext.manager.api.KmeerLabRepository
 import io.github.kazewwk.kmeext.theme.KmeerLab
 import kotlinx.coroutines.CoroutineDispatcher
@@ -22,19 +23,25 @@ internal class DefaultKmeerLabRepository(
 
     override suspend fun update(transform: (KmeerLab) -> KmeerLab): Result<KmeerLab> {
         val result = ioResult(io) {
-            synchronized(lock) {
-                val current = saved.value
-                val next = transform(current).normalized()
-                if (next != current) {
-                    file.writeJson(next.toJson())
-                    saved.value = next
-                    refreshPending()
-                }
-                next to (next != current)
-            }
+            synchronized(lock) { updateLocked(transform) }
         }
         if (result.getOrNull()?.second == true) publishPending()
         return result.map { it.first }
+    }
+
+    /** The scheme switch holds the lock and handles live publication of both changes. */
+    fun reset(items: List<KmeerLabItem>): Boolean = updateLocked { current ->
+        items.fold(current) { lab, item -> item.clear(lab) }
+    }.second
+
+    private fun updateLocked(transform: (KmeerLab) -> KmeerLab): Pair<KmeerLab, Boolean> {
+        val current = saved.value
+        val next = transform(current).normalized()
+        if (next == current) return current to false
+        file.writeJson(next.toJson())
+        saved.value = next
+        refreshPending()
+        return next to true
     }
 
     /** Called under the same lock as settings writes and bundle delivery. */

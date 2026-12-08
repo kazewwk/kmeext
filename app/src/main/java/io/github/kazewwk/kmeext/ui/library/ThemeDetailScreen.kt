@@ -172,7 +172,6 @@ private fun DetailContent(
     val inMix = scheme.layers.any { it.themeId == theme.id }
     var confirmDelete by remember { mutableStateOf(false) }
 
-    val msgUsing = stringResource(R.string.detail_now_using, theme.name)
     val msgMixed = stringResource(R.string.detail_added_to_mix, theme.name)
     val msgExported = stringResource(R.string.detail_exported)
     val msgDeleteFailed = stringResource(R.string.detail_delete_failed)
@@ -227,7 +226,7 @@ private fun DetailContent(
                     stringResource(if (inUse) R.string.detail_edit_in_studio else R.string.action_use),
                     onClick = {
                         if (inUse) onOpenStudio() else scope.launch {
-                            if (manager.scheme.useTheme(theme.id).isSuccess) snackbar.showSnackbar(msgUsing)
+                            manager.scheme.useTheme(theme.id)
                         }
                     },
                     modifier = Modifier.weight(1f),

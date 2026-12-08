@@ -37,6 +37,7 @@ import io.github.kazewwk.kmeext.theme.KmeerLab
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -163,6 +164,7 @@ class FakeKmeextManager(
         override val active: StateFlow<Scheme> = flow.asStateFlow()
         override val publish: StateFlow<PublishState> = publishFlow.asStateFlow()
         override val previewRevision = MutableStateFlow(0L)
+        override val labOverridesReset = emptyFlow<Unit>()
         override val liveSync: StateFlow<Boolean> = live.asStateFlow()
         override suspend fun preview(app: HostApp, dark: Boolean) = ResolvedPreview(
             app = app,

@@ -329,6 +329,9 @@ interface SchemeRepository {
     val publish: StateFlow<PublishState>
     val previewRevision: StateFlow<Long>
 
+    /** Emits after a theme switch removes saved laboratory overrides. */
+    val labOverridesReset: Flow<Unit>
+
     /** When true, every scheme change is published to hosts after a short debounce. */
     val liveSync: StateFlow<Boolean>
 
