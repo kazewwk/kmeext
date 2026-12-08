@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -54,8 +57,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -83,6 +89,7 @@ import io.github.kazewwk.kmeext.ui.components.SectionHeader
 import io.github.kazewwk.kmeext.ui.components.Skeleton
 import io.github.kazewwk.kmeext.ui.components.Tone
 import io.github.kazewwk.kmeext.ui.components.KmeextButton
+import io.github.kazewwk.kmeext.ui.components.scrollEdgeFade
 import io.github.kazewwk.kmeext.ui.theme.GlassCard
 import io.github.kazewwk.kmeext.ui.theme.GlassLevel
 import io.github.kazewwk.kmeext.ui.theme.Radius
@@ -118,14 +125,6 @@ fun ThemeDetailScreen(
             loaded == null -> DetailSkeleton()
             else -> DetailContent(loaded, themes, scroll, onBack, onOpenStudio, onOpenKmeerImport)
         }
-        // Once the cover scrolls away, fade in a window-coloured band so headings never run under the back button.
-        val scrim = (scroll.value / 360f).coerceIn(0f, 1f)
-        val window = Kmeext.colors.window
-        Box(
-            Modifier.fillMaxWidth().graphicsLayer { alpha = scrim }
-                .background(Brush.verticalGradient(0f to window, 0.72f to window.copy(alpha = 0.94f), 1f to Color.Transparent))
-                .statusBarsPadding().height(80.dp),
-        )
         BackButton(onBack, Modifier.statusBarsPadding().padding(Space.s))
     }
 }
@@ -185,17 +184,25 @@ private fun DetailContent(
         }
     }
 
+    val headerHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 72.dp
     Column(
-        Modifier.fillMaxSize().verticalScroll(scroll).navigationBarsPadding(),
+        Modifier.fillMaxSize()
+            .scrollEdgeFade(progress = { (scroll.value / 360f).coerceIn(0f, 1f) }, height = headerHeight)
+            .verticalScroll(scroll).navigationBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.widthIn(max = 720.dp).fillMaxWidth().aspectRatio(4f / 3.4f)) {
+        Box(
+            Modifier.widthIn(max = 720.dp).fillMaxWidth().aspectRatio(4f / 3.4f)
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        Brush.verticalGradient(0.55f to Color.Black, 1f to Color.Transparent),
+                        blendMode = BlendMode.DstIn,
+                    )
+                },
+        ) {
             ThemeCover(theme, Modifier.fillMaxSize())
-            Box(
-                Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(0.55f to Color.Transparent, 1f to Kmeext.colors.window),
-                ),
-            )
         }
         Column(
             Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = Space.m).padding(top = 0.dp, bottom = Space.xxl),

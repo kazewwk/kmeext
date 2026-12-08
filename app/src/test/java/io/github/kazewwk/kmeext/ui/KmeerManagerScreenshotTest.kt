@@ -27,6 +27,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
@@ -50,6 +53,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
@@ -117,6 +121,8 @@ class KmeerLibraryScreenshotTest : KmeerManagerCapture() {
     @Test fun modulesDark() = modules(true)
     @Test fun usedModuleLight() = module(false, true)
     @Test fun usedModuleDark() = module(true, true)
+    @Test fun themeDetailLight() = themeDetail(false)
+    @Test fun themeDetailDark() = themeDetail(true)
     @Test fun unusedModuleLight() = module(false, false)
     @Test fun unusedModuleDark() = module(true, false)
     @Test fun importLight() = imports(false)
@@ -131,14 +137,46 @@ class KmeerLibraryScreenshotTest : KmeerManagerCapture() {
     }
 
     private fun module(dark: Boolean, active: Boolean) {
-        app(dark, "module/${if (active) "hana" else "usagi"}")
+        val manager = moduleManager(extraChildren = if (active) 4 else 0)
+        app(dark, "module/${if (active) "hana" else "usagi"}", manager)
         if (active) {
             compose.onNodeWithText("正在使用").assertIsDisplayed().assertHasNoClickAction()
             compose.onNode(hasText("使用此模块") and hasClickAction()).assertDoesNotExist()
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("K").fetchSemanticsNodes().isEmpty() }
             capture("module-active", dark)
+
+            val distance = with(Density(compose.activity.resources.displayMetrics.density)) { 400.dp.toPx() }
+            compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy))
+                .performSemanticsAction(SemanticsActions.ScrollBy) { scroll -> assertTrue(scroll(0f, distance)) }
+            compose.onNodeWithText("Kmeer 兼容底包 ·", substring = true).assertIsNotDisplayed()
+            compose.onNodeWithContentDescription("返回").assertIsDisplayed()
+            capture("module-active-scrolled", dark)
         } else {
             compose.onNode(hasText("使用此模块") and hasClickAction()).assertIsDisplayed().assertIsEnabled()
         }
+    }
+
+    private fun themeDetail(dark: Boolean) {
+        val fixture = screenshotManager(KMEER_FIXTURE)
+        val manager = object : KmeextManager by fixture {
+            override val themes = object : ThemeLibrary by fixture.themes {
+                override suspend fun details(id: String) = fixture.themes.details(id)?.let { details ->
+                    details.copy(summary = details.summary.copy(cover = ImageRef.ThemeAsset(id, "assets/coast.png")))
+                }
+            }
+        }
+        app(dark, Routes.themeDetail(KMEER_FIXTURE), manager)
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("海岸微光").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithText("海岸微光").onFirst().assertIsDisplayed()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("海").fetchSemanticsNodes().isEmpty() }
+        capture("theme-detail", dark)
+
+        compose.onNodeWithText("适用").performScrollTo().assertIsDisplayed()
+        val scrollRange = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+            .fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        assertTrue(scrollRange.value() > 0f)
+        compose.onNodeWithContentDescription("返回").assertIsDisplayed()
+        capture("theme-detail-scrolled", dark)
     }
 
     private fun imports(dark: Boolean) {
@@ -452,7 +490,7 @@ private fun IconLayers(size: Dp, shape: Shape, monochrome: Boolean = false) {
     }
 }
 
-private fun moduleManager(): KmeextManager {
+private fun moduleManager(extraChildren: Int = 0): KmeextManager {
     val original = screenshotManager(KmeerModule.HANA.baseId)
     val h = original.themes.themes.value.first { it.id == KmeerModule.HANA.baseId }
     val children = listOf(
@@ -462,7 +500,10 @@ private fun moduleManager(): KmeextManager {
             parentId = h.id, origin = ThemeOrigin.KMEER),
         h.copy(id = "sample.hana.sky", name = "秋日来信", author = "青禾", kind = ThemeKind.SUB, builtIn = false,
             parentId = h.id, origin = ThemeOrigin.KMEER),
-    )
+    ) + List(extraChildren) { index ->
+        h.copy(id = "sample.hana.extra.${index + 1}", name = "花翼主题 ${index + 1}", author = "青禾",
+            kind = ThemeKind.SUB, builtIn = false, parentId = h.id, origin = ThemeOrigin.KMEER)
+    }
     runBlocking {
         original.scheme.update { it.copy(baseId = h.id, layers = listOf(MixLayer(children.first().id))) }
     }

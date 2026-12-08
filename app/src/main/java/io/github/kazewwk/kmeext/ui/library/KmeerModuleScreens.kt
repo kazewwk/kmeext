@@ -20,10 +20,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -36,6 +41,7 @@ import io.github.kazewwk.kmeext.ui.BottomBarSpace
 import io.github.kazewwk.kmeext.ui.LocalManager
 import io.github.kazewwk.kmeext.ui.LocalSnackbar
 import io.github.kazewwk.kmeext.ui.components.KmeextButton
+import io.github.kazewwk.kmeext.ui.components.scrollEdgeFade
 import io.github.kazewwk.kmeext.ui.theme.GlassLevel
 import io.github.kazewwk.kmeext.ui.theme.Kmeext
 import io.github.kazewwk.kmeext.ui.theme.Radius
@@ -101,6 +107,8 @@ internal fun KmeerModuleScreen(module: KmeerModule, onBack: () -> Unit, onTheme:
     val scope = rememberCoroutineScope()
     val snackbar = LocalSnackbar.current
     val scroll = rememberLazyListState()
+    val fadeDistance = with(LocalDensity.current) { 180.dp.toPx() }
+    val headerHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 72.dp
     var deletingId by rememberSaveable { mutableStateOf<String?>(null) }
     val index = themes.associateBy(ThemeSummary::id)
     val base = index[module.baseId]
@@ -109,18 +117,31 @@ internal fun KmeerModuleScreen(module: KmeerModule, onBack: () -> Unit, onTheme:
 
     Box(Modifier.fillMaxSize()) {
         if (base != null) LazyColumn(
-            Modifier.fillMaxSize().navigationBarsPadding(),
+            Modifier.fillMaxSize().scrollEdgeFade(
+                progress = {
+                    if (scroll.firstVisibleItemIndex > 0) 1f
+                    else (scroll.firstVisibleItemScrollOffset / fadeDistance).coerceIn(0f, 1f)
+                },
+                height = headerHeight,
+            ).navigationBarsPadding(),
             state = scroll,
             contentPadding = PaddingValues(bottom = Space.xxl),
             verticalArrangement = Arrangement.spacedBy(Space.m),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             item(key = "cover") {
-                Box(Modifier.widthIn(max = 720.dp).fillMaxWidth().aspectRatio(4f / 3f)) {
+                Box(
+                    Modifier.widthIn(max = 720.dp).fillMaxWidth().aspectRatio(4f / 3f)
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(
+                                Brush.verticalGradient(0.55f to Color.Black, 1f to Color.Transparent),
+                                blendMode = BlendMode.DstIn,
+                            )
+                        },
+                ) {
                     ThemeCover(base, Modifier.matchParentSize())
-                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-                        .5f to Color.Transparent, 1f to Kmeext.colors.window,
-                    )))
                 }
             }
             item(key = "heading") {
@@ -162,11 +183,6 @@ internal fun KmeerModuleScreen(module: KmeerModule, onBack: () -> Unit, onTheme:
                 }
             }
         }
-        val shade = if (scroll.firstVisibleItemIndex > 0) 1f
-            else (scroll.firstVisibleItemScrollOffset / 180f).coerceIn(0f, 1f)
-        Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(
-            Kmeext.colors.window.copy(alpha = shade), Color.Transparent,
-        ))).statusBarsPadding().height(72.dp))
         BackButton(onBack, Modifier.statusBarsPadding().padding(Space.m, Space.xs))
     }
     deletingId?.let(index::get)?.let { theme ->
