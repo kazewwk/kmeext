@@ -92,8 +92,10 @@ internal class QqKmeerDrawer(private val runtime: QqRuntime) {
         val host = root.qqDrawerMount() ?: return failOpen(activity, "mount", root)
         if (!host.isAttachedToWindow || host.width == 0 || host.height == 0) return
         val current = bindings[activity]
-        val targets = runCatching { QqDrawerTargets.read(activity, root, host) }.getOrNull()
-            ?: return failOpen(activity, "native entries")
+        var gap = "unknown"
+        val targets = runCatching { QqDrawerTargets.read(activity, root, host) { gap = it } }
+            .onFailure { gap = it.javaClass.simpleName }.getOrNull()
+            ?: return failOpen(activity, "native entries: $gap")
         if (current?.native === root && current.theme === theme && current.viewportWidth == host.width &&
             current.targets == targets) return
         release(activity)
@@ -218,20 +220,20 @@ internal data class QqDrawerTargets(
         )
         private val required = setOf("profile", "checkIn", "scan", "groups", "wallet", "files", "favorites", "settings", "close", "account")
 
-        fun read(activity: Activity, root: ViewGroup, host: ViewGroup): QqDrawerTargets? {
+        fun read(activity: Activity, root: ViewGroup, host: ViewGroup, gap: (String) -> Unit = {}): QqDrawerTargets? {
             val scope = host.takeIf { it.isNativeDrawerContainer(root) } ?: root
             val views = scope.tree().filter(View::isShown).toList()
             val status = views.firstOrNull { it.isType(QqPages.DRAWER_STATUS) }
             val header = status?.parent as? View
             val headerRoot = header?.parent as? ViewGroup
             val portrait = (header?.tree()?.filterIsInstance<ImageView>()?.firstOrNull(View::isQqAvatarImage)
-                ?: views.filterIsInstance<ImageView>().firstOrNull(View::isQqAvatarImage)) ?: return null
+                ?: views.filterIsInstance<ImageView>().firstOrNull(View::isQqAvatarImage)) ?: return null.also { gap("portrait") }
             val nickname = views.filterIsInstance<TextView>().firstOrNull {
                 it.idName() == "pr3" || it.idName()?.contains("nickname", true) == true
             } ?: header?.tree()?.filterIsInstance<TextView>()?.filter {
                 it.isShown && it.text.isNotBlank() && it.label() !in names.values.flatten() &&
                     it.parents().none { parent -> parent === status }
-            }?.maxByOrNull(TextView::getTextSize) ?: return null
+            }?.maxByOrNull(TextView::getTextSize) ?: return null.also { gap("nickname") }
             fun match(role: String) = views.filter { view ->
                 view.label() in names.getValue(role) || (view as? TextView)?.text?.toString()?.trim() in names.getValue(role)
             }.mapNotNull { it.drawerClick(scope) }.distinct().singleOrNull()
@@ -261,7 +263,10 @@ internal data class QqDrawerTargets(
                 }
                 role.takeIf { available }
             }.toSet()
-            if (missing.any { it !in routes }) return null
+            missing.filter { it !in routes }.takeIf { it.isNotEmpty() }?.let { absent ->
+                gap("missing ${absent.joinToString(",")}")
+                return null
+            }
             val used = native.values.toSet()
             val extras = views.mapNotNull { label ->
                 val name = label.label()

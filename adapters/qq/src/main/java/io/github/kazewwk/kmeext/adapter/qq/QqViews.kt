@@ -197,11 +197,16 @@ internal class QqViewSignals(activity: Activity) {
             val area = twoLevelArea ?: return false
             return area.height() > root.height / 4
         }
-    /** The short refresh panel takes space above the home header and conversation viewport. */
+    /**
+     * The short refresh panel takes space above the home header and conversation viewport. A header
+     * behind the list takes none: the refresh layout already translates the list itself, and moving
+     * the viewport margins as well would shift it twice on every frame of the pull.
+     */
     val refreshHeaderOffset: Int
         get() {
             val host = content ?: return 0
-            val panel = twoLevelArea ?: return 0
+            if (twoLevel?.coveringListTop(homeList) != null) return 0
+            val panel = twoLevel?.visibleBounds() ?: return 0
             val bounds = host.visibleBounds() ?: return 0
             return if (panel.height() > host.height / 4) 0
             else (panel.bottom - bounds.top - host.qqStatusBarHeight()).coerceAtLeast(0)
