@@ -4,11 +4,14 @@ import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import com.tencent.mobileqq.activity.recent.cur.DragFrameLayout
+import com.tencent.mobileqq.springhb.widget.HongBaoSmartRefreshLayout
+import com.tencent.qqnt.chats.view.ClipSkinnableRecycleView
 import com.tencent.qqnt.chats.view.ConversationPullRefreshHeaderView
 import com.tencent.qqnt.chats.view.QQChatListTwoLevelHeader
 import io.github.kazewwk.kmeext.engine.TransparencyController
@@ -25,6 +28,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -93,6 +97,36 @@ class QqHomeViewsTest {
         assertNotNull(tile.background)
         controller.restoreAll()
         assertSame(original, refreshRoot.background)
+    }
+
+    @Test fun twoLevelHeaderBehindTheListOpensOnlyWhenTheListIsPulledAway() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val host = FrameLayout(activity).also(activity::setContentView)
+        val refresh = HongBaoSmartRefreshLayout(activity)
+        host.addView(refresh, FrameLayout.LayoutParams(-1, -1))
+        // QQ 9.3.90 (device dump 2026-12-09): MiniOldStyleHeaderNew is laid out full-screen and VISIBLE
+        // behind ClipSkinnableRecycleView#ob7 while the panel is closed.
+        val panel = QQChatListTwoLevelHeader(activity)
+        refresh.addView(panel, FrameLayout.LayoutParams(-1, -1))
+        val list = ClipSkinnableRecycleView(activity)
+        refresh.addView(list, FrameLayout.LayoutParams(-1, -1))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(panel.height > 0)
+        assertFalse(QqViewSignals(activity).twoLevelOpen)
+        assertEquals(0, QqViewSignals(activity).refreshHeaderOffset)
+
+        // Kmeext's own artwork margin is not the second floor, and neither is a list Kmeext hid.
+        (list.layoutParams as FrameLayout.LayoutParams).topMargin = panel.height / 2
+        list.requestLayout()
+        list.visibility = View.INVISIBLE
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(QqViewSignals(activity).twoLevelOpen)
+
+        list.visibility = View.VISIBLE
+        list.translationY = panel.height * 0.9f
+        assertTrue(QqViewSignals(activity).twoLevelOpen)
+        list.translationY = 0f
+        assertFalse(QqViewSignals(activity).twoLevelOpen)
     }
 
     @Test fun inheritedDecorationsYieldOnlyToAChildHomeBackground() {

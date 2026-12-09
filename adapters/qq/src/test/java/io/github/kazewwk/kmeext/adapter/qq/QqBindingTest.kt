@@ -41,6 +41,21 @@ import java.io.File
 class QqBindingTest {
     private val host by lazy { Robolectric.buildActivity(Activity::class.java).setup().get() }
 
+    @Test fun transparentStateListKeepsQqSkinnableClass() {
+        // Device 2026-12-09: a plain ColorStateList failed SafeHook's return check three times per cold
+        // start and the colour feature was switched off.
+        val skinnable = com.tencent.theme.SkinnableColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_pressed), intArrayOf()),
+            intArrayOf(0xFF112233.toInt(), 0xFF445566.toInt()),
+        ).apply { skinData = "skin" }
+        val clear = QqColors.clearStates(skinnable)
+        assertSame(com.tencent.theme.SkinnableColorStateList::class.java, clear.javaClass)
+        assertEquals(0, clear.defaultColor)
+        assertEquals(0, clear.getColorForState(intArrayOf(android.R.attr.state_pressed), Color.RED))
+        assertEquals("skin", (clear as com.tencent.theme.SkinnableColorStateList).skinData)
+        assertEquals(0, QqColors.clearStates(ColorStateList.valueOf(Color.RED)).defaultColor)
+    }
+
     @Test fun onlyQqMainProcess() {
         val adapter = QqAdapter()
         assertTrue(adapter.wantsProcess("com.tencent.mobileqq"))

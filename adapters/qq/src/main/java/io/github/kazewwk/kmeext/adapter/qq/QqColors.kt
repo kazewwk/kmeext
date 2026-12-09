@@ -97,7 +97,7 @@ internal object QqColors {
                     val model = runtime.colorTheme(context) ?: return@HookCallbacks result
                     if (ctx.colors.transparent(name, model)) return@HookCallbacks when (result) {
                         is Int -> 0
-                        is ColorStateList -> ColorStateList.valueOf(0)
+                        is ColorStateList -> clearStates(result)
                         is Drawable -> ColorDrawable(0)
                         else -> result
                     }
@@ -205,12 +205,24 @@ internal object QqColors {
         }
     }
 
-    private fun tintStates(host: ColorStateList, color: Int): ColorStateList {
-        if (host.javaClass == ColorStateList::class.java) return ColorMapper.stateList(host, color)
+    private fun tintStates(host: ColorStateList, color: Int): ColorStateList =
+        if (host.javaClass == ColorStateList::class.java) ColorMapper.stateList(host, color)
+        else remapSkinnable(host) { ColorMapper.replaceRgb(it, color) }
+
+    /**
+     * QQ declares `loadColorStateList` as returning `SkinnableColorStateList`. A plain transparent list
+     * fails SafeHook's return check, and three failures switch the whole colour feature off, so the
+     * transparent result keeps the host's class.
+     */
+    internal fun clearStates(host: ColorStateList): ColorStateList =
+        if (host.javaClass == ColorStateList::class.java) ColorStateList.valueOf(0)
+        else remapSkinnable(host) { 0 }
+
+    private fun remapSkinnable(host: ColorStateList, map: (Int) -> Int): ColorStateList {
         if (host.javaClass.name != "com.tencent.theme.SkinnableColorStateList") return host
         val states = QqReflect.call(host, "getStateSpecs") ?: return host
         val colors = QqReflect.call(host, "getColors") as? IntArray ?: return host
-        val replacement = IntArray(colors.size) { ColorMapper.replaceRgb(colors[it], color) }
+        val replacement = IntArray(colors.size) { map(colors[it]) }
         val ctor = host.javaClass.getConstructor(states.javaClass, IntArray::class.java)
         return (ctor.newInstance(states, replacement) as ColorStateList).also { tinted ->
             QqReflect.field(host, "skinData")?.let { it.set(tinted, it.get(host)) }

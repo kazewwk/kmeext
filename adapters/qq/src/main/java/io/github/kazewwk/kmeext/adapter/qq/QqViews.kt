@@ -91,6 +91,25 @@ internal fun View.visibleOnScreen() = visibleBounds() != null
 private fun View.visibleBounds(): Rect? =
     if (isShown && width > 0 && height > 0) Rect().takeIf(::getGlobalVisibleRect) else null
 
+/**
+ * Window y down to which this header is revealed when it sits behind the conversation list; null when
+ * it does not (older hosts and the test bench move a short header in front of the list instead).
+ *
+ * Behind means: same parent, drawn before the list, and laid out across the list's top edge. The
+ * refresh layout reveals such a header only by translating the list down, so the reveal is the list's
+ * translationY. The list's own top is ignored on purpose: Kmeext moves it with margins to make room
+ * for artwork, and that gap is not the second floor. Visibility is ignored too, so a list Kmeext hid
+ * while the panel was thought open still reads as closed.
+ */
+internal fun ViewGroup.coveringListTop(list: View?): Int? {
+    val parent = parent as? ViewGroup ?: return null
+    val content = list?.parents()?.firstOrNull { it.parent === parent } ?: return null
+    if (content === this || parent.indexOfChild(content) < parent.indexOfChild(this)) return null
+    if (top > content.top || bottom <= content.top || content.left >= right || content.right <= left) return null
+    val origin = IntArray(2).also(parent::getLocationInWindow)
+    return origin[1] + top + translationY.toInt() + content.translationY.toInt().coerceAtLeast(0)
+}
+
 private const val RECYCLER_VIEW = "androidx.recyclerview.widget.RecyclerView"
 
 private fun View.isChatList() = isType(QqPages.CHAT_LIST) || isType(RECYCLER_VIEW)
@@ -157,17 +176,32 @@ internal class QqViewSignals(activity: Activity) {
     val loginFields = views.filter {
         it.isShown && (it.isType(QqPages.LOGIN_ACCOUNT_FIELD) || it.isType(QqPages.LOGIN_PASSWORD_FIELD))
     }
+    /**
+     * Window rect of the two-level header that the conversation list no longer covers.
+     *
+     * QQ 9.3.90 lays `MiniOldStyleHeaderNew` out full-screen and VISIBLE behind the list (the refresh
+     * layout's fixed-behind style), so its visible rect is the whole screen even while the panel is
+     * closed. Only the part above the list's current top edge is revealed.
+     */
+    private val twoLevelArea: Rect?
+        get() {
+            val panel = twoLevel ?: return null
+            val area = panel.visibleBounds() ?: return null
+            val edge = panel.coveringListTop(homeList) ?: return area
+            if (edge < area.bottom) area.bottom = edge
+            return area.takeIf { it.height() > 0 }
+        }
     val twoLevelOpen: Boolean
         get() {
             val root = content ?: return false
-            val area = twoLevel?.visibleBounds() ?: return false
+            val area = twoLevelArea ?: return false
             return area.height() > root.height / 4
         }
     /** The short refresh panel takes space above the home header and conversation viewport. */
     val refreshHeaderOffset: Int
         get() {
             val host = content ?: return 0
-            val panel = twoLevel?.visibleBounds() ?: return 0
+            val panel = twoLevelArea ?: return 0
             val bounds = host.visibleBounds() ?: return 0
             return if (panel.height() > host.height / 4) 0
             else (panel.bottom - bounds.top - host.qqStatusBarHeight()).coerceAtLeast(0)
