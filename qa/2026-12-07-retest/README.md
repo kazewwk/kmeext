@@ -10,4 +10,6 @@
 
 环境、坑和坐标沿用 [`../2026-12-06-device-test/HANDOFF.md`](../2026-12-06-device-test/HANDOFF.md)。
 
-没有提交：完整 logcat、截图（含聊天、联系人、号码）、Kmeer 主题文件及其转换报告和 bundle（作者要求不二传）。
+截图（100 张，已打码）在 [`screenshots/`](screenshots/)，规则见 [`../SCREENSHOTS.md`](../SCREENSHOTS.md)；暂停笔记在 [`notes/`](notes/)。
+
+没有提交：完整 logcat（整机日志含隐私）、Kmeer 主题文件及其转换报告和 bundle（作者要求不二传）。

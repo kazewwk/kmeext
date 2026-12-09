@@ -163,7 +163,8 @@ QQ（初音）：
 - [`logs/logcat_velum_filtered.txt`](logs/logcat_velum_filtered.txt)：本轮全部 `W Velum` 行（12 行，均为输入栏跳过和 S1），崩溃计数（0），provider 报错计数。
 - [`logs/device_state_checks.txt`](logs/device_state_checks.txt)：冻结测试、主动查询、清理残留、停用的原始输出。
 - 本轮 Velum 的告警出现在 logcat（tag `Velum`），Vector 的 `modules_*.log` 里只有模块加载记录。
-- 没有提交：完整 logcat（约 43 MB）、截图（r22–r99）、初音主题文件及其转换报告和 bundle。前两者含隐私，主题作者要求不二传。
+- 截图：本轮 100 张（r01–r99）在 [`screenshots/`](screenshots/)，已打码，规则见 [`../SCREENSHOTS.md`](../SCREENSHOTS.md)。暂停时的本地笔记见 [`notes/retest_notes_paused.md`](notes/retest_notes_paused.md)。
+- 没有提交：完整 logcat（约 43 MB，整机日志含隐私）、初音主题文件及其转换报告和 bundle（主题作者要求不二传）。
 
 ## 手机当前状态（22:04）
 - Velum 已安装，**在 Vector 中停用**，作用域仍是 `com.tencent.mobileqq/0`、`com.tencent.mm/0`。
