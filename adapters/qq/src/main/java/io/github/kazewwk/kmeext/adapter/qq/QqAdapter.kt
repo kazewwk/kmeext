@@ -212,7 +212,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
                 override fun onActivityCreated(activity: Activity, state: Bundle?) {}
                 override fun onActivityStarted(activity: Activity) {}
                 override fun onActivityResumed(activity: Activity) = observe(activity)
-                override fun onActivityPaused(activity: Activity) = detach(activity)
+                override fun onActivityPaused(activity: Activity) { stopObserving(activity) }
                 override fun onActivityStopped(activity: Activity) {}
                 override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) {}
                 override fun onActivityDestroyed(activity: Activity) = detach(activity)
@@ -461,11 +461,20 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         else watch.refreshNavigationText.run()
     }
 
-    private fun detach(activity: Activity) {
+    /**
+     * A paused activity stays styled. QQ still shows it under the next activity's opening animation, behind
+     * translucent pages and through its own closing animation, so restoring it here flashed QQ's own look.
+     * Resuming observes it again and re-checks everything; [detach] restores it when it is destroyed.
+     */
+    private fun stopObserving(activity: Activity) {
         val watch = watches.remove(activity) ?: return
         watch.decor.viewTreeObserver.removeOnGlobalLayoutListener(watch.listener)
         watch.decor.viewTreeObserver.removeOnPreDrawListener(watch.preDraw)
         watch.decor.removeCallbacks(watch.refreshNavigationText)
+    }
+
+    private fun detach(activity: Activity) {
+        stopObserving(activity)
         rows.restoreCustom(activity)
         bootstrap.restoreSplash(activity)
         bootstrap.restoreNavigation(activity)

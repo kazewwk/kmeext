@@ -387,6 +387,8 @@ class WindowDecorator internal constructor(
     private var specialScene: Scene? = null
     private var persistentScene: Scene? = null
     private var swapsBackground = false
+    private var windowShown = false
+    private var everShown = false
     private var transition: android.animation.Animator? = null
     private val fading = mutableSetOf<Scene>()
     private val special = ThemeSpecialBackgroundTrigger(::delay, ::showSpecial)
@@ -1103,8 +1105,13 @@ class WindowDecorator internal constructor(
                 }
             }
         }
-        // A tab switch inside this window swaps one full-screen scene for another. Fading the incoming scene in from
-        // nothing would show the host window behind both for most of the fade, so it replaces the old one at once.
+        // A tab switch inside this window swaps one full-screen scene for another, and coming back to this window
+        // (from a chat, say) should show it as it was left. Fading in from nothing would show the host window behind
+        // the scenes for most of the fade, so in both cases the scenes appear at once. The first show keeps the
+        // theme's entrance animation.
+        val returning = show && !windowShown && everShown
+        windowShown = show
+        if (show) everShown = true
         val swap = show && scenes.values.any { it.visible && it !== activeScene && it !== persistentScene }
         for ((key, scene) in scenes) {
             val visibleArea = when {
@@ -1115,7 +1122,7 @@ class WindowDecorator internal constructor(
             val visible = show && (scene === activeScene || scene === persistentScene || visibleArea > 0)
             if (signals.showOnlyCurrentWallpaper) scene.view.visibility = if (visible) View.VISIBLE else View.INVISIBLE
             scene.visibility(visible, if (swapsBackground && scene !== persistentScene) 0 else visibleArea,
-                instant = swap && scene === activeScene)
+                instant = returning || swap && scene === activeScene)
         }
         specialScene?.visibility(show, area)
         if (show) {
