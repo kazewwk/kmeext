@@ -251,11 +251,15 @@ internal data class QqDrawerTargets(
                 ?: views.filterIsInstance<ImageView>().filter {
                     (it.parent as? View)?.isType(PRO_AVATAR) == true && it.laidOut()
                 }.sortedWith(compareByDescending<ImageView> { it.visibleOnScreen() }.thenByDescending { it.width * it.height })
-                    .firstOrNull()) ?: return null.also { gap("portrait") }
+                    .firstOrNull()) ?: return null.also {
+                    val pro = views.filterIsInstance<ImageView>().filter { (it.parent as? View)?.isType(PRO_AVATAR) == true }
+                    gap("portrait (pro ${pro.size}, laid out ${pro.count { it.laidOut() }}, header ${header != null})")
+                }
             // Take the nickname from the portrait's own card; an alternate card carries a same-sized copy.
             val card = portrait.parents().drop(1).take(4).toList()
             fun TextView.cardDistance() =
                 card.indexOfFirst { ancestor -> parents().any { it === ancestor } }.takeIf { it >= 0 } ?: card.size
+            val flash = views.filterIsInstance<TextView>().filter { it.isType(FLASH_NICKNAME) }
             val nickname = views.filterIsInstance<TextView>().filter {
                 it.idName() == "pr3" || it.idName()?.contains("nickname", true) == true ||
                     it.isType(FLASH_NICKNAME) && it.laidOut() && it.text.isNotBlank()
@@ -263,7 +267,15 @@ internal data class QqDrawerTargets(
                 .firstOrNull() ?: header?.tree()?.filterIsInstance<TextView>()?.filter {
                 it.isShown && it.text.isNotBlank() && it.label() !in names.values.flatten() &&
                     it.parents().none { parent -> parent === status }
-            }?.maxByOrNull(TextView::getTextSize) ?: return null.also { gap("nickname") }
+            }?.maxByOrNull(TextView::getTextSize)
+                // The card's own nickname view may not have its text yet when the drawer first opens. The layer reads
+                // the text again on every frame, so the view itself is enough.
+                ?: flash.filter { it.laidOut() && it.cardDistance() < card.size }.minByOrNull { it.cardDistance() }
+                ?: return null.also {
+                    val laidOut = flash.count { it.laidOut() }
+                    val withText = flash.count { it.text.isNotBlank() }
+                    gap("nickname (flash ${flash.size}, laid out $laidOut, with text $withText, header ${header != null})")
+                }
             fun match(role: String) = views.filter { view ->
                 view.label() in names.getValue(role) || (view as? TextView)?.text?.toString()?.trim() in names.getValue(role)
             }.mapNotNull { it.drawerClick(scope) }.distinct().singleOrNull()

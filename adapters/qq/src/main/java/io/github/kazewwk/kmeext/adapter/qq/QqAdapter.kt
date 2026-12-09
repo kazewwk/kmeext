@@ -204,6 +204,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         var refreshHeaderOffset = 0
         var navigationTextPosition: NavigationTextPosition? = null
         var shownPage: String? = null
+        var drawerSliding = false
         var navigationAt = 0L
         var contrastAt = 0L
         val run = Runnable {
@@ -437,6 +438,16 @@ internal class QqRuntime(private val adapter: QqAdapter) {
                     if (switched) {
                         ctx.hooks.run(Feature.ADAPTATION) { update(activity, watch) }
                         draw = false
+                    }
+                }
+                // The drawer slides by translation, so no layout pass reports it. Bind the Kmeer drawer on the first
+                // frame it shows; a new layer needs a layout pass, so this frame is redrawn.
+                val sliding = watch.signals?.slidingDrawer() != null
+                if (sliding != watch.drawerSliding) {
+                    watch.drawerSliding = sliding
+                    val signals = watch.signals
+                    if (sliding && signals != null) ctx.hooks.run(Feature.ADAPTATION) {
+                        if (bootstrap.preloadDrawer(activity, signals)) draw = false
                     }
                 }
                 watch.signals?.let { signals ->

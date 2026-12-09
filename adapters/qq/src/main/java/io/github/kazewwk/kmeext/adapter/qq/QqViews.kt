@@ -282,6 +282,9 @@ internal class QqViewSignals(activity: Activity) {
      * The QQ page on screen in this window, cheap enough for every frame: the drawer while any of it is on screen,
      * otherwise the selected tab. Null outside the main window.
      */
+    /** The drawer panel while it is partly on screen, sliding in or out over the home page; checked live. */
+    fun slidingDrawer(): ViewGroup? = (drawerPanel as? ViewGroup)?.takeIf { it.isShown && it.visibleOnScreen() && !it.slidIn() }
+
     fun shownPage(): String? = when {
         drawerPanel?.slidIn() == true -> QqPages.DRAWER_VISIBLE
         tab?.isAttachedToWindow != true -> null

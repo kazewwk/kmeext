@@ -761,6 +761,24 @@ internal class QqChrome(private val runtime: QqRuntime) {
         }
     }
 
+    /**
+     * Binds the Kmeer drawer as soon as QQ's drawer starts to slide in over a home tab, so the first slide after a
+     * start shows it as well. The drawer becomes the page only once it has slid in (see QqViewSignals.drawer).
+     * Returns true when a layer was added, which the caller must lay out before drawing.
+     */
+    fun preloadDrawer(activity: Activity, signals: QqViewSignals): Boolean {
+        if (ctx.pages.page(activity).let { it.excluded || it.key !in HOME_TABS }) return false
+        val root = signals.slidingDrawer() ?: return false
+        val theme = runtime.theme(activity) ?: return false
+        val module = theme.qqDrawerModule()?.takeIf { it in QQ_REPLACEMENT_DRAWERS } ?: return false
+        if (kmeerDrawer.bound(activity, theme) || !ctx.features.allows(Feature.LAYOUT) ||
+            !runtime.allowsWallpaper(activity)) return false
+        style(root, Feature.LAYOUT) { styler ->
+            kmeerDrawer.bind(activity, root, theme, styler, module, theme.model.layout["drawer"]?.preset ?: 0)
+        }
+        return kmeerDrawer.bound(activity, theme)
+    }
+
     private fun drawer(root: ViewGroup, content: ViewGroup?) {
         val activity = root.context.activity() ?: return
         val theme = runtime.theme(activity)
