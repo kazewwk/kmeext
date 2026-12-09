@@ -159,6 +159,9 @@ internal class QqRuntime(private val adapter: QqAdapter) {
     private lateinit var found: FinderResults
     private var registered = false
     private val watches = WeakHashMap<Activity, Watch>()
+    /** Activities styled at least once and not yet destroyed, including paused ones no longer in [watches]. */
+    private val styled = java.util.Collections.newSetFromMap(WeakHashMap<Activity, Boolean>())
+    private val themeStale = java.util.Collections.newSetFromMap(WeakHashMap<Activity, Boolean>())
     private val bootstrap = QqChrome(this)
     private val miniApps = QqMiniApps(this)
     private val rows = QqRows(this)
@@ -367,15 +370,20 @@ internal class QqRuntime(private val adapter: QqAdapter) {
     fun themeChanged() {
         antiRevoke.refresh()
         colorHooks.refresh()
-        for (activity in watches.keys.toList()) {
+        for (activity in styled.toList()) {
             rows.restoreCustom(activity)
             bootstrap.restoreContacts(activity)
-            schedule(activity, true)
-            activity.window.decorView.post {
-                val list = watches[activity]?.signals?.homeList ?: return@post
-                val adapter = QqReflect.call(list, "getAdapter") ?: return@post
-                if (QqReflect.call(list, "isComputingLayout") != true) QqReflect.call(adapter, "notifyDataSetChanged")
-            }
+            // A paused page keeps its styling (see stopObserving); bring it up to date when it resumes.
+            if (activity in watches) refreshTheme(activity) else themeStale += activity
+        }
+    }
+
+    private fun refreshTheme(activity: Activity) {
+        schedule(activity, true)
+        activity.window.decorView.post {
+            val list = watches[activity]?.signals?.homeList ?: return@post
+            val adapter = QqReflect.call(list, "getAdapter") ?: return@post
+            if (QqReflect.call(list, "isComputingLayout") != true) QqReflect.call(adapter, "notifyDataSetChanged")
         }
     }
 
@@ -439,6 +447,8 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         decor.viewTreeObserver.addOnGlobalLayoutListener(listener)
         decor.viewTreeObserver.addOnPreDrawListener(preDraw)
         schedule(activity)
+        styled += activity
+        if (themeStale.remove(activity)) refreshTheme(activity)
     }
 
     private fun updateNavigationTextPosition(watch: Watch, signals: QqViewSignals) {
@@ -475,6 +485,8 @@ internal class QqRuntime(private val adapter: QqAdapter) {
 
     private fun detach(activity: Activity) {
         stopObserving(activity)
+        styled -= activity
+        themeStale -= activity
         rows.restoreCustom(activity)
         bootstrap.restoreSplash(activity)
         bootstrap.restoreNavigation(activity)

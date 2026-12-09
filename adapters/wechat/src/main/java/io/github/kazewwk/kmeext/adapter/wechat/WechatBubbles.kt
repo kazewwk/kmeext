@@ -151,10 +151,12 @@ internal class WechatBubbles(
             ?: file?.tree()?.firstOrNull { it.id == 0x7f0a69bd && it.isShownWithin(file) }
         if (primary == null) {
             diagnose("no visible 3220 message body or file title in bound row")
-            if (!bodyReported) {
+            val texts = row.tree().filter { it.isHostType(NEAT_TEXT) || it is TextView }.toList()
+            // Sticker and image rows have no shown text at all; only a row with shown text we failed to read is evidence.
+            if (!bodyReported && texts.any { it.isShownWithin(row) }) {
                 bodyReported = true
                 // One-off evidence: which text views the row really has, and whether they were shown yet.
-                diagnose("message text views in row: " + row.tree().filter { it.isHostType(NEAT_TEXT) || it is TextView }
+                diagnose("message text views in row: " + texts
                     .take(8).joinToString { "${it.javaClass.simpleName}/${it.entryName()}/0x${Integer.toHexString(it.id)}/" +
                         if (it.isShownWithin(row)) "shown" else "hidden" })
             }

@@ -692,7 +692,10 @@ class WindowDecorator internal constructor(
         bindScroll(signals.scroll)
         applyBudget()
         scanFonts()
-        model.effects.transition?.takeIf { animate && gate.allows(Feature.TRANSITION) && budget.fps > 0 }?.let { spec ->
+        // The transition starts the whole wallpaper container from nothing. On a tab switch inside a visible window that
+        // dims the page through the window colour, so it plays only when the window shows its first page.
+        val swapping = windowShown && scenes.values.any { it.visible && it !== activeScene && it !== persistentScene }
+        model.effects.transition?.takeIf { animate && !swapping && gate.allows(Feature.TRANSITION) && budget.fps > 0 }?.let { spec ->
             val view = if (wechat) activeScene?.view else if (overlay) front else back
             view?.doOnFirstFrame {
                 if (theme?.model === model) transition = EnterTransitions.play(view, mapper.transition(spec))
@@ -1124,7 +1127,7 @@ class WindowDecorator internal constructor(
             scene.visibility(visible, if (swapsBackground && scene !== persistentScene) 0 else visibleArea,
                 instant = returning || swap && scene === activeScene)
         }
-        specialScene?.visibility(show, area)
+        specialScene?.visibility(show, area, instant = returning)
         if (show) {
             wallpaper?.onVisible()
             particles.forEach { it.onVisible() }
@@ -1216,6 +1219,8 @@ class WindowDecorator internal constructor(
     private fun dispose(scene: Scene) { scene.close(); scheduleMedia() }
 
     private fun clearScenes() {
+        // Scenes of a new snapshot or theme have not been shown yet; let their first show play the entrance.
+        everShown = false
         special.leave()
         specialScene?.let(::dispose)
         specialScene = null

@@ -277,12 +277,19 @@ internal class QqViewSignals(activity: Activity) {
      * The QQ page on screen in this window, cheap enough for every frame: the drawer while any of it is on screen,
      * otherwise the selected tab. Null outside the main window.
      */
-    fun shownPage(): String? = if (drawerPanel?.visibleOnScreen() == true) QqPages.DRAWER_VISIBLE
-        else tab?.takeIf { it.isAttachedToWindow }?.let { tabKey(null) }
+    fun shownPage(): String? = when {
+        drawerPanel?.visibleOnScreen() == true -> QqPages.DRAWER_VISIBLE
+        tab?.isAttachedToWindow != true -> null
+        // channelRoot was found when these signals were made; check that it is still shown.
+        channelRoot?.isShown == true -> "channel"
+        else -> selectedTab(null)
+    }
 
-    fun tabKey(fragment: String?): String? {
+    fun tabKey(fragment: String?): String? = if (channelRoot != null) "channel" else selectedTab(fragment)
+
+    private fun selectedTab(fragment: String?): String? {
         val tag = (tab as? TabHost)?.currentTabTag ?: QqReflect.call(tab, "getCurrentTabTag") as? String
-        return if (channelRoot != null) "channel" else QqPages.tab(tag, fragment) ?: tab?.tree()?.filter { it.isSelected }?.firstNotNullOfOrNull {
+        return QqPages.tab(tag, fragment) ?: tab?.tree()?.filter { it.isSelected }?.firstNotNullOfOrNull {
             QqPages.tab(it.label()) ?: (it as? ViewGroup)?.tree()?.firstNotNullOfOrNull { child -> QqPages.tab(child.label()) }
         }
     }
