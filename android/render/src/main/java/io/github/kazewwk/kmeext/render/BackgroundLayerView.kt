@@ -467,7 +467,7 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
 
         private var maskColor = when {
             foreground -> Color.TRANSPARENT
-            layer.adaptiveDarkening == WallpaperDarkening.Limits.THEMED -> veilColor(230)
+            layer.adaptiveDarkening == WallpaperDarkening.Limits.THEMED -> veilColor(190)
             else -> veilColor((layer.wallpaperDim.coerceIn(0f, 1f) * 255).roundToInt())
         }
         private val maskView = if (!foreground && (maskColor != 0 || layer.adaptiveDarkening != null)) {

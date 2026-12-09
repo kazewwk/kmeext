@@ -12,7 +12,9 @@ object WallpaperDarkening {
     enum class Limits(val mean: Double, val brightestArea: Double) {
         STANDARD(30.0, 50.0),
         ADJACENT_TO_DARK_SURFACE(22.0, 40.0),
-        THEMED(21.0, 35.0),
+        // Dark themes keep the artwork readable: the 2026-12-09 device run at (21, single pixel 35)
+        // left the wallpaper almost entirely covered.
+        THEMED(30.0, 50.0),
     }
 
     fun requiredAlpha(
@@ -36,7 +38,7 @@ object WallpaperDarkening {
     data class Lightness(val mean: Double, val brightestArea: Double, val brightestPixel: Double) {
         fun within(limits: Limits): Boolean {
             if (limits == Limits.THEMED) {
-                return mean in 14.0..limits.mean && brightestPixel <= limits.brightestArea
+                return mean in 14.0..limits.mean && brightestArea <= limits.brightestArea
             }
             return mean <= limits.mean && brightestArea <= limits.brightestArea
         }

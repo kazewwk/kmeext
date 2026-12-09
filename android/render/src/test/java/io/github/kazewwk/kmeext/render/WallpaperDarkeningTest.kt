@@ -54,8 +54,8 @@ class WallpaperDarkeningTest {
         val alphas = listOf(pale, charcoal).map { image ->
             val alpha = WallpaperDarkening.requiredAlpha(image, limits = limits, tint = panel)
             val visible = WallpaperDarkening.measure(image, alpha, panel)
-            assertTrue(visible.mean in 14.0..22.0)
-            assertTrue(visible.brightestPixel <= 35)
+            assertTrue(visible.mean in 14.0..30.0)
+            assertTrue(visible.brightestArea <= 50)
             alpha
         }
         assertTrue(alphas.all { it in 1..255 })

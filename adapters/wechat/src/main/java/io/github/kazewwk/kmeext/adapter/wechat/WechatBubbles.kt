@@ -51,6 +51,7 @@ internal class WechatBubbles(
     private val wrapper = found.field("chat.message.wrapper")?.apply { isAccessible = true }
     private val direction = found.field("chat.direction")?.apply { isAccessible = true }
     private val renderedText = found.method("chat.renderedText")?.apply { isAccessible = true }
+    private var bodyReported = false
 
     private class Binding(val self: Boolean) {
         var bubble: WeakReference<View>? = null
@@ -135,7 +136,9 @@ internal class WechatBubbles(
         binding.nativeContainer = container?.takeIf { it.isShownWithin(row) }?.let(::WeakReference)
         val visible = row.tree().filter { it.isShownWithin(row) }.toList()
         val quoteLabel = visible.firstOrNull { it.id in QUOTE_LABELS }
+        // Device 3220 (2026-12-09) never matched the numeric id; its text body dumps as MMNeat7extView id/bkl.
         val body = visible.firstOrNull { it.id == 0x7f0a168b && it.isHostType(NEAT_TEXT) }
+            ?: visible.firstOrNull { it.isHostType(NEAT_TEXT) && it.entryName() == "bkl" }
         val alternative = visible.firstOrNull { it.id == 0x7f0a1659 && it is TextView }
         val file = visible.firstOrNull { it.id == 0x7f0a1677 }
         val voice = visible.filterIsInstance<TextView>().firstOrNull {
@@ -148,6 +151,13 @@ internal class WechatBubbles(
             ?: file?.tree()?.firstOrNull { it.id == 0x7f0a69bd && it.isShownWithin(file) }
         if (primary == null) {
             diagnose("no visible 3220 message body or file title in bound row")
+            if (!bodyReported) {
+                bodyReported = true
+                // One-off evidence: which text views the row really has, and whether they were shown yet.
+                diagnose("message text views in row: " + row.tree().filter { it.isHostType(NEAT_TEXT) || it is TextView }
+                    .take(8).joinToString { "${it.javaClass.simpleName}/${it.entryName()}/0x${Integer.toHexString(it.id)}/" +
+                        if (it.isShownWithin(row)) "shown" else "hidden" })
+            }
             return null
         }
         val voiceRow = primary === duration

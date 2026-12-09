@@ -97,7 +97,7 @@ internal object QqColors {
                     val model = runtime.colorTheme(context) ?: return@HookCallbacks result
                     if (ctx.colors.transparent(name, model)) return@HookCallbacks when (result) {
                         is Int -> 0
-                        is ColorStateList -> clearStates(result)
+                        is ColorStateList -> clearStates(result, runtime.method(key)?.returnType)
                         is Drawable -> ColorDrawable(0)
                         else -> result
                     }
@@ -211,23 +211,27 @@ internal object QqColors {
 
     /**
      * QQ declares `loadColorStateList` as returning `SkinnableColorStateList`. A plain transparent list
-     * fails SafeHook's return check, and three failures switch the whole colour feature off, so the
-     * transparent result keeps the host's class.
+     * fails SafeHook's return check, and three failures switch the whole colour feature off, so a
+     * transparent result for a subclass-typed method keeps the host's class. Methods declared with the
+     * base type (`declared`, when known) still take a plain transparent list.
      */
-    internal fun clearStates(host: ColorStateList): ColorStateList =
-        if (host.javaClass == ColorStateList::class.java) ColorStateList.valueOf(0)
-        else remapSkinnable(host) { 0 }
+    internal fun clearStates(host: ColorStateList, declared: Class<*>? = null): ColorStateList {
+        val plain = ColorStateList.valueOf(0)
+        if (host.javaClass == ColorStateList::class.java || declared?.isInstance(plain) == true) return plain
+        return remapSkinnable(host) { 0 }
+    }
 
-    private fun remapSkinnable(host: ColorStateList, map: (Int) -> Int): ColorStateList {
+    /** Falls back to the untouched host list: a reflection miss must not count as a hook failure. */
+    private fun remapSkinnable(host: ColorStateList, map: (Int) -> Int): ColorStateList = runCatching {
         if (host.javaClass.name != "com.tencent.theme.SkinnableColorStateList") return host
         val states = QqReflect.call(host, "getStateSpecs") ?: return host
         val colors = QqReflect.call(host, "getColors") as? IntArray ?: return host
         val replacement = IntArray(colors.size) { map(colors[it]) }
         val ctor = host.javaClass.getConstructor(states.javaClass, IntArray::class.java)
-        return (ctor.newInstance(states, replacement) as ColorStateList).also { tinted ->
+        (ctor.newInstance(states, replacement) as ColorStateList).also { tinted ->
             QqReflect.field(host, "skinData")?.let { it.set(tinted, it.get(host)) }
         }
-    }
+    }.getOrDefault(host)
 
     private fun tintDrawable(original: Drawable, color: Int, resources: Resources): Drawable {
         val copy = original.constantState?.newDrawable(resources)?.mutate() ?: return original

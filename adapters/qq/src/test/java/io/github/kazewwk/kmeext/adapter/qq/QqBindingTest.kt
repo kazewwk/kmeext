@@ -54,6 +54,9 @@ class QqBindingTest {
         assertEquals(0, clear.getColorForState(intArrayOf(android.R.attr.state_pressed), Color.RED))
         assertEquals("skin", (clear as com.tencent.theme.SkinnableColorStateList).skinData)
         assertEquals(0, QqColors.clearStates(ColorStateList.valueOf(Color.RED)).defaultColor)
+        // A method declared with the base type keeps taking a plain transparent list.
+        assertSame(ColorStateList::class.java, QqColors.clearStates(skinnable, ColorStateList::class.java).javaClass)
+        assertSame(skinnable.javaClass, QqColors.clearStates(skinnable, skinnable.javaClass).javaClass)
     }
 
     @Test fun onlyQqMainProcess() {
