@@ -203,6 +203,8 @@ internal data class QqDrawerTargets(
     }
 
     companion object {
+        private const val PRO_AVATAR = "${QqFinders.MOBILE}.proavatar.QQProAvatarView"
+        private const val FLASH_NICKNAME = "${QqFinders.MOBILE}.vas.flash.VipFlashNickNameView"
         private val names = mapOf(
             "profile" to setOf("个人资料", "查看个人资料", "我的资料"),
             "account" to setOf("切换账号", "切换帐号", "账号切换", "账号管理"),
@@ -226,11 +228,19 @@ internal data class QqDrawerTargets(
             val status = views.firstOrNull { it.isType(QqPages.DRAWER_STATUS) }
             val header = status?.parent as? View
             val headerRoot = header?.parent as? ViewGroup
+            // QQ 9.3.90 (device dump 2026-12-09): the profile card holds QQProAvatarView#puw as a container
+            // around QQProAvatarLayerImageView, and the nickname is VipFlashNickNameView#puu. Hidden or
+            // off-screen copies of both exist for other card states, so take the largest one on screen.
             val portrait = (header?.tree()?.filterIsInstance<ImageView>()?.firstOrNull(View::isQqAvatarImage)
-                ?: views.filterIsInstance<ImageView>().firstOrNull(View::isQqAvatarImage)) ?: return null.also { gap("portrait") }
+                ?: views.filterIsInstance<ImageView>().firstOrNull(View::isQqAvatarImage)
+                ?: views.filterIsInstance<ImageView>().filter {
+                    (it.parent as? View)?.isType(PRO_AVATAR) == true && it.visibleOnScreen()
+                }.maxByOrNull { it.width * it.height }) ?: return null.also { gap("portrait") }
             val nickname = views.filterIsInstance<TextView>().firstOrNull {
                 it.idName() == "pr3" || it.idName()?.contains("nickname", true) == true
-            } ?: header?.tree()?.filterIsInstance<TextView>()?.filter {
+            } ?: views.filterIsInstance<TextView>().filter {
+                it.isType(FLASH_NICKNAME) && it.visibleOnScreen() && it.text.isNotBlank()
+            }.maxByOrNull { it.width * it.height } ?: header?.tree()?.filterIsInstance<TextView>()?.filter {
                 it.isShown && it.text.isNotBlank() && it.label() !in names.values.flatten() &&
                     it.parents().none { parent -> parent === status }
             }?.maxByOrNull(TextView::getTextSize) ?: return null.also { gap("nickname") }
