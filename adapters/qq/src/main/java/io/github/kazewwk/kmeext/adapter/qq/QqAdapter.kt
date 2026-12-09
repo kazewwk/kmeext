@@ -193,6 +193,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         var twoLevelOpen = false
         var refreshHeaderOffset = 0
         var navigationTextPosition: NavigationTextPosition? = null
+        var shownPage: String? = null
     }
 
     fun install(context: EngineContext, results: FinderResults) {
@@ -400,8 +401,21 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         val listener = ViewTreeObserver.OnGlobalLayoutListener { schedule(activity) }
         val refreshNavigationText = Runnable { ctx.style(activity, Feature.COMPONENTS) { it.refreshTextContrast() } }
         val preDraw = ViewTreeObserver.OnPreDrawListener {
+            var draw = true
             // Glass installation finishes asynchronously after its first capture.
             watches[activity]?.let { watch ->
+                // QQ swaps tabs and slides its drawer in without a new activity. The update posted from the layout pass
+                // would only run after this frame, which would show the next page in QQ's own look for a few frames.
+                // Restyle now and redraw instead. The shown page is recorded first, so this cancels one frame at most.
+                val shown = watch.signals?.shownPage()
+                if (shown != watch.shownPage) {
+                    val switched = watch.shownPage != null && shown != null
+                    watch.shownPage = shown
+                    if (switched) {
+                        ctx.hooks.run(Feature.ADAPTATION) { update(activity, watch) }
+                        draw = false
+                    }
+                }
                 watch.signals?.let { signals ->
                     ctx.hooks.run(Feature.ADAPTATION) {
                         colorHooks.syncBlur(activity, signals)
@@ -419,7 +433,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
                         watch.refreshHeaderOffset != signals.refreshHeaderOffset) schedule(activity)
                 }
             }
-            true
+            draw
         }
         watches[activity] = Watch(decor, listener, preDraw, refreshNavigationText)
         decor.viewTreeObserver.addOnGlobalLayoutListener(listener)

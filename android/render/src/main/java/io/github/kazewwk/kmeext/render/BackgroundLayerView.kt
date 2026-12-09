@@ -48,6 +48,7 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
     }
     private var requestedVisible = false
     private var active = false
+    private var instantShow = false
     private var released = false
     private var scrollProgress = 0f
     private var hostVolume: Float? = null
@@ -213,8 +214,12 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
         tree?.updateAudio()
     }
 
-    fun onVisible() { requestedVisible = true; syncVisibility() }
-    fun onHidden() { requestedVisible = false; syncVisibility() }
+    /**
+     * [instant] shows the layers at full opacity at once. The engine uses it when this scene replaces another one
+     * in the same window, where fading in from nothing would expose the host window behind both scenes.
+     */
+    fun onVisible(instant: Boolean = false) { requestedVisible = true; if (instant) instantShow = true; syncVisibility() }
+    fun onHidden() { requestedVisible = false; instantShow = false; syncVisibility() }
 
     /** Allows the engine's media scheduler to relinquish paused decoders before the view is removed. */
     fun releaseVideoDecoders() { tree?.releaseVideos() }
@@ -258,7 +263,8 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
     private fun setActive(value: Boolean) {
         if (active == value) return
         active = value
-        tree?.setActive(value)
+        tree?.setActive(value, value && instantShow)
+        if (value) instantShow = false
         if (value) scheduleAdaptiveMeasurement() else {
             removeCallbacks(adaptiveMeasurement)
             adaptiveMeasurementPending = false
@@ -467,7 +473,7 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
 
         private var maskColor = when {
             foreground -> Color.TRANSPARENT
-            layer.adaptiveDarkening == WallpaperDarkening.Limits.THEMED -> veilColor(190)
+            layer.adaptiveDarkening == WallpaperDarkening.Limits.THEMED -> veilColor(230)
             else -> veilColor((layer.wallpaperDim.coerceIn(0f, 1f) * 255).roundToInt())
         }
         private val maskView = if (!foreground && (maskColor != 0 || layer.adaptiveDarkening != null)) {
@@ -563,11 +569,11 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
             return true
         }
 
-        fun setActive(value: Boolean) {
+        fun setActive(value: Boolean, instant: Boolean = false) {
             if (closed || active == value) return
             active = value
             if (value) {
-                motion.show(containerTiming)
+                motion.show(containerTiming, instant)
                 particles?.onVisible()
                 if (!budget.stillFrames) {
                     if (slide?.open(SystemClock.uptimeMillis()) == true) load(true)
@@ -582,7 +588,7 @@ class BackgroundLayerView(context: Context, private val assets: RenderAssets) : 
                 fade?.end()
             }
             syncPlayback()
-            for (child in group) child.setActive(value)
+            for (child in group) child.setActive(value, instant)
             changed()
         }
 

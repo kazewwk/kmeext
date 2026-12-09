@@ -50,7 +50,7 @@ internal object QqColors {
     }
 
     fun resourceName(resources: Resources, id: Int): String? =
-        if (id <= 0) null else runCatching { resources.getResourceEntryName(id) }.getOrNull()
+        if (id == -1 || id ushr 24 == 0) null else runCatching { resources.getResourceEntryName(id) }.getOrNull()
 
     fun remapTokens(host: Map<*, *>, model: ThemeModel): Map<*, *> {
         val mapper = ColorMapper(spec)

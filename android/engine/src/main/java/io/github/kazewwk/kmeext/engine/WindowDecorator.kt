@@ -940,7 +940,8 @@ class WindowDecorator internal constructor(
 
     private inner class Scene(val spec: BackgroundLayer, val overlay: Boolean, index: Int = 0) : MediaScheduler.Layer {
         val view = BackgroundLayerView(activity, checkNotNull(assets))
-        private var visible = false
+        var visible = false
+            private set
         private var playback = MediaScheduler.State.PAUSED
         private var released = false
         private val moving = spec.spec.hasMedia()
@@ -958,7 +959,7 @@ class WindowDecorator internal constructor(
             updateBudget()
         }
 
-        fun visibility(show: Boolean, area: Long) {
+        fun visibility(show: Boolean, area: Long, instant: Boolean = false) {
             if (show != visible) {
                 visible = show
                 if (show) {
@@ -966,7 +967,7 @@ class WindowDecorator internal constructor(
                         released = false
                         view.setBackgroundLayer(spec)
                     }
-                    view.onVisible()
+                    view.onVisible(instant)
                 } else {
                     view.onHidden()
                 }
@@ -1102,6 +1103,9 @@ class WindowDecorator internal constructor(
                 }
             }
         }
+        // A tab switch inside this window swaps one full-screen scene for another. Fading the incoming scene in from
+        // nothing would show the host window behind both for most of the fade, so it replaces the old one at once.
+        val swap = show && scenes.values.any { it.visible && it !== activeScene && it !== persistentScene }
         for ((key, scene) in scenes) {
             val visibleArea = when {
                 !show -> 0
@@ -1110,7 +1114,8 @@ class WindowDecorator internal constructor(
             }
             val visible = show && (scene === activeScene || scene === persistentScene || visibleArea > 0)
             if (signals.showOnlyCurrentWallpaper) scene.view.visibility = if (visible) View.VISIBLE else View.INVISIBLE
-            scene.visibility(visible, if (swapsBackground && scene !== persistentScene) 0 else visibleArea)
+            scene.visibility(visible, if (swapsBackground && scene !== persistentScene) 0 else visibleArea,
+                instant = swap && scene === activeScene)
         }
         specialScene?.visibility(show, area)
         if (show) {

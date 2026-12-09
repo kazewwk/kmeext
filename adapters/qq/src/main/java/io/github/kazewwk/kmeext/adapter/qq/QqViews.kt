@@ -69,7 +69,9 @@ internal fun Context.activity(): Activity? =
 internal fun View.isType(name: String): Boolean =
     generateSequence(javaClass as Class<*>) { it.superclass }.any { it.name == name }
 
-internal fun View.idName(): String? = if (id == View.NO_ID || id == 0) null
+// Ids from View.generateViewId() or setId(n) have no package byte. Looking them up throws and logs
+// "Invalid resource ID" for each call, which ran hundreds of times a second on QQ 9.3.90.
+internal fun View.idName(): String? = if (id == View.NO_ID || id ushr 24 == 0) null
     else runCatching { resources.getResourceEntryName(id) }.getOrNull()
 
 internal fun View.parents(): Sequence<View> = generateSequence(this) { it.parent as? View }
@@ -137,6 +139,7 @@ internal class QqViewSignals(activity: Activity) {
     val drawer = views.firstOrNull {
         (it.isType(QqPages.DRAWER) || it.isType(QqPages.DRAWER_LEGACY)) && it.visibleOnScreen()
     } as? ViewGroup
+    private val drawerPanel = drawer ?: views.firstOrNull { it.isType(QqPages.DRAWER) || it.isType(QqPages.DRAWER_LEGACY) }
     val tab = (views.firstOrNull { it.isType(QqPages.TAB_LAYOUT) && it.isShown } ?: type(QqPages.TAB_LAYOUT) ?: type(QqPages.TAB_HOST)) as? ViewGroup
     val send = views.firstOrNull { it.isType("${QqFinders.AIO}.input.AIOInputSendBtn") && it.isShown }
     val edit = views.firstOrNull { it is EditText && it.isType(QqPages.CHAT_EDIT) && it.isShown } as? EditText
@@ -269,6 +272,13 @@ internal class QqViewSignals(activity: Activity) {
     val channelRoot = views.firstOrNull {
         it.javaClass.name.endsWith(".GuildMainFrameLayout") && it.visibleOnScreen()
     }
+
+    /**
+     * The QQ page on screen in this window, cheap enough for every frame: the drawer while any of it is on screen,
+     * otherwise the selected tab. Null outside the main window.
+     */
+    fun shownPage(): String? = if (drawerPanel?.visibleOnScreen() == true) QqPages.DRAWER_VISIBLE
+        else tab?.takeIf { it.isAttachedToWindow }?.let { tabKey(null) }
 
     fun tabKey(fragment: String?): String? {
         val tag = (tab as? TabHost)?.currentTabTag ?: QqReflect.call(tab, "getCurrentTabTag") as? String

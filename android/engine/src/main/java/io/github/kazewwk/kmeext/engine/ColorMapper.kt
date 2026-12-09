@@ -64,5 +64,6 @@ class ColorMapper(private val spec: ColorMapSpec) {
     }
 }
 
-internal fun entryName(resources: Resources, id: Int): String? = if (id == 0 || id == -1) null
+// Generated and programmatic ids have no package byte; looking them up throws and logs on every call.
+internal fun entryName(resources: Resources, id: Int): String? = if (id == -1 || id ushr 24 == 0) null
     else runCatching { resources.getResourceEntryName(id) }.getOrNull()

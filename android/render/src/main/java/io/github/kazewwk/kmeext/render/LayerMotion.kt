@@ -10,14 +10,20 @@ internal class LayerMotion(private val view: View, private val changed: () -> Un
     private var opacity: ValueAnimator? = null
     private var rise: ValueAnimator? = null
 
-    fun show(timing: LayerTiming) {
+    /** [instant] skips the entrance and re-show fades, for a page swap inside one window. */
+    fun show(timing: LayerTiming, instant: Boolean = false) {
         view.visibility = View.VISIBLE
         if (started) {
-            fade(1f, timing.showMs)
+            if (instant) {
+                rise?.cancel()
+                view.translationY = 0f
+                view.scaleY = 1f
+            }
+            fade(1f, if (instant) 0L else timing.showMs)
             return
         }
         started = true
-        if (timing.enter == LayerEnter.NONE || !ValueAnimator.areAnimatorsEnabled()) {
+        if (instant || timing.enter == LayerEnter.NONE || !ValueAnimator.areAnimatorsEnabled()) {
             view.alpha = 1f
             changed()
             return

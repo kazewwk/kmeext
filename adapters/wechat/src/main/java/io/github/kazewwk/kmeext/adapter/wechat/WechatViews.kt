@@ -47,7 +47,7 @@ internal fun Context.activity(): Activity? {
 }
 
 internal fun View.entryName(resource: Int = id): String? =
-    if (resource > 0) runCatching { resources.getResourceEntryName(resource) }.getOrNull() else null
+    if (resource != -1 && resource ushr 24 != 0) runCatching { resources.getResourceEntryName(resource) }.getOrNull() else null
 
 internal fun Any?.holderView(): View? {
     if (this is View) return this
