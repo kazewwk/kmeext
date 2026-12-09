@@ -1,0 +1,166 @@
+# Kmeext 0.1.0 (CI 48159045598, modern debug) — 2026-12-09 设备测试过滤日志
+# 来源: adb logcat -v threadtime，只保留 tag 'W Kmeext' 的行；不含其它应用日志、聊天内容或账号信息。
+# 统计: FATAL EXCEPTION=0, ANR(QQ/微信/Kmeext)=0, Kmeext 行=1395, 其中 Text contrast 调整=264
+
+## 1. 去重消息计数（不含堆栈行和 Text contrast）
+     15 java.lang.IllegalArgumentException: Expected com.tencent.theme.SkinnableColorStateList from loadColorStateList
+      9 io.github.kazewwk.kmeext: Bundle: Kmeext loaded theme bundle #2
+      7 io.github.kazewwk.kmeext: Kmeext hook color failed (1)
+      7 io.github.kazewwk.kmeext: Adapter: Kmeext com.tencent.mobileqq located 94 hook targets
+      4 io.github.kazewwk.kmeext: Kmeext hook color failed (3)
+      4 io.github.kazewwk.kmeext: Kmeext hook color failed (2)
+      4 io.github.kazewwk.kmeext: Kmeext disabled feature color after repeated failures
+      3 io.github.kazewwk.kmeext: Kmeext transparency disabled in host mode ELDERLY
+      3 io.github.kazewwk.kmeext: Kmeext WeChat mount: scene is detached on main
+      3 io.github.kazewwk.kmeext: Kmeext QQ drawer kept the native view (native entries)
+      3 io.github.kazewwk.kmeext: Bundle: Kmeext loaded theme bundle #1
+      3 io.github.kazewwk.kmeext: Adapter: Kmeext com.tencent.mm located 39 hook targets
+      2 io.github.kazewwk.kmeext: Kmeext WeChat bubble: no visible 3220 message body or file title in bound row
+      2 io.github.kazewwk.kmeext: Kmeext WeChat bubble: chat laid out without a bind callback yet
+      1 io.github.kazewwk.kmeext: Kmeext transparency disabled in host mode SIMPLE
+
+## 2. 按时间的全部非堆栈行
+12-09 18:37:00.285 19402 19402 W Kmeext  : io.github.kazewwk.kmeext: Bundle: Kmeext loaded theme bundle #1
+12-09 18:37:05.068 19402 19402 W Kmeext  : io.github.kazewwk.kmeext: Adapter: Kmeext com.tencent.mobileqq located 94 hook targets
+12-09 18:37:07.706 19402 19402 W Kmeext  : io.github.kazewwk.kmeext: Kmeext hook color failed (1)
+12-09 18:37:07.706 19402 19402 W Kmeext  : java.lang.IllegalArgumentException: Expected com.tencent.theme.SkinnableColorStateList from loadColorStateList
+12-09 18:39:02.463 24968 24968 W Kmeext  : io.github.kazewwk.kmeext: Bundle: Kmeext loaded theme bundle #1
+12-09 18:39:03.747 24968 24968 W Kmeext  : io.github.kazewwk.kmeext: Adapter: Kmeext com.tencent.mobileqq located 94 hook targets
+12-09 18:39:04.516 24968 24968 W Kmeext  : io.github.kazewwk.kmeext: Kmeext hook color failed (1)
+12-09 18:39:04.516 24968 24968 W Kmeext  : java.lang.IllegalArgumentException: Expected com.tencent.theme.SkinnableColorStateList from loadColorStateList
+12-09 18:39:05.893 24968 24968 W Kmeext  : io.github.kazewwk.kmeext: Kmeext hook color failed (2)
+12-09 18:39:05.893 24968 24968 W Kmeext  : java.lang.IllegalArgumentException: Expected com.tencent.theme.SkinnableColorStateList from loadColorStateList
+12-09 18:39:09.444 24968 24968 W Kmeext  : io.github.kazewwk.kmeext: Kmeext hook color failed (3)
+12-09 18:39:09.444 24968 24968 W Kmeext  : java.lang.IllegalArgumentException: Expected com.tencent.theme.SkinnableColorStateList from loadColorStateList
+12-09 18:39:09.490 24968 24968 W Kmeext  : io.github.kazewwk.kmeext: Kmeext disabled feature color after repeated failures
+12-09 18:40:33.194 24968 24968 W Kmeext  : io.github.kazewwk.kmeext: Kmeext QQ drawer kept the native view (native entries)
+12-09 18:43:12.497  4858  4858 W Kmeext  : io.github.kazewwk.kmeext: Bundle: Kmeext loaded theme bundle #1
+12-09 18:43:44.635  4858  4858 W Kmeext  : io.github.kazewwk.kmeext: Adapter: Kmeext com.tencent.mm located 39 hook targets
+12-09 18:49:20.171 24968 24968 W Kmeext  : io.github.kazewwk.kmeext: Bundle: Kmeext loaded theme bundle #2
+12-09 18:49:20.210  4858  4858 W Kmeext  : io.github.kazewwk.kmeext: Bundle: Kmeext loaded theme bundle #2
+12-09 18:49:26.360 19151 19151 W Kmeext  : io.github.kazewwk.kmeext: Bundle: Kmeext loaded theme bundle #2
+12-09 18:49:27.961 19151 19151 W Kmeext  : io.github.kazewwk.kmeext: Adapter: Kmeext com.tencent.mobileqq located 94 hook targets
+12-09 18:49:29.560 19151 19151 W Kmeext  : io.github.kazewwk.kmeext: Kmeext hook color failed (1)
+12-09 18:49:29.560 19151 19151 W Kmeext  : java.lang.IllegalArgumentException: Expected com.tencent.theme.SkinnableColorStateList from loadColorStateList
+12-09 18:49:30.847 19151 19151 W Kmeext  : io.github.kazewwk.kmeext: Kmeext hook color failed (2)
+12-09 18:49:30.847 19151 19151 W Kmeext  : java.lang.IllegalArgumentException: Expected com.tencent.theme.SkinnableColorStateList from loadColorStateList
+12-09 18:49:34.199 19151 19151 W Kmeext  : io.github.kazewwk.kmeext: Kmeext hook color failed (3)
+12-09 18:49:34.199 19151 19151 W Kmeext  : java.lang.IllegalArgumentException: Expected com.tencent.theme.SkinnableColorStateList from loadColorStateList
+12-09 18:49:34.240 19151 19151 W Kmeext  : io.github.kazewwk.kmeext: Kmeext disabled feature color after repeated failures
+12-09 18:50:31.485 23537 23537 W Kmeext  : io.github.kazewwk.kmeext: Bundle: Kmeext loaded theme bundle #2
+12-09 18:50:31.756 23537 23537 W Kmeext  : io.github.kazewwk.kmeext: Adapter: Kmeext com.tencent.mm located 39 hook targets
+12-09 18:50:33.419 23537 23537 W Kmeext  : io.github.kazewwk.kmeext: Kmeext WeChat mount: scene is detached on main
+12-09 18:50:48.248 23537 23537 W Kmeext  : io.github.kazewwk.kmeext: Kmeext WeChat bubble: chat laid out without a bind callback yet
+12-09 18:50:48.551 23537 23537 W Kmeext  : io.github.kazewwk.kmeext: Kmeext WeChat bubble: no visible 3220 message body or file title in bound row
+12-09 18:54:22.488 23537 23537 W Kmeext  : io.github.kazewwk.kmeext: Kmeext WeChat mount: scene is detached on main
+12-09 18:54:27.058 32496 32496 W Kmeext  : io.github.kazewwk.kmeext: Bundle: Kmeext loaded theme bundle #2
+12-09 18:54:28.627 32496 32496 W Kmeext  : io.github.kazewwk.kmeext: Adapter: Kmeext com.tencent.mobileqq located 94 hook targets
+12-09 18:54:30.026 32496 32496 W Kmeext  : io.github.kazewwk.kmeext: Kmeext hook color failed (1)
+12-09 18:54:30.026 32496 32496 W Kmeext  : java.lang.IllegalArgumentException: Expected com.tencent.theme.SkinnableColorStateList from loadColorStateList
+12-09 18:54:32.159 32496 32496 W Kmeext  : io.github.kazewwk.kmeext: Kmeext hook color failed (2)
+12-09 18:54:32.159 32496 32496 W Kmeext  : java.lang.IllegalArgumentException: Expected com.tencent.theme.SkinnableColorStateList from loadColorStateList
+12-09 18:54:34.729 32496 32496 W Kmeext  : io.github.kazewwk.kmeext: Kmeext hook color failed (3)
+12-09 18:54:34.729 32496 32496 W Kmeext  : java.lang.IllegalArgumentException: Expected com.tencent.theme.SkinnableColorStateList from loadColorStateList
+12-09 18:54:34.764 32496 32496 W Kmeext  : io.github.kazewwk.kmeext: Kmeext disabled feature color after repeated failures
+12-09 18:54:49.734 32496 32496 W Kmeext  : io.github.kazewwk.kmeext: Kmeext QQ drawer kept the native view (native entries)
+12-09 18:55:14.254  4223  4223 W Kmeext  : io.github.kazewwk.kmeext: Bundle: Kmeext loaded theme bundle #2
+12-09 18:55:14.645  4223  4223 W Kmeext  : io.github.kazewwk.kmeext: Adapter: Kmeext com.tencent.mm located 39 hook targets
+12-09 18:55:16.495  4223  4223 W Kmeext  : io.github.kazewwk.kmeext: Kmeext WeChat mount: scene is detached on main
+12-09 18:55:31.016  4223  4223 W Kmeext  : io.github.kazewwk.kmeext: Kmeext WeChat bubble: chat laid out without a bind callback yet
+12-09 18:55:31.263  4223  4223 W Kmeext  : io.github.kazewwk.kmeext: Kmeext WeChat bubble: no visible 3220 message body or file title in bound row
+12-09 19:03:01.223 32496 32496 W Kmeext  : io.github.kazewwk.kmeext: Kmeext transparency disabled in host mode SIMPLE
+12-09 19:03:01.542 32496 32496 W Kmeext  : io.github.kazewwk.kmeext: Kmeext transparency disabled in host mode ELDERLY
+12-09 19:03:03.531 23376 23376 W Kmeext  : io.github.kazewwk.kmeext: Bundle: Kmeext loaded theme bundle #2
+12-09 19:03:05.027 23376 23376 W Kmeext  : io.github.kazewwk.kmeext: Adapter: Kmeext com.tencent.mobileqq located 94 hook targets
+12-09 19:03:05.187 23376 23376 W Kmeext  : io.github.kazewwk.kmeext: Kmeext transparency disabled in host mode ELDERLY
+12-09 19:03:05.773 23376 23376 W Kmeext  : io.github.kazewwk.kmeext: Kmeext hook color failed (1)
+12-09 19:03:05.773 23376 23376 W Kmeext  : java.lang.IllegalArgumentException: Expected com.tencent.theme.SkinnableColorStateList from loadColorStateList
+12-09 19:04:24.470 23376 23376 W Kmeext  : io.github.kazewwk.kmeext: Kmeext transparency disabled in host mode ELDERLY
+12-09 19:04:46.352 27569 27569 W Kmeext  : io.github.kazewwk.kmeext: Bundle: Kmeext loaded theme bundle #2
+12-09 19:04:47.997 27569 27569 W Kmeext  : io.github.kazewwk.kmeext: Adapter: Kmeext com.tencent.mobileqq located 94 hook targets
+12-09 19:04:48.652 27569 27569 W Kmeext  : io.github.kazewwk.kmeext: Kmeext hook color failed (1)
+12-09 19:04:48.652 27569 27569 W Kmeext  : java.lang.IllegalArgumentException: Expected com.tencent.theme.SkinnableColorStateList from loadColorStateList
+12-09 19:04:51.253 28115 28115 W Kmeext  : io.github.kazewwk.kmeext: Bundle: Kmeext loaded theme bundle #2
+12-09 19:04:52.470 28115 28115 W Kmeext  : io.github.kazewwk.kmeext: Adapter: Kmeext com.tencent.mobileqq located 94 hook targets
+12-09 19:04:53.345 28115 28115 W Kmeext  : io.github.kazewwk.kmeext: Kmeext hook color failed (1)
+12-09 19:04:53.345 28115 28115 W Kmeext  : java.lang.IllegalArgumentException: Expected com.tencent.theme.SkinnableColorStateList from loadColorStateList
+12-09 19:04:54.424 28115 28115 W Kmeext  : io.github.kazewwk.kmeext: Kmeext hook color failed (2)
+12-09 19:04:54.424 28115 28115 W Kmeext  : java.lang.IllegalArgumentException: Expected com.tencent.theme.SkinnableColorStateList from loadColorStateList
+12-09 19:04:58.275 28115 28115 W Kmeext  : io.github.kazewwk.kmeext: Kmeext hook color failed (3)
+12-09 19:04:58.275 28115 28115 W Kmeext  : java.lang.IllegalArgumentException: Expected com.tencent.theme.SkinnableColorStateList from loadColorStateList
+12-09 19:04:58.315 28115 28115 W Kmeext  : io.github.kazewwk.kmeext: Kmeext disabled feature color after repeated failures
+12-09 19:06:00.724 28115 28115 W Kmeext  : io.github.kazewwk.kmeext: Kmeext QQ drawer kept the native view (native entries)
+
+## 3. color hook 失败的完整堆栈（第一次出现，18:49 冷启动）
+12-09 18:49:29.560 19151 19151 W Kmeext  : io.github.kazewwk.kmeext: Kmeext hook color failed (1)
+12-09 18:49:29.560 19151 19151 W Kmeext  : java.lang.IllegalArgumentException: Expected com.tencent.theme.SkinnableColorStateList from loadColorStateList
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at io.github.kazewwk.kmeext.engine.SafeHook.checkReturn(SafeHook.kt:144)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at io.github.kazewwk.kmeext.engine.SafeHook.protect$lambda$1$0(SafeHook.kt:109)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at io.github.kazewwk.kmeext.engine.SafeHook.$r8$lambda$LjYuTXn9BB_7Y4nNBo_MBD9rW-M(SafeHook.kt:0)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at io.github.kazewwk.kmeext.engine.SafeHook$$ExternalSyntheticLambda3.invoke(D8$$SyntheticClass:0)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at io.github.kazewwk.kmeext.xposed.LibxposedBackend.hook$lambda$0(LibxposedBackend.kt:33)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at io.github.kazewwk.kmeext.xposed.LibxposedBackend$$ExternalSyntheticLambda2.intercept(D8$$SyntheticClass:0)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at e2.b(r8-map-id-4e8fef884aca59aee337e225c9e17b9fd6ff1da7e14ff4119d1b2d3bae432287:58)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at e2.proceed(r8-map-id-4e8fef884aca59aee337e225c9e17b9fd6ff1da7e14ff4119d1b2d3bae432287:11)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at c3.callback(r8-map-id-4e8fef884aca59aee337e225c9e17b9fd6ff1da7e14ff4119d1b2d3bae432287:106)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at Vector_.loadColorStateList(Dobby:15)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at com.tencent.theme.d.get(P:39)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at android.content.res.ResourcesImpl.loadComplexColorFromName(ResourcesImpl.java:1242)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at android.content.res.ResourcesImpl.loadColorStateList(ResourcesImpl.java:1329)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at android.content.res.Resources.getColor(Resources.java:1194)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at java.lang.reflect.Method.invoke(Native Method)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at <framework-bridge>.HookBridge.invokeOriginalMethod(Native Method)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at c3.a(r8-map-id-4e8fef884aca59aee337e225c9e17b9fd6ff1da7e14ff4119d1b2d3bae432287:8)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at g.a(r8-map-id-4e8fef884aca59aee337e225c9e17b9fd6ff1da7e14ff4119d1b2d3bae432287:75)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at e2.b(r8-map-id-4e8fef884aca59aee337e225c9e17b9fd6ff1da7e14ff4119d1b2d3bae432287:20)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at e2.proceed(r8-map-id-4e8fef884aca59aee337e225c9e17b9fd6ff1da7e14ff4119d1b2d3bae432287:6)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at io.github.kazewwk.kmeext.xposed.LibxposedBackend.hook$lambda$0$0(LibxposedBackend.kt:25)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at io.github.kazewwk.kmeext.xposed.LibxposedBackend.$r8$lambda$PDRjiK8FeRRIS8TaQYljKdoRsq0(LibxposedBackend.kt:0)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at io.github.kazewwk.kmeext.xposed.LibxposedBackend$$ExternalSyntheticLambda1.invoke(D8$$SyntheticClass:0)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at io.github.kazewwk.kmeext.xposed.LibxposedBackend.hook$lambda$0(LibxposedBackend.kt:30)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at io.github.kazewwk.kmeext.xposed.LibxposedBackend$$ExternalSyntheticLambda2.intercept(D8$$SyntheticClass:0)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at e2.b(r8-map-id-4e8fef884aca59aee337e225c9e17b9fd6ff1da7e14ff4119d1b2d3bae432287:58)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at e2.proceed(r8-map-id-4e8fef884aca59aee337e225c9e17b9fd6ff1da7e14ff4119d1b2d3bae432287:11)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at c3.callback(r8-map-id-4e8fef884aca59aee337e225c9e17b9fd6ff1da7e14ff4119d1b2d3bae432287:106)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at Vector_.getColor(Dobby:18)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at android.content.res.Resources.getColor(Resources.java:1161)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at java.lang.reflect.Method.invoke(Native Method)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at <framework-bridge>.HookBridge.invokeOriginalMethod(Native Method)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at c3.a(r8-map-id-4e8fef884aca59aee337e225c9e17b9fd6ff1da7e14ff4119d1b2d3bae432287:8)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at g.a(r8-map-id-4e8fef884aca59aee337e225c9e17b9fd6ff1da7e14ff4119d1b2d3bae432287:75)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at e2.b(r8-map-id-4e8fef884aca59aee337e225c9e17b9fd6ff1da7e14ff4119d1b2d3bae432287:20)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at e2.proceed(r8-map-id-4e8fef884aca59aee337e225c9e17b9fd6ff1da7e14ff4119d1b2d3bae432287:6)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at io.github.kazewwk.kmeext.xposed.LibxposedBackend.hook$lambda$0$0(LibxposedBackend.kt:25)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at io.github.kazewwk.kmeext.xposed.LibxposedBackend.$r8$lambda$PDRjiK8FeRRIS8TaQYljKdoRsq0(LibxposedBackend.kt:0)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at io.github.kazewwk.kmeext.xposed.LibxposedBackend$$ExternalSyntheticLambda1.invoke(D8$$SyntheticClass:0)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at io.github.kazewwk.kmeext.xposed.LibxposedBackend.hook$lambda$0(LibxposedBackend.kt:30)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at io.github.kazewwk.kmeext.xposed.LibxposedBackend$$ExternalSyntheticLambda2.intercept(D8$$SyntheticClass:0)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at e2.b(r8-map-id-4e8fef884aca59aee337e225c9e17b9fd6ff1da7e14ff4119d1b2d3bae432287:58)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at e2.proceed(r8-map-id-4e8fef884aca59aee337e225c9e17b9fd6ff1da7e14ff4119d1b2d3bae432287:11)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at c3.callback(r8-map-id-4e8fef884aca59aee337e225c9e17b9fd6ff1da7e14ff4119d1b2d3bae432287:106)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at Vector_.getColor(Dobby:15)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at com.tencent.mobileqq.utils.ep.b(P:55)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at com.tencent.mobileqq.activity.home.MainFragment.onViewCreated(P:118)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at androidx.fragment.app.Fragment.performViewCreated(P:4)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at androidx.fragment.app.FragmentStateManager.createView(P:261)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at androidx.fragment.app.FragmentStateManager.moveToExpectedState(P:115)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at androidx.fragment.app.FragmentManager.executeOpsTogether(P:277)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at androidx.fragment.app.FragmentManager.removeRedundantOperationsAndExecute(P:84)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at androidx.fragment.app.FragmentManager.execPendingActions(P:21)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at androidx.fragment.app.FragmentManager$5.run(P:3)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at android.os.Handler.handleCallback(Handler.java:1095)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at android.os.Handler.dispatchMessageImpl(Handler.java:135)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at android.os.Handler.dispatchMessage(Handler.java:125)
+12-09 18:49:29.560 19151 19151 W Kmeext  : 	at android.os.Looper.loopOnce(Looper.java:296)
+
+## 4. Text contrast 示例（前 10 行）
+12-09 18:37:05.439 19402 19402 W Kmeext  : io.github.kazewwk.kmeext: KmeextRender: Text contrast: #FF0071BD on #FFEFEFF3 at 4.5:1 → #FF0070BC
+12-09 18:37:05.452 19402 19402 W Kmeext  : io.github.kazewwk.kmeext: KmeextRender: Text contrast: #FF214CA5 on #FF000000 at 4.5:1 → #FF3D70D8
+12-09 18:37:05.453 19402 19402 W Kmeext  : io.github.kazewwk.kmeext: KmeextRender: Text contrast: #E6000000 on #FF000000 at 4.5:1 → #E6828282
+12-09 18:37:05.453 19402 19402 W Kmeext  : io.github.kazewwk.kmeext: KmeextRender: Text contrast: #8F070708 on #FF000000 at 4.5:1 → #8FCECED4
+12-09 18:37:05.461 19402 19402 W Kmeext  : io.github.kazewwk.kmeext: KmeextRender: Text contrast: #FF888888 on #FF919191 at 5.3:1 → #FF1D1D1D
+12-09 18:37:05.589 19402 19402 W Kmeext  : io.github.kazewwk.kmeext: KmeextRender: Text contrast: #FF888888 on #FFFFFFFF at 5.3:1 → #FF6B6B6B
+12-09 18:37:05.606 19402 19402 W Kmeext  : io.github.kazewwk.kmeext: KmeextRender: Text contrast: #FF888888 on #FFFFFFFF at 5.1:1 → #FF6D6D6D
+12-09 18:37:05.869 19402 19402 W Kmeext  : io.github.kazewwk.kmeext: KmeextRender: Text contrast: #FF888888 on #FFF7F1F0 at 5.3:1 → #FF636363
+12-09 18:37:05.870 19402 19402 W Kmeext  : io.github.kazewwk.kmeext: KmeextRender: Text contrast: #FF888888 on #FFFAEEE6 at 5.1:1 → #FF656565
+12-09 18:37:05.874 19402 19402 W Kmeext  : io.github.kazewwk.kmeext: KmeextRender: Text contrast: #FF888888 on #FFFCF5F0 at 5.1:1 → #FF686868
