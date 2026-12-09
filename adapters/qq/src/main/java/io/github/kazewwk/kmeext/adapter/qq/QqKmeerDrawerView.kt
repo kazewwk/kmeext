@@ -48,7 +48,7 @@ import io.github.kazewwk.kmeext.theme.model.VisualState
 
 internal class QqKmeerDrawerView(
     activity: Activity,
-    private val styler: WindowStylers,
+    private var styler: WindowStylers,
     private val theme: ThemeView,
     private val light: ThemeView,
     private val module: String,
@@ -87,6 +87,25 @@ internal class QqKmeerDrawerView(
     private var more: View? = null
     private var portrait: Drawable? = null
     private var unregisterBack: (() -> Unit)? = null
+    private val captions = java.util.WeakHashMap<TextView, Int>()
+
+    /**
+     * The layer stays in its panel after the drawer closes, so the next slide shows it. It takes Back and focus only
+     * while the native drawer is on screen; otherwise Back on the home page would only try to close the drawer.
+     */
+    var drawerOpen = true
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value) {
+                registerBack()
+                requestFocus()
+            } else {
+                unregisterBack?.invoke()
+                unregisterBack = null
+                clearFocus()
+            }
+        }
 
     init {
         tag = "kmeext-drawer"
@@ -610,7 +629,35 @@ internal class QqKmeerDrawerView(
     }
 
     private fun bareCaption(label: TextView) {
-        styler.qqWallpaperTextWithShadow(label, StateValue(ThemeColor(label.currentTextColor)))
+        val ink = captions.getOrPut(label) { label.currentTextColor }
+        styler.qqWallpaperTextWithShadow(label, StateValue(ThemeColor(ink)))
+    }
+
+    /**
+     * Places the layer over [native] inside [host] and shows it only while [open]. QQ may slide or hide the native
+     * panel itself rather than the container the layer sits in.
+     */
+    fun follow(native: View, host: View, open: Boolean) {
+        var dx = 0f
+        var dy = 0f
+        var view: View? = native
+        while (view != null && view !== host) {
+            dx += view.left + view.translationX - ((view.parent as? View)?.takeIf { it !== host }?.scrollX ?: 0)
+            dy += view.top + view.translationY - ((view.parent as? View)?.takeIf { it !== host }?.scrollY ?: 0)
+            view = view.parent as? View
+        }
+        if (translationX != dx) translationX = dx
+        if (translationY != dy) translationY = dy
+        val visibility = if (open) View.VISIBLE else View.INVISIBLE
+        if (this.visibility != visibility) this.visibility = visibility
+        drawerOpen = open
+    }
+
+    /** Leaving the drawer page restores what the page's stylers changed. Reopening styles the captions again. */
+    fun restyle(next: WindowStylers) {
+        if (next === styler) return
+        styler = next
+        captions.keys.toList().forEach(::bareCaption)
     }
 
     private fun avatarFrame(
@@ -764,12 +811,15 @@ internal class QqKmeerDrawerView(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        if (Build.VERSION.SDK_INT >= 33) {
-            val dispatcher = findOnBackInvokedDispatcher() ?: return
-            val callback = android.window.OnBackInvokedCallback { closeFromBack() }
-            dispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback)
-            unregisterBack = { dispatcher.unregisterOnBackInvokedCallback(callback) }
-        }
+        if (drawerOpen) registerBack()
+    }
+
+    private fun registerBack() {
+        if (Build.VERSION.SDK_INT < 33 || unregisterBack != null || !isAttachedToWindow) return
+        val dispatcher = findOnBackInvokedDispatcher() ?: return
+        val callback = android.window.OnBackInvokedCallback { closeFromBack() }
+        dispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback)
+        unregisterBack = { dispatcher.unregisterOnBackInvokedCallback(callback) }
     }
 
     override fun onDetachedFromWindow() {
@@ -779,7 +829,7 @@ internal class QqKmeerDrawerView(
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
+        if (!drawerOpen || event.keyCode != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
         return event.action != KeyEvent.ACTION_UP || event.isCanceled || closeFromBack()
     }
 

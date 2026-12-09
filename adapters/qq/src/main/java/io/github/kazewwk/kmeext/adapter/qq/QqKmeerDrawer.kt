@@ -100,7 +100,10 @@ internal class QqKmeerDrawer(private val runtime: QqRuntime) {
             .onFailure { gap = it.javaClass.simpleName }.getOrNull()
             ?: return failOpen(activity, "native entries: $gap")
         if (current?.native === root && current.theme === theme && current.viewportWidth == host.width &&
-            current.targets == targets) return
+            current.targets == targets) {
+            current.layer.restyle(styler)
+            return
+        }
         release(activity)
 
         var mounted: QqKmeerDrawerView? = null
@@ -125,11 +128,14 @@ internal class QqKmeerDrawer(private val runtime: QqRuntime) {
             layer.requestFocus()
             val observer = host.viewTreeObserver
             val refresh = ViewTreeObserver.OnPreDrawListener {
-                // The layer stays while the drawer is closed, so the next slide-in already shows it.
+                // The layer stays while the drawer is closed, so the next slide-in already shows it. It follows the
+                // native panel's position and visibility, so a closed drawer never covers the home page or takes its taps.
                 if (!root.isAttachedToWindow) {
                     remove(activity)
-                } else if (root.visibleOnScreen()) {
-                    runCatching {
+                } else {
+                    val open = root.isShown && root.visibleOnScreen()
+                    layer.follow(root, host, open)
+                    if (open) runCatching {
                         hidden.forEach(NativeView::hide)
                         layer.updateProfile()
                     }.onFailure { failOpen(activity, "profile state", root) }
@@ -148,6 +154,9 @@ internal class QqKmeerDrawer(private val runtime: QqRuntime) {
             failOpen(activity, error.message ?: "layout", root)
         }
     }
+
+    /** A bound layer was built for [theme]; a layer from another theme or palette must not slide in. */
+    fun bound(activity: Activity, theme: ThemeView?): Boolean = theme != null && bindings[activity]?.theme === theme
 
     fun remove(activity: Activity) {
         failed.remove(activity)
@@ -234,23 +243,24 @@ internal data class QqDrawerTargets(
             val headerRoot = header?.parent as? ViewGroup
             // QQ 9.3.90 (device dump 2026-12-09): the profile card holds QQProAvatarView#puw as a container
             // around QQProAvatarLayerImageView, and the nickname is VipFlashNickNameView#puu. Collapsed copies of
-            // both exist for other card states, so take the largest laid-out one. The drawer is read as soon as it
-            // starts to slide in, while the card is still off screen, so being on screen is not required.
+            // both exist for other card states. The card on screen wins; a laid-out copy is the fallback for a drawer
+            // read before it is fully on screen.
             fun View.laidOut() = isShown && width > 0 && height > 0
             val portrait = (header?.tree()?.filterIsInstance<ImageView>()?.firstOrNull(View::isQqAvatarImage)
                 ?: views.filterIsInstance<ImageView>().firstOrNull(View::isQqAvatarImage)
                 ?: views.filterIsInstance<ImageView>().filter {
                     (it.parent as? View)?.isType(PRO_AVATAR) == true && it.laidOut()
-                }.maxByOrNull { it.width * it.height }) ?: return null.also { gap("portrait") }
-            // Prefer the nickname in the same card as the portrait; an alternate card carries a same-sized copy.
+                }.sortedWith(compareByDescending<ImageView> { it.visibleOnScreen() }.thenByDescending { it.width * it.height })
+                    .firstOrNull()) ?: return null.also { gap("portrait") }
+            // Take the nickname from the portrait's own card; an alternate card carries a same-sized copy.
             val card = portrait.parents().drop(1).take(4).toList()
-            val nickname = views.filterIsInstance<TextView>().firstOrNull {
-                it.idName() == "pr3" || it.idName()?.contains("nickname", true) == true
-            } ?: views.filterIsInstance<TextView>().filter {
-                it.isType(FLASH_NICKNAME) && it.laidOut() && it.text.isNotBlank()
-            }.minByOrNull { label ->
-                card.indexOfFirst { ancestor -> label.parents().any { it === ancestor } }.takeIf { it >= 0 } ?: card.size
-            } ?: header?.tree()?.filterIsInstance<TextView>()?.filter {
+            fun TextView.cardDistance() =
+                card.indexOfFirst { ancestor -> parents().any { it === ancestor } }.takeIf { it >= 0 } ?: card.size
+            val nickname = views.filterIsInstance<TextView>().filter {
+                it.idName() == "pr3" || it.idName()?.contains("nickname", true) == true ||
+                    it.isType(FLASH_NICKNAME) && it.laidOut() && it.text.isNotBlank()
+            }.sortedWith(compareBy<TextView> { it.cardDistance() }.thenByDescending { it.visibleOnScreen() })
+                .firstOrNull() ?: header?.tree()?.filterIsInstance<TextView>()?.filter {
                 it.isShown && it.text.isNotBlank() && it.label() !in names.values.flatten() &&
                     it.parents().none { parent -> parent === status }
             }?.maxByOrNull(TextView::getTextSize) ?: return null.also { gap("nickname") }

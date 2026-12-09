@@ -163,8 +163,9 @@ internal class WechatHooks(
             refreshTitle(homeActivity?.get(call.receiver) as? Activity, "color", call.args.firstOrNull())
         }
         after("title.primary", Feature.BAR) { call, _ ->
+            // A flat color compares by value; any other drawable only matches the same instance.
             val drawable = call.args.firstOrNull()
-            refreshTitle(call.viewActivity(), "primary", (drawable as? ColorDrawable)?.color ?: drawable?.javaClass)
+            refreshTitle(call.viewActivity(), "primary", (drawable as? ColorDrawable)?.color ?: drawable)
         }
         after("transparent.profile", Feature.TRANSPARENCY) { call, _ -> refresh(call.receiver?.fragmentActivity()) }
     }

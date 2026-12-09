@@ -241,8 +241,9 @@ internal class QqChrome(private val runtime: QqRuntime) {
     fun apply(activity: Activity, page: String, signals: QqViewSignals) {
         // A bound Kmeer drawer stays in its panel while the home tabs show, so it slides in and out with the panel
         // instead of QQ's own drawer. drawer() replaces or removes it once the drawer is the page again.
-        val keepDrawer = page in HOME_TABS && runtime.theme(activity)?.qqDrawerModule() in QQ_REPLACEMENT_DRAWERS &&
-            ctx.features.allows(Feature.LAYOUT) && runtime.allowsWallpaper(activity)
+        val drawerTheme = runtime.theme(activity)
+        val keepDrawer = page in HOME_TABS && drawerTheme?.qqDrawerModule() in QQ_REPLACEMENT_DRAWERS &&
+            kmeerDrawer.bound(activity, drawerTheme) && ctx.features.allows(Feature.LAYOUT) && runtime.allowsWallpaper(activity)
         if (ctx.pages.page(activity).excluded || !keepDrawer && (page != "drawer" || signals.drawer == null)) {
             kmeerDrawer.remove(activity)
         }
