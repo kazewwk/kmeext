@@ -663,6 +663,11 @@ internal fun qqContactHeaderSpace(module: String?, preset: Int, width: Int, dens
         else -> kmeerHeaderSpace(preset, "contacts", width, density)
     }
 
+private val enteredLists = java.util.Collections.newSetFromMap(java.util.WeakHashMap<View, Boolean>())
+
+/** True the first time [view] enters. */
+private fun firstEntrance(view: View): Boolean = enteredLists.add(view)
+
 internal class QqViewGeometry(view: View) {
     private val originalPadding = Rect(view.paddingLeft, view.paddingTop, view.paddingRight, view.paddingBottom)
     private val originalRelative = (view.paddingStart to view.paddingEnd).takeIf { view.isPaddingRelative }
@@ -778,6 +783,9 @@ internal class QqViewGeometry(view: View) {
     fun fadeIn(view: View) {
         if (entered || !view.isShown) return
         entered = true
+        // Each tab switch restores the list and records it again with a new binding. Fading it in every time blanked
+        // the conversation rows for half a second, so a list enters once.
+        if (!firstEntrance(view)) return
         animating = true
         view.alpha = 0f
         view.animate().alpha(nativeAlpha).setDuration(550).withEndAction { animating = false }.start()

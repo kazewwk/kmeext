@@ -7,6 +7,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Looper
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
@@ -153,6 +154,12 @@ class QqAdapter : HostAdapter, PageAvatarSource {
     }
 }
 
+/** Least time between two updates that the global layout listener asks for (see [QqRuntime.schedule]). */
+private const val LAYOUT_UPDATE_MS = 200L
+
+/** Least time between two wallpaper contrast passes over the home rows while they scroll. */
+private const val CONTRAST_MS = 100L
+
 internal class QqRuntime(private val adapter: QqAdapter) {
     lateinit var ctx: EngineContext
         private set
@@ -197,6 +204,15 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         var refreshHeaderOffset = 0
         var navigationTextPosition: NavigationTextPosition? = null
         var shownPage: String? = null
+        var updatedAt = 0L
+        var contrastAt = 0L
+        var delayed = false
+        val run = Runnable {
+            pending = false
+            delayed = false
+            runUpdate(this)
+        }
+        lateinit var runUpdate: (Watch) -> Unit
     }
 
     fun install(context: EngineContext, results: FinderResults) {
@@ -387,27 +403,43 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         }
     }
 
-    fun schedule(context: Context?, force: Boolean = false) {
+    /**
+     * [fromLayout] marks a request from the global layout listener. A scrolling list lays out on every frame, and an
+     * update walks the whole view tree and rebinds the home header, which took more than half of QQ's main thread
+     * while scrolling. Those requests run at most every [LAYOUT_UPDATE_MS]. Page switches are restyled at pre-draw,
+     * and any other request runs on the next loop, ahead of a throttled one.
+     */
+    fun schedule(context: Context?, force: Boolean = false, fromLayout: Boolean = false) {
         if (Looper.myLooper() != Looper.getMainLooper()) return
         val activity = activity(context) ?: return
         if (activity.isDestroyed || activity.isFinishing) return
         val watch = watches[activity] ?: return
         watch.forced = watch.forced || force
-        if (watch.pending) return
-        watch.pending = true
-        watch.decor.post {
-            if (watches[activity] !== watch) return@post
-            watch.pending = false
-            ctx.hooks.run(Feature.ADAPTATION) { update(activity, watch) }
+        val wait = if (fromLayout && !watch.forced) {
+            (watch.updatedAt + LAYOUT_UPDATE_MS - SystemClock.uptimeMillis()).coerceAtLeast(0L)
+        } else 0L
+        if (watch.pending) {
+            if (wait == 0L && watch.delayed) {
+                watch.decor.removeCallbacks(watch.run)
+                watch.delayed = false
+                watch.decor.post(watch.run)
+            }
+            return
         }
+        watch.pending = true
+        watch.delayed = wait > 0L
+        if (watch.delayed) watch.decor.postDelayed(watch.run, wait) else watch.decor.post(watch.run)
     }
 
     private fun observe(activity: Activity) {
         if (activity in watches || activity.packageName != adapter.packageName) return
         antiRevoke.refresh()
         val decor = activity.window.decorView
-        val listener = ViewTreeObserver.OnGlobalLayoutListener { schedule(activity) }
-        val refreshNavigationText = Runnable { ctx.style(activity, Feature.COMPONENTS) { it.refreshTextContrast() } }
+        val listener = ViewTreeObserver.OnGlobalLayoutListener { schedule(activity, fromLayout = true) }
+        val refreshNavigationText = Runnable {
+            watches[activity]?.contrastAt = SystemClock.uptimeMillis()
+            ctx.style(activity, Feature.COMPONENTS) { it.refreshTextContrast() }
+        }
         val preDraw = ViewTreeObserver.OnPreDrawListener {
             var draw = true
             // Glass installation finishes asynchronously after its first capture.
@@ -443,7 +475,11 @@ internal class QqRuntime(private val adapter: QqAdapter) {
             }
             draw
         }
-        watches[activity] = Watch(decor, listener, preDraw, refreshNavigationText)
+        val watch = Watch(decor, listener, preDraw, refreshNavigationText)
+        watch.runUpdate = { current ->
+            if (watches[activity] === current) ctx.hooks.run(Feature.ADAPTATION) { update(activity, current) }
+        }
+        watches[activity] = watch
         decor.viewTreeObserver.addOnGlobalLayoutListener(listener)
         decor.viewTreeObserver.addOnPreDrawListener(preDraw)
         schedule(activity)
@@ -466,8 +502,11 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         watch.navigationTextPosition = position
         watch.decor.removeCallbacks(watch.refreshNavigationText)
         if (position == null) return
-        // Let the mini-app viewport settle before resampling the wallpaper behind the rows.
-        if (position.twoLevelOpen) watch.decor.postDelayed(watch.refreshNavigationText, 100)
+        // Let the mini-app viewport settle before resampling the wallpaper behind the rows. Resampling every row costs
+        // several milliseconds, so while the list scrolls it runs at most every CONTRAST_MS, and once more when it stops.
+        val since = SystemClock.uptimeMillis() - watch.contrastAt
+        val delay = if (position.twoLevelOpen) 100L else (CONTRAST_MS - since).coerceAtLeast(0L)
+        if (delay > 0L) watch.decor.postDelayed(watch.refreshNavigationText, delay)
         else watch.refreshNavigationText.run()
     }
 
@@ -478,6 +517,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
      */
     private fun stopObserving(activity: Activity) {
         val watch = watches.remove(activity) ?: return
+        watch.decor.removeCallbacks(watch.run)
         watch.decor.viewTreeObserver.removeOnGlobalLayoutListener(watch.listener)
         watch.decor.viewTreeObserver.removeOnPreDrawListener(watch.preDraw)
         watch.decor.removeCallbacks(watch.refreshNavigationText)
@@ -496,6 +536,7 @@ internal class QqRuntime(private val adapter: QqAdapter) {
     }
 
     private fun update(activity: Activity, watch: Watch) {
+        watch.updatedAt = SystemClock.uptimeMillis()
         val signals = QqViewSignals(activity)
         watch.signals = signals
         val twoLevelOpen = signals.twoLevelOpen

@@ -21,6 +21,9 @@ import java.util.WeakHashMap
 
 internal val QQ_REPLACEMENT_DRAWERS = setOf("hana", "scarlet", "usagi", "rrine", "amai", "ocha", "breeze")
 
+/** Pages of the main window that the drawer slides in over. */
+internal val HOME_TABS = setOf("main", "contacts", "discover", "channel")
+
 internal fun ThemeView.qqDrawerModule() = model.layout["drawer"]?.kmeerModule ?: model.layout["main"]?.kmeerModule
 
 internal fun ThemeView.qqKmeerDrawerSurface(): SurfaceStyle {
@@ -122,9 +125,10 @@ internal class QqKmeerDrawer(private val runtime: QqRuntime) {
             layer.requestFocus()
             val observer = host.viewTreeObserver
             val refresh = ViewTreeObserver.OnPreDrawListener {
-                if (!root.isAttachedToWindow || !root.visibleOnScreen()) {
+                // The layer stays while the drawer is closed, so the next slide-in already shows it.
+                if (!root.isAttachedToWindow) {
                     remove(activity)
-                } else {
+                } else if (root.visibleOnScreen()) {
                     runCatching {
                         hidden.forEach(NativeView::hide)
                         layer.updateProfile()
@@ -229,18 +233,24 @@ internal data class QqDrawerTargets(
             val header = status?.parent as? View
             val headerRoot = header?.parent as? ViewGroup
             // QQ 9.3.90 (device dump 2026-12-09): the profile card holds QQProAvatarView#puw as a container
-            // around QQProAvatarLayerImageView, and the nickname is VipFlashNickNameView#puu. Hidden or
-            // off-screen copies of both exist for other card states, so take the largest one on screen.
+            // around QQProAvatarLayerImageView, and the nickname is VipFlashNickNameView#puu. Collapsed copies of
+            // both exist for other card states, so take the largest laid-out one. The drawer is read as soon as it
+            // starts to slide in, while the card is still off screen, so being on screen is not required.
+            fun View.laidOut() = isShown && width > 0 && height > 0
             val portrait = (header?.tree()?.filterIsInstance<ImageView>()?.firstOrNull(View::isQqAvatarImage)
                 ?: views.filterIsInstance<ImageView>().firstOrNull(View::isQqAvatarImage)
                 ?: views.filterIsInstance<ImageView>().filter {
-                    (it.parent as? View)?.isType(PRO_AVATAR) == true && it.visibleOnScreen()
+                    (it.parent as? View)?.isType(PRO_AVATAR) == true && it.laidOut()
                 }.maxByOrNull { it.width * it.height }) ?: return null.also { gap("portrait") }
+            // Prefer the nickname in the same card as the portrait; an alternate card carries a same-sized copy.
+            val card = portrait.parents().drop(1).take(4).toList()
             val nickname = views.filterIsInstance<TextView>().firstOrNull {
                 it.idName() == "pr3" || it.idName()?.contains("nickname", true) == true
             } ?: views.filterIsInstance<TextView>().filter {
-                it.isType(FLASH_NICKNAME) && it.visibleOnScreen() && it.text.isNotBlank()
-            }.maxByOrNull { it.width * it.height } ?: header?.tree()?.filterIsInstance<TextView>()?.filter {
+                it.isType(FLASH_NICKNAME) && it.laidOut() && it.text.isNotBlank()
+            }.minByOrNull { label ->
+                card.indexOfFirst { ancestor -> label.parents().any { it === ancestor } }.takeIf { it >= 0 } ?: card.size
+            } ?: header?.tree()?.filterIsInstance<TextView>()?.filter {
                 it.isShown && it.text.isNotBlank() && it.label() !in names.values.flatten() &&
                     it.parents().none { parent -> parent === status }
             }?.maxByOrNull(TextView::getTextSize) ?: return null.also { gap("nickname") }

@@ -90,6 +90,9 @@ internal fun View.tree(skip: (View) -> Boolean = { false }): Sequence<View> = se
 
 internal fun View.visibleOnScreen() = visibleBounds() != null
 
+/** Nearly all of this view's own width is on screen, so a sliding panel has finished sliding in. */
+internal fun View.slidIn(): Boolean = visibleBounds()?.let { it.width() >= width * 0.95f } == true
+
 private fun View.visibleBounds(): Rect? =
     if (isShown && width > 0 && height > 0) Rect().takeIf(::getGlobalVisibleRect) else null
 
@@ -136,8 +139,10 @@ internal class QqViewSignals(activity: Activity) {
     }?.toList().orEmpty()
 
     private fun type(name: String) = views.firstOrNull { it.isType(name) }
+    // The drawer becomes the page only once it has slid in. While it slides, the home page beside it is still on
+    // screen; switching pages then restored the home to QQ's own look for the whole slide, both ways.
     val drawer = views.firstOrNull {
-        (it.isType(QqPages.DRAWER) || it.isType(QqPages.DRAWER_LEGACY)) && it.visibleOnScreen()
+        (it.isType(QqPages.DRAWER) || it.isType(QqPages.DRAWER_LEGACY)) && it.slidIn()
     } as? ViewGroup
     private val drawerPanel = drawer ?: views.firstOrNull { it.isType(QqPages.DRAWER) || it.isType(QqPages.DRAWER_LEGACY) }
     val tab = (views.firstOrNull { it.isType(QqPages.TAB_LAYOUT) && it.isShown } ?: type(QqPages.TAB_LAYOUT) ?: type(QqPages.TAB_HOST)) as? ViewGroup
@@ -278,7 +283,7 @@ internal class QqViewSignals(activity: Activity) {
      * otherwise the selected tab. Null outside the main window.
      */
     fun shownPage(): String? = when {
-        drawerPanel?.visibleOnScreen() == true -> QqPages.DRAWER_VISIBLE
+        drawerPanel?.slidIn() == true -> QqPages.DRAWER_VISIBLE
         tab?.isAttachedToWindow != true -> null
         // channelRoot was found when these signals were made; check that it is still shown.
         channelRoot?.isShown == true -> "channel"

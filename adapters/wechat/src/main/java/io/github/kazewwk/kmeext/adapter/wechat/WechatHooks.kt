@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import android.view.View
@@ -42,6 +43,9 @@ import io.github.kazewwk.kmeext.theme.model.VisualState
 import java.lang.ref.WeakReference
 import java.lang.reflect.Field
 import java.util.WeakHashMap
+
+/** Quiet time after the last repeated title repaint before the page is refreshed once (see refreshTitle). */
+private const val TITLE_SETTLE_MS = 200L
 
 internal class WechatHooks(
     private val ctx: EngineContext,
@@ -89,6 +93,8 @@ internal class WechatHooks(
     private val embeddedChats = WeakHashMap<Activity, WeakReference<Any>>()
     private val activeInputs = WeakHashMap<Activity, WeakReference<View>>()
     private val pendingRefresh = WeakHashMap<Activity, Boolean>()
+    private val titleValues = WeakHashMap<Activity, MutableMap<String, Any?>>()
+    private val titleSettles = WeakHashMap<Activity, Runnable>()
     private val pagerPosition = found.method("tabs.current")?.apply { isAccessible = true }
     private val pagerField = found.method("tabs.selected")?.declaringClass?.declaredFields?.singleOrNull {
         it.type.name == WX_PAGER
@@ -153,8 +159,13 @@ internal class WechatHooks(
             if (input != null && input !== activeInputs[activity]?.get()) refresh(activity)
         }
         after("tabs.unread", Feature.BAR) { call, _ -> refresh(call.viewActivity()) }
-        after("title.refresh", Feature.BAR) { call, _ -> refresh(homeActivity?.get(call.receiver) as? Activity) }
-        after("title.primary", Feature.BAR) { call, _ -> refresh(call.viewActivity()) }
+        after("title.refresh", Feature.BAR) { call, _ ->
+            refreshTitle(homeActivity?.get(call.receiver) as? Activity, "color", call.args.firstOrNull())
+        }
+        after("title.primary", Feature.BAR) { call, _ ->
+            val drawable = call.args.firstOrNull()
+            refreshTitle(call.viewActivity(), "primary", (drawable as? ColorDrawable)?.color ?: drawable?.javaClass)
+        }
         after("transparent.profile", Feature.TRANSPARENCY) { call, _ -> refresh(call.receiver?.fragmentActivity()) }
     }
 
@@ -185,6 +196,25 @@ internal class WechatHooks(
 
     private fun setTab(activity: Activity, index: Int) {
         if (index in WechatRules.tabPages.indices) ctx.pages.tab(activity, index.toString())
+    }
+
+    /**
+     * WeChat repaints the home title from the conversation list's onScroll on every frame, nearly always with the
+     * value it set last. Each refresh rebuilds the whole page, which took most of WeChat's main thread while the list
+     * scrolled. A new value refreshes at once; a repeated one only schedules one refresh for when the calls stop.
+     */
+    private fun refreshTitle(activity: Activity?, source: String, value: Any?) {
+        if (activity == null || activity.isDestroyed) return
+        val values = titleValues.getOrPut(activity) { HashMap() }
+        val changed = !values.containsKey(source) || values[source] != value
+        values[source] = value
+        val decor = activity.window.decorView
+        titleSettles.remove(activity)?.let(decor::removeCallbacks)
+        if (changed) return refresh(activity)
+        val target = WeakReference(activity)
+        val settle = Runnable { target.get()?.let { titleSettles.remove(it); refresh(it) } }
+        titleSettles[activity] = settle
+        decor.postDelayed(settle, TITLE_SETTLE_MS)
     }
 
     private fun refresh(activity: Activity?) {
