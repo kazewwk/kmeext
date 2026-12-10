@@ -64,7 +64,15 @@ internal class QqKmeerDrawerView(
     private val statusBar = qqStatusBarHeight()
     private val dark = theme.dark
     private val darkSurface = theme.darkPanelColor(light)
-    private val help = if (targets.has("help")) HELP else HELP.copy(caption = "设置", destination = "settings")
+    // QQ 9.3.90 (device, 2026-12-10) has no help entry in its drawer, and the old fallback showed a second "设置" next to
+    // the real one. The slot now opens an entry that is not shown elsewhere; the lab slot already takes the account
+    // switch when QQ has no lab.
+    private val help = when {
+        targets.has("help") -> HELP
+        targets.has("lab") && targets.has("account") -> HELP.copy(caption = "切换账号", destination = "account")
+        targets.has("profile") -> HELP.copy(caption = "个人资料", destination = "profile")
+        else -> HELP.copy(caption = "设置", destination = "settings")
+    }
     private val lab = if (targets.has("lab")) LAB.copy(caption = "QQ实验室")
         else LAB.copy(caption = "切换账号", destination = "account")
     private fun moduleManagement() = MOD.copy(caption = "模块管理")
@@ -564,7 +572,8 @@ internal class QqKmeerDrawerView(
         body.addView(section, LinearLayout.LayoutParams(-2, -2).apply {
             setMargins((viewportWidth / 14.4).toInt(), dp(16), 0, dp(9))
         })
-        val items = listOf(WALLET, FILES, FAVORITES.copy(caption = "收藏内容"), help.copy(caption = if (help.destination == "help") "查看帮助" else "打开设置"),
+        val helpCaption = when (help.destination) { "help" -> "查看帮助"; "settings" -> "打开设置"; else -> help.caption }
+        val items = listOf(WALLET, FILES, FAVORITES.copy(caption = "收藏内容"), help.copy(caption = helpCaption),
             CREATE.copy(caption = "新建群聊")) + listOf(MORE).filter { overflowEntries().isNotEmpty() }
         for (item in items) {
             val row = FrameLayout(context).apply {

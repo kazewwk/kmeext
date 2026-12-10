@@ -1352,6 +1352,27 @@ class QqRenderBenchTest {
         }
     }
 
+    @Test fun drawerWithoutAQqHelpEntryShowsSettingsOnce() = withThemes { loaded ->
+        val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
+        Host(temp.root, resolver.resolve("kmeer.compat.hana")).use { host ->
+            // QQ 9.3.90 (device, 2026-12-10) has no help entry in its drawer.
+            host.show("drawer", false) {
+                val footer = root.findViewWithTag<ViewGroup>("native-drawer-footer")
+                val help = footer.tree().filterIsInstance<TextView>().single { it.text.toString() == "帮助" }
+                footer.removeView(help.parent as View)
+            }
+            val content = host.activity.findViewById<View>(android.R.id.content)
+            val layer = checkNotNull(content.findViewWithTag<QqKmeerDrawerView>("kmeext-drawer"))
+            val captions = layer.tree().filter(View::isShown).filterIsInstance<TextView>().map { it.text.toString() }
+            assertEquals(1, captions.count { it == "设置" })
+            val slot = checkNotNull(layer.findViewWithTag<View>("kmeext-drawer:help"))
+            assertTrue(slot.tree().filterIsInstance<TextView>().any { it.text.toString() == "个人资料" })
+            tap(content, slot)
+            assertEquals("qq.fixture.drawer.个人资料", shadowOf(host.activity).nextStartedActivity.action)
+            host.assertNoHostErrors("hana")
+        }
+    }
+
     @Test fun drawerCoordinatesDispatchThroughQqAndManager() = withThemes { loaded ->
         val resolver = ThemeResolver(InMemoryThemeRepository(loaded))
         val theme = resolver.resolve("kmeer.compat.hana")
