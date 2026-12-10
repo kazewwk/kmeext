@@ -280,7 +280,8 @@ internal class QqRuntime(private val adapter: QqAdapter) {
         val watch = watches[activity]
         val theme = ctx.theme(activity)
         if (watch?.layoutPage != page || watch.layoutTheme !== theme) {
-            kmeerLayout.restore(activity)
+            kmeerLayout.pageChanged(activity, watch?.let { it.layoutPage.takeIf { _ -> it.layoutTheme === theme } }, page,
+                signals(activity))
             if (watch != null) {
                 watch.layoutPage = page
                 watch.layoutTheme = theme

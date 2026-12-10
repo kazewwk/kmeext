@@ -559,14 +559,24 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
         } else if (!hasFade) restoreFade(list)
     }
 
-    fun restore(activity: Activity, releaseControls: Boolean = false) {
+    /**
+     * The window moves from [from] to [to]; [from] is null when the theme changed too. Between [RETAINED_HOME_PAGES]
+     * the home list and title keep their layout, which [apply] then keeps as well.
+     */
+    fun pageChanged(activity: Activity, from: String?, to: String, signals: QqViewSignals) {
+        val home = signals.homeList?.takeIf { from in RETAINED_HOME_PAGES && to in RETAINED_HOME_PAGES }
+        restore(activity, home = home, title = signals.homeTitle.takeIf { home != null })
+    }
+
+    fun restore(activity: Activity, releaseControls: Boolean = false, home: ViewGroup? = null, title: View? = null) {
+        val keep = setOfNotNull(home, title)
         if (releaseControls) {
             controls.removeFold(activity)
             secondaryHeader.restore(activity)
         }
-        homeOffsets.keep(activity, null)
-        layouts.keys.toList().filter { it.context.activity() === activity }.forEach(::restore)
-        fades.keys.toList().filter { it.context.activity() === activity }.forEach(::restoreFade)
+        homeOffsets.keep(activity, home)
+        layouts.keys.toList().filter { it.context.activity() === activity && it !in keep }.forEach(::restore)
+        fades.keys.toList().filter { it.context.activity() === activity && it !in keep }.forEach(::restoreFade)
     }
 
     private fun restoreFade(view: View) {
