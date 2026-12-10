@@ -668,6 +668,9 @@ internal class QqKmeerDrawerView(
         if (translationX != dx) translationX = dx
         if (translationY != dy) translationY = dy
         val visibility = if (open) View.VISIBLE else View.INVISIBLE
+        // A background view fades in over 800 ms each time it shows again, so the next slide began blank. The still
+        // wallpaper is primed, while hidden, to show at once.
+        if (!open) still?.onVisible(instant = true)
         if (this.visibility != visibility) this.visibility = visibility
         drawerOpen = open
     }
