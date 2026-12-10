@@ -113,6 +113,7 @@ internal class QqKmeerDrawer(private val runtime: QqRuntime) {
                 failOpen(activity, "action $role", root)
             }
             layer.build()
+            layer.setStill(runtime.ctx.panelWallpaper(activity, "drawer"))
             mounted = layer
             val layout = if (host is RelativeLayout) RelativeLayout.LayoutParams(-1, -1)
                 else FrameLayout.LayoutParams(-1, -1)
@@ -150,6 +151,7 @@ internal class QqKmeerDrawer(private val runtime: QqRuntime) {
             }
             mounted = null
         }.onFailure { error ->
+            mounted?.releaseStill()
             mounted?.takeIf { it.parent === host }?.let(host::removeView)
             failOpen(activity, error.message ?: "layout", root)
         }
@@ -167,6 +169,7 @@ internal class QqKmeerDrawer(private val runtime: QqRuntime) {
         val binding = bindings.remove(activity) ?: return
         if (binding.observer.isAlive) binding.observer.removeOnPreDrawListener(binding.refresh)
         binding.hidden.forEach(NativeView::restore)
+        binding.layer.releaseStill()
         binding.host.removeView(binding.layer)
     }
 

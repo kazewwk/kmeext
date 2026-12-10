@@ -1115,6 +1115,26 @@ class WindowDecorator internal constructor(
     fun burst(trigger: BurstTrigger, x: Float, y: Float) { touch?.burst(trigger, x, y) }
     fun swipe(direction: Int) { activeScene?.view?.onSwipe(direction) }
     fun wallpaper(): BackgroundLayerView? = specialScene?.view ?: activeScene?.view
+
+    /**
+     * A still copy of [key]'s wallpaper, owned and released by the caller. QQ's drawer slides in over the home, which
+     * stays the page until the drawer has slid in; the drawer shows this copy until the engine mounts its own scene.
+     * The copy is mapped and dimmed as that scene is. Video and animation stay off, so it adds no playback.
+     */
+    fun panelWallpaper(key: String): BackgroundLayerView? {
+        val current = theme ?: return null
+        val renderAssets = assets ?: return null
+        if (!gate.allows(Feature.BACKGROUND)) return null
+        val surface = adapter.surface(activity, key, current, null)
+        val mapped = pageWallpaper(surface.background)
+        if (mapped.spec == BackgroundSpec.None) return null
+        return BackgroundLayerView(activity, renderAssets).apply {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            setBackgroundLayer(mapped.withWallpaperDim(surface.dim))
+            applyBudget(gatedBudget().copy(video = false, animated = false))
+            onVisible(instant = true)
+        }
+    }
     internal fun themeView(): ThemeView? = theme
 
     private fun updateVisibility(prioritize: Boolean = false) {

@@ -35,6 +35,7 @@ import android.widget.Toast
 import io.github.kazewwk.kmeext.engine.WindowStylers
 import io.github.kazewwk.kmeext.engine.darkPanelColor
 import io.github.kazewwk.kmeext.render.BackgroundColorSample
+import io.github.kazewwk.kmeext.render.BackgroundLayerView
 import io.github.kazewwk.kmeext.render.NinePatchFactory
 import io.github.kazewwk.kmeext.theme.ThemeView
 import io.github.kazewwk.kmeext.theme.model.Background
@@ -76,6 +77,10 @@ internal class QqKmeerDrawerView(
     } else skin.menuTextColor?.normal?.argb ?: 0xff444444.toInt()
     private val nameInk = if (dark) ink else skin.nameTextColor?.normal?.argb
         ?: if (module in setOf("scarlet", "usagi", "rrine", "breeze")) 0xff666666.toInt() else ink
+    // A still copy of the drawer wallpaper, under the engine's scene. The engine mounts its scene only once the drawer
+    // has slid in, so without it the drawer slid in blank and its wallpaper appeared at the end.
+    private val stillHost = FrameLayout(context)
+    private var still: BackgroundLayerView? = null
     val wallpaperHost = FrameLayout(context)
     private val controls = FrameLayout(context).apply { tag = "kmeext-drawer-controls" }
     private val heading = label("", 20f, nameInk)
@@ -116,6 +121,7 @@ internal class QqKmeerDrawerView(
 
     fun build() {
         setBackgroundColor(if (dark) darkSurface else Color.WHITE)
+        place(stillHost)
         place(wallpaperHost)
         place(controls)
         when (module) {
@@ -129,6 +135,19 @@ internal class QqKmeerDrawerView(
             else -> error("unsupported layout $module")
         }
         updateProfile()
+    }
+
+    fun setStill(view: BackgroundLayerView?) {
+        releaseStill()
+        still = view?.also { stillHost.addView(it, LayoutParams(-1, -1)) }
+    }
+
+    fun releaseStill() {
+        still?.let {
+            it.release()
+            stillHost.removeView(it)
+        }
+        still = null
     }
 
     fun updateProfile() {

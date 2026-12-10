@@ -56,6 +56,8 @@ class EngineContext internal constructor(
     val kmeerLab: KmeerLabView get() = themes.current?.kmeerLabView ?: KmeerLabView.DEFAULT
 
     fun theme(activity: Activity): ThemeView? = window(activity)?.themeView()
+    /** See [WindowDecorator.panelWallpaper]. */
+    fun panelWallpaper(activity: Activity, page: String): BackgroundLayerView? = window(activity)?.panelWallpaper(page)
     fun decorate(activity: Activity) = refresh(activity)
     fun foregroundActivity(): Activity? = foreground()
 
