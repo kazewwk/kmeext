@@ -373,10 +373,18 @@ internal class QqKmeerLayout(private val runtime: QqRuntime) {
         val kmeerContacts = enabled && page == "contacts" && theme?.model?.layout?.get("main")?.kmeerModule != null &&
             runtime.allowsWallpaper(activity)
         val header = signals.homeTitle.takeIf { home != null }
-        val kept = listOfNotNull(list, spacer, notification, header).toSet()
-        homeOffsets.keep(activity, list.takeIf { home != null && !signals.twoLevelOpen })
+        // QQ keeps the home list laid out, hidden, under its other tabs and the drawer. Restored there, it came back in
+        // QQ's own place for a frame (device, 2026-12-10), and the home card was refitted to it and decoded again.
+        val retainedHome = signals.homeList?.takeIf {
+            enabled && page != "main" && page in RETAINED_HOME_PAGES && layouts.containsKey(it) &&
+                theme?.model?.layout?.get("main")?.kmeerModule != null
+        }
+        val retainedHeader = signals.homeTitle?.takeIf { retainedHome != null && layouts.containsKey(it) }
+        val kept = listOfNotNull(list, spacer, notification, header, retainedHome, retainedHeader).toSet()
+        homeOffsets.keep(activity, list.takeIf { home != null && !signals.twoLevelOpen } ?: retainedHome)
         layouts.keys.toList().filter { it.context.activity() === activity && it !in kept }.forEach(::restore)
-        fades.keys.toList().filter { it.context.activity() === activity && it !== list }.forEach(::restoreFade)
+        fades.keys.toList().filter { it.context.activity() === activity && it !== list && it !== retainedHome }
+            .forEach(::restoreFade)
         if (notification != null) {
             val padding = checkNotNull(notificationInsets).map { (it * density).roundToInt() }
             layouts.getOrPut(notification) { QqViewGeometry(notification) }.padding(notification,
@@ -662,6 +670,9 @@ internal fun qqContactHeaderSpace(module: String?, preset: Int, width: Int, dens
         "usagi", "ocha", "breeze" -> 80f * density
         else -> kmeerHeaderSpace(preset, "contacts", width, density)
     }
+
+/** Pages of the home window that keep the home list's Kmeer layout while it is hidden behind them. */
+private val RETAINED_HOME_PAGES = HOME_TABS + "drawer"
 
 private val enteredLists = java.util.Collections.newSetFromMap(java.util.WeakHashMap<View, Boolean>())
 

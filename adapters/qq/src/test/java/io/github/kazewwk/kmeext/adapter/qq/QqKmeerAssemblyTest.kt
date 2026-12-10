@@ -173,7 +173,8 @@ class QqKmeerAssemblyTest {
             val home = FrameLayout(activity)
             val drag = DragFrameLayout(activity)
             home.place(drag, 780, 0)
-            drag.place(ClipSkinnableRecycleView(activity), 570, 65)
+            val homeList = ClipSkinnableRecycleView(activity)
+            drag.place(homeList, 570, 65)
             val title = TitleAreaHeadLayout(activity)
             drag.place(title, 65, 0)
             val searchIcon = expected.model.icons["titleBar.search"]
@@ -191,10 +192,16 @@ class QqKmeerAssemblyTest {
             assertEquals(View.VISIBLE, title.visibility) // This fixture has no native avatar or add listener.
             assertNull(qq.pageBindings(activity, "main").headerContainer)
             // A visit to the drawer keeps the home's decorations; rebuilt, they decoded again and the home showed without them.
+            // The home list keeps its layout under the drawer; restored there, it came back in QQ's own place for a frame.
+            fun listLayout() = (homeList.layoutParams as ViewGroup.MarginLayoutParams).let {
+                listOf(it.topMargin, it.bottomMargin, it.height, homeList.paddingTop, homeList.paddingBottom, homeList.translationY.toInt())
+            }
+            val homeLayout = listLayout()
             val homeDecorations = decorationLayers()
             val visit = QQSettingMeFloatingViewV3(activity)
             home.place(visit, 750, 0)
             settle("drawer")
+            assertEquals("$name home list under the drawer", homeLayout, listLayout())
             home.removeView(visit)
             settle("main")
             assertEquals("$name home decorations after the drawer", homeDecorations, decorationLayers())
