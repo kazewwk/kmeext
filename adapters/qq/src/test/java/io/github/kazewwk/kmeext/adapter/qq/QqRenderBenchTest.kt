@@ -43,12 +43,15 @@ import io.github.kazewwk.kmeext.visuallint.referenceBubbleEdges
 import io.github.kazewwk.kmeext.visuallint.screenshot
 import io.github.kazewwk.kmeext.visuallint.withoutFrameworkAnimations
 import io.github.kazewwk.kmeext.visuallint.withPressureFont
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
+import com.tencent.mobileqq.activity.aio.drawer.DrawerOnlineStatusView
 import com.tencent.mobileqq.activity.home.chats.biz.MiniAppRefreshPart
 import com.tencent.mobileqq.activity.MultiForwardActivity
 import com.tencent.mobileqq.activity.QPublicFragmentActivity
 import com.tencent.mobileqq.activity.SplashActivity
+import com.tencent.mobileqq.widget.QQSettingMeFloatingViewV3
 import io.github.kazewwk.kmeext.engine.AdaptationCache
 import io.github.kazewwk.kmeext.engine.AdaptationIdentity
 import io.github.kazewwk.kmeext.engine.ConfigSource
@@ -1619,6 +1622,30 @@ class QqRenderBenchTest {
             host.awaitNavigation()
             assertNull(content.findViewWithTag<View>("kmeext-drawer"))
             assertEquals(1f, nativeDrawer.alpha)
+        }
+    }
+
+    @Test fun drawerReadsAPlainNicknameBesideThePortraitAfterAColdStart() = withThemes { loaded ->
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.hana")
+        Host(temp.root, theme).use { host ->
+            // QQ 9.3.90 right after a cold start: the online status sits in the top bar, apart from the card, and the
+            // nickname is plain text beside the portrait.
+            val fixture = host.show("drawer", false) {
+                val profile = checkNotNull(root.findViewWithTag<FrameLayout>("native-drawer-profile"))
+                val status = profile.tree().first { it is DrawerOnlineStatusView }
+                profile.removeView(status)
+                val drawer = root.tree().first { it is QQSettingMeFloatingViewV3 } as FrameLayout
+                val bar = FrameLayout(activity)
+                drawer.put(bar, height = 25, start = 24, top = 4)
+                bar.addView(status, FrameLayout.LayoutParams(-1, -1))
+                val name = profile.tree().filterIsInstance<TextView>().single { it.text == "南星" }
+                (name.layoutParams as FrameLayout.LayoutParams).apply {
+                    leftMargin = dp(110)
+                    topMargin = dp(40)
+                }
+            }
+            val layer = checkNotNull(fixture.root.findViewWithTag<View>("kmeext-drawer")) { "the drawer kept QQ's own" }
+            assertTrue(layer.tree().filterIsInstance<TextView>().any { it.text.toString() == "南星" })
         }
     }
 

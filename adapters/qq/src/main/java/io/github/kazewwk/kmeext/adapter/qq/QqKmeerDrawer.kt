@@ -39,6 +39,13 @@ internal fun ThemeView.qqKmeerDrawerSurface(): SurfaceStyle {
     return surface.copy(background = background)
 }
 
+/** True when this view starts past the middle of [portrait] and its centre line lies within the portrait's height. */
+private fun View.besides(portrait: View): Boolean {
+    val face = IntArray(2).also(portrait::getLocationOnScreen)
+    val own = IntArray(2).also(::getLocationOnScreen)
+    return own[0] >= face[0] + portrait.width / 2 && own[1] + height / 2 in face[1]..face[1] + portrait.height
+}
+
 private fun ViewGroup.isNativeDrawerContainer(native: ViewGroup): Boolean =
     this is RelativeLayout && (idName() == "fzc" || native.isType(QqPages.DRAWER) && native.parent === this)
 
@@ -271,6 +278,14 @@ internal data class QqDrawerTargets(
                 it.isShown && it.text.isNotBlank() && it.label() !in names.values.flatten() &&
                     it.parents().none { parent -> parent === status }
             }?.maxByOrNull(TextView::getTextSize)
+                // After a cold start (device, 2026-12-10) QQ 9.3.90 shows the nickname as plain text beside the
+                // portrait, outside the header, while both flash nickname views are still empty and unmeasured.
+                ?: card.firstNotNullOfOrNull { ancestor ->
+                    (ancestor as? ViewGroup)?.tree()?.filterIsInstance<TextView>()?.filter {
+                        it.laidOut() && it.text.isNotBlank() && it.label() !in names.values.flatten() &&
+                            it.parents().none { parent -> parent === status } && it.besides(portrait)
+                    }?.maxByOrNull(TextView::getTextSize)
+                }
                 // The card's own nickname view may not have its text yet when the drawer first opens. The layer reads
                 // the text again on every frame, so the view itself is enough.
                 ?: flash.filter { it.laidOut() && it.cardDistance() < card.size }.minByOrNull { it.cardDistance() }
