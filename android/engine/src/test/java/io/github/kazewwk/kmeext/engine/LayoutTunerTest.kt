@@ -76,6 +76,48 @@ class LayoutTunerTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aWechatBottomFadeEndsAtTheFloatingBarAndClearsTheListBeneathIt() {
+        val activity = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
+        val root = FrameLayout(activity)
+        val list = FrameLayout(activity)
+        val bar = View(activity)
+        root.addView(list)
+        root.addView(bar)
+        activity.setContentView(root)
+        root.layout(0, 0, 60, 200)
+        list.layout(0, 0, 60, 200)
+        bar.layout(0, 140, 60, 200)
+        val tuner = LayoutTuner()
+        val fade = LayoutSpec(listBottomFade = 40f, fadeUnit = FadeUnit.PX)
+        fun colors(): List<Int> {
+            val bitmap = Bitmap.createBitmap(60, 200, Bitmap.Config.ARGB_8888)
+            try {
+                val canvas = Canvas(bitmap)
+                canvas.drawColor(Color.BLUE)
+                LayoutTuner.drawListTopFade(list, canvas) {
+                    canvas.drawRect(0f, 0f, 60f, 200f, android.graphics.Paint().apply { color = Color.RED })
+                }
+                return listOf(50, 120, 150, 190).map { bitmap.getPixel(30, it) }
+            } finally {
+                bitmap.recycle()
+            }
+        }
+        // Without a bar the fade ends at the list's bottom edge, so the rows under the bar stay.
+        tuner.apply(PageBindings(listContainer = list), fade, includeBottomFade = true)
+        assertEquals(Color.RED, colors()[2])
+        tuner.apply(PageBindings(listContainer = list, bottomBar = bar), fade, includeBottomFade = true)
+        val (above, fading, under, bottom) = colors()
+        assertEquals(Color.RED, above)
+        assertTrue(Color.red(fading) in 1..254)
+        assertEquals(Color.BLUE, under)
+        assertEquals(Color.BLUE, bottom)
+        // A hidden bar leaves the list as it was.
+        bar.visibility = View.GONE
+        assertEquals(Color.RED, colors()[2])
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun fadingAScrolledWechatViewportLeavesTheVisibleProtectedChildUnchanged() {
         val activity = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
         val root = FrameLayout(activity)

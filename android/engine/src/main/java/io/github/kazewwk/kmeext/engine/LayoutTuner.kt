@@ -21,6 +21,7 @@ import io.github.kazewwk.kmeext.render.hidePageAvatar
 import io.github.kazewwk.kmeext.theme.KmeerLab
 import io.github.kazewwk.kmeext.theme.model.FadeUnit
 import io.github.kazewwk.kmeext.theme.model.LayoutSpec
+import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -67,9 +68,10 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
         }
         nextList?.let {
             val existing = it.getTag(LIST_FADE) as? Fade
+            val bar = bindings.bottomBar.takeIf { includeBottomFade && bottom > 0f }
             if (existing?.length != fade || existing.bottom != bottom || existing.unit != value.fadeUnit ||
-                existing.wechat != includeBottomFade)
-                it.setFade(Fade(fade, bottom, value.fadeUnit, includeBottomFade))
+                existing.wechat != includeBottomFade || existing.bar !== bar)
+                it.setFade(Fade(fade, bottom, value.fadeUnit, includeBottomFade, bar))
         }
     }
 
@@ -149,7 +151,23 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
         invalidate()
     }
 
-    private class Fade(val length: Float, val bottom: Float, val unit: FadeUnit, val wechat: Boolean) : ListFadeGeometry {
+    private class Fade(
+        val length: Float, val bottom: Float, val unit: FadeUnit, val wechat: Boolean, bar: View? = null,
+    ) : ListFadeGeometry {
+        private val barRef = bar?.let(::WeakReference)
+        val bar: View? get() = barRef?.get()
+        private val barPosition = IntArray(2)
+        private val listPosition = IntArray(2)
+
+        /** The list's content end, in its own coordinates without scroll: its padding edge, or the top of a bar over it. */
+        private fun contentEnd(view: View): Int {
+            val end = view.height - view.paddingBottom
+            val over = bar?.takeIf { it.isShown && it.height > 0 } ?: return end
+            over.getLocationInWindow(barPosition)
+            view.getLocationInWindow(listPosition)
+            return (barPosition[1] - listPosition[1]).coerceIn(view.paddingTop, end)
+        }
+
         private val legacy = if (wechat) null else ListTopFade()
         private val topPaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
         private val bottomPaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
@@ -164,7 +182,7 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
             val left = view.paddingLeft
             val right = view.width - view.paddingRight
             val top = view.paddingTop
-            val end = view.height - view.paddingBottom
+            val end = contentEnd(view)
             if (right <= left || end <= top) return emptyList()
             return buildList {
                 if (length > 0f) add(Rect(left, top, right, minOf(end, top + ceil(length * scale).toInt())))
@@ -185,7 +203,9 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
             val left = (list.scrollX + list.paddingLeft).toFloat()
             val right = (list.scrollX + list.width - list.paddingRight).toFloat()
             val top = (list.scrollY + list.paddingTop).toFloat()
-            val end = (list.scrollY + list.height - list.paddingBottom).toFloat()
+            val end = (list.scrollY + contentEnd(list)).toFloat()
+            // Below a bar's top edge the gradient's clamped end clears the list, so rows do not show through the bar.
+            val clearTo = if (bar != null) list.scrollY + list.height.toFloat() else end
             val height = (end - top).coerceAtLeast(0f)
             val topPixels = (length * density).coerceIn(0f, height)
             val bottomPixels = (bottom * density).coerceIn(0f, height)
@@ -212,7 +232,7 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
                     val protected = list.getTag(LIST_PROTECTED) as? ProtectedContent
                     protected?.clipOut(list, canvas, top + topPixels, end - bottomPixels)
                     if (topPixels > 0f) canvas.drawRect(left, top, right, top + topPixels, topPaint)
-                    if (bottomPixels > 0f) canvas.drawRect(left, end - bottomPixels, right, end, bottomPaint)
+                    if (bottomPixels > 0f) canvas.drawRect(left, end - bottomPixels, right, maxOf(end, clearTo), bottomPaint)
                 } finally {
                     canvas.restoreToCount(mask)
                 }

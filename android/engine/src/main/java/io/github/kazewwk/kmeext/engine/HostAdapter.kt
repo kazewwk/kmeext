@@ -63,6 +63,11 @@ data class PageBindings(
     val positionDecoration: ((View, io.github.kazewwk.kmeext.theme.model.Decoration) ->
         io.github.kazewwk.kmeext.theme.model.Decoration?)? = null,
     val ownsListFade: Boolean = false,
+    /**
+     * A host bar that floats over the end of the list. A theme's bottom list fade then ends at the bar's top edge, and
+     * the list is cleared beneath the bar, so rows do not show through it.
+     */
+    val bottomBar: View? = null,
 )
 
 fun interface ScrollSource {

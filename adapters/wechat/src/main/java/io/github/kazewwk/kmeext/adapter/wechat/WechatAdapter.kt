@@ -67,6 +67,8 @@ class WechatAdapter : HostAdapter, PageAvatarSource {
             scroll = scroll,
             chatInput = footer?.let(views::edit),
             transparentViews = views.backdropContainers(root, page, list),
+            // The home tabs' bar floats over the end of the conversation list; on the device (8.0.80) rows showed through it.
+            bottomBar = if (page in WechatRules.tabPages) views.tabs(root) else null,
         )
     }
 
