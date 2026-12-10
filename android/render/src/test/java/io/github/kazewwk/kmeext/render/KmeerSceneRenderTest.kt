@@ -182,6 +182,43 @@ class KmeerSceneRenderTest {
         }
     }
 
+    @Test fun replacedDecorationsKeepTheirArtUntilTheNewArtHasDecoded() {
+        val root = temp.newFolder()
+        savePng(root, "old.png", Color.CYAN)
+        savePng(root, "new.png", Color.MAGENTA)
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val view = DecorationLayerView(activity, RenderAssets(activity, DirectoryAssetSource(root)))
+            val old = DecorationSpec(AssetRef(fhd = "old.png"))
+            view.setDecorations(listOf(old))
+            val container = FrameLayout(activity)
+            container.addView(view, FrameLayout.LayoutParams(80, 80))
+            activity.setContentView(container)
+            size(container, 80, 80)
+            shadowOf(Looper.getMainLooper()).idle()
+            RenderThreads.io.submit {}.get(5, TimeUnit.SECONDS)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+            assertEquals(Color.CYAN, draw(view, 80, 80).getPixel(20, 20))
+
+            // An unchanged spec keeps its layer and its art.
+            val kept = view.getChildAt(0)
+            view.setDecorations(listOf(old))
+            assertSame(kept, view.getChildAt(0))
+            assertEquals(Color.CYAN, draw(view, 80, 80).getPixel(20, 20))
+
+            // The old art stays on screen while the new one decodes, then goes.
+            view.setDecorations(listOf(DecorationSpec(AssetRef(fhd = "new.png"))))
+            size(container, 80, 80)
+            assertEquals(Color.CYAN, draw(view, 80, 80).getPixel(20, 20))
+            assertEquals(2, view.childCount)
+            RenderThreads.io.submit {}.get(5, TimeUnit.SECONDS)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(1, view.childCount)
+            assertEquals(Color.MAGENTA, draw(view, 80, 80).getPixel(20, 20))
+            view.release()
+        }
+    }
+
     @Test fun aDimmedImageLayerKeepsTheGradientVisibleOutsideItsGlow() {
         val root = temp.newFolder()
         val glow = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)

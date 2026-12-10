@@ -44,18 +44,56 @@ class DecorationLayerView(
     private var active = false
     private var released = false
     private var resumeInstantly = false
+    private var retiring = emptyList<Decoration>()
+    private val retire = Runnable { dropRetiring() }
     private val density = resources.displayMetrics.density
 
+    /**
+     * A layer whose spec is unchanged keeps its decoded art. While these decorations are on screen, new layers replace
+     * the old ones without the entrance animation, and the old ones keep drawing underneath until every new layer has
+     * decoded its art or [RETIRE_MS] has passed. Replaced at once, a repositioned header or home card left the page
+     * without its art for frames and then played its entrance again.
+     */
     fun setDecorations(specs: List<DecorationSpec>) {
         check(!released)
-        layers.forEach { it.close() }
-        removeAllViews()
+        val replacing = active && (layers.isNotEmpty() || retiring.isNotEmpty())
+        val leaving = layers.toMutableList()
+        val created = mutableListOf<Decoration>()
         layers = specs.take(8).map { spec ->
-            Decoration(spec).also {
-                addView(it, LayoutParams(-1, -1))
-                if (active) it.motion.show(spec.timing)
-            }
+            leaving.firstOrNull { it.spec == spec }?.also { leaving.remove(it) } ?: Decoration(spec).also { created += it }
         }
+        for (layer in created) {
+            addView(layer, LayoutParams(-1, -1))
+            if (active) layer.motion.show(layer.spec.timing, instant = replacing)
+        }
+        layers.forEach(::bringChildToFront)
+        // A leaving layer still decoding draws nothing, so only those with art stay behind the new ones.
+        val (drawn, blank) = leaving.partition { it.ready }
+        blank.forEach(::removeLayer)
+        if (replacing && created.isNotEmpty() && (drawn.isNotEmpty() || retiring.isNotEmpty())) {
+            retiring = retiring + drawn
+            removeCallbacks(retire)
+            postDelayed(retire, RETIRE_MS)
+        } else {
+            drawn.forEach(::removeLayer)
+            dropRetiring()
+        }
+    }
+
+    private fun removeLayer(layer: Decoration) {
+        layer.close()
+        removeView(layer)
+    }
+
+    private fun dropRetiring() {
+        removeCallbacks(retire)
+        retiring.forEach(::removeLayer)
+        retiring = emptyList()
+    }
+
+    private fun pictureArrived() {
+        if (retiring.isNotEmpty() && layers.all { it.ready }) dropRetiring()
+        onPictureReady()
     }
 
     fun setScrollProgress(value: Float) {
@@ -79,6 +117,7 @@ class DecorationLayerView(
     fun onHidden() { visibleByHost = false; syncVisibility() }
     fun release() {
         released = true
+        dropRetiring()
         layers.forEach { it.close() }
         layers = emptyList()
         removeAllViews()
@@ -96,6 +135,7 @@ class DecorationLayerView(
         val next = visibleByHost && isAttachedToWindow && isShown && windowVisibility == VISIBLE && !released
         if (next == active) return
         active = next
+        if (!next) dropRetiring()
         for (layer in layers) {
             if (next) layer.motion.show(layer.spec.timing, instant = resumeInstantly) else layer.motion.hide(layer.spec.timing)
         }
@@ -133,6 +173,8 @@ class DecorationLayerView(
         private var shader: BitmapShader? = null
         private var generation = 0
         private var pending: java.util.concurrent.Future<*>? = null
+        var ready = false
+            private set
 
         init { visibility = INVISIBLE }
 
@@ -182,8 +224,9 @@ class DecorationLayerView(
                             it.setLocalMatrix(matrix)
                         }
                     } else null
+                    ready = true
                     invalidate()
-                    onPictureReady()
+                    pictureArrived()
                 }
             }
         }
@@ -208,6 +251,8 @@ class DecorationLayerView(
     }
 }
 
+
+private const val RETIRE_MS = 700L
 
 /** Tone the neutral plate while retaining colored ink, edge antialiasing and the source alpha. */
 private fun tintNeutralDecoration(source: Bitmap, surface: Int): Bitmap {
