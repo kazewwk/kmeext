@@ -881,14 +881,26 @@ class WindowDecorator internal constructor(
         val auto = BarStyle.AUTO.takeIf { edgeToEdge }
         setFlag(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR, surface.statusBar?.icons ?: status?.style ?: auto)
         setFlag(View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR, nav?.style ?: auto)
+        // Restore puts back only what this call changed, and only where the host has not changed it since. Every page
+        // build restores and then applies again; a whole old snapshot undid what the host had set in between. QQ sets
+        // its own layout flags and bar colours while its drawer opens, and the restored ones showed a black status bar,
+        // the page pushed down below it and a black navigation bar until QQ set them again.
+        val appliedStatus = window.statusBarColor
+        val appliedNav = window.navigationBarColor
+        val appliedFlags = decor.systemUiVisibility
+        val changedFlags = appliedFlags xor oldFlags
         restoreBars = {
-            window.statusBarColor = oldStatus
-            window.navigationBarColor = oldNav
-            decor.systemUiVisibility = oldFlags
-            if (edgeToEdge && android.os.Build.VERSION.SDK_INT >= 28) window.navigationBarDividerColor = oldDivider
+            if (window.statusBarColor == appliedStatus) window.statusBarColor = oldStatus
+            if (window.navigationBarColor == appliedNav) window.navigationBarColor = oldNav
+            val current = decor.systemUiVisibility
+            val ours = changedFlags and (current xor appliedFlags).inv()
+            if (ours != 0) decor.systemUiVisibility = (current and ours.inv()) or (oldFlags and ours)
+            if (edgeToEdge && android.os.Build.VERSION.SDK_INT >= 28 && window.navigationBarDividerColor == 0) {
+                window.navigationBarDividerColor = oldDivider
+            }
             if (edgeToEdge && android.os.Build.VERSION.SDK_INT >= 29) {
-                window.isNavigationBarContrastEnforced = oldNavContrast
-                window.isStatusBarContrastEnforced = oldStatusContrast
+                if (!window.isNavigationBarContrastEnforced) window.isNavigationBarContrastEnforced = oldNavContrast
+                if (!window.isStatusBarContrastEnforced) window.isStatusBarContrastEnforced = oldStatusContrast
             }
         }
     }

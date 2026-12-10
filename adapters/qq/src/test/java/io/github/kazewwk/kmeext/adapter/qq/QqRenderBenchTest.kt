@@ -1649,6 +1649,22 @@ class QqRenderBenchTest {
         }
     }
 
+    @Test fun pageBuildsKeepTheBarFlagsQqSetsInBetween() = withThemes { loaded ->
+        val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.hana")
+        Host(temp.root, theme).use { host ->
+            host.show("main", false)
+            val decor = host.activity.window.decorView
+            // QQ lays its pages out under the bars on its own while the drawer opens; restoring an older snapshot of
+            // the flags pushed the drawer below a black status bar for a frame.
+            val layout = View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            decor.systemUiVisibility = decor.systemUiVisibility or layout
+            host.show("drawer", false)
+            assertEquals(layout, decor.systemUiVisibility and layout)
+            host.show("main", false)
+            assertEquals(layout, decor.systemUiVisibility and layout)
+        }
+    }
+
     @Test fun drawerCheckInIconReadsTheLiveQqLabel() = withThemes { loaded ->
         val theme = ThemeResolver(InMemoryThemeRepository(loaded)).resolve("kmeer.compat.hana")
         Host(temp.root, theme).use { host ->
