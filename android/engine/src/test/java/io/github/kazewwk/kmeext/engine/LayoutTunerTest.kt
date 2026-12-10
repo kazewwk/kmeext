@@ -111,6 +111,13 @@ class LayoutTunerTest {
         assertTrue(Color.red(fading) in 1..254)
         assertEquals(Color.BLUE, under)
         assertEquals(Color.BLUE, bottom)
+        // An avatar kept whole in the fade is still cleared beneath the bar.
+        val avatar = View(activity)
+        list.addView(avatar)
+        avatar.layout(20, 145, 40, 195)
+        LayoutTuner.protectWechatFadeContent(list) { sequenceOf(avatar) }.use {
+            assertEquals(Color.BLUE, colors()[2])
+        }
         // A hidden bar leaves the list as it was.
         bar.visibility = View.GONE
         assertEquals(Color.RED, colors()[2])

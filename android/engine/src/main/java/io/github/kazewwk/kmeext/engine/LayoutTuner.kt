@@ -159,13 +159,18 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
         private val barPosition = IntArray(2)
         private val listPosition = IntArray(2)
 
-        /** The list's content end, in its own coordinates without scroll: its padding edge, or the top of a bar over it. */
-        private fun contentEnd(view: View): Int {
-            val end = view.height - view.paddingBottom
-            val over = bar?.takeIf { it.isShown && it.height > 0 } ?: return end
+        /** The top of a shown bar over the list, in the list's coordinates without scroll, or null. */
+        private fun barTop(view: View): Int? {
+            val over = bar?.takeIf { it.isShown && it.height > 0 } ?: return null
             over.getLocationInWindow(barPosition)
             view.getLocationInWindow(listPosition)
-            return (barPosition[1] - listPosition[1]).coerceIn(view.paddingTop, end)
+            return (barPosition[1] - listPosition[1]).takeIf { it < view.height }
+        }
+
+        /** The list's content end, in its own coordinates without scroll: its padding edge, or the top of a bar over it. */
+        private fun contentEnd(view: View, barTop: Int? = barTop(view)): Int {
+            val end = view.height - view.paddingBottom
+            return barTop?.coerceIn(view.paddingTop, end) ?: end
         }
 
         private val legacy = if (wechat) null else ListTopFade()
@@ -203,9 +208,10 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
             val left = (list.scrollX + list.paddingLeft).toFloat()
             val right = (list.scrollX + list.width - list.paddingRight).toFloat()
             val top = (list.scrollY + list.paddingTop).toFloat()
-            val end = (list.scrollY + contentEnd(list)).toFloat()
-            // Below a bar's top edge the gradient's clamped end clears the list, so rows do not show through the bar.
-            val clearTo = if (bar != null) list.scrollY + list.height.toFloat() else end
+            val barTop = barTop(list)
+            val end = (list.scrollY + contentEnd(list, barTop)).toFloat()
+            // Below a shown bar's top edge the list is cleared, so rows do not show through the bar.
+            val clearTo = if (barTop != null) list.scrollY + list.height.toFloat() else end
             val height = (end - top).coerceAtLeast(0f)
             val topPixels = (length * density).coerceIn(0f, height)
             val bottomPixels = (bottom * density).coerceIn(0f, height)
@@ -232,10 +238,13 @@ class LayoutTuner(private val warn: (String) -> Unit = {}) {
                     val protected = list.getTag(LIST_PROTECTED) as? ProtectedContent
                     protected?.clipOut(list, canvas, top + topPixels, end - bottomPixels)
                     if (topPixels > 0f) canvas.drawRect(left, top, right, top + topPixels, topPaint)
-                    if (bottomPixels > 0f) canvas.drawRect(left, end - bottomPixels, right, maxOf(end, clearTo), bottomPaint)
+                    if (bottomPixels > 0f) canvas.drawRect(left, end - bottomPixels, right, end, bottomPaint)
                 } finally {
                     canvas.restoreToCount(mask)
                 }
+                // Protected rows keep their avatars in the fade, but nothing may show through the bar. The gradient's
+                // clamped end clears everything below it.
+                if (bottomPixels > 0f && clearTo > end) canvas.drawRect(left, end, right, clearTo, bottomPaint)
             } finally {
                 canvas.restoreToCount(save)
             }
