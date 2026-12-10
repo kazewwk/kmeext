@@ -44,6 +44,7 @@ import io.github.kazewwk.kmeext.engine.SpecMapper
 import io.github.kazewwk.kmeext.render.BackgroundLayer
 import io.github.kazewwk.kmeext.render.BackgroundLayerView
 import io.github.kazewwk.kmeext.render.BackgroundSpec
+import io.github.kazewwk.kmeext.render.DecorationLayerView
 import io.github.kazewwk.kmeext.render.RenderAssets
 import io.github.kazewwk.kmeext.render.RenderQuality
 import io.github.kazewwk.kmeext.render.RenderSettings
@@ -96,6 +97,7 @@ class QqKmeerAssemblyTest {
             val resolver = ThemeResolver(InMemoryThemeRepository(bases))
             Host(temp.root, resolver.resolve("kmeer.compat.hana")).use { host ->
                 for (module in modules) host.check(resolver.resolve("kmeer.compat.$module"), media = false)
+                assertTrue("no built-in base decorated its home page", host.decoratedHomes > 0)
                 println("QQ assembly verified for ${modules.size} built-in bases and four pages per base")
             }
         }
@@ -136,6 +138,7 @@ class QqKmeerAssemblyTest {
         private val controller = Robolectric.buildActivity(SplashActivity::class.java)
         private val activity: SplashActivity
         private var version = 1L
+        var decoratedHomes = 0
 
         init {
             val warmup = directory.resolve("initial.kxbundle")
@@ -187,6 +190,15 @@ class QqKmeerAssemblyTest {
             assertTrue(QqViewSignals(activity).homeTitle === title)
             assertEquals(View.VISIBLE, title.visibility) // This fixture has no native avatar or add listener.
             assertNull(qq.pageBindings(activity, "main").headerContainer)
+            // A visit to the drawer keeps the home's decorations; rebuilt, they decoded again and the home showed without them.
+            val homeDecorations = decorationLayers()
+            val visit = QQSettingMeFloatingViewV3(activity)
+            home.place(visit, 750, 0)
+            settle("drawer")
+            home.removeView(visit)
+            settle("main")
+            assertEquals("$name home decorations after the drawer", homeDecorations, decorationLayers())
+            if (homeDecorations.isNotEmpty()) decoratedHomes++
             if (media) {
                 twoLevel.visibility = View.VISIBLE
                 settle("main")
@@ -300,6 +312,15 @@ class QqKmeerAssemblyTest {
             val actual = view.drawable?.current as? BitmapDrawable
             assertNotNull("$name $key was not installed on its native view", actual)
             assertTrue("$name $key uses the wrong material", expected.sameAs(actual!!.bitmap))
+        }
+
+        // View.tree() skips the engine's layers, which hold the decorations.
+        private fun decorationLayers(): List<DecorationLayerView> {
+            fun View.all(): Sequence<View> = sequence {
+                yield(this@all)
+                if (this@all is ViewGroup) for (i in 0 until childCount) yieldAll(getChildAt(i).all())
+            }
+            return activity.window.decorView.all().filterIsInstance<DecorationLayerView>().filter(View::isShown).toList()
         }
 
         private fun settle(page: String) {

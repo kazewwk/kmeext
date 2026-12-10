@@ -49,7 +49,8 @@ internal class QqHomeHeader(private val runtime: QqRuntime) {
         val friends: View?, val space: View?, val requests: View?, val contactsTab: View?, val tabs: View?,
     )
     private data class Plan(
-        val host: FrameLayout, val titleRoots: List<View>, val list: ViewGroup?, val listSearch: View?, val theme: ThemeView,
+        val host: FrameLayout, val mount: FrameLayout, val titleRoots: List<View>, val list: ViewGroup?,
+        val listSearch: View?, val theme: ThemeView,
         val targets: Targets, val width: Int, val status: Int, val spacer: Int, val nickname: String,
         val avatarImage: ImageView?, val avatar: Drawable?, val canFold: Boolean,
     )
@@ -73,6 +74,7 @@ internal class QqHomeHeader(private val runtime: QqRuntime) {
         }
 
         val host = signals.content as? FrameLayout ?: return failOpen(activity, "home content")
+        val mount = signals.homeMount ?: host
         if (!host.isAttachedToWindow || host.width <= 0 || host.height <= 0) {
             remove(activity)
             return
@@ -119,7 +121,7 @@ internal class QqHomeHeader(private val runtime: QqRuntime) {
         val avatarImage = nativeAvatar as? ImageView
         val avatar = avatarImage?.drawable
         val nickname = if (layout.kmeerModule == "rrine") nickname(activity, nativeAvatar) else ""
-        val plan = Plan(host, titleRoots, list, search, theme, Targets(avatarAction, addAction, searchAction, boxAction,
+        val plan = Plan(host, mount, titleRoots, list, search, theme, Targets(avatarAction, addAction, searchAction, boxAction,
             friends, space, requests, contactsTab, signals.tab), host.width, host.qqStatusBarHeight(),
             (KmeerTopSpacer.heightDp(layout, "main", runtime.ctx.kmeerLab.overrides.topScale, host.qqImeVisible()) *
                 host.resources.displayMetrics.density).toInt(), nickname, avatarImage, avatar, runtime.hasHomeFold(activity))
@@ -154,7 +156,7 @@ internal class QqHomeHeader(private val runtime: QqRuntime) {
             // Lay out the proxy first. The QQ controls keep their measured anchor for native menus.
             mounting = layer
             layer.translationY = signals.refreshHeaderOffset.toFloat()
-            host.addView(layer, FrameLayout.LayoutParams(-1, height))
+            mount.addView(layer, FrameLayout.LayoutParams(-1, height))
             layer.measure(View.MeasureSpec.makeMeasureSpec(plan.width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
             layer.layout(0, 0, plan.width, height)
@@ -166,7 +168,7 @@ internal class QqHomeHeader(private val runtime: QqRuntime) {
             if (list != null && search != null) runtime.homeSearchChanged(list, search)
             syncUnread(activity)
         }.onFailure {
-            mounting?.takeIf { it.parent === host }?.let(host::removeView)
+            mounting?.let { (it.parent as? ViewGroup)?.removeView(it) }
             failOpen(activity, it.message ?: "header install")
         }
     }
@@ -209,7 +211,7 @@ internal class QqHomeHeader(private val runtime: QqRuntime) {
         installed.remove(activity)?.let { binding ->
             binding.hidden.forEach(NativeState::restore)
             binding.plan.list?.let { runtime.homeSearchChanged(it, null) }
-            binding.plan.host.removeView(binding.layer)
+            binding.plan.mount.removeView(binding.layer)
         }
     }
 

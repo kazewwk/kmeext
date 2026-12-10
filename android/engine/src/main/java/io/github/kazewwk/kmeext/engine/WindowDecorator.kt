@@ -380,6 +380,9 @@ class WindowDecorator internal constructor(
     private val particles = mutableListOf<ParticleLayerView>()
     private var decorationSpecs = emptyMap<ParticleLayer, List<DecorationSpec>>()
     private val decorations = linkedMapOf<ParticleLayer, DecorationLayerView>()
+    // The page the decorations above belong to, and the decorations of the page shown before it, kept for a return.
+    private var decorationPage: String? = null
+    private var parkedDecorations: ParkedDecorations? = null
     private var wallpaperSpec: WallpaperSpec? = null
     private var burstSpec: TouchBurstSpec? = null
     private val scenes = linkedMapOf<String, Scene>()
@@ -707,6 +710,7 @@ class WindowDecorator internal constructor(
         val parent = mountedParent ?: return
         val model = theme?.model ?: return
         val renderAssets = assets ?: return
+        if (decorationPage != page.key) swapDecorations(page.key)
         val header = model.layout[page.key]?.takeIf { gate.allows(Feature.LAYOUT) }?.headerHeight
             ?.coerceIn(LayoutSpec.HEADER_HEIGHT)?.let { value ->
                 if (wechat) layout.nativeHeaderHeight(signals.headerContainer, value) else value
@@ -771,6 +775,34 @@ class WindowDecorator internal constructor(
     private fun removeDecoration(view: DecorationLayerView) {
         view.release()
         (view.parent as? ViewGroup)?.removeView(view)
+    }
+
+    private class ParkedDecorations(
+        val page: String, val specs: Map<ParticleLayer, List<DecorationSpec>>, val views: Map<ParticleLayer, DecorationLayerView>,
+    )
+
+    /**
+     * Parks the decorations of the page being left and takes back those of the page returned to. QQ's drawer is a page
+     * of the home window: rebuilt on the way back, the home card decoded its art again and the home showed without it
+     * for frames. One page is kept, so a window holds at most two pages of decorations.
+     */
+    private fun swapDecorations(next: String) {
+        val previous = parkedDecorations
+        val returning = previous?.takeIf { it.page == next }
+        val leaving = decorationPage
+        if (leaving != null && decorations.isNotEmpty()) {
+            if (previous != null && previous !== returning) previous.views.values.forEach(::removeDecoration)
+            decorations.values.forEach(DecorationLayerView::park)
+            parkedDecorations = ParkedDecorations(leaving, decorationSpecs, LinkedHashMap(decorations))
+        } else if (returning != null) parkedDecorations = null
+        decorations.clear()
+        decorationSpecs = emptyMap()
+        returning?.let {
+            it.views.values.forEach(DecorationLayerView::unpark)
+            decorations.putAll(it.views)
+            decorationSpecs = it.specs
+        }
+        decorationPage = next
     }
 
     private fun scanFonts() {
@@ -1205,6 +1237,9 @@ class WindowDecorator internal constructor(
         decorations.values.forEach(::removeDecoration)
         decorations.clear()
         decorationSpecs = emptyMap()
+        parkedDecorations?.views?.values?.forEach(::removeDecoration)
+        parkedDecorations = null
+        decorationPage = null
         burst?.let { it.release(); front.removeView(it) }
         burst = null
         burstSpec = null

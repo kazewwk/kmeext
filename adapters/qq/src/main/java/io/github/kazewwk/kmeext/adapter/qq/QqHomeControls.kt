@@ -71,7 +71,7 @@ internal class QqHomeControls(private val runtime: QqRuntime) {
         activity: Activity, signals: QqViewSignals, theme: ThemeView, module: String, rows: Int,
         initial: Boolean, initialOverride: Boolean?, viewportTop: Int, viewportBottom: Int,
     ): Int? {
-        val host = signals.content as? FrameLayout ?: return null
+        val host = signals.homeMount ?: return null
         val list = signals.homeList ?: return null
         removeLegacyFold(activity)
         if (!runtime.allowsWallpaper(activity) || signals.twoLevelOpen || !list.isShown ||
@@ -209,7 +209,8 @@ internal class QqHomeControls(private val runtime: QqRuntime) {
         initialOverride: Boolean?, secondary: Boolean,
     ): Int? {
         removeHomeFold(activity)
-        val host = signals.content as? FrameLayout
+        // The group assistant may sit above QQ's drawer frame, so only the home list's control joins the home frame.
+        val host = if (secondary) signals.content as? FrameLayout else signals.homeMount
         val list = if (secondary) signals.secondaryList else signals.homeList
         if (host == null || list == null || height == null || height <= 0) {
             removeFold(activity)

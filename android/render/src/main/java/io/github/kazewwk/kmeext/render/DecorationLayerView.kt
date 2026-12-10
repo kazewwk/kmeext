@@ -43,6 +43,7 @@ class DecorationLayerView(
     private var progress = 0f
     private var active = false
     private var released = false
+    private var resumeInstantly = false
     private val density = resources.displayMetrics.density
 
     fun setDecorations(specs: List<DecorationSpec>) {
@@ -61,6 +62,18 @@ class DecorationLayerView(
         progress = value.coerceIn(0f, 1f)
         for (layer in layers) if (layer.spec.fadeOnScroll) layer.invalidate()
     }
+
+    /**
+     * Keeps these decorations, hidden, while another page of the same window shows; the window hands them back with
+     * [unpark] when that page returns. They then show at once: a new layer decodes its art first and was blank for
+     * frames, and a plain re-show fades in.
+     */
+    fun park() {
+        resumeInstantly = true
+        visibility = GONE
+    }
+
+    fun unpark() { visibility = VISIBLE }
 
     fun onVisible() { visibleByHost = true; syncVisibility() }
     fun onHidden() { visibleByHost = false; syncVisibility() }
@@ -84,8 +97,9 @@ class DecorationLayerView(
         if (next == active) return
         active = next
         for (layer in layers) {
-            if (next) layer.motion.show(layer.spec.timing) else layer.motion.hide(layer.spec.timing)
+            if (next) layer.motion.show(layer.spec.timing, instant = resumeInstantly) else layer.motion.hide(layer.spec.timing)
         }
+        if (next) resumeInstantly = false
     }
 
     private data class Picture(

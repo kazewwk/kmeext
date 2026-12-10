@@ -9,6 +9,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
+import com.tencent.mobileqq.activity.recent.DrawerFrame
 import com.tencent.mobileqq.activity.recent.cur.DragFrameLayout
 import com.tencent.mobileqq.springhb.widget.HongBaoSmartRefreshLayout
 import com.tencent.qqnt.chats.view.ClipSkinnableRecycleView
@@ -97,6 +98,30 @@ class QqHomeViewsTest {
         assertNotNull(tile.background)
         controller.restoreAll()
         assertSame(original, refreshRoot.background)
+    }
+
+    @Test fun homeLayersMountInQqsDrawerFrameOnlyWhereTheHomeBranchCoversTheContentRoot() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val frame = DrawerFrame(activity).also(activity::setContentView)
+        val home = DragFrameLayout(activity)
+        frame.addView(home, FrameLayout.LayoutParams(-1, -1))
+        frame.addView(FrameLayout(activity), FrameLayout.LayoutParams(-1, -1))
+        shadowOf(Looper.getMainLooper()).idle()
+        val content = activity.findViewById<FrameLayout>(android.R.id.content)
+        assertTrue(home.height > 0)
+        // QQ's drawer and the scrim its frame draws cover the home branch, so layers there slide under the drawer.
+        assertSame(home, QqViewSignals(activity).homeMount)
+
+        // Home layers measure their geometry on the content root; a home branch that does not cover it keeps them there.
+        home.layoutParams = FrameLayout.LayoutParams(-1, -1).apply { topMargin = 40 }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertSame(content, QqViewSignals(activity).homeMount)
+
+        // A home branch outside QQ's drawer frame is not under the drawer either.
+        frame.removeView(home)
+        content.addView(home, FrameLayout.LayoutParams(-1, -1))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertSame(content, QqViewSignals(activity).homeMount)
     }
 
     @Test fun twoLevelHeaderBehindTheListOpensOnlyWhenTheListIsPulledAway() {

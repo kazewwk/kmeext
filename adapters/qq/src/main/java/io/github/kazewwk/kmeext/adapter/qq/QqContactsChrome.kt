@@ -7,7 +7,6 @@ import android.graphics.Color
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -57,7 +56,7 @@ internal class QqContactsChrome(private val runtime: QqRuntime) {
             .firstOrNull { it.isType("com.tencent.biz.qui.quipagetabbar.QUIPageTabBar") }
             ?: contactSwitch.mountedBar(activity, header)
         val card = bindings[activity]?.cards?.getChildAt(0)
-        contactSwitch.apply(activity, header, signals.content as? FrameLayout, bar, theme, card)
+        contactSwitch.apply(activity, header, signals.homeMount, bar, theme, card)
     }
 
     private fun styleCards(activity: Activity, signals: QqViewSignals, theme: ThemeView, styler: WindowStylers) {

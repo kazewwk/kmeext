@@ -60,7 +60,7 @@ internal class QqCustomHomeShortcuts(private val runtime: QqRuntime) {
         if (theme == null || signals.twoLevelOpen || signals.drawer != null ||
             page !in setOf("main", "contacts", "discover", "channel")) return null
         val bar = signals.tab?.takeIf(View::visibleOnScreen) ?: return null
-        val mount = bar.parent as? FrameLayout ?: signals.content as? FrameLayout ?: return null
+        val mount = bar.parent as? FrameLayout ?: signals.homeMount ?: return null
         val spec = theme.model.layout["main"]?.floatingTabButton ?: return null
         val entries = listOf(
             Triple("tab.message", "消息", "main"),

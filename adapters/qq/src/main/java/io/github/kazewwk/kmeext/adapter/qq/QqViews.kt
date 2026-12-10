@@ -7,6 +7,7 @@ import android.graphics.Rect
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.ScrollView
 import android.widget.TabHost
@@ -282,6 +283,21 @@ internal class QqViewSignals(activity: Activity) {
      * The QQ page on screen in this window, cheap enough for every frame: the drawer while any of it is on screen,
      * otherwise the selected tab. Null outside the main window.
      */
+    /**
+     * Where home layers mount: QQ's home branch inside its drawer frame, when it covers exactly the content root. QQ's
+     * drawer and the scrim its frame draws then cover these layers as they cover QQ's own home controls; mounted on the
+     * content root, they stayed on top of the drawer while it slid. Falls back to the content root.
+     */
+    val homeMount: FrameLayout? by lazy {
+        val root = content as? FrameLayout ?: return@lazy null
+        views.firstOrNull { it.isType(QqPages.HOME_FRAME) && (it.parent as? View)?.isType(QqPages.DRAWER_FRAME) == true }
+            ?.let { it as? FrameLayout }
+            ?.takeIf { home ->
+                home.isAttachedToWindow && home.width == root.width && home.height == root.height &&
+                    IntArray(2).also(home::getLocationInWindow).contentEquals(IntArray(2).also(root::getLocationInWindow))
+            } ?: root
+    }
+
     /** The drawer panel while it is partly on screen, sliding in or out over the home page; checked live. */
     fun slidingDrawer(): ViewGroup? = (drawerPanel as? ViewGroup)?.takeIf { it.isShown && it.visibleOnScreen() && !it.slidIn() }
 

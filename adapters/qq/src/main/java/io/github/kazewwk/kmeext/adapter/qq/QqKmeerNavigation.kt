@@ -140,7 +140,7 @@ internal class QqHomeShortcuts(private val runtime: QqRuntime, private val heade
         }
 
         val bar = signals.tab ?: return failOpen(activity, "QQ tab strip")
-        val host = signals.content as? FrameLayout ?: return failOpen(activity, "navigation mount")
+        val host = signals.homeMount ?: return failOpen(activity, "navigation mount")
         if (!host.isAttachedToWindow || host.width == 0 || host.height == 0 || bar.width == 0 || bar.height == 0) {
             removeKmeer(activity)
             return

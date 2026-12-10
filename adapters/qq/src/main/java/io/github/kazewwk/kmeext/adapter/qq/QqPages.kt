@@ -33,6 +33,8 @@ internal object QqPages {
     const val DRAWER = "$MOBILE.widget.QQSettingMeFloatingViewV3"
     const val DRAWER_LEGACY = "$MOBILE.qqsettingme.BaseQQSettingMeView"
     const val DRAWER_STATUS = "$MOBILE.activity.aio.drawer.DrawerOnlineStatusView"
+    const val DRAWER_FRAME = "$MOBILE.activity.recent.DrawerFrame"
+    const val HOME_FRAME = "$MOBILE.activity.recent.cur.DragFrameLayout"
     const val TOP_TITLE = "$MOBILE.activity.home.view.TitleAreaHeadLayout"
     const val SECONDARY_NAV = "com.tencent.biz.qui.quisecnavbar.QUISecNavBar"
 
